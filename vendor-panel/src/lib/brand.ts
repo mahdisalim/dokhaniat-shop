@@ -9,3 +9,7 @@ export const BRAND = {
 } as const;
 
 export const bk = (name: string) => `${BRAND.key}_${name}`;
+
+/** Browser UI colour (address bar / PWA) per theme; follows NEXT_PUBLIC_BRAND_THEME. */
+const THEME_COLORS: Record<string, string> = { 'tobacco-lounge': '#3d2817' };
+export const THEME_COLOR = env(process.env.NEXT_PUBLIC_BRAND_THEME_COLOR, THEME_COLORS[BRAND.theme] || '#ffffff');

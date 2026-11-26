@@ -36,7 +36,7 @@ A Digikala-style **multi-vendor marketplace**:
 | 1 | MVP marketplace: vendor signup + super-admin approval, vendor panel (own offers, own sub-orders, status/tracking), buy box + "other sellers" on product page, cart lines bound to `offer_id`, per-vendor stock/reservations on offers, per-sub-order lifecycle, per-vendor shipping fee, fulfillment mode chosen per sub-order, simple commission rate | next |
 | 2 | Pricing & wholesale (§6b): quantity price tiers, wholesale-only offers, B2B customer type, wholesale price lists; shipping zones per vendor, pickup locations | |
 | 3 | Real payment gateway, settlement & commission ledger, payouts, legal/compliance layer for the vertical (age gate, licences, restricted-sale rules) | |
-| 4 | Vendor storefront pages, content-creator role & approved content under products, AI review analysis (infrastructure first, provider later) | |
+| 4 | Vendor storefront pages, content-creator role & approved content under products, multi-type author panel (author roles, self-service author profiles / avatars, `/authors/<slug>` pages; builds on §11.8), AI review analysis (infrastructure first, provider later) | |
 
 ## 3. Service map
 
@@ -409,11 +409,38 @@ delivery mode is the customer's choice per vendor (`CheckoutIn.vendor_modes`) wh
 the first mode of that vendor's offers. Suspending a vendor hides its offers (catalog vendor status)
 and returns the auth role to `customer`; open sub-orders stay visible to admin. Sub-orders of the
 platform vendor follow the parent order's admin lifecycle (no events are emitted for them).
+Stock follows the same split: a vendor sub-order moves only its own lines (accept → `commit`, reject /
+cancel before acceptance → `release`, cancel after acceptance → `restock`), while the parent order's
+admin transitions move only platform lines. An admin cancel / reject of the whole order cascades to
+the vendor sub-orders that are still open (new / accepted / preparing); shipped ones are left alone.
 
 **Left for Phase 2:** checkout UI to pick the delivery mode per vendor (API is ready), wholesale tiers / MOQ / mix policy enforcement (§6b), per-vendor shipping
-fees and zones, partial cancel/refund with per-vendor stock release, parent status derived from
+fees and zones, partial refunds, parent status derived from
 sub-orders, real document upload & review, vendor team members, returns workflow. Phase 3:
 commission ledger, settlement, real gateway.
+
+### 11.8 Blog / guide authors (minimal now, author panel in Phase 4)
+
+Catalog owns content, so it owns `authors`: `slug`, `display_name_fa`, `bio_fa`, `kind`
+(`team`|`person`), `avatar_preset`, `avatar_path`, `user_id` (auth user, no cross-DB FK), `is_active`.
+`articles.author_id` → `authors.id` (`SET NULL`); `articles.author_fa` stays as a name snapshot and the
+free-text fallback, so older clients keep working.
+
+* **Avatar:** an uploaded image (`/media/...`, same pipeline as blog images) wins; otherwise a preset
+  **key** (`default`, `hookah`, `cigar`, `pipe`, `leaf`, `ember`). Presets are keys, not URLs: each
+  theme ships its own artwork at `/images/avatars/<key>.svg`, so a re-skin needs no data change.
+  `default` is the brand mark; articles without a profile render it (never a raster from another theme).
+* **API:** `GET/POST/PATCH /admin/authors` (super admin). Article payloads carry `author_id` and a
+  public `author` byline `{id, slug, name_fa, kind, bio_fa, avatar_url}` (no `user_id`).
+* **UI:** admin `/blog/authors` (list, create / edit, avatar picker: presets + upload) and an author
+  select in the article editor; the storefront byline renders the avatar.
+
+**Phase 4 plug-in points (content_creator role / multi-type author panel):** link `authors.user_id` to
+an auth user with role `content_creator` and let that user edit their own profile and avatar in a
+creator panel (self-service through the same `AuthorIn` contract, scoped to `user_id`); add more
+`kind` values (e.g. `vendor`, `expert`, `guest`) and per-kind permissions; public author pages at
+`/authors/<slug>` with bio and article list; authorship / review workflow on articles and product
+content (draft → review → approved). No schema rewrite is needed for any of these.
 
 ## 12. Phase 1 — original backlog (superseded by §11)
 

@@ -16,10 +16,14 @@ export const BRAND = {
   key: env(process.env.NEXT_PUBLIC_BRAND_KEY, 'mkt'),
   /** Public storefront URL (admin uses it for "open on site" links). */
   shopUrl: env(process.env.NEXT_PUBLIC_SHOP_URL, 'http://shop.local').replace(/\/$/, ''),
-  logo: env(process.env.NEXT_PUBLIC_BRAND_LOGO, '/images/logo.png'),
+  logo: env(process.env.NEXT_PUBLIC_BRAND_LOGO, '/images/logo.png?v=2'),
   locale: env(process.env.NEXT_PUBLIC_LOCALE, 'fa_IR'),
 } as const;
 
 /** Namespaced localStorage key / event name: bk('auth') -> 'mkt_auth'. */
 export const bk = (name: string) => `${BRAND.key}_${name}`;
 export const bev = (name: string) => `${BRAND.key}-${name}`;
+
+/** Browser UI colour (address bar / PWA) per theme; follows NEXT_PUBLIC_BRAND_THEME. */
+const THEME_COLORS: Record<string, string> = { 'tobacco-lounge': '#3d2817' };
+export const THEME_COLOR = env(process.env.NEXT_PUBLIC_BRAND_THEME_COLOR, THEME_COLORS[BRAND.theme] || '#ffffff');

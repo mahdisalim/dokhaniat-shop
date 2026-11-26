@@ -114,3 +114,34 @@ def test_switching_seller_replaces_line(monkeypatch):
     r = client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=h).json()
     assert len(r["items"]) == 1 and r["items"][0]["qty"] == 1 and r["items"][0]["offer_id"] == 50
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 77}, headers=h).status_code == 400
+
+
+def test_suborder_moves_its_own_stock(monkeypatch):
+    """Vendor accept commits the offer reservation, cancel after accept restocks it; the parent order's
+    admin lifecycle only moves platform lines; admin cancel cascades to open vendor sub-orders."""
+    import app.inventory_client as inv
+    calls = []
+    real = inv.inventory_call
+    monkeypatch.setattr(inv, "inventory_call", lambda action, order, items=None: (calls.append((action, items)), real(action, order, items))[1])
+    monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {50: dict(OFFER)} if ids else {})
+    monkeypatch.setattr(settings, "vendor_events_inline", False)
+    h = _h("24")
+    assert client.post("/cart/items", json={"product_id": 1, "qty": 2, "offer_id": 50}, headers=h).status_code == 200
+    order = client.post("/checkout", json={"shipping_address": "تبریز"}, headers=h).json()
+    vid = order["vendor_orders"][0]["id"]
+    st = lambda body: client.post(f"/internal/vendor-orders/{vid}/status", json=body, headers=INTERNAL_HEADERS)
+    client.post(f"/internal/mark-paid/{order['id']}", headers=INTERNAL_HEADERS)
+    calls.clear()
+    assert st({"vendor_id": 9, "status": "accepted"}).status_code == 200
+    assert calls == [("commit", [{"product_id": 1, "qty": 2, "offer_id": 50}])]
+    # admin accepts the parent: no platform lines, so no second commit
+    admin = {"Authorization": "Bearer " + jwt.encode({"sub": "1", "role": "super_admin", "type": "access"}, "test-secret", algorithm="HS256")}
+    calls.clear()
+    assert client.patch(f"/admin/orders/{order['id']}", json={"status": "accepted"}, headers=admin).status_code == 200
+    assert calls == []
+    # admin cancels the order: the open sub-order is cancelled and its committed stock restocked
+    r = client.patch(f"/admin/orders/{order['id']}", json={"status": "cancelled", "note": "درخواست مشتری"}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert calls == [("restock", [{"product_id": 1, "qty": 2, "offer_id": 50}])]
+    rows = client.get("/internal/vendor-orders", params={"vendor_id": 9}, headers=INTERNAL_HEADERS).json()
+    assert next(x for x in rows if x["id"] == vid)["status"] == "cancelled"

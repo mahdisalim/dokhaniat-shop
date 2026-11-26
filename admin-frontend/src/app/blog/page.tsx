@@ -33,7 +33,7 @@ export default function BlogListPage() {
           <h1 style={{ margin: 0 }}>بلاگ و راهنماها</h1>
           <p className="muted" style={{ margin: 0 }}>مقاله‌های منتشرشده در بخش «راهنماها»ی سایت (/guides) نمایش داده می‌شوند.</p>
         </div>
-        <Link className="btn" href="/blog/new">+ مقالهٔ جدید</Link>
+        <div className="row" style={{ gap: 8 }}><Link className="btn secondary" href="/blog/authors">نویسندگان</Link><Link className="btn" href="/blog/new">+ مقالهٔ جدید</Link></div>
       </div>
       <div className="row admin-tabs" style={{ gap: 6 }}>
         {[['', 'همه'], ['draft', 'پیش‌نویس'], ['scheduled', 'زمان‌بندی‌شده'], ['published', 'منتشرشده']].map(([k, l]) => (

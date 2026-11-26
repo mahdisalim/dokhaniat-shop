@@ -57,7 +57,7 @@ export default function LiveSearch() {
             <div className="stack search-results">
               {items.map((p) => (
                 <Link key={p.id} href={`/product/${p.id}`} className="search-row" onClick={() => setOpen(false)}>
-                  <img src={p.image_path || '/images/logo.png'} alt="" width={48} height={48} />
+                  <img src={p.image_path || '/images/logo.png?v=2'} alt="" width={48} height={48} />
                   <div style={{ flex: 1 }}>
                     <div>{p.name_fa}</div>
                     <div className="muted" style={{ fontSize: 12 }}>{p.sku}</div>

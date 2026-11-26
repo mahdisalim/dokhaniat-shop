@@ -37,7 +37,7 @@ export default function MegaMenu() {
                 </ul>
                 {c.featured && (
                   <Link href={`/product/${c.featured.id}`} className="mega-feat" onClick={() => setOpen(false)}>
-                    <img src={c.featured.image_path || '/images/logo.png'} alt="" width={64} height={64} />
+                    <img src={c.featured.image_path || '/images/logo.png?v=2'} alt="" width={64} height={64} />
                     <div>
                       <div style={{ fontSize: 13 }}>{c.featured.name_fa}</div>
                       <strong style={{ fontSize: 13 }}>{formatToman(c.featured.price_toman)}</strong>

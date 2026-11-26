@@ -69,6 +69,16 @@ app.include_router(tickets_router)
 from app.notify_admin import router as notify_admin_router  # noqa: E402
 app.include_router(notify_admin_router)
 from app.vendor_orders import internal_router as vendor_orders_internal, admin_router as _vo_admin, emit as emit_suborder, emit_for_order, kick_delivery  # noqa: E402
+from app.vendor_orders import VendorStatusIn as _VoStatusIn, change_status as _vo_change_status  # noqa: E402
+
+
+def _cascade_cancel_suborders(db, order, note: str, actor: str) -> None:
+    """Admin cancels / rejects the whole order: open sub-orders of other vendors are cancelled too
+    (their own stock is released or restocked by the sub-order transition; shipped ones are left alone)."""
+    for vo in list(order.vendor_orders or []):
+        if int(vo.vendor_id) == int(settings.platform_vendor_id) or (vo.status or "new") not in {"new", "pending", "accepted", "preparing"}:
+            continue
+        _vo_change_status(db, vo, _VoStatusIn(vendor_id=vo.vendor_id, status="cancelled", note=(note or "لغو سفارش توسط فروشگاه")[:500], actor=actor[:128]))
 from app.offers import line_product  # noqa: E402
 app.include_router(vendor_orders_internal)
 app.include_router(_vo_admin(require_admin))
@@ -440,6 +450,8 @@ def admin_patch_order(order_id: int, body: OrderStatusPatch, db: Session = Depen
         db.add(hist)
         try:
             sync_inventory_after_transition(order, dest, before["status"])
+            if dest in {"cancelled", "rejected"}:
+                _cascade_cancel_suborders(db, order, body.note or "", actor_name)
         except HTTPException:
             db.rollback()
             raise

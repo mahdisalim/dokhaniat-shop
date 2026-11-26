@@ -197,6 +197,10 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn) -> VendorO
             raise HTTPException(409, detail={"code": "pickup_only", "message_fa": "زیرسفارش تحویل حضوری ارسال نمی‌شود"})
         if target == "shipped" and vo.fulfillment_mode == "vendor_shipping" and not (tracking or vo.tracking_code):
             raise HTTPException(422, detail={"code": "tracking_required", "message_fa": "کد رهگیری مرسوله را وارد کنید"})
+        if order is not None and order.paid_at:
+            # stock was reserved at payment; the sub-order now moves its own lines
+            from app.inventory_client import sync_suborder_inventory
+            sync_suborder_inventory(vo, target, cur)
         if tracking:
             vo.tracking_code = tracking
         vo.status = target

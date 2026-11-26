@@ -116,7 +116,7 @@ export default function LiveSearch() {
               {items.length > 0 && secs.length > 0 && <div className="search-group-title">محصولات</div>}
               {items.map((p) => (
                 <Link key={p.id} href={productHref(p)} className="search-row" onClick={() => setOpen(false)}>
-                  <img src={p.image_path || '/images/placeholders/product-demo.png'} alt="" width={48} height={48} />
+                  <img src={p.image_path || '/images/placeholders/product-demo.png?v=2'} alt="" width={48} height={48} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="ellipsis">{storefrontName(p.name_fa)}</div>
                     <div className="muted" style={{ fontSize: 12 }}><Sku code={p.sku} /></div>

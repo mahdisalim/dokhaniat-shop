@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const name = storefrontName(p.name_fa);
   const title = p.meta_title_fa?.trim() || name;
   const description = plain(p.meta_description_fa || p.description_fa) || name;
-  const img = p.image_path || '/images/placeholders/product-demo.png';
+  const img = p.image_path || '/images/placeholders/product-demo.png?v=2';
   const url = productHref(p);
   return {
     title,
@@ -76,7 +76,7 @@ export default async function ProductPage({ params }: { params: { id: string } }
     getJson<any[]>(`/products/${id}/reviews`).then((r) => r || []),
   ]);
 
-  const img = product?.image_path || '/images/placeholders/product-demo.png';
+  const img = product?.image_path || '/images/placeholders/product-demo.png?v=2';
 
   return (
     <>

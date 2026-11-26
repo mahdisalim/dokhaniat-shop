@@ -16,14 +16,14 @@ export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const [auth, setAuth] = useState<TokenBundle | null>(null);
-  const [site, setSite] = useState<Site>({ name: t.brand, logo: '/images/logo.png', nav: [] });
+  const [site, setSite] = useState<Site>({ name: t.brand, logo: '/images/logo.png?v=2', nav: [] });
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const { setOpen } = useCartUI();
 
   useEffect(() => { setAuth(loadAuth()); }, [pathname]);
   useEffect(() => {
     api<{ site: Site }>('/catalog/site', { auth: false }).then((d) => {
-      if (d?.site) setSite({ name: d.site.name || t.brand, logo: d.site.logo || '/images/logo.png', nav: d.site.nav || [] });
+      if (d?.site) setSite({ name: d.site.name || t.brand, logo: d.site.logo || '/images/logo.png?v=2', nav: d.site.nav || [] });
     }).catch(() => {});
     const saved = typeof window !== 'undefined' ? localStorage.getItem(bk('theme')) : null;
     if (saved === 'dark' || saved === 'light') {

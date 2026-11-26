@@ -33,6 +33,7 @@ const ALL_NAV: { href: string; label: string }[] = [
   { href: '/users', label: 'کاربران' },
   { href: '/site', label: 'محتوای سایت' },
   { href: '/blog', label: 'بلاگ و راهنماها' },
+  { href: '/blog/authors', label: 'نویسندگان' },
   { href: '/notifications', label: 'اعلان‌ها' },
   { href: '/settings', label: 'تنظیمات' },
 ];
@@ -72,7 +73,9 @@ export default function AdminShell({ children }: { children: ReactNode }) {
 
   function active(href: string) {
     if (href === '/') return pathname === '/';
-    return !!pathname?.startsWith(href);
+    if (!pathname?.startsWith(href)) return false;
+    // most specific nav entry wins (/blog vs /blog/authors)
+    return !NAV.some((n) => n.href !== href && n.href.startsWith(href) && pathname.startsWith(n.href));
   }
 
   if (isLogin) {
@@ -87,7 +90,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
       <header className="admin-topbar">
         <button type="button" className="admin-menu-btn" aria-label="منو" onClick={() => setDrawer(true)}>☰</button>
         <Link className="brand" href="/">
-          <img src="/images/logo.png" alt="" width={32} height={32} />
+          <img src="/images/logo.png?v=2" alt="" width={32} height={32} />
           <span>پنل ادمین {BRAND.name}</span>
         </Link>
         <div className="admin-top-actions">

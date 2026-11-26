@@ -169,7 +169,7 @@ export default function ProjectForm({
     }
   }
 
-  const previewCover = pendingCoverUrl || cover || "/images/placeholders/cat-1.png";
+  const previewCover = pendingCoverUrl || cover || "/images/placeholders/cat-1.png?v=2";
 
   return (
     <form className="editor-layout" onSubmit={save}>

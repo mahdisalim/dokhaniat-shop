@@ -458,7 +458,7 @@ html[data-theme="dark"] main .btn.ghost:hover, html[data-theme="dark"] .mini-car
 .article-cat { align-self: flex-start; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: var(--text-sm); padding: .3rem .8rem; border-radius: var(--radius-full); text-decoration: none; }
 .article-lead { margin: 0; font-size: var(--text-lg); line-height: 2; color: var(--text-muted); }
 .article-byline { display: flex; align-items: center; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
-.article-byline img { border-radius: var(--radius-full); background: var(--bg-elevated); padding: 4px; box-shadow: var(--shadow-sm); }
+.article-byline .author-avatar { width: 44px; height: 44px; flex: none; border-radius: var(--radius-full); object-fit: cover; background: var(--primary-soft); border: 2px solid var(--color-border); }
 .article-byline > div { display: flex; flex-direction: column; gap: 2px; }
 .article-cover { width: 100%; max-width: 900px; margin-inline: auto; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--radius-xl); display: block; box-shadow: var(--shadow-lg); }
 .article-meta { font-size: var(--text-sm); }

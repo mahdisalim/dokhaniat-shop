@@ -24,11 +24,40 @@ def inventory_call(action: str, order, items=None):
         return r.json()
 
 
+def _line(i) -> dict:
+    return {"product_id": i.product_id, "qty": i.qty, "offer_id": getattr(i, "offer_id", None)}
+
+
+def platform_items(order) -> list[dict]:
+    """Lines fulfilled by the platform vendor: they follow the parent order's admin lifecycle.
+    Lines sold by other vendors follow their own sub-order (vendor_orders.sync_suborder_inventory)."""
+    pid = int(settings.platform_vendor_id)
+    return [_line(i) for i in (order.items or []) if getattr(i, "product_id", 0)
+            and int(getattr(i, "vendor_id", None) or pid) == pid]
+
+
 def sync_inventory_after_transition(order, dest: str, prev: str):
     prev_n = normalize(prev)
+    items = platform_items(order)
+    if not items:
+        return
     if dest == "accepted" and prev_n == "pending":
-        inventory_call("commit", order)
+        inventory_call("commit", order, items)
     elif dest in {"rejected", "cancelled"} and prev_n == "pending":
-        inventory_call("release", order)
+        inventory_call("release", order, items)
     elif dest == "cancelled" and prev_n in {"accepted", "preparing", "packing"}:
-        inventory_call("restock", order)
+        inventory_call("restock", order, items)
+
+
+def sync_suborder_inventory(vo, dest: str, prev: str):
+    """A vendor sub-order moves its own lines: accept commits the reservation, reject/cancel before
+    acceptance releases it, cancel after acceptance puts the stock back on the offer."""
+    items = [_line(i) for i in (vo.items or []) if getattr(i, "product_id", 0)]
+    if not items or vo.order is None:
+        return
+    if dest == "accepted" and prev == "new":
+        inventory_call("commit", vo.order, items)
+    elif dest in {"rejected", "cancelled"} and prev == "new":
+        inventory_call("release", vo.order, items)
+    elif dest == "cancelled" and prev in {"accepted", "preparing"}:
+        inventory_call("restock", vo.order, items)

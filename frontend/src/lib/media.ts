@@ -26,7 +26,7 @@ export function galleryAttrs(
   kind: 'pdp' | 'card' = 'pdp',
 ): { src: string; srcSet?: string; sizes?: string } {
   const img = asMediaImage(input);
-  if (!img) return { src: '/images/placeholders/product-demo.png' };
+  if (!img) return { src: '/images/placeholders/product-demo.png?v=2' };
   const webp = img.path;
   const original = (img.original_path || webp).trim() || webp;
   const sizes = kind === 'pdp' ? PDP_SIZES : CARD_SIZES;
@@ -42,5 +42,5 @@ export function galleryAttrs(
 
 export function cardImageSrc(input: string | MediaImage | null | undefined): string {
   const img = asMediaImage(input);
-  return (img?.path || '/images/placeholders/product-demo.png');
+  return (img?.path || '/images/placeholders/product-demo.png?v=2');
 }

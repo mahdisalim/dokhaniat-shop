@@ -190,7 +190,7 @@ export default function ProductClient({
     : [p.image_path, ...galleryExtra.filter(Boolean)]
         .filter((v, i, a) => !!v && a.indexOf(v) === i)
         .map((path) => ({ path: path as string, original_path: p.image_original_path || (path as string) }));
-  if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png' });
+  if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png?v=2' });
   const img = gallery[0].original_path || gallery[0].path;
   const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);

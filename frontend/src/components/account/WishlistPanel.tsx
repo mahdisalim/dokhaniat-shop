@@ -66,7 +66,7 @@ export default function WishlistPanel() {
           {p ? (
             <>
               <Link href={productHref(p)}>
-                <img src={p.image_path || '/images/placeholders/product-demo.png'} alt="" style={{ width: '100%', borderRadius: 12 }} />
+                <img src={p.image_path || '/images/placeholders/product-demo.png?v=2'} alt="" style={{ width: '100%', borderRadius: 12 }} />
               </Link>
               <strong>{p.name_fa}</strong>
               <div className="price">{isPriceOnRequest(p) ? t.shop.call_for_price : `${formatToman(p.price_toman)} ${t.shop.toman}`}</div>

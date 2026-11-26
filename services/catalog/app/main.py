@@ -45,7 +45,9 @@ app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts
 app.include_router(stock_alerts_router)
 from app.marketplace import router as marketplace_router, default_offer
+from app.authors import router as authors_router  # noqa: E402
 app.include_router(marketplace_router)
+app.include_router(authors_router)
 install_stock_alerts()
 
 @app.get("/health")

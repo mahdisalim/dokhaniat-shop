@@ -105,7 +105,8 @@ http {
       include /etc/nginx/snippets/security-headers.conf;
     }
 
-    # #31: site images (logo, hero, banners) change rarely: 30 days.
+    # #31: site images (logo, hero, banners) change rarely. 7 days (was 30): a re-skin must not stay
+    # stale in browsers for a month; brand rasters that changed carry a ?v= cache-buster.
     location /images/ {
       set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
@@ -113,7 +114,7 @@ http {
       proxy_set_header Host $host;
       proxy_hide_header Cache-Control;
       proxy_hide_header Expires;
-      add_header Cache-Control "public, max-age=2592000";
+      add_header Cache-Control "public, max-age=604800";
       include /etc/nginx/snippets/security-headers.conf;
     }
 

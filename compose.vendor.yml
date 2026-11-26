@@ -149,7 +149,7 @@ services:
     mem_limit: 64m
     cpus: 0.25
     ports:
-      - "${VENDOR_GATEWAY_BIND:-127.0.0.1:8092}:80"
+      - "${VENDOR_GATEWAY_BIND:-127.0.0.1:8094}:80"
     networks: [vendor_net, core, proxy_net]
 
 volumes:

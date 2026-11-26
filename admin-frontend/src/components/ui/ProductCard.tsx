@@ -6,7 +6,7 @@ export type ProductCardData = {
 };
 
 export default function ProductCard({ p }: { p: ProductCardData }) {
-  const img = p.image_path || '/images/placeholders/product-demo.png';
+  const img = p.image_path || '/images/placeholders/product-demo.png?v=2';
   return (
     <article className="card card-hover product-card micro stack fade-up">
       <Link href={`/product/${p.id}`} className="thumb" aria-label={p.name_fa}>
