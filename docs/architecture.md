@@ -24,7 +24,8 @@ A Digikala-style **multi-vendor marketplace**:
   returns path depend on the mode (section 6).
 * **Wholesale is a business model, not a delivery mode:** a vendor sells retail, wholesale or both;
   wholesale offers carry a minimum order quantity and quantity price tiers, optionally visible only
-  to B2B customers (section 6b). Any wholesale order is still delivered by one of the three modes.
+  to B2B customers (section 6b). Any wholesale order is still delivered by one of the delivery modes
+  (three today; four from Phase 2, §13.3).
 * **True microservices**, deployable on ~10 hosts that may not share a network (section 4).
 * **White-label:** a new vertical = config + seed/content pack + theme (section 9).
 
@@ -130,6 +131,9 @@ order_items  + vendor_id, offer_id, vendor_order_id -> vendor_orders.id
 
 ## 6. Fulfillment & returns matrix
 
+> Phase 0/1 (implemented). Phase 2 replaces these three modes with four (`vendor_direct`,
+> `in_person_pickup`, `platform_warehouse`, `platform_fulfilment`) — see §13.3.
+
 | Mode | Who ships | Responsibility transfers | Tracking | Returns path | Platform role |
 |---|---|---|---|---|---|
 | `platform_shipping` | platform logistics (vendor hands over to platform) | to platform at handover from vendor; to customer on delivery | platform tracking code on the sub-order | through platform support; platform return policy; platform collects & routes to vendor | responsible until delivery; arbitrates returns |
@@ -167,7 +171,7 @@ The vendor decides, **per vendor (default) and per offer (override)**:
 | Quantity price tiers | `offer_price_tiers(offer_id, min_qty, price_toman, channel)`; unit price = tier with the largest `min_qty` ≤ quantity, else `offers.price_toman` | Phase 2 |
 | Variant / flavor mix policy | `offers.mix_policy` = `mix_free` \| `fixed_per_unit` \| `mix_with_min`, `offers.min_per_variant`; variants = child products or a `variant` spec (e.g. `flavor`) grouped under one offer | Phase 2 |
 | Wholesale-only offers | `sale_mode=wholesale_only` hidden from retail buyers / buy box, shown to B2B customers | Phase 2 |
-| Customer type (B2C / B2B) | auth profile `customer_type` + business details (shop licence, tax id), approved by super admin | Phase 2 |
+| Customer type (B2C / B2B) | per-vendor wholesale-buyer approval in the vendor service (§13.4, owner decision t1185u); not in auth | Phase 2 |
 | Wholesale price lists / quotes | existing quote (پیش‌فاکتور) flow per vendor sub-order | Phase 2 |
 
 Cart rules (Phase 1/2): a wholesale line is valid only if quantity ≥ MOQ, quantity is a whole number
@@ -509,11 +513,11 @@ OTP (auth `/otp/request`, `/otp/verify`); the vendor panel does not offer that p
 | Licences | expiry reminders | ❌ | worker job + notification template |
 | Finance | IBAN (شبا) + account holder | ❌ | add, encrypted, holder name must match identity/company (manual check) — used by Phase 3 settlement |
 | Operating model | sales mode retail/wholesale/both | ✅ `sales_mode` | keep, plus wholesale defaults (§13.4) |
-| Operating model | delivery modes | ✅ `delivery_modes_json` | keep |
+| Operating model | delivery modes | ✅ `delivery_modes_json` (3 modes) | four modes + per-vendor delivery terms (§13.3) |
 | Operating model | shipping methods, coverage cities | ❌ | shipping zones & rates (§13.3) |
 | Review | statuses | ⚠ `pending / approved / rejected / suspended` | `draft / submitted / needs_changes / approved / suspended` (+ `rejected` kept as terminal) |
 | Review | per-document approve / reject with reason | ❌ (whole application, one `admin_note`) | per section + per document decision with reason |
-| Review | vendor can't sell until approved | ✅ catalog vendor is created only on approve; offers need an approved profile | keep; also block selling when a required licence expires |
+| Review | vendor can't sell until approved | ✅ catalog vendor is created only on approve; offers need an approved profile | keep; selling also needs completed KYC and valid mandatory licences (auto-block on expiry) |
 | Review | audit log | ❌ (only `approved_at`) | `vendor_audit_log` (who, what, when, before/after with sensitive fields redacted) |
 
 ### 13.2 (A) Onboarding & KYC — architecture
@@ -551,13 +555,15 @@ reason). `approved` → `suspended` (admin, or automatic when a required licence
 `approved` (reactivate). Only `approved` and not `selling_blocked` may create/activate offers;
 `suspended` hides the catalog vendor and its offers (as Phase 1 does). Every transition and every
 document decision writes `vendor_audit_log` and emits `vendor.status_changed` (for notifications).
-Migration: `pending` → `submitted`; existing approved vendors stay `approved` but get a "complete
-your profile" banner and a grace period (length = open decision).
+Migration: `pending` → `submitted`. Owner decision (t1185u): the system is a demo with no real
+vendors, so there is **no grace period** — existing approved/test vendors move to `draft` (or
+`needs_changes`) and must complete onboarding/KYC and be approved again before selling.
 
 **Licence expiry.** `vendor-worker` daily job: reminders at 30 / 7 / 1 days before `expires_at`
 (configurable list) via the notifications service (templates `vendor_license_expiring`,
-`vendor_license_expired`); on expiry → `selling_blocked` (offers hidden) until a new licence is
-approved. Whether expiry must block selling, and any grace period ⚖ needs legal review.
+`vendor_license_expired`); on expiry of a **mandatory** licence → `selling_blocked` (offers hidden) automatically until a new
+licence is approved (owner decision t1185u). Which licence types are mandatory ("critical") lives in
+`LICENSE_TYPES_JSON` with a `required` flag — ⚖ the list needs legal review.
 
 **APIs (vendor service).** `GET/PATCH /me/onboarding` (wizard state per section),
 `POST /me/onboarding/submit`, `POST /me/documents` (multipart), `GET /me/documents/{id}/file`,
@@ -580,62 +586,137 @@ admin: `GET /admin/vendors?status=`, `GET /admin/vendors/{id}/review`,
 
 ### 13.3 (B) Delivery, returns & liability — architecture
 
-Builds on the §6 matrix (`platform_shipping`, `vendor_shipping`, `in_person_pickup`). Phase 1
-already has: allowed modes per vendor and per offer (catalog), `fulfillment_mode` per sub-order,
-tracking code, `ready_for_pickup`, `responsibility_transferred_at` column, store-wide shipping
-methods/fee (commerce settings; the fee is attached to a sub-order only when the order has one vendor).
+**Owner decision (t1185u): four delivery modes** replace the three Phase 0/1 modes of §6:
 
-**Shipping zones & rates.** Owned by the vendor service (vendor edits them), pushed as a snapshot to
-the catalog (`PUT /internal/vendors/{id}/shipping`) the same way the profile is synced, so checkout
-never calls the vendor ecosystem synchronously. Platform-shipping rates are owned by core
-(commerce settings, extended with zones).
-- `shipping_zones(owner=vendor|platform, owner_id, name, provinces/cities[])`
-- `shipping_rates(zone_id, method, base_toman, per_kg_toman?, free_over_toman?, eta_days_min, eta_days_max, active)`
-- Coverage = union of zones; an offer whose vendor does not cover the buyer's city cannot be chosen for
-  `vendor_shipping` (still allowed for pickup if a pickup location exists).
+| Mode | Who moves the goods | Replaces (migration) | Who sets terms/rates |
+|---|---|---|---|
+| `vendor_direct` | the vendor ships itself (own courier/post) | `vendor_shipping` | each vendor writes its own delivery description, terms, rates, coverage |
+| `in_person_pickup` | nobody; customer collects at a vendor pickup location | same | vendor (locations, hours) |
+| `platform_warehouse` | the platform ships from **its own warehouse** (vendor #1 / platform stock) | `platform_shipping` on vendor #1 offers | platform (commerce settings) |
+| `platform_fulfilment` | marketplace fulfilment (Digikala-style): the platform **collects** items from other vendors into its hub, then ships | `platform_shipping` on third-party offers | platform (rates, hub SLA); vendor only hands over |
 
-**Checkout.** Per sub-order the customer picks a delivery mode from the intersection of the offer
-modes and coverage; orders asks catalog for a quote (`POST /internal/shipping/quote` with vendor,
-city, weight/qty) and stores `shipping_toman`, `shipping_method`, `eta` and `sla_due_at` on each
-`vendor_orders` row (not only for single-vendor orders).
+Migration (with DB backups): `vendor_shipping` → `vendor_direct`; `platform_shipping` →
+`platform_warehouse` when the vendor is `kind=platform`, else `platform_fulfilment`. `FULFILLMENT_MODES`
+in catalog and orders becomes these four values; anything else (e.g. `wholesale`) is still rejected
+with 422. A vendor may enable `platform_fulfilment` only if the platform has enabled it for that
+vendor (config + admin toggle), because it needs collection capacity.
 
-**SLA.** Config per vendor (default from platform config): hours to accept, hours to ship / ready for
-pickup. `sla_due_at` per sub-order; worker marks `sla_breached` and notifies vendor + admin; the
-admin vendor page shows SLA stats (on-time %, late count). Penalties ⚖ / commercial decision (Phase 3).
+**Phase 1 already has:** allowed modes per vendor and per offer (catalog), `fulfillment_mode` per
+sub-order, tracking code, `ready_for_pickup`, `responsibility_transferred_at` column, store-wide
+shipping methods/fee (commerce settings; the fee is attached to a sub-order only when the order has
+one vendor).
 
-**Tracking.** `tracking_code` + `carrier` + optional `tracking_url_template` per carrier from config;
-history already in `vendor_order_history`.
+**Data model.**
+- Vendor service (pushed to catalog as a snapshot, `PUT /internal/vendors/{id}/delivery`):
+  `vendor_delivery_terms(profile_id, mode=vendor_direct|in_person_pickup, description_fa, terms_fa, handling_days, active)`,
+  zones and rates for `vendor_direct`.
+- Core (commerce settings, extended) for platform modes: platform zones/rates, hub address, hub
+  processing days, collection schedule.
+- Shared shape: `shipping_zones(owner=vendor|platform, owner_id, name, provinces/cities[])`,
+  `shipping_rates(zone_id, method, base_toman, per_kg_toman?, free_over_toman?, eta_days_min, eta_days_max, active)`.
+- Orders: `vendor_orders` + `shipping_method`, `shipping_toman` (vendor modes), `eta_from/eta_to`,
+  `sla_due_at`, `handover_due_at`, `collected_at`, `at_hub_at`, `shipment_id`, `liability_leg`.
+- Orders (new, platform modes only): `shipments(id, order_id, address snapshot, status=pending|packed|shipped|delivered|failed, carrier, tracking_code, shipping_toman, shipped_at, delivered_at)`;
+  a shipment groups the `platform_warehouse` and `platform_fulfilment` sub-orders of one order, so a
+  multi-vendor order reaches the customer in **one consolidated parcel**.
+- Orders (new): `collections(id, vendor_id, scheduled_for, status=planned|picked_up|received|partial, courier, note)` +
+  `collection_items(collection_id, vendor_order_id)` for inbound pickup from vendors to the hub.
+
+**Sub-order state machines** (all start `new → accepted | rejected | cancelled`):
+- `vendor_direct`: `accepted → preparing → shipped → delivered` (as Phase 1).
+- `in_person_pickup`: `accepted → preparing → ready_for_pickup → delivered` (handover recorded, incl.
+  the customer's check for visible defects).
+- `platform_warehouse`: `accepted → preparing → packed` → joins a shipment → `shipped → delivered`
+  (shipment status drives the sub-order).
+- `platform_fulfilment`: `accepted → preparing → awaiting_collection → collected → at_hub` → joins a
+  shipment → `shipped → delivered`; side exits `handover_failed` (vendor missed the handover window →
+  admin decides: reschedule or cancel) and `hub_rejected` (fails hub check: wrong/damaged/counterfeit
+  → back to vendor, line cancelled/refunded).
+- Consolidation rule: a shipment is packed when every platform-mode sub-order of the order is
+  `at_hub`/`packed`; after `CONSOLIDATION_MAX_WAIT_HOURS` the hub may ship a partial parcel (config).
+- Vendors change only their own states (`accepted … awaiting_collection`); `collected`, `at_hub`,
+  shipment states are set by platform ops (admin "hub" screens), never by the vendor.
+
+**Checkout.** One card per seller. The customer picks a mode from the intersection of the offer's
+modes and the coverage for the delivery city:
+- `vendor_direct`: vendor's own rate + its description/terms shown inline; fee per sub-order.
+- `in_person_pickup`: free; location, hours, map link.
+- `platform_warehouse` / `platform_fulfilment`: one platform shipping fee **per shipment**, not per
+  vendor, labelled «ارسال یکجا توسط [brand]»; ETA = (fulfilment only) vendor handover SLA + hub
+  processing + carrier ETA.
+Orders asks catalog for prices (`POST /internal/shipping/quote`, vendor + mode + city + weight/qty)
+and stores the result per sub-order/shipment; prices are re-quoted server-side at checkout.
+
+**Liability (by leg; owner decision t1185u).** Whoever handles a leg is liable for loss, damage and
+delay on that leg:
+
+| Mode | Vendor liable | Platform liable | Transfer to customer |
+|---|---|---|---|
+| `vendor_direct` | whole journey until delivery | — (support/escalation only) | on delivery |
+| `in_person_pickup` | until handover | — | at handover |
+| `platform_warehouse` | — | whole journey | on delivery |
+| `platform_fulfilment` | until collection (`collected`), incl. meeting the handover SLA; product authenticity/condition always | collection leg onward: hub, packing, shipping, delivery delay | on delivery |
+
+`liability_leg` on each sub-order (and history entries) records who held the goods at each state, so
+returns/disputes can resolve fault. ⚖ needs legal review before it is published as policy.
+
+**SLA.** Per mode: vendor accept hours, vendor ship/ready hours (`vendor_direct`, pickup), vendor
+**handover** hours (`platform_fulfilment`), hub processing hours, carrier ETA. Defaults from the
+vertical pack, overridable per vendor. Worker sets `sla_breached`, notifies vendor + ops; admin vendor
+page shows on-time %. Penalties = commercial decision (Phase 3).
+
+**Tracking.** Vendor modes: vendor-entered `tracking_code` + `carrier`. Platform modes: tracking on the
+`shipment` (one code for the consolidated parcel), shown on every sub-order in it. Carrier link
+templates come from config (`CARRIERS_JSON`).
+
+**Returns policy (owner proposal t1185u; all of it ⚖ needs legal review; all values are white-label
+config, not code).**
+- Returnable reasons (`RETURN_REASONS_JSON`): `damaged`, `wrong_item`, `missing_or_incomplete`,
+  `expired`, `counterfeit`. No change-of-mind return for opened/unsealed tobacco (sealed change-of-mind
+  disabled by default; config flag).
+- Window: `RETURN_WINDOW_DAYS=7` from delivery.
+- Return shipping and refund cost: the **at-fault party** — vendor for vendor errors (wrong item,
+  missing, expired, counterfeit, damaged before handover); platform for warehouse/fulfilment/shipping
+  errors (damage or loss on a platform leg, wrong packing at the hub). Fault default per reason in
+  config; final fault set by the decider using `liability_leg`.
+- In-person pickup: visible defects must be reported at handover (recorded in the handover step);
+  hidden defects (e.g. counterfeit) within the normal window.
+- Delay: liability with whoever handles that leg (table above).
 
 **Returns (orders service owns them).** Tied to order items and refunds, so they live in `orders`;
-vendor service gets a projection via the outbox (`return.upsert`) and acts through the orders internal
-API, same pattern as sub-orders.
-- `return_requests(id, order_id, vendor_order_id, customer_id, status, reason_code, reason_text, photos[], resolution=refund|replace|reject, return_mode, return_tracking, cost_bearer=customer|vendor|platform, refund_toman, refund_status, decided_by, timestamps)`, `return_items(return_id, order_item_id, qty)`, `return_history`.
+the vendor service gets a projection via the outbox (`return.upsert`) and acts through the orders
+internal API, same pattern as sub-orders.
+- `return_requests(id, order_id, vendor_order_id, shipment_id?, customer_id, status, reason_code, reason_text, photos[], resolution=refund|replace|reject, return_mode, return_tracking, at_fault=customer|vendor|platform, cost_bearer, refund_toman, refund_status, decided_by, timestamps)`, `return_items`, `return_history`.
 - Statuses: `requested` → `approved` | `rejected` → `return_in_transit` → `received` → `inspected` →
   `refund_pending` → `refunded` | `replaced`; `escalated` from any vendor decision.
-- Who decides: by fulfillment mode (§6) — `platform_shipping`: platform support; `vendor_shipping` /
-  `in_person_pickup`: vendor first, customer can escalate to admin.
-- Reason codes (config list): damaged, wrong item, not as described, expired, changed mind, … Which
-  reasons a tobacco product may be returned for (sealed packs, health rules), return windows and who
-  bears return shipping per reason ⚖ needs legal review; the plan keeps them as config, not code.
-- Refund: Phase 2 records the refund state and amount (manual/offline refund); real gateway refunds
-  and vendor charge-backs are Phase 3 (settlement ledger).
+- Who decides first: vendor for `vendor_direct` / `in_person_pickup`; platform for `platform_warehouse`
+  and `platform_fulfilment` (platform collects the return; for fulfilment it routes the item back to
+  the vendor and charges the vendor when the vendor is at fault). Customer can escalate to admin.
+- Eligibility checked server-side: reason allowed, inside window, sealed rule, pickup visible-defect rule.
+- Refund: Phase 2 records state and amount (manual/offline refund); gateway refunds and vendor
+  charge-backs are Phase 3 (settlement ledger).
 
 **Disputes.** `disputes(id, order_id, vendor_order_id?, return_id?, opened_by, type, status=open|waiting_vendor|waiting_customer|resolved|closed, resolution, messages[])`
 in orders; three-way thread (customer, vendor, admin), admin decides; decisions feed Phase 3.
 
 **UI/UX.**
-- *Checkout:* one card per seller, a radio list of delivery modes with price + ETA; pickup shows
-  address/hours/map link; sticky total on mobile.
-- *Customer order page:* per-sub-order timeline, tracking link, "درخواست مرجوعی" per item (only while
-  eligible), photo upload, status chips.
-- *Vendor panel:* returns inbox (same layout as orders inbox), SLA countdown chips, zones/rates editor
-  (city multi-select with search, rate table cards on mobile).
-- *Admin:* returns & disputes queues, filters by vendor/status/SLA, decision with reason.
+- *Checkout:* one card per seller, radio list of modes with price + ETA; vendor terms in an expandable
+  row; consolidated platform parcel shown once; pickup shows address/hours/map; sticky total on mobile.
+- *Customer order page:* timeline per sub-order (fulfilment shows «در انتظار تحویل به انبار → در انبار →
+  ارسال شد»), one tracking link per parcel, «درخواست مرجوعی» per item only while eligible, reason picker
+  with only allowed reasons, photo upload.
+- *Pickup handover (vendor panel, mobile):* "customer checked the item" step with an optional
+  visible-defect note.
+- *Vendor panel:* delivery terms editor per mode, zones/rates (city multi-select with search),
+  handover queue for fulfilment orders with a countdown chip, returns inbox, SLA chips.
+- *Admin / ops (new "hub" area):* collections planner per vendor/day, hub receiving (scan/check,
+  accept or `hub_rejected` with reason), consolidation board (orders waiting for parcels), shipments
+  list, returns & disputes queues, SLA filters.
 
 ### 13.4 (C) Wholesale as a sales/pricing model — architecture
 
 Wholesale is **who may buy and at what price**, never a delivery mode (§6b). Catalog owns offer
-pricing; orders owns cart/checkout validation; B2B status is customer data.
+pricing; orders owns cart/checkout validation; wholesale-buyer approval is vendor data (per vendor).
 
 **Catalog (offers).**
 - `offers.sale_mode` values migrated to `retail_only | wholesale_only | both` (vendor default from
@@ -647,27 +728,43 @@ pricing; orders owns cart/checkout validation; B2B status is customer data.
 - Variants/flavors: an offer can group variant products (`offer_variants(offer_id, product_id, stock)`)
   so a carton can mix flavors per `mix_policy`.
 
-**B2B customers.** `customer_business_profiles(user_id, business_name, business_type, licence_no, tax_id?, city, documents, status=submitted|approved|rejected, reviewer_note)`.
-To keep auth logic untouched, this lives in a small new table/router **outside** login and token
-code (either a new module in auth with its own router, or in orders — open decision); B2B status is
-**not** added to the JWT; catalog/orders read it via `GET /internal/customers/{id}/type` (cached
-short). Required business documents ⚖ needs legal review.
+**Wholesale buyers — approved by each vendor (owner decision t1185u).** Each vendor controls its
+own wholesale quantities, tiers and MOQ, and decides which buyers may buy wholesale from it. The
+platform does **not** approve B2B buyers by default; it only sets its own tariffs/commission.
+- Vendor DB: `wholesale_buyer_requests(id, profile_id, customer_user_id, business_name, business_type, city, licence_no?, documents[], note, status=requested|approved|rejected|revoked, decided_at, reason)`.
+  A customer asks a specific vendor for wholesale access (from the vendor page or a wholesale offer);
+  the vendor approves/rejects in its panel. Which documents a vendor may ask for ⚖ needs legal review.
+- Approved pairs are pushed to the catalog as a snapshot
+  (`PUT /internal/vendors/{id}/wholesale-buyers/{user_id}`, `DELETE` on revoke), so pricing and checkout
+  never call the vendor ecosystem synchronously; catalog answers
+  `GET /internal/wholesale-eligibility?user_id=&vendor_id=`.
+- Super admin: read-only list of all wholesale relationships per vendor, can **suspend** a buyer or a
+  vendor's wholesale channel for abuse (audit-logged); no approval step.
+- Nothing about wholesale goes into auth or the JWT; auth/HMAC/signing/PIN logic stays untouched.
+
+**Platform tariffs / commission hooks (Phase 3 settlement).** Catalog gets
+`platform_tariffs(scope=default|category|vendor, delivery_mode?, sales_channel=retail|wholesale, commission_percent, fixed_fee_toman?, fulfilment_fee_toman?)`,
+editable by super admin only. At checkout orders records the resolved tariff per sub-order/line
+(`tariff_snapshot_json`, `commission_toman` estimate) so Phase 3 can settle without recomputing.
+Vendors never edit platform tariffs; the platform never edits vendor prices or tiers.
 
 **Cart / checkout.**
-- Wholesale lines valid only if buyer is approved B2B (for `wholesale_only` or wholesale tiers),
+- Wholesale lines valid only if the buyer is approved **by that vendor** (for `wholesale_only` or wholesale tiers),
   qty ≥ MOQ, qty is whole pack units, and the flavor split meets `mix_policy`.
 - Price re-resolved server-side at checkout from tiers (never trust client prices); cart shows "add N
   more to reach the next tier".
 - Buy box compares offers at the buyer's quantity and type; wholesale-only offers hidden from retail
-  buyers. A wholesale order still picks one of the three delivery modes per sub-order.
+  buyers. A wholesale order still picks one of the four delivery modes per sub-order.
 - The existing quote (پیش‌فاکتور) flow stays for large custom orders.
 
 **UI/UX.**
-- *Product page:* retail/wholesale toggle (shown to B2B only), tier table, pack unit label
+- *Product page:* retail/wholesale toggle (shown only to buyers that vendor approved; others see «درخواست خرید عمده از این فروشنده»), tier table, pack unit label
   («کارتن ۱۰تایی»), MOQ hint, flavor-mix picker with per-flavor steppers and live validation.
 - *Vendor offer form:* sales-mode segmented control, tier rows (add/remove), pack unit + MOQ, mix
   policy with a plain-language preview.
-- *Customer account:* «حساب عمده‌فروشی» request form + status; admin B2B review queue.
+- *Customer account:* «خرید عمده» list of my wholesale requests per vendor + status.
+- *Vendor panel:* wholesale buyers inbox (approve / reject / revoke with reason), tier editor.
+- *Admin:* read-only wholesale relationships + suspend for abuse; platform tariffs editor.
 
 ### 13.5 Events & internal APIs added
 
@@ -675,16 +772,21 @@ short). Required business documents ⚖ needs legal review.
 |---|---|---|
 | `vendor.status_changed` | vendor → notifications (via vendor worker) | onboarding / suspension notices |
 | `vendor.license_expiring` | vendor worker → notifications | reminders |
-| `PUT /internal/vendors/{id}/shipping` | vendor → catalog | zones/rates snapshot |
+| `PUT /internal/vendors/{id}/delivery` | vendor → catalog | delivery terms per mode + zones/rates snapshot |
 | `POST /internal/shipping/quote` | orders → catalog | checkout shipping price + ETA |
 | `return.upsert`, `dispute.upsert` | orders outbox → vendor | vendor returns inbox projection |
 | `POST /internal/returns/{id}/decision` | vendor → orders | vendor approves/rejects a return |
-| `GET /internal/customers/{id}/type` | (B2B owner) → catalog, orders | B2C/B2B for pricing |
+| `PUT/DELETE /internal/vendors/{id}/wholesale-buyers/{user_id}` | vendor → catalog | vendor-approved wholesale buyers snapshot |
+| `GET /internal/wholesale-eligibility` | catalog → orders | may this buyer buy wholesale from this vendor |
+| `suborder.upsert` (extended) | orders outbox → vendor | new fulfilment states (`awaiting_collection`, `collected`, `at_hub`, `hub_rejected`) |
+| `collection.upsert` | orders outbox → vendor | handover schedule for `platform_fulfilment` |
 | `GET /internal/vendors/{id}/payout-account` | vendor → payments (Phase 3) | settlement IBAN |
 
 New config (white-label, no brand strings): `VENDOR_DATA_KEY`, `VENDOR_MEDIA_DIR`,
 `VENDOR_DOC_MAX_MB`, `LICENSE_REMINDER_DAYS`, `LICENSE_TYPES_JSON`, `RETURN_REASONS_JSON`,
-`RETURN_WINDOW_DAYS`, `SLA_ACCEPT_HOURS`, `SLA_SHIP_HOURS`, `CARRIERS_JSON`, `ONBOARDING_GRACE_DAYS`.
+`RETURN_WINDOW_DAYS` (default 7), `RETURN_ALLOW_SEALED_CHANGE_OF_MIND` (default false), `SLA_ACCEPT_HOURS`,
+`SLA_SHIP_HOURS`, `SLA_HANDOVER_HOURS`, `HUB_PROCESSING_HOURS`, `CONSOLIDATION_MAX_WAIT_HOURS`,
+`DELIVERY_MODES_ENABLED`, `CARRIERS_JSON`.
 All defaults live in the vertical pack, not in code.
 
 ### 13.6 Task list (Phase 2, ordered; effort = rough dev-days incl. tests)
@@ -696,29 +798,34 @@ All defaults live in the vertical pack, not in code.
 | 3 | Admin review APIs (per section/document decisions, request-changes, reject, audit view) + `vendor.status_changed` | vendor | 1.5 |
 | 4 | Vendor panel: phone-OTP option on signup/login (existing auth endpoints), onboarding wizard, status banners, licence screen | vendor-panel | 3 |
 | 5 | Admin review UI (split view, reasons, audit timeline) | admin-frontend | 2 |
-| 6 | Licence expiry worker + notification templates + selling block | vendor, notifications, catalog | 1 |
-| 7 | Shipping zones/rates (vendor editor + catalog snapshot + platform zones) + quote API | vendor, catalog, vendor-panel, admin | 3 |
-| 8 | Checkout: per-sub-order delivery choice, per-sub-order shipping fee/ETA/SLA, carriers & tracking links | orders, frontend | 2.5 |
-| 9 | SLA monitor (worker, breach flags, admin stats) | orders, vendor, admin | 1 |
-| 10 | Returns: model, lifecycle, customer request UI, vendor inbox, admin queue, outbox events, refund state | orders, vendor, frontend, vendor-panel, admin | 4 |
-| 11 | Disputes (thread + admin decision) | orders, frontend, vendor-panel, admin | 2 |
-| 12 | Wholesale catalog: sale_mode migration, price tiers, pack unit/MOQ, mix policy, offer variants | catalog, vendor-panel | 3 |
-| 13 | B2B customer profile + review + internal type API | auth-adjacent or orders (decision), admin, frontend | 2 |
-| 14 | Wholesale cart/checkout/buy box rules + product page UI | orders, catalog, frontend | 3 |
-| 15 | Docs, mobile QA (320–768, light/dark), Lighthouse, e2e smoke (self-cleaning), deploy | all | 2 |
+| 6 | Selling gate (KYC approved + mandatory licences valid) + licence expiry worker, auto-block, notification templates | vendor, notifications, catalog | 1 |
+| 7 | Four delivery modes: value migration (backups), per-vendor delivery terms per mode, zones/rates (vendor + platform), catalog snapshot, quote API | vendor, catalog, orders, vendor-panel, admin | 3.5 |
+| 8 | Checkout: per-seller mode choice, per-sub-order vs per-shipment fees, ETA/SLA fields, carriers & tracking links | orders, frontend | 2.5 |
+| 9 | Platform fulfilment: collections + handover, hub receiving / `hub_rejected`, new sub-order states, shipments + consolidation, liability legs, ops "hub" UI | orders, vendor, vendor-panel, admin-frontend | 5 |
+| 10 | SLA monitor (accept, ship, handover, hub), breach flags, admin stats | orders, vendor, admin | 1 |
+| 11 | Returns with the t1185u policy rules (reasons, window, sealed rule, pickup defects, at-fault cost), lifecycle, customer/vendor/admin UIs, outbox events, refund state | orders, vendor, frontend, vendor-panel, admin | 4.5 |
+| 12 | Disputes (thread + admin decision) | orders, frontend, vendor-panel, admin | 2 |
+| 13 | Wholesale catalog: sale_mode migration, vendor-owned price tiers, pack unit/MOQ, mix policy, offer variants | catalog, vendor-panel | 3 |
+| 14 | Vendor-approved wholesale buyers (requests, vendor approve/reject, admin view/suspend) + internal eligibility API | vendor, orders, vendor-panel, admin, frontend | 2 |
+| 15 | Wholesale cart/checkout/buy box rules + product page UI | orders, catalog, frontend | 3 |
+| 16 | Platform tariff/commission hooks: config per mode/category/sales channel, recorded per sub-order (no settlement) | catalog, orders | 1 |
+| 17 | Docs, mobile QA (320–768, light/dark), Lighthouse, e2e smoke (self-cleaning), deploy — per slice | all | 2.5 |
 
-Total ≈ 34 dev-days. Suggested slices (each its own PR/deploy): **2a** onboarding/KYC (1–6), **2b**
-delivery & returns (7–11), **2c** wholesale (12–14), each closed by task 15.
+Total ≈ **42 dev-days** (was 34). Slices (each its own PR/deploy, each closed by task 17):
+**2a** onboarding/KYC (1–6) ≈ 12, **2b** delivery, fulfilment & returns (7–12) ≈ 18.5,
+**2c** wholesale + tariff hooks (13–16) ≈ 9, plus QA/deploy ≈ 2.5.
 
-### 13.7 Open decisions (owner)
+### 13.7 Owner decisions (t1185u)
 
-1. **Existing approved vendors:** must they complete the new KYC within a grace period (how many days)
-   before being blocked, or are they grandfathered?
-2. **Required licences & expiry rule** for tobacco sellers (which documents are mandatory; does expiry
-   block selling immediately) — ⚖ needs legal review before it is enforced.
-3. **Returns policy defaults:** which reasons are returnable for tobacco products, return window, and
-   who pays return shipping per reason — ⚖ needs legal review.
-4. **Platform shipping in Phase 2:** does the platform actually run its own logistics now, or only
-   `vendor_shipping` + `in_person_pickup` until later?
-5. **B2B verification owner:** who approves wholesale buyers (super admin centrally, or each vendor for
-   its own wholesale offers), and which business documents are required.
+1. **Existing vendors:** demo only, no real vendors → no grace period, no grandfathering. Every vendor
+   must complete onboarding/KYC and be approved before selling.
+2. **Licences:** critical licences are mandatory; expiry auto-blocks selling until a new licence is
+   approved. ⚖ Which licences count as critical needs legal review (kept in `LICENSE_TYPES_JSON` with a
+   `required` flag).
+3. **Returns:** policy in §13.3 (reasons, no change-of-mind for unsealed tobacco, 7-day window,
+   at-fault party pays, pickup defect rule, delay by leg). ⚖ needs legal review before publishing.
+4. **Delivery:** four modes — `vendor_direct`, `in_person_pickup`, `platform_warehouse`,
+   `platform_fulfilment` (§13.3).
+5. **Wholesale:** each vendor controls its own wholesale quantities, tiers, MOQ and approves its own
+   wholesale buyers; the platform sets only its own tariffs/commission (Phase 3 hooks). Admin can view
+   and suspend for abuse.
