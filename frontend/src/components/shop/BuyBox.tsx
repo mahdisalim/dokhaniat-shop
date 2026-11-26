@@ -6,7 +6,7 @@ import { formatToman } from '@/lib/i18n';
 
 export type PublicOffer = {
   id: number; product_id: number; price_toman: number; in_stock: boolean; sale_mode: string; min_order_qty: number;
-  fulfillment_modes: string[]; vendor: { id: number; slug: string; name_fa: string; kind: string };
+  fulfillment_modes: string[]; vendor: { id: number; slug: string; name_fa: string; kind: string; city?: string; logo_url?: string | null };
 };
 
 const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال از انبار مرکزی', vendor_shipping: 'ارسال توسط فروشنده', in_person_pickup: 'تحویل حضوری' };
@@ -26,9 +26,16 @@ export default function BuyBox({ productId, onSelect }: { productId: number; onS
   if (!offers.length) return null;
   const cur = offers.find((o) => o.id === sel) || offers[0];
   const others = offers.filter((o) => o.id !== cur.id);
+  // Public vendor identity only: name, logo, city (Phase 2a).
   const vendorLink = (o: PublicOffer) => (o.vendor.kind === 'platform'
     ? <strong>{o.vendor.name_fa}</strong>
-    : <Link href={`/vendors/${o.vendor.slug}`} style={{ textDecoration: 'underline' }}><strong>{o.vendor.name_fa}</strong></Link>);
+    : (
+      <span className="buybox-vendor">
+        {o.vendor.logo_url && <img src={o.vendor.logo_url} alt="" width={24} height={24} loading="lazy" decoding="async" />}
+        <Link href={`/vendors/${o.vendor.slug}`} style={{ textDecoration: 'underline' }}><strong>{o.vendor.name_fa}</strong></Link>
+        {o.vendor.city && <small className="muted">({o.vendor.city})</small>}
+      </span>
+    ));
   return (
     <div className="card stack buybox" style={{ gap: 8 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>

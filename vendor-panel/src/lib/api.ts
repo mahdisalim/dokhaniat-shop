@@ -92,19 +92,56 @@ export async function api<T = unknown>(path: string, opts: Opts = {}, retried = 
 
 export const vapi = <T = unknown>(path: string, opts: Opts = {}) => api<T>(`/vendor${path}`, opts);
 
+/** Multipart upload to the vendor service (browser sets the boundary; same auth + refresh as api()). */
+export async function vupload<T = unknown>(path: string, fd: FormData, retried = false): Promise<T> {
+  const tok = getAuth();
+  const r = await fetch(`${API_BASE}/vendor${path}`, {
+    method: 'POST', body: fd, cache: 'no-store',
+    headers: tok?.access_token ? { Authorization: `Bearer ${tok.access_token}` } : {},
+  });
+  if (r.status === 401 && !retried && (await refresh())) return vupload<T>(path, fd, true);
+  const text = await r.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) {
+    const detail = data && typeof data === 'object' ? data.detail : data;
+    const code = detail && typeof detail === 'object' ? detail.code : undefined;
+    const fallback = r.status === 413 ? 'حجم فایل بیش از حد مجاز است' : 'بارگذاری ناموفق بود';
+    throw new ApiError(messageOf(detail, fallback), r.status, code);
+  }
+  return data as T;
+}
+
+export const apiUrl = (path: string) => `${API_BASE}${path}`;
+
+/** Private file (document) as an object URL: documents are never public, so fetch with the token. */
+export async function vblobUrl(apiPath: string, retried = false): Promise<string> {
+  const tok = getAuth();
+  const r = await fetch(`${API_BASE}${apiPath}`, { cache: 'no-store', headers: tok?.access_token ? { Authorization: `Bearer ${tok.access_token}` } : {} });
+  if (r.status === 401 && !retried && (await refresh())) return vblobUrl(apiPath, true);
+  if (!r.ok) throw new ApiError('دریافت فایل ناموفق بود', r.status);
+  return URL.createObjectURL(await r.blob());
+}
+
 export const toman = (n: number | null | undefined) => `${Number(n || 0).toLocaleString('fa-IR')} تومان`;
 export const faNum = (n: number | null | undefined) => Number(n || 0).toLocaleString('fa-IR');
 
 export type Profile = {
   id: number; user_id: number; shop_name_fa: string; slug: string; contact_name: string; phone: string; email: string;
   city: string; address: string; description_fa: string; sales_mode: string; delivery_modes: string[];
-  pickup_address: string; status: 'pending' | 'approved' | 'suspended' | 'rejected'; status_fa: string;
-  catalog_vendor_id: number | null; admin_note?: string;
+  pickup_address: string; status: VendorStatus; status_fa: string;
+  catalog_vendor_id: number | null; admin_note?: string; logo_url?: string | null;
+  selling_blocked_reason?: string; can_sell?: boolean; review_round?: number; submitted_at?: string | null;
 };
+export type VendorStatus = 'draft' | 'submitted' | 'needs_changes' | 'approved' | 'rejected' | 'suspended';
 
 export const MODE_FA: Record<string, string> = {
   platform_shipping: 'ارسال توسط فروشگاه مرکزی',
   vendor_shipping: 'ارسال توسط فروشنده',
   in_person_pickup: 'تحویل حضوری',
+};
+export const STATUS_FA: Record<VendorStatus, string> = {
+  draft: 'در حال تکمیل', submitted: 'در انتظار بررسی', needs_changes: 'نیاز به اصلاح',
+  approved: 'تأیید شده', rejected: 'رد شده', suspended: 'تعلیق شده',
 };
 export const SALES_FA: Record<string, string> = { retail_only: 'فقط خرده‌فروشی', wholesale_only: 'فقط عمده‌فروشی', both: 'خرده و عمده' };

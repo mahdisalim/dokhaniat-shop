@@ -1,7 +1,7 @@
-const STEPS = ['ساخت حساب کاربری', 'اطلاعات فروشگاه', 'بررسی و تأیید مدیر'];
+const STEPS = ['ساخت حساب کاربری', 'تکمیل اطلاعات و مدارک', 'بررسی مدیر', 'شروع فروش'];
 
-/** Onboarding progress: 0 = account, 1 = application, 2 = waiting for approval. */
-export default function Steps({ current }: { current: 0 | 1 | 2 }) {
+/** Onboarding progress: 0 = account, 1 = wizard, 2 = admin review, 3 = selling. */
+export default function Steps({ current }: { current: 0 | 1 | 2 | 3 }) {
   return (
     <ol className="vp-steps" aria-label="مراحل ثبت‌نام فروشنده">
       {STEPS.map((s, i) => (

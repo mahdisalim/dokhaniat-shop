@@ -1,14 +1,19 @@
 """Vendor ecosystem data (own database; no foreign keys into core services)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
-PROFILE_STATUSES = ("pending", "approved", "suspended", "rejected")
+# Phase 2a (docs/architecture.md §13.2): draft -> submitted -> needs_changes | approved | rejected;
+# approved <-> suspended. Only "approved" without a selling block may sell.
+PROFILE_STATUSES = ("draft", "submitted", "needs_changes", "approved", "rejected", "suspended")
+SECTIONS = ("identity", "store", "licenses", "finance", "operations")
+ENTITY_TYPES = ("person", "company")
+REVIEW_STATUSES = ("pending", "approved", "rejected")
 SALES_MODES = ("retail_only", "wholesale_only", "both")
 DELIVERY_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup")
 
@@ -28,24 +33,127 @@ class VendorProfile(Base):
     sales_mode: Mapped[str] = mapped_column(String(16), default="retail_only")
     delivery_modes_json: Mapped[str] = mapped_column(Text, default='["vendor_shipping"]')
     pickup_address: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
     catalog_vendor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True)
     admin_note: Mapped[str] = mapped_column(Text, default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    # ---- Phase 2a: identity (KYC). national_id is stored encrypted (app.kyc), never in clear.
+    entity_type: Mapped[str] = mapped_column(String(16), default="person")
+    first_name: Mapped[str] = mapped_column(String(128), default="")
+    last_name: Mapped[str] = mapped_column(String(128), default="")
+    national_id_enc: Mapped[str] = mapped_column(Text, default="")
+    national_id_last4: Mapped[str] = mapped_column(String(4), default="")
+    company_name: Mapped[str] = mapped_column(String(255), default="")
+    company_national_id: Mapped[str] = mapped_column(String(16), default="")
+    company_reg_no: Mapped[str] = mapped_column(String(32), default="")
+    # ---- store / operations
+    landline: Mapped[str] = mapped_column(String(32), default="")
+    logo_path: Mapped[str] = mapped_column(String(255), default="")
+    logo_synced: Mapped[bool] = mapped_column(Boolean, default=False)
+    coverage_cities_json: Mapped[str] = mapped_column(Text, default="[]")
+    shipping_note_fa: Mapped[str] = mapped_column(Text, default="")
+    # ---- review / selling gate
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_round: Mapped[int] = mapped_column(Integer, default=0)
+    selling_blocked_reason: Mapped[str] = mapped_column(String(32), default="")  # "" | license_expired
+    catalog_status: Mapped[str] = mapped_column(String(16), default="")  # last status pushed to catalog
+
+
+class VendorLocation(Base):
+    """Ship-from warehouse / pickup point of a vendor."""
+    __tablename__ = "vendor_locations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="warehouse")  # warehouse | pickup
+    title: Mapped[str] = mapped_column(String(255), default="")
+    province: Mapped[str] = mapped_column(String(128), default="")
+    city: Mapped[str] = mapped_column(String(128), default="")
+    address: Mapped[str] = mapped_column(Text, default="")
+    postal_code: Mapped[str] = mapped_column(String(16), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorLicense(Base):
+    """A licence / permit (type from LICENSE_TYPES_JSON). Documents attach via VendorDocument.license_id."""
+    __tablename__ = "vendor_licenses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(32))
+    number: Mapped[str] = mapped_column(String(64), default="")
+    issuer: Mapped[str] = mapped_column(String(255), default="")
+    issued_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expires_at: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="submitted")  # submitted | approved | rejected
+    reject_reason: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminders_sent: Mapped[str] = mapped_column(String(64), default="")  # e.g. "30,7,expired"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorPayoutAccount(Base):
+    """Settlement account (Phase 3 payouts read it through an internal API). IBAN encrypted."""
+    __tablename__ = "vendor_payout_accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), unique=True)
+    iban_enc: Mapped[str] = mapped_column(Text, default="")
+    iban_last4: Mapped[str] = mapped_column(String(4), default="")
+    holder_name: Mapped[str] = mapped_column(String(255), default="")
+    bank_name: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorReviewItem(Base):
+    """Admin decision per onboarding section."""
+    __tablename__ = "vendor_review_items"
+    __table_args__ = (UniqueConstraint("profile_id", "section", name="uq_review_section"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), index=True)
+    section: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class VendorAuditLog(Base):
+    """Who did what to a vendor application (sensitive values never stored here)."""
+    __tablename__ = "vendor_audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(Integer, index=True)
+    actor_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actor_role: Mapped[str] = mapped_column(String(32), default="")
+    action: Mapped[str] = mapped_column(String(64))
+    entity: Mapped[str] = mapped_column(String(32), default="")
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diff_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class VendorDocument(Base):
-    """Placeholder: metadata only (real upload + review is Phase 2)."""
+    """An uploaded document (private file under VENDOR_MEDIA_DIR) with a per-document review."""
     __tablename__ = "vendor_documents"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(32), default="other")
     title: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(16), default="submitted")
+    status: Mapped[str] = mapped_column(String(16), default="submitted")  # submitted | approved | rejected
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    license_id: Mapped[int | None] = mapped_column(ForeignKey("vendor_licenses.id", ondelete="SET NULL"), nullable=True, index=True)
+    file_path: Mapped[str] = mapped_column(String(255), default="")
+    mime: Mapped[str] = mapped_column(String(64), default="")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    original_name: Mapped[str] = mapped_column(String(255), default="")
+    reject_reason: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ProductRequest(Base):

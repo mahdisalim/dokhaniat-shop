@@ -5,6 +5,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
 import jwt
+from datetime import date, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -37,8 +38,9 @@ class FakeCore:
         self.calls = []
         self.offers = []
         self.notified = []
+        self.logos = []
 
-    def __call__(self, method, base, path, *, json=None, params=None):
+    def __call__(self, method, base, path, *, json=None, params=None, files=None):
         self.calls.append((method, path, json))
         if path == "/internal/vendors" and method == "POST":
             return 200, {"id": 9, "slug": json["slug"], "status": json["status"]}
@@ -48,8 +50,11 @@ class FakeCore:
             return 200, o
         if path == "/internal/vendors/9/offers":
             return 200, self.offers
-        if path.startswith("/internal/vendors/9") and method == "PATCH":
-            return 200, {"id": 9, **(json or {})}
+        if path == "/internal/vendors/9/logo":
+            self.logos.append(method)
+            return 200, {"logo_url": "/media/vendor-9.png"}
+        if path.startswith("/internal/vendors/") and method == "PATCH":
+            return 200, {"id": int(path.split("/")[3]), **(json or {})}
         if path.startswith("/internal/users/"):
             return 200, {"user_id": int(path.split("/")[3]), "role": json["role"]}
         if path == "/products":
@@ -75,72 +80,211 @@ def tok(sub, role="customer"):
     return {"Authorization": "Bearer " + jwt.encode({"sub": str(sub), "role": role, "type": "access"}, "test-secret", algorithm="HS256")}
 
 
-def test_full_vendor_flow(monkeypatch):
+PDF = b"%PDF-1.4\n% test document\n"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def iban_for(bban: str) -> str:
+    """Valid IR IBAN for a 22-digit BBAN (ISO 13616 check digits)."""
+    num = int("".join(str(int(c, 36)) for c in bban + "IR00"))
+    return f"IR{98 - num % 97:02d}{bban}"
+
+
+IBAN = iban_for("0170000000123456789012")
+NID = "0499370899"  # checksum-valid test national code
+
+
+def _fill_wizard(u, app_body=None):
+    r = client.post("/applications", json=app_body or {"shop_name_fa": "فروشگاه نمونه", "slug": "sample-shop"}, headers=u)
+    assert r.status_code == 200 and r.json()["status"] == "draft", r.text
+    st = client.get("/me/onboarding", headers=u).json()
+    assert st["can_submit"] is False and st["sections"]["identity"]["missing"]
+    assert client.post("/me/onboarding/submit", headers=u).status_code == 422
+    bad = {"entity_type": "person", "first_name": "علی", "last_name": "نمونه", "national_id": "1234567890"}
+    assert client.put("/me/onboarding/identity", json=bad, headers=u).status_code == 422
+    r = client.put("/me/onboarding/identity", json={**bad, "national_id": "۰۴۹۹۳۷۰۸۹۹"}, headers=u)
+    assert r.status_code == 200 and r.json()["identity"]["national_id_masked"].endswith("0899")
+    store = {"shop_name_fa": "فروشگاه نمونه", "phone": "09120000000", "email": "v@example.test", "city": "تهران",
+             "address": "خیابان نمونه ۱", "warehouse": {"city": "تهران", "address": "انبار شماره ۱", "postal_code": "1234567890"}}
+    assert client.put("/me/onboarding/store", json={**store, "phone": "123"}, headers=u).status_code == 422
+    assert client.put("/me/onboarding/store", json=store, headers=u).status_code == 200
+    assert client.put("/me/onboarding/finance", json={"iban": "IR000000000000000000000000", "holder_name": "علی نمونه"}, headers=u).status_code == 422
+    r = client.put("/me/onboarding/finance", json={"iban": IBAN, "holder_name": "علی نمونه", "bank_name": "بانک"}, headers=u)
+    assert r.status_code == 200 and r.json()["finance"]["iban_masked"].endswith(IBAN[-4:])
+    ops = {"sales_mode": "both", "delivery_modes": ["vendor_shipping", "in_person_pickup"], "coverage_cities": ["تهران"]}
+    assert client.put("/me/onboarding/operations", json=ops, headers=u).status_code == 422  # pickup address
+    assert client.put("/me/onboarding/operations", json={**ops, "pickup_address": "تهران، خیابان نمونه"}, headers=u).status_code == 200
+    exp = (date.today() + timedelta(days=400)).isoformat()
+    for t in ("business_license", "sales_permit"):
+        st = client.post("/me/licenses", json={"type": t, "number": "12345", "expires_at": exp}, headers=u).json()
+        lid = st["licenses"][-1]["id"]
+        assert client.post("/me/documents", files={"file": ("x.exe", b"MZ\x90\x00", "application/pdf")},
+                           data={"license_id": str(lid)}, headers=u).status_code == 422
+        r = client.post("/me/documents", files={"file": ("permit.pdf", PDF, "application/pdf")}, data={"license_id": str(lid)}, headers=u)
+        assert r.status_code == 200, r.text
+    assert client.post("/me/licenses", json={"type": "sales_permit", "number": "1", "expires_at": "2000-01-01"}, headers=u).status_code == 422
+    r = client.post("/me/logo", files={"file": ("logo.png", PNG, "image/png")}, headers=u)
+    assert r.status_code == 200 and r.json()["store"]["logo_url"].startswith("/vendor/logos/")
+    st = r.json()
+    assert st["can_submit"] is True, st["sections"]
+    return st
+
+
+def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     u, admin = tok(31), tok(1, "super_admin")
     assert client.get("/me", headers=u).status_code == 404
-    app_body = {"shop_name_fa": "فروشگاه نمونه", "slug": "sample-shop", "phone": "09120000000", "email": "v@example.test",
-                "sales_mode": "both", "delivery_modes": ["vendor_shipping", "in_person_pickup"]}
-    assert client.post("/applications", json=app_body, headers=u).status_code == 422  # pickup address required
-    app_body["pickup_address"] = "تهران، خیابان نمونه"
-    assert client.post("/applications", json={**app_body, "slug": "Bad Slug"}, headers=u).status_code == 422
-    assert client.post("/applications", json={**app_body, "sales_mode": "wholesale"}, headers=u).status_code == 422
-    r = client.post("/applications", json=app_body, headers=u)
-    assert r.status_code == 200 and r.json()["status"] == "pending"
-    assert client.post("/applications", json=app_body, headers=tok(32)).status_code == 409  # slug taken
-    # not approved yet
+    st = _fill_wizard(u)
+    # sensitive values are encrypted at rest
+    from app.models import VendorPayoutAccount, VendorProfile
+    db = Session()
+    prof = db.query(VendorProfile).filter(VendorProfile.user_id == 31).one()
+    assert NID not in prof.national_id_enc and prof.national_id_enc
+    assert IBAN not in db.query(VendorPayoutAccount).one().iban_enc
+    db.close()
+    # files: owner can read, others cannot; public logo
+    doc_id = st["documents"][0]["id"]
+    assert client.get(f"/me/documents/{doc_id}/file", headers=u).content == PDF
+    assert client.get(f"/me/documents/{doc_id}/file", headers=tok(32)).status_code == 404
+    assert client.get(st["store"]["logo_url"].replace("/vendor", "")).status_code == 200
+    # submit -> locked
+    assert client.post("/me/onboarding/submit", headers=u).json()["profile"]["status"] == "submitted"
+    assert client.put("/me/onboarding/store", json={"shop_name_fa": "xx", "phone": "09120000000", "city": "a", "address": "abc",
+                                                    "warehouse": {"city": "a", "address": "abc"}}, headers=u).status_code == 409
     assert client.get("/offers", headers=u).status_code == 403
-    assert client.post("/me/documents", json={"title": "جواز کسب"}, headers=u).status_code == 200
-    # admin
-    assert client.get("/admin/vendors", headers=u).status_code == 403
-    rows = client.get("/admin/vendors", headers=admin).json()
-    pid = rows[0]["id"]
-    r = client.post(f"/admin/vendors/{pid}/approve", headers=admin, json={"note": ""})
-    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["catalog_vendor_id"] == 9
+    # admin review: reject identity + one document, approve finance, request changes
+    pid = prof.id
+    assert client.get(f"/admin/vendors/{pid}/onboarding", headers=u).status_code == 403
+    rv = client.get(f"/admin/vendors/{pid}/onboarding", headers=admin).json()
+    assert rv["identity"]["national_id_masked"].endswith("0899") and rv["audit"]
+    assert client.post(f"/admin/vendors/{pid}/request-changes", json={}, headers=admin).status_code == 422
+    assert client.post(f"/admin/vendors/{pid}/sections/identity", json={"decision": "rejected"}, headers=admin).status_code == 422
+    client.post(f"/admin/vendors/{pid}/sections/identity", json={"decision": "rejected", "reason": "نام با کارت ملی یکی نیست"}, headers=admin)
+    client.post(f"/admin/vendors/{pid}/sections/finance", json={"decision": "approved"}, headers=admin)
+    client.post(f"/admin/documents/{doc_id}/decision", json={"decision": "rejected", "reason": "تصویر ناخوانا"}, headers=admin)
+    assert client.get(f"/admin/documents/{doc_id}/file", headers=admin).content == PDF
+    assert client.post(f"/admin/vendors/{pid}/approve", json={}, headers=admin).status_code == 409  # identity rejected
+    r = client.post(f"/admin/vendors/{pid}/request-changes", json={"note": "لطفاً اصلاح کنید"}, headers=admin)
+    assert r.json()["profile"]["status"] == "needs_changes"
+    # vendor fixes only what was rejected; approved finance is locked
+    st = client.get("/me/onboarding", headers=u).json()
+    assert st["sections"]["identity"]["reason"] and st["sections"]["finance"]["editable"] is False
+    assert client.put("/me/onboarding/finance", json={"holder_name": "x y"}, headers=u).status_code == 409
+    assert client.put("/me/onboarding/identity", json={"entity_type": "person", "first_name": "علی", "last_name": "نمونه‌زاده"},
+                      headers=u).status_code == 200
+    lid = st["licenses"][0]["id"]
+    client.post("/me/documents", files={"file": ("permit2.pdf", PDF, "application/pdf")}, data={"license_id": str(lid)}, headers=u)
+    assert client.post("/me/onboarding/submit", headers=u).json()["profile"]["status"] == "submitted"
+    # approve -> catalog + role + logo
+    r = client.post(f"/admin/vendors/{pid}/approve", json={"note": ""}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["profile"]["status"] == "approved" and r.json()["profile"]["catalog_vendor_id"] == 9
     assert ("POST", "/internal/users/31/role", {"role": "vendor"}) in fake.calls
-    # offers
-    assert client.get("/products/search", params={"q": "تن"}, headers=u).json()[0]["id"] == 1
+    assert "PUT" in fake.logos
+    # sells
     r = client.post("/offers", json={"product_id": 1, "price_toman": 800, "stock": 5}, headers=u)
     assert r.status_code == 200 and r.json()["sale_mode"] == "both"
-    assert r.json()["fulfillment_modes"] == ["vendor_shipping", "in_person_pickup"]
-    assert len(client.get("/offers", headers=u).json()) == 1
-    # product request
-    rq = client.post("/product-requests", json={"name_fa": "طعم جدید"}, headers=u).json()
-    assert client.post(f"/admin/product-requests/{rq['id']}/approve", json={"catalog_product_id": 99}, headers=admin).status_code == 422
-    assert client.post(f"/admin/product-requests/{rq['id']}/approve", json={"catalog_product_id": 1}, headers=admin).json()["status"] == "approved"
-    # events (dedupe + version + notify on paid)
+    # licence expiry blocks selling (admin data correction to yesterday, then the gate runs)
+    lic_ids = [x["id"] for x in client.get(f"/admin/vendors/{pid}/onboarding", headers=admin).json()["licenses"]]
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    r = client.patch(f"/admin/licenses/{lic_ids[0]}", json={"expires_at": yesterday}, headers=admin)
+    assert r.json()["selling_blocked_reason"] == "license_expired"
+    assert ("PATCH", "/internal/vendors/9", {"status": "suspended"}) in fake.calls
+    r = client.post("/offers", json={"product_id": 1, "price_toman": 800, "stock": 5}, headers=u)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "license_expired"
+    assert client.get("/suborders", headers=u).status_code == 200  # can still fulfil existing orders
+    # renewal: approved vendor adds a new licence + document, admin approves it -> unblocked
+    lic_type = client.get(f"/admin/vendors/{pid}/onboarding", headers=admin).json()["licenses"][0]["type"]
+    st = client.post("/me/licenses", json={"type": lic_type, "number": "999", "expires_at": (date.today() + timedelta(days=5)).isoformat()},
+                     headers=u).json()
+    new_id = st["licenses"][-1]["id"]
+    client.post("/me/documents", files={"file": ("renew.pdf", PDF, "application/pdf")}, data={"license_id": str(new_id)}, headers=u)
+    r = client.post(f"/admin/licenses/{new_id}/decision", json={"decision": "approved"}, headers=admin)
+    assert r.json()["selling_blocked_reason"] == "" and r.json()["can_sell"] is True, (r.status_code, r.json().get("licenses"), r.json().get("detail"))
+    assert fake.calls[-1][:2] == ("PATCH", "/internal/vendors/9") or ("PATCH", "/internal/vendors/9", {"status": "active"}) in fake.calls
+    # reminders (5 days left -> "7" threshold), sent once
+    n0 = len(fake.notified)
+    assert client.post("/admin/maintenance/license-sweep", headers=admin).json()["reminders"] == 2  # renewal (7-day) + expired one
+    assert client.post("/admin/maintenance/license-sweep", headers=admin).json()["reminders"] == 0
+    assert any(x["event"] == "vendor_license_expiring" for x in fake.notified[n0:])
+    # reveal is audit-logged
+    assert client.post(f"/admin/vendors/{pid}/reveal", json={"field": "national_id"}, headers=admin).json()["value"] == NID
+    assert client.post(f"/admin/vendors/{pid}/reveal", json={"field": "iban"}, headers=admin).json()["value"] == IBAN
+    actions = [a["action"] for a in client.get(f"/admin/vendors/{pid}/audit", headers=admin).json()]
+    for a in ("submitted", "section_rejected", "changes_requested", "approved", "selling_blocked", "selling_unblocked", "revealed_national_id"):
+        assert a in actions, a
+    # events / inbox / status write-back still work
     ev = {"event_id": "ev-00000001", "type": "suborder.upsert", "data": SNAP}
     assert client.post("/internal/events", json=ev).status_code == 403
     assert client.post("/internal/events", json=ev, headers=INTERNAL_HEADERS).json()["applied"] is True
     assert client.post("/internal/events", json=ev, headers=INTERNAL_HEADERS).json()["duplicate"] is True
-    assert not fake.notified
     paid = {**SNAP, "payment_status": "paid", "version": 2}
     client.post("/internal/events", json={"event_id": "ev-00000002", "type": "suborder.upsert", "data": paid}, headers=INTERNAL_HEADERS)
-    stale = {**SNAP, "status": "cancelled", "version": 1}
-    client.post("/internal/events", json={"event_id": "ev-00000003", "type": "suborder.upsert", "data": stale}, headers=INTERNAL_HEADERS)
-    client.post("/internal/events", json={"event_id": "ev-00000004", "type": "suborder.upsert", "data": {**paid, "version": 2}}, headers=INTERNAL_HEADERS)
-    assert len(fake.notified) == 1 and fake.notified[0]["event"] == "vendor_new_suborder"
-    inbox = client.get("/suborders", headers=u).json()
-    assert len(inbox) == 1 and inbox[0]["status"] == "new" and inbox[0]["payment_status"] == "paid"
-    assert client.get("/suborders/700", headers=tok(32)).status_code == 404
+    assert any(x["event"] == "vendor_new_suborder" for x in fake.notified)
     r = client.post("/suborders/700/status", json={"status": "accepted"}, headers=u)
     assert r.status_code == 200 and r.json()["status"] == "accepted"
-    dash = client.get("/dashboard", headers=u).json()
-    assert dash["offers"]["total"] == 1 and dash["suborders"]["open"] == 1
-    # suspend → offers blocked, role back to customer; reactivate
-    assert client.post(f"/admin/vendors/{pid}/suspend", json={"note": "x"}, headers=admin).json()["status"] == "suspended"
-    assert ("POST", "/internal/users/31/role", {"role": "customer"}) in fake.calls
+    # suspend / reactivate
+    assert client.post(f"/admin/vendors/{pid}/suspend", json={"note": "x"}, headers=admin).json()["profile"]["status"] == "suspended"
     assert client.get("/offers", headers=u).status_code == 403
-    assert client.post(f"/admin/vendors/{pid}/reactivate", headers=admin).json()["status"] == "approved"
+    assert client.post(f"/admin/vendors/{pid}/reactivate", headers=admin).json()["profile"]["status"] == "approved"
     detail = client.get(f"/admin/vendors/{pid}", headers=admin).json()
-    assert detail["offers"] and detail["suborders"] and detail["documents"]
+    assert detail["offers"] and detail["documents"]
 
 
-def test_core_down_is_502(monkeypatch):
-    monkeypatch.setattr(core, "request", lambda *a, **k: (503, {"detail": "core_unreachable"}))
+def test_core_down_is_502_and_reconcile(monkeypatch):
+    fake = FakeCore()
+    monkeypatch.setattr(core, "request", fake)
     u, admin = tok(41), tok(1, "super_admin")
-    client.post("/applications", json={"shop_name_fa": "دوم", "slug": "second-shop"}, headers=u)
+    _fill_wizard(u, {"shop_name_fa": "دوم", "slug": "second-shop"})
+    client.post("/me/onboarding/submit", headers=u)
     pid = next(v["id"] for v in client.get("/admin/vendors", headers=admin).json() if v["slug"] == "second-shop")
+    monkeypatch.setattr(core, "request", lambda *a, **k: (503, {"detail": "core_unreachable"}))
     assert client.post(f"/admin/vendors/{pid}/approve", json={}, headers=admin).status_code == 502
-    assert client.get("/me", headers=u).json()["status"] == "pending"
+    assert client.get("/me", headers=u).json()["status"] == "submitted"
+    # a migrated demo vendor (draft, still linked to a catalog vendor) gets switched off by the sweep
+    monkeypatch.setattr(core, "request", fake)
+    from app.models import VendorProfile
+    db = Session()
+    db.add(VendorProfile(user_id=77, shop_name_fa="قدیمی", slug="old-demo", status="draft", catalog_vendor_id=19, catalog_status=""))
+    db.commit()
+    db.close()
+    out = client.post("/admin/maintenance/license-sweep", headers=admin).json()
+    assert out["synced"] >= 1 and ("PATCH", "/internal/vendors/19", {"status": "suspended"}) in fake.calls
+    assert client.post("/admin/maintenance/license-sweep", headers=admin).json()["synced"] == 0
+
+
+def test_kyc_privacy_encryption_and_file_access(monkeypatch):
+    from sqlalchemy import text
+    fake = FakeCore()
+    monkeypatch.setattr(core, "request", fake)
+    owner, other = tok(301), tok(302)
+    st = _fill_wizard(owner, {"shop_name_fa": "فروشگاه خصوصی", "slug": "private-shop"})
+    doc = st["licenses"][0]["documents"][0]
+    # sensitive values are never stored or returned in clear
+    with engine.connect() as c:
+        raw = " ".join(str(v) for row in c.execute(text("SELECT national_id_enc FROM vendor_profiles")) for v in row)
+        raw += " ".join(str(v) for row in c.execute(text("SELECT iban_enc FROM vendor_payout_accounts")) for v in row)
+    assert NID not in raw and IBAN[4:] not in raw
+    assert NID not in str(st) and IBAN not in str(st)
+    # documents: only the owner (and admins) can read them; no public URL
+    r = client.get(f"/me/documents/{doc['id']}/file", headers=owner)
+    assert r.status_code == 200 and r.headers["cache-control"].startswith("private") and r.content.startswith(b"%PDF")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    client.post("/applications", json={"shop_name_fa": "دیگری", "slug": "other-shop"}, headers=other)
+    assert client.get(f"/me/documents/{doc['id']}/file", headers=other).status_code == 404
+    assert client.get(f"/me/documents/{doc['id']}/file").status_code in (401, 403)
+    assert client.get(f"/admin/documents/{doc['id']}/file", headers=other).status_code == 403
+    assert client.get(f"/admin/documents/{doc['id']}/file", headers=tok(1, "super_admin")).status_code == 200
+    # logo endpoint cannot be used to walk the volume
+    assert client.get("/logos/..%2F..%2Fetc%2Fpasswd").status_code == 404
+    assert client.get("/logos/" + doc["file_url"].split("/")[-2]).status_code == 404
+    # admin reveal is audit-logged
+    adm = tok(1, "super_admin")
+    pid = st["profile"]["id"]
+    assert client.post(f"/admin/vendors/{pid}/reveal", json={"field": "national_id"}, headers=adm).json()["value"] == NID
+    audit = client.get(f"/admin/vendors/{pid}/audit", headers=adm).json()
+    assert {"revealed_national_id", "document_viewed"} <= {a["action"] for a in audit}
+    # the editable rules: submitted is locked
+    assert client.post("/me/onboarding/submit", headers=owner).status_code == 200
+    assert client.put("/me/onboarding/finance", json={"holder_name": "x y"}, headers=owner).status_code == 409

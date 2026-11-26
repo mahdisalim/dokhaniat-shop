@@ -5,7 +5,7 @@ import { ApiError, getAuth, Profile, vapi } from '@/lib/api';
 
 export type VendorState = { loading: boolean; profile: Profile | null; error: string; reload: () => void };
 
-/** Loads the vendor profile; redirects to login (no session) or the application form (no profile). */
+/** Loads the vendor profile; redirects to login (no session), the application form (no profile) or the onboarding wizard (not approved). */
 export function useVendor(opts: { needApproved?: boolean } = {}): VendorState {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -17,7 +17,7 @@ export function useVendor(opts: { needApproved?: boolean } = {}): VendorState {
     try {
       const p = await vapi<Profile>('/me');
       setProfile(p);
-      if (opts.needApproved && p.status !== 'approved') router.replace('/apply');
+      if (opts.needApproved && p.status !== 'approved') router.replace('/onboarding');
     } catch (e) {
       const err = e as ApiError;
       if (err.status === 401) router.replace('/login');

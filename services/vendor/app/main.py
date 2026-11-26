@@ -1,7 +1,7 @@
-"""Vendor ecosystem service (Phase 1).
+"""Vendor ecosystem service (Phase 1 + Phase 2a onboarding/KYC).
 
-A separate deploy unit with its own database. It owns vendor onboarding, documents (placeholder),
-new-product requests and a sub-order inbox projection. It reaches the core only through HTTP
+A separate deploy unit with its own database. It owns vendor onboarding / KYC (app.onboarding),
+private documents, the selling gate (app.selling), new-product requests and a sub-order inbox projection. It reaches the core only through HTTP
 (catalog / orders / auth / notifications internal APIs, X-Internal-Token) and receives
 ``suborder.upsert`` events from orders. See docs/architecture.md §11.
 """
@@ -28,6 +28,7 @@ from app.internal_auth import install as install_internal_guard
 from app.models import (
     DELIVERY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorProfile,
 )
+from app.kyc import license_types
 from app.security import get_auth_payload, require_admin
 
 app = FastAPI(title=f"{os.environ.get('BRAND_NAME', 'Marketplace')} Vendor Service", version="0.1.0", **docs_kwargs())
@@ -36,7 +37,8 @@ app.add_middleware(CORSMiddleware, **cors_kwargs())
 
 SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 RESERVED_SLUGS = {"platform", "admin", "api", "seller", "vendor", "vendors", "shop", "www"}
-STATUS_FA = {"pending": "در انتظار بررسی", "approved": "تأیید شده", "suspended": "تعلیق شده", "rejected": "رد شده"}
+STATUS_FA = {"draft": "در حال تکمیل", "submitted": "در انتظار بررسی", "needs_changes": "نیاز به اصلاح",
+             "approved": "تأیید شده", "suspended": "تعلیق شده", "rejected": "رد شده"}
 SO_STATUS_FA = {
     "new": "جدید", "pending": "جدید", "accepted": "پذیرفته شد", "preparing": "در حال آماده‌سازی",
     "shipped": "ارسال شد", "ready_for_pickup": "آماده تحویل حضوری", "delivered": "تحویل شد",
@@ -74,9 +76,13 @@ def profile_out(p: VendorProfile, *, admin: bool = False) -> dict:
         "delivery_modes": _modes(p.delivery_modes_json), "pickup_address": p.pickup_address,
         "status": p.status, "status_fa": STATUS_FA.get(p.status, p.status),
         "catalog_vendor_id": p.catalog_vendor_id, "approved_at": _iso(p.approved_at),
-        "created_at": _iso(p.created_at),
+        "created_at": _iso(p.created_at), "submitted_at": _iso(p.submitted_at), "review_round": p.review_round or 0,
+        "entity_type": p.entity_type, "landline": p.landline,
+        "logo_url": f"/vendor/logos/{p.logo_path.split('/')[-1]}" if p.logo_path else None,
+        "selling_blocked_reason": p.selling_blocked_reason or "",
+        "can_sell": p.status == "approved" and not p.selling_blocked_reason and bool(p.catalog_vendor_id),
     }
-    if admin or p.status in ("rejected", "suspended"):
+    if admin or p.status in ("rejected", "suspended", "needs_changes"):
         d["admin_note"] = p.admin_note
     return d
 
@@ -112,6 +118,15 @@ def require_approved(p: VendorProfile = Depends(require_profile)) -> VendorProfi
     """Authorised by our own profile record (not only the JWT role, which refreshes later)."""
     if p.status != "approved" or not p.catalog_vendor_id:
         raise HTTPException(403, detail={"message_fa": "فروشگاه شما هنوز تأیید نشده یا تعلیق است", "code": "not_approved"})
+    return p
+
+
+def require_selling(p: VendorProfile = Depends(require_approved)) -> VendorProfile:
+    """Creating / changing offers also needs valid mandatory licences (Phase 2a selling gate).
+    Existing sub-orders stay workable while blocked, so the vendor can still fulfil them."""
+    if p.selling_blocked_reason:
+        raise HTTPException(403, detail={"message_fa": "مجوز الزامی شما منقضی شده است؛ تا تأیید مجوز جدید امکان فروش نیست",
+                                         "code": p.selling_blocked_reason})
     return p
 
 
@@ -176,15 +191,20 @@ def meta():
                         {"value": "both", "label_fa": "خرده و عمده"}],
         "delivery_modes": [{"value": k, "label_fa": v} for k, v in MODE_FA.items()],
         "suborder_statuses": SO_STATUS_FA,
+        "profile_statuses": STATUS_FA,
+        "license_types": license_types(),
     }
 
 
 @app.post("/applications")
 def apply(body: ApplicationIn, payload: dict = Depends(get_auth_payload), db: Session = Depends(get_db)):
-    data = _validate(body.model_dump())
+    """Start (or rename) a draft application; the rest is filled in the onboarding wizard (app.onboarding)."""
+    data = _validate(body.model_dump(exclude_unset=True))
     p = _my_profile(db, payload)
-    if p and p.status in ("approved", "suspended"):
+    if p and p.status in ("approved", "suspended", "submitted", "rejected"):
         raise HTTPException(409, detail={"message_fa": "فروشگاه شما قبلاً ثبت شده است", "code": "already_vendor"})
+    if p and (p.status != "draft" or p.catalog_vendor_id) and data.get("slug") and data["slug"] != p.slug:
+        raise HTTPException(409, detail={"message_fa": "نشانی فروشگاه دیگر قابل تغییر نیست", "code": "slug_locked"})
     taken = db.query(VendorProfile).filter(VendorProfile.slug == data["slug"]).first()
     if taken and (not p or taken.id != p.id):
         raise HTTPException(409, detail={"message_fa": "این نشانی فروشگاه قبلاً گرفته شده است", "code": "slug_taken"})
@@ -193,7 +213,8 @@ def apply(body: ApplicationIn, payload: dict = Depends(get_auth_payload), db: Se
         db.add(p)
     for k, v in data.items():
         setattr(p, k, v)
-    p.status = "pending"
+    if not p.status or p.status not in ("draft", "needs_changes"):
+        p.status = "draft"
     _check_pickup(p)
     try:
         db.commit()
@@ -221,42 +242,20 @@ def _catalog_sync(p: VendorProfile, status: str) -> int:
 
 @app.patch("/me")
 def patch_me(body: ProfilePatch, p: VendorProfile = Depends(require_profile), db: Session = Depends(get_db)):
+    from app.onboarding import editable
+    if not editable(db, p, "store"):
+        raise HTTPException(409, detail={"message_fa": "در این وضعیت پروفایل قابل ویرایش نیست", "code": "section_locked"})
     data = _validate(body.model_dump(exclude_unset=True))
     for k, v in data.items():
         if v is not None:
             setattr(p, k, v)
     _check_pickup(p)
     if p.status == "approved":
-        p.catalog_vendor_id = _catalog_sync(p, "active")
+        from app.selling import desired_catalog_status
+        p.catalog_vendor_id = _catalog_sync(p, desired_catalog_status(p))
     db.commit()
     db.refresh(p)
     return profile_out(p)
-
-
-class DocumentIn(BaseModel):
-    kind: str = Field(default="other", max_length=32)
-    title: str = Field(min_length=1, max_length=255)
-    note: str = Field(default="", max_length=2000)
-
-
-def _doc_out(d: VendorDocument) -> dict:
-    return {"id": d.id, "kind": d.kind, "title": d.title, "note": d.note, "status": d.status, "created_at": _iso(d.created_at)}
-
-
-@app.get("/me/documents")
-def my_documents(p: VendorProfile = Depends(require_profile), db: Session = Depends(get_db)):
-    return [_doc_out(d) for d in db.query(VendorDocument).filter(VendorDocument.profile_id == p.id).order_by(VendorDocument.id.desc())]
-
-
-@app.post("/me/documents")
-def add_document(body: DocumentIn, p: VendorProfile = Depends(require_profile), db: Session = Depends(get_db)):
-    if db.query(func.count(VendorDocument.id)).filter(VendorDocument.profile_id == p.id).scalar() >= 20:
-        raise HTTPException(400, detail={"message_fa": "حداکثر ۲۰ مدرک", "code": "too_many"})
-    d = VendorDocument(profile_id=p.id, kind=body.kind, title=body.title, note=body.note, status="submitted")
-    db.add(d)
-    db.commit()
-    db.refresh(d)
-    return _doc_out(d)
 
 
 # ---------------------------------------------------------------- offers (proxied to catalog)
@@ -299,14 +298,14 @@ def list_offers(p: VendorProfile = Depends(require_approved)):
 
 
 @app.post("/offers")
-def create_offer(body: OfferIn, p: VendorProfile = Depends(require_approved)):
+def create_offer(body: OfferIn, p: VendorProfile = Depends(require_selling)):
     modes = body.fulfillment_modes or _modes(p.delivery_modes_json)
     data = {**body.model_dump(), "fulfillment_modes": modes, "sale_mode": _sale_mode(p)}
     return core.catalog("POST", f"/internal/vendors/{p.catalog_vendor_id}/offers", json=data)
 
 
 @app.patch("/offers/{offer_id}")
-def patch_offer(offer_id: int, body: OfferPatch, p: VendorProfile = Depends(require_approved)):
+def patch_offer(offer_id: int, body: OfferPatch, p: VendorProfile = Depends(require_selling)):
     return core.catalog("PATCH", f"/internal/vendors/{p.catalog_vendor_id}/offers/{offer_id}",
                         json=body.model_dump(exclude_unset=True))
 
@@ -521,7 +520,7 @@ def admin_vendor(vid: int, db: Session = Depends(get_db), _=Depends(require_admi
         s["status_fa"] = SO_STATUS_FA.get(s.get("status"), s.get("status"))
     return {
         "profile": profile_out(p, admin=True),
-        "documents": [_doc_out(d) for d in db.query(VendorDocument).filter(VendorDocument.profile_id == p.id)],
+        "documents": [doc_out(d, admin=True) for d in db.query(VendorDocument).filter(VendorDocument.profile_id == p.id)],
         "product_requests": [_req_out(r) for r in db.query(ProductRequest).filter(ProductRequest.profile_id == p.id).order_by(ProductRequest.id.desc())],
         "offers": offers,
         "suborders": suborders,
@@ -530,62 +529,6 @@ def admin_vendor(vid: int, db: Session = Depends(get_db), _=Depends(require_admi
 
 class AdminNoteIn(BaseModel):
     note: str = Field(default="", max_length=2000)
-
-
-@app.post("/admin/vendors/{vid}/approve")
-def admin_approve(vid: int, body: AdminNoteIn | None = None, db: Session = Depends(get_db), _=Depends(require_admin)):
-    p = _profile_or_404(db, vid)
-    if p.status not in ("pending", "rejected", "approved"):
-        raise HTTPException(409, detail={"message_fa": "برای فروشنده تعلیق‌شده از «فعال‌سازی مجدد» استفاده کنید", "code": "bad_state"})
-    p.catalog_vendor_id = _catalog_sync(p, "active")
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "vendor"})
-    p.status = "approved"
-    p.approved_at = p.approved_at or _now()
-    if body and body.note:
-        p.admin_note = body.note
-    db.commit()
-    db.refresh(p)
-    return profile_out(p, admin=True)
-
-
-@app.post("/admin/vendors/{vid}/suspend")
-def admin_suspend(vid: int, body: AdminNoteIn | None = None, db: Session = Depends(get_db), _=Depends(require_admin)):
-    p = _profile_or_404(db, vid)
-    if p.status != "approved":
-        raise HTTPException(409, detail={"message_fa": "فقط فروشنده تأییدشده تعلیق می‌شود", "code": "bad_state"})
-    if p.catalog_vendor_id:
-        core.catalog("PATCH", f"/internal/vendors/{p.catalog_vendor_id}", json={"status": "suspended"})
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "customer"})
-    p.status = "suspended"
-    p.admin_note = (body.note if body else "") or p.admin_note
-    db.commit()
-    db.refresh(p)
-    return profile_out(p, admin=True)
-
-
-@app.post("/admin/vendors/{vid}/reactivate")
-def admin_reactivate(vid: int, db: Session = Depends(get_db), _=Depends(require_admin)):
-    p = _profile_or_404(db, vid)
-    if p.status != "suspended":
-        raise HTTPException(409, detail={"message_fa": "این فروشنده تعلیق نیست", "code": "bad_state"})
-    p.catalog_vendor_id = _catalog_sync(p, "active")
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "vendor"})
-    p.status = "approved"
-    db.commit()
-    db.refresh(p)
-    return profile_out(p, admin=True)
-
-
-@app.post("/admin/vendors/{vid}/reject")
-def admin_reject(vid: int, body: AdminNoteIn, db: Session = Depends(get_db), _=Depends(require_admin)):
-    p = _profile_or_404(db, vid)
-    if p.status != "pending":
-        raise HTTPException(409, detail={"message_fa": "فقط درخواست در انتظار رد می‌شود", "code": "bad_state"})
-    p.status = "rejected"
-    p.admin_note = body.note
-    db.commit()
-    db.refresh(p)
-    return profile_out(p, admin=True)
 
 
 @app.get("/admin/product-requests")
@@ -648,3 +591,9 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
         db.rollback()
         return {"ok": True, "duplicate": True}
     return {"ok": True, "applied": applied}
+
+
+# Phase 2a onboarding / KYC routes (import last: the module reuses helpers defined above).
+from app.onboarding import doc_out, router as onboarding_router  # noqa: E402
+
+app.include_router(onboarding_router)

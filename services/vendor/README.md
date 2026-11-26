@@ -1,25 +1,39 @@
-# vendor service (Phase 1 vendor ecosystem)
+# vendor service (vendor ecosystem: Phase 1 + Phase 2a onboarding/KYC)
 
-Separate deploy unit (`compose.vendor.yml`) with its **own Postgres database**. It owns vendor
-onboarding (application → approval → suspend/reactivate), document metadata (placeholder),
-new-product requests and a sub-order inbox **projection**. It never reads a core database: it calls
-core internal APIs over HTTP (`X-Internal-Token`) and receives `suborder.upsert` events from orders.
+Separate deploy unit (`compose.vendor.yml`) with its **own Postgres database** and a private file
+volume. It owns vendor onboarding/KYC (wizard → review → approve / needs changes / reject → suspend /
+reactivate), licences with expiry, private documents, the payout account, an audit log, new-product
+requests and a sub-order inbox **projection**. It never reads a core database: it calls core internal
+APIs over HTTP (`X-Internal-Token`) and receives `suborder.upsert` events from orders.
 
 | Route | Who |
 |---|---|
-| `POST /applications`, `GET/PATCH /me`, `GET/POST /me/documents` | logged-in user (core JWT) |
-| `GET /products/search`, `GET/POST /offers`, `PATCH /offers/{id}` (→ catalog) | approved vendor |
+| `POST /applications` (start a draft), `GET/PATCH /me` | logged-in user (core JWT) |
+| `GET /me/onboarding`, `PUT /me/onboarding/{identity,store,finance,operations}`, `POST /me/onboarding/submit` | applicant |
+| `POST /me/logo`, `POST/PUT/DELETE /me/licenses[/{id}]`, `GET/POST/DELETE /me/documents[/{id}]`, `GET /me/documents/{id}/file` | applicant (multipart uploads, private files) |
+| `GET /logos/{name}` | public (logo only) |
+| `GET /products/search`, `GET/POST /offers`, `PATCH /offers/{id}` (→ catalog) | approved vendor that may sell (`403 license_expired` when blocked) |
 | `GET/POST /product-requests` | approved vendor |
 | `GET /suborders`, `GET /suborders/{id}`, `POST /suborders/{id}/status` (→ orders), `POST /suborders/resync` | approved vendor |
 | `GET /dashboard`, `GET /meta` | approved vendor / public |
-| `/admin/vendors[/{id}[/approve|suspend|reactivate|reject]]`, `/admin/product-requests[...]` | super_admin (via the core admin host) |
+| `/admin/vendors[?status=]`, `/admin/vendors/{id}[/onboarding|/audit|/logo]` | super_admin (via the core admin host) |
+| `POST /admin/vendors/{id}/sections/{section}`, `/admin/licenses/{id}/decision`, `PATCH /admin/licenses/{id}`, `/admin/documents/{id}/decision`, `GET /admin/documents/{id}/file` | super_admin (reason required on reject; views audit-logged) |
+| `POST /admin/vendors/{id}/{request-changes,approve,reject,suspend,reactivate,reveal}`, `POST /admin/maintenance/license-sweep` | super_admin |
+| `/admin/product-requests[...]` | super_admin |
 | `POST /internal/events` | orders (internal token; idempotent by `event_id`, newer `version` wins) |
 
-Approval upserts the catalog vendor (`POST /internal/vendors`) and grants the auth role
-(`POST /internal/users/{id}/role`). The first time a **paid** sub-order arrives the vendor is notified
-(`vendor_new_suborder`, email + SMS through the notifications service). `vendor-worker`
-(`python -m app.worker`) resyncs every approved vendor's sub-orders every `RESYNC_INTERVAL_SEC`.
+Approval upserts the catalog vendor (`POST /internal/vendors`), copies the logo to catalog media
+(`PUT /internal/vendors/{id}/logo`) and grants the auth role (`POST /internal/users/{id}/role`).
+The catalog vendor is `active` only while the profile is approved and no required licence has expired.
+`vendor-worker` (`python -m app.worker`) resyncs sub-orders every `RESYNC_INTERVAL_SEC` and runs the
+licence sweep (reminders, auto-block / unblock, catalog reconcile) every `LICENSE_SWEEP_INTERVAL_SEC`.
+Notifications: `vendor_new_suborder`, `vendor_onboarding_status`, `vendor_license_expiring`,
+`vendor_license_expired` (email + SMS through the notifications service).
 
 Config: `DATABASE_URL`, `JWT_SECRET` / `JWT_ALGORITHM` (same as core), `INTERNAL_API_TOKEN` (same as
 core), `CATALOG_SERVICE_URL`, `ORDERS_SERVICE_URL`, `AUTH_SERVICE_URL`, `NOTIFICATIONS_SERVICE_URL`,
-`VENDOR_PANEL_URL`, `CORS_ORIGINS`. Tests: `pytest -q`.
+`VENDOR_PANEL_URL`, `CORS_ORIGINS`, and for 2a: `VENDOR_DATA_KEY` (required, ≥16 chars; encrypts
+national IDs and IBANs — back it up), `VENDOR_MEDIA_DIR`, `VENDOR_DOC_MAX_MB` (8), `VENDOR_LOGO_MAX_MB`
+(2), `LICENSE_TYPES_JSON` (⚖ which licences are required needs legal review), `LICENSE_REMINDER_DAYS`
+(`30,7,1`), `LICENSE_SWEEP_INTERVAL_SEC` (3600). The image needs `cryptography` (overlay builds install
+it from `vendor-wheels/vendor/`). Tests: `pytest -q`.

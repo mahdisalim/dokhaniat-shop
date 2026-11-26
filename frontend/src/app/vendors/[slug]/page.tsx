@@ -5,7 +5,7 @@ import { fetchJson } from '@/lib/server-catalog';
 import ProductCard, { type ProductCardData } from '@/components/ui/ProductCard';
 
 type VendorPage = {
-  vendor: { id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string };
+  vendor: { id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null };
   products: (ProductCardData & { offer_id: number; in_stock: boolean })[];
 };
 const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال از انبار مرکزی', vendor_shipping: 'ارسال توسط فروشنده', in_person_pickup: 'تحویل حضوری' };
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   return data ? { title: `فروشگاه ${data.vendor.name_fa}`, alternates: { canonical: `/vendors/${params.slug}` } } : { title: 'فروشنده پیدا نشد' };
 }
 
-/** Public vendor page (Phase 1): the vendor's active offers; prices are the vendor's own. */
+/** Public vendor page: name, logo, city and the vendor's active offers (only approved vendors with valid licences). */
 export default async function VendorPublicPage({ params }: { params: { slug: string } }) {
   const data = await fetchJson<VendorPage>(`/vendors/${encodeURIComponent(params.slug)}/products`);
   if (!data) notFound();
@@ -28,7 +28,10 @@ export default async function VendorPublicPage({ params }: { params: { slug: str
         <ol><li><Link href="/">خانه</Link></li><li><Link href="/shop">فروشگاه</Link></li><li><span aria-current="page">{v.name_fa}</span></li></ol>
       </nav>
       <section className="card stack">
-        <h1 style={{ margin: 0 }}>{v.name_fa}</h1>
+        <div className="row" style={{ gap: 12, flexWrap: 'nowrap' }}>
+          {v.logo_url && <img src={v.logo_url} alt={`لوگوی ${v.name_fa}`} width={64} height={64} className="vendor-logo" />}
+          <h1 style={{ margin: 0 }}>{v.name_fa}</h1>
+        </div>
         <div className="row" style={{ gap: 8 }}>
           {v.city && <span className="badge muted">{v.city}</span>}
           {v.fulfillment_modes.map((m) => <span key={m} className="badge">{MODE_FA[m] || m}</span>)}

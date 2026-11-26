@@ -481,8 +481,9 @@ content (draft → review → approved). No schema rewrite is needed for any of 
 
 ## 13. Phase 2 — plan (onboarding/KYC, delivery & returns, wholesale)
 
-> **Status: PLAN ONLY.** Nothing in this section is implemented. Implementation starts only after
-> the owner's explicit go (`اجرا کن`). Items marked **⚖ needs legal review** are open questions, not
+> **Status:** slice **2a (onboarding/KYC, tasks 1–6) is implemented** — see §13.8 for what was
+> built and where it differs from this plan. Slices **2b** and **2c** are still **plan only** and start
+> only after the owner's explicit go. Items marked **⚖ needs legal review** are open questions, not
 > facts: no licence name, retention period, liability split or deadline in this section is a legal
 > statement. The rules from §4 (separate services, own DBs, HTTP + events only), white-label config
 > (§8, no brand strings in code) and "no changes to auth / HMAC / signing / PIN logic" all still apply.
@@ -829,3 +830,57 @@ Total ≈ **42 dev-days** (was 34). Slices (each its own PR/deploy, each closed 
 5. **Wholesale:** each vendor controls its own wholesale quantities, tiers, MOQ and approves its own
    wholesale buyers; the platform sets only its own tariffs/commission (Phase 3 hooks). Admin can view
    and suspend for abuse.
+
+### 13.8 Phase 2a — as built (onboarding / KYC, tasks 1–6)
+
+**Vendor service** (`services/vendor`, migration `002_onboarding_kyc`, own DB only):
+
+- Statuses `draft → submitted → needs_changes ⇄ submitted → approved | rejected`, plus `suspended`.
+  Review items per section (`identity`, `store`, `licenses`, `finance`, `operations`), licences
+  (`vendor_licenses`, type from `LICENSE_TYPES_JSON` with a `required` flag ⚖ needs legal review),
+  documents with real files (`vendor_documents.file_path/mime/size/sha256`), one payout account
+  (`vendor_payout_accounts`), locations (`vendor_locations`, warehouse) and `vendor_audit_log`.
+- National ID and IBAN are encrypted at rest (Fernet, key derived from `VENDOR_DATA_KEY`; only the
+  last 4 digits are stored in clear). Admin "reveal" is audit-logged. Losing the key makes those two
+  fields unreadable — keep it with the backups.
+- Files live in a private volume (`VENDOR_MEDIA_DIR`, compose volume `vendor_media`). Type is sniffed
+  from content (PDF/JPG/PNG/WebP), size-limited (`VENDOR_DOC_MAX_MB`, `VENDOR_LOGO_MAX_MB`), stored
+  under random names, served only through authenticated endpoints (`no-store`, `nosniff`, sandbox
+  CSP). The logo is the only public file: on approval it is copied to catalog media
+  (`PUT /internal/vendors/{id}/logo`), so the storefront never depends on the vendor stack.
+- Wizard API: `GET /me/onboarding`, `PUT /me/onboarding/{identity|store|finance|operations}`,
+  `POST /me/logo`, `POST|PUT|DELETE /me/licenses[/{id}]`, `GET|POST|DELETE /me/documents[/{id}]`,
+  `GET /me/documents/{id}/file`, `POST /me/onboarding/submit`. Sections approved by a reviewer stay
+  locked in `needs_changes`; after approval the store, operations and licences (renewals) stay editable.
+- Admin API (core admin host → `/api/vendor/admin/…`): onboarding detail with audit, per section /
+  licence / document decisions (reason required on reject), licence data correction (PATCH),
+  `request-changes`, `approve`, `reject`, `suspend`, `reactivate`, `reveal`, `maintenance/license-sweep`.
+- **Selling gate:** the catalog vendor is `active` only when the profile is approved **and** no
+  `selling_blocked_reason`; `POST/PATCH /offers` return `403 license_expired` while blocked. The
+  catalog already hides offers of non-active vendors, so the storefront shows only approved vendors
+  with valid licences. Platform vendor #1 has no vendor profile and cannot be changed by this service.
+- **Licence worker** (`vendor-worker`, every `LICENSE_SWEEP_INTERVAL_SEC`): reminders at
+  `LICENSE_REMINDER_DAYS` (30/7/1) and on expiry (each once), auto-block when a required licence has
+  no valid approved replacement, auto-unblock when one is approved, and reconcile catalog status.
+- **Existing (demo) vendors** were moved back to `draft` by the migration; their file-less Phase 1
+  document rows are marked rejected ("upload the file"), and the worker switches their catalog vendors
+  off until they are approved again (owner decision 1: no grace period).
+- Events (notifications service templates): `vendor_onboarding_status`, `vendor_license_expiring`,
+  `vendor_license_expired` (email + SMS to the vendor's own contact).
+
+**Vendor panel:** signup/login with an email or phone tab (phone only when auth
+`/signup-config` says SMS is live — the same `/auth/register*` and `/auth/otp/*` endpoints as the
+storefront, unchanged); `/apply` creates the draft; `/onboarding` is the 5-step wizard plus a review
+step (autosave per step, Jalali date picker for expiry, uploads with preview, rejection reasons, expiry
+chips, status banners). Mobile-first RTL, 44 px targets, 16 px inputs, dark mode.
+
+**Admin:** vendors list filtered by the six statuses; review page with section cards (approve / reject
+with reason), licence and document decisions with private previews, licence correction, reveal,
+final actions and an audit timeline.
+
+**Gateway:** the vendor gateway additionally allows `/api/auth/(signup-config|otp/request|otp/verify)`
+and accepts bodies up to 10 MB (document limit 8 MB).
+
+Not in 2a (deferred): payout-account internal API for settlement (Phase 3), multiple warehouses /
+pickup points UI, province/city master list, legal texts (⚖ needs legal review).
+

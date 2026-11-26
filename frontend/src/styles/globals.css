@@ -1268,3 +1268,8 @@ html[data-theme="dark"] .sticky-atc-bar,
   html .chip, html .pill, html .article-card-tag, html .mk-hero-cats a, html .mk-cat-subs a { min-width: 44px; justify-content: center; }
   html .buybox a, html .account-order-row a, html .order-items a, html a.block-more { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* Phase 2a: public vendor identity (logo + city) */
+.buybox-vendor { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.buybox-vendor img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; border: 1px solid var(--color-border); }
+.vendor-logo { width: 64px; height: 64px; border-radius: var(--radius-sm, 8px); object-fit: cover; border: 1px solid var(--color-border); flex: none; }

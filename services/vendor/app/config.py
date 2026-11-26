@@ -15,6 +15,24 @@ class Settings(BaseSettings):
     vendor_panel_url: str = "http://seller.local"
     core_timeout_sec: float = 10.0
     resync_interval_sec: int = 300
+    # Phase 2a onboarding / KYC (docs/architecture.md §13.2). VENDOR_DATA_KEY encrypts national IDs and
+    # IBANs at rest (ops-generated, never committed). Empty = sensitive fields cannot be saved (503).
+    vendor_data_key: str = ""
+    vendor_media_dir: str = "/data/vendor-media"
+    vendor_doc_max_mb: int = 8
+    vendor_logo_max_mb: int = 2
+    # Licence types for this vertical (white-label: set LICENSE_TYPES_JSON in the vendor env / vertical
+    # pack). "required" licences must be valid (approved, not expired) for the vendor to sell.
+    # Which licences are legally mandatory needs legal review.
+    license_types_json: str = ""  # empty = DEFAULT_LICENSE_TYPES
+    license_reminder_days: str = "30,7,1"
+    license_sweep_interval_sec: int = 3600
 
+
+DEFAULT_LICENSE_TYPES = (
+    '[{"key":"business_license","label_fa":"پروانه کسب","required":true},'
+    '{"key":"sales_permit","label_fa":"مجوز فروش","required":true},'
+    '{"key":"other","label_fa":"سایر مجوزها","required":false}]'
+)
 
 settings = Settings()

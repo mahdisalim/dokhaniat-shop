@@ -26,6 +26,14 @@ x-vendor-env: &vendor-env
   VENDOR_PANEL_URL: ${VENDOR_PANEL_URL:-http://seller.local}
   CORS_ORIGINS: ${VENDOR_CORS_ORIGINS:-}
   BRAND_NAME: ${BRAND_NAME:-Marketplace}
+  # Phase 2a onboarding / KYC (docs/architecture.md §13.2)
+  VENDOR_DATA_KEY: ${VENDOR_DATA_KEY:?set in .env.vendor (openssl rand -hex 32); encrypts national IDs / IBANs}
+  VENDOR_MEDIA_DIR: /data/vendor-media
+  VENDOR_DOC_MAX_MB: ${VENDOR_DOC_MAX_MB:-8}
+  VENDOR_LOGO_MAX_MB: ${VENDOR_LOGO_MAX_MB:-2}
+  LICENSE_TYPES_JSON: ${LICENSE_TYPES_JSON:-}
+  LICENSE_REMINDER_DAYS: ${LICENSE_REMINDER_DAYS:-30,7,1}
+  LICENSE_SWEEP_INTERVAL_SEC: ${LICENSE_SWEEP_INTERVAL_SEC:-3600}
 
 services:
   vendor-postgres:
@@ -72,6 +80,8 @@ services:
       vendor-migrate:
         condition: service_completed_successfully
     environment: *vendor-env
+    volumes:
+      - vendor_media:/data/vendor-media
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
@@ -155,6 +165,9 @@ services:
 volumes:
   vendor_pgdata:
     name: ${VENDOR_PGDATA_VOLUME:-marketplace_vendor_pgdata}
+  # private KYC documents + logos (back this up with the vendor DB)
+  vendor_media:
+    name: ${VENDOR_MEDIA_VOLUME:-marketplace_vendor_media}
 
 networks:
   vendor_net:

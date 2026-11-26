@@ -1,6 +1,9 @@
-"""vendor-worker: periodic resync of every approved vendor's sub-orders from orders.
+"""vendor-worker: periodic jobs of the vendor ecosystem.
 
-Events are the main path; this sweep repairs the projection after an outage of either side.
+* resync of every approved vendor's sub-orders from orders (events are the main path; this sweep
+  repairs the projection after an outage of either side);
+* Phase 2a licence job (app.selling.sweep): expiry reminders, auto-block of selling when a mandatory
+  licence expires, and catalog reconcile (catalog vendor status follows the selling gate).
 """
 from __future__ import annotations
 
@@ -36,6 +39,17 @@ def sweep_once() -> int:
         db.close()
 
 
+def licence_sweep_once() -> dict:
+    from app.db import SessionLocal
+    from app.selling import sweep
+
+    db = SessionLocal()
+    try:
+        return sweep(db)
+    finally:
+        db.close()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -43,6 +57,8 @@ def main() -> None:
     interval = max(30, int(settings.resync_interval_sec))
     log.info("vendor resync worker started, every %ss", interval)
     next_run = time.monotonic() + 20
+    lic_interval = max(60, int(settings.license_sweep_interval_sec))
+    next_lic = time.monotonic() + 30
     while not _stop.is_set():
         try:
             HEARTBEAT.write_text(str(int(time.time())))
@@ -56,6 +72,14 @@ def main() -> None:
             except Exception:
                 log.exception("resync sweep failed")
             next_run = time.monotonic() + interval
+        if time.monotonic() >= next_lic:
+            try:
+                out = licence_sweep_once()
+                if any(out.values()):
+                    log.info("licence sweep: %s", out)
+            except Exception:
+                log.exception("licence sweep failed")
+            next_lic = time.monotonic() + lic_interval
         _stop.wait(15)
 
 

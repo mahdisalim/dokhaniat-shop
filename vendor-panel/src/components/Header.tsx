@@ -10,7 +10,7 @@ const NAV = [
   ['/orders', 'سفارش‌ها'],
   ['/offers', 'پیشنهادهای من'],
   ['/requests', 'درخواست کالای جدید'],
-  ['/profile', 'پروفایل فروشگاه'],
+  ['/onboarding', 'فروشگاه و مدارک'],
 ] as const;
 
 export default function Header() {
