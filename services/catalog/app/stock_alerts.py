@@ -1,0 +1,250 @@
+"""Back-in-stock alerts «موجود شد خبرم کن» (#38 subset).
+
+Customers leave an email or mobile number on an out-of-stock product. When the product's
+available stock (on_hand - reserved) becomes > 0 through *any* path (admin edit, import,
+order release/restock, quote hold release), pending alerts are sent and marked notified.
+
+Until real SMS/SMTP providers are live, the sender is "devlog": it only writes a log line
+(with the contact masked). Swap `_send` for the provider later; the DB flow stays the same.
+"""
+from __future__ import annotations
+
+import logging
+import sys
+import re
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import event, func
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import Product, StockAlert
+from app.security import optional_auth, require_admin
+
+log = logging.getLogger("catalog.stock_alerts")
+if not log.handlers:  # uvicorn only configures its own loggers; make the devlog line reach `docker logs`
+    _h = logging.StreamHandler(sys.stdout)
+    _h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    log.addHandler(_h)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+router = APIRouter()
+
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+MAX_PENDING_PER_CONTACT = 20
+
+
+def _norm_phone(raw: str) -> str | None:
+    d = re.sub(r"\D", "", (raw or "").translate(_DIGITS))
+    if d.startswith("0098"):
+        d = "0" + d[4:]
+    elif d.startswith("98") and len(d) == 12:
+        d = "0" + d[2:]
+    elif len(d) == 10 and d.startswith("9"):
+        d = "0" + d
+    return d if re.fullmatch(r"09\d{9}", d) else None
+
+
+def _mask(contact: str) -> str:
+    if "@" in contact:
+        name, _, dom = contact.partition("@")
+        return (name[:2] + "***@" + dom) if name else "***@" + dom
+    return contact[:4] + "****" + contact[-3:]
+
+
+# ---- tiny per-IP limiter (single catalog process; enough to stop scripted spam) ----
+_HITS: dict[str, deque] = {}
+_LOCK = threading.Lock()
+
+
+def _ip_limit(ip: str, limit: int = 20, window: int = 3600) -> None:
+    now = time.monotonic()
+    with _LOCK:
+        q = _HITS.setdefault(ip, deque())
+        while q and now - q[0] > window:
+            q.popleft()
+        if len(q) >= limit:
+            raise HTTPException(429, "تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کنید.")
+        q.append(now)
+        if len(_HITS) > 5000:
+            _HITS.clear()
+
+
+class NotifyIn(BaseModel):
+    email: str | None = Field(None, max_length=254)
+    phone: str | None = Field(None, max_length=20)
+
+
+def _available(p: Product) -> int:
+    return int(p.stock or 0) - int(getattr(p, "reserved", 0) or 0)
+
+
+@router.post("/products/{product_id}/notify-me")
+def notify_me(product_id: int, body: NotifyIn, request: Request, db: Session = Depends(get_db), user: dict | None = Depends(optional_auth)):
+    return subscribe(db, product_id, body.email, body.phone, user, request)
+
+
+def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str | None, user: dict | None, request: Request) -> dict:
+    _ip_limit(request.headers.get("x-real-ip") or (request.client.host if request.client else "?"))
+    body = NotifyIn(email=email_in, phone=phone_in)
+    p = db.query(Product).filter(Product.id == product_id).first()
+    if not p or not p.is_active or getattr(p, "deleted_at", None):
+        raise HTTPException(404, "محصول پیدا نشد")
+    email = (body.email or "").strip().lower() or None
+    phone = (body.phone or "").strip() or None
+    if not email and not phone and user and user.get("email"):
+        email = str(user["email"]).lower()
+    if email:
+        if not _EMAIL_RE.match(email):
+            raise HTTPException(422, "ایمیل نامعتبر است")
+        contact, channel = email, "email"
+    elif phone:
+        norm = _norm_phone(phone)
+        if not norm:
+            raise HTTPException(422, "شماره موبایل نامعتبر است (مثل ۰۹۱۲۱۲۳۴۵۶۷)")
+        contact, channel = norm, "sms"
+    else:
+        raise HTTPException(422, "ایمیل یا شماره موبایل را وارد کنید")
+    if _available(p) > 0:
+        return {"ok": True, "already_in_stock": True, "message_fa": "این کالا هم‌اکنون موجود است."}
+    existing = (
+        db.query(StockAlert)
+        .filter(StockAlert.product_id == p.id, StockAlert.contact == contact, StockAlert.notified_at.is_(None))
+        .first()
+    )
+    if existing:
+        return {"ok": True, "duplicate": True, "message_fa": "قبلاً ثبت شده است. به‌محض موجود شدن خبرتان می‌کنیم."}
+    pending = db.query(func.count(StockAlert.id)).filter(StockAlert.contact == contact, StockAlert.notified_at.is_(None)).scalar() or 0
+    if pending >= MAX_PENDING_PER_CONTACT:
+        raise HTTPException(429, "برای این تماس، درخواست‌های زیادی ثبت شده است.")
+    uid = None
+    if user and str(user.get("sub", "")).isdigit():
+        uid = int(user["sub"])
+    db.add(StockAlert(product_id=p.id, user_id=uid, channel=channel, contact=contact))
+    db.commit()
+    return {"ok": True, "message_fa": "ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم."}
+
+
+@router.get("/admin/stock-alerts")
+def admin_list_alerts(status: str = "pending", limit: int = 200, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    q = db.query(StockAlert, Product).join(Product, Product.id == StockAlert.product_id)
+    if status == "pending":
+        q = q.filter(StockAlert.notified_at.is_(None))
+    elif status == "notified":
+        q = q.filter(StockAlert.notified_at.is_not(None))
+    rows = q.order_by(StockAlert.id.desc()).limit(max(1, min(limit, 1000))).all()
+    summary = (
+        db.query(StockAlert.product_id, Product.name_fa, func.count(StockAlert.id))
+        .join(Product, Product.id == StockAlert.product_id)
+        .filter(StockAlert.notified_at.is_(None))
+        .group_by(StockAlert.product_id, Product.name_fa)
+        .order_by(func.count(StockAlert.id).desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": a.id, "product_id": a.product_id, "product_name_fa": p.name_fa, "sku": p.sku,
+                "channel": a.channel, "contact": a.contact, "user_id": a.user_id,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+                "notified_at": a.notified_at.isoformat() if a.notified_at else None,
+                "available": _available(p),
+            }
+            for a, p in rows
+        ],
+        "pending_by_product": [{"product_id": pid, "name_fa": n, "count": int(c)} for pid, n, c in summary],
+    }
+
+
+@router.delete("/admin/stock-alerts/{alert_id}")
+def admin_delete_alert(alert_id: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    row = db.query(StockAlert).filter(StockAlert.id == alert_id).first()
+    if not row:
+        raise HTTPException(404)
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- notifier ----------
+def _send(alert: StockAlert, product: Product) -> bool:
+    """devlog provider: log only (contact masked). Replace with SMS/SMTP once live."""
+    log.info("BACK_IN_STOCK devlog channel=%s to=%s product=%s sku=%s", alert.channel, _mask(alert.contact), product.id, product.sku)
+    return True
+
+
+def notify_products(db: Session, product_ids) -> int:
+    ids = sorted({int(i) for i in product_ids if i})
+    if not ids:
+        return 0
+    sent = 0
+    products = {p.id: p for p in db.query(Product).filter(Product.id.in_(ids)).all()}
+    for pid, p in products.items():
+        if not p.is_active or getattr(p, "deleted_at", None) or _available(p) <= 0:
+            continue
+        alerts = db.query(StockAlert).filter(StockAlert.product_id == pid, StockAlert.notified_at.is_(None)).limit(1000).all()
+        for a in alerts:
+            if _send(a, p):
+                a.notified_at = datetime.now(timezone.utc)
+                sent += 1
+    if sent:
+        db.commit()
+    return sent
+
+
+_PENDING_KEY = "stock_alert_products"
+
+
+def install() -> None:
+    """Watch stock/reserved changes on any Session; notify after a successful commit."""
+
+    @event.listens_for(Session, "before_flush")
+    def _collect(session, _ctx, _inst):
+        for obj in list(session.dirty) + list(session.new):
+            if isinstance(obj, Product):
+                from sqlalchemy import inspect as sa_inspect
+                st = sa_inspect(obj)
+                changed = obj in session.new
+                for attr in ("stock", "reserved", "is_active"):
+                    try:
+                        if st.attrs[attr].history.has_changes():
+                            changed = True
+                    except KeyError:
+                        pass
+                if changed and obj.id:
+                    session.info.setdefault(_PENDING_KEY, set()).add(obj.id)
+
+    @event.listens_for(Session, "after_flush")
+    def _collect_new_ids(session, _ctx):
+        for obj in session.new:
+            if isinstance(obj, Product) and obj.id:
+                session.info.setdefault(_PENDING_KEY, set()).add(obj.id)
+
+    @event.listens_for(Session, "after_commit")
+    def _after_commit(session):
+        ids = session.info.pop(_PENDING_KEY, None)
+        if not ids or session.info.get("stock_alert_notifier"):
+            return
+        bind = session.get_bind()
+        s2 = Session(bind=bind, autoflush=False)
+        s2.info["stock_alert_notifier"] = True
+        try:
+            # Only bother if somebody is waiting for one of these products.
+            if s2.query(StockAlert.id).filter(StockAlert.product_id.in_(list(ids)), StockAlert.notified_at.is_(None)).first():
+                notify_products(s2, ids)
+        except Exception:
+            log.exception("back-in-stock notify failed")
+            s2.rollback()
+        finally:
+            s2.close()
+
+    @event.listens_for(Session, "after_rollback")
+    def _after_rollback(session):
+        session.info.pop(_PENDING_KEY, None)

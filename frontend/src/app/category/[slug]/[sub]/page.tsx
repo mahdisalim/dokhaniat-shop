@@ -1,0 +1,105 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import Breadcrumb from '@/components/sections/Breadcrumb';
+import { SectionHero, InfoColumns, ProductsBlock, ProjectsBlock, ConsultBand, KitsBlock, type KitData } from '@/components/sections/SectionBlocks';
+import SectionIcon from '@/components/sections/SectionIcon';
+import BuilderClient from '@/app/builder/BuilderClient';
+import { fetchBuilderMeta, fetchJson, fetchSubsection } from '@/lib/server-catalog';
+import { consultCopy, consultHref, sectionImage, type Subsection } from '@/lib/sections';
+import { storefrontName } from '@/lib/display';
+import '@/styles/sections.css';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({ params }: { params: { slug: string; sub: string } }): Promise<Metadata> {
+  const s = await fetchSubsection<Subsection>(params.slug, params.sub);
+  if (!s) return { title: 'زیربخش پیدا نشد', robots: { index: false } };
+  return {
+    title: `${storefrontName(s.name_fa)} | ${storefrontName(s.section.name_fa)}`,
+    description: s.tagline_fa || s.description_fa,
+    alternates: { canonical: `/category/${params.slug}/${params.sub}` },
+    openGraph: { title: storefrontName(s.name_fa), description: s.tagline_fa || s.description_fa || undefined, url: `/category/${params.slug}/${params.sub}` },
+  };
+}
+
+export default async function SubsectionPage({ params }: { params: { slug: string; sub: string } }) {
+  const s = await fetchSubsection<Subsection>(params.slug, params.sub);
+  if (!s) notFound();
+  const [meta, kits] = await Promise.all([
+    s.show_builder ? fetchBuilderMeta() : Promise.resolve(null),
+    fetchJson<KitData[]>(`/kits?context=${encodeURIComponent(s.slug)}`, 60).then((r) => r || []),
+  ]);
+  const type = s.consult_type_effective;
+  const copy = consultCopy(type);
+  const cHref = consultHref(type, `${s.section.slug}/${s.slug}`);
+  const isProjects = s.page_kind === 'projects';
+  const actions = s.show_builder
+    ? [{ label: 'شروع طراحی پکیج', href: '#builder' }, { label: 'مشاوره با کارشناس', href: cHref, variant: 'ghost' as const }]
+    : [{ label: copy.label, href: cHref }];
+
+  return (
+    <div className="stack sec-page">
+      <Breadcrumb
+        items={[
+          { label: 'محصولات و راهکارها', href: '/solutions' },
+          { label: storefrontName(s.section.name_fa), href: `/category/${s.section.slug}` },
+          { label: storefrontName(s.name_fa) },
+        ]}
+      />
+
+      <nav className="sibling-nav" aria-label={`زیربخش‌های ${storefrontName(s.section.name_fa)}`}>
+        <ul>
+          {s.siblings.map((x) => (
+            <li key={x.slug}>
+              <Link
+                href={`/category/${s.section.slug}/${x.slug}`}
+                className={`sibling-chip${x.slug === s.slug ? ' is-current' : ''}`}
+                aria-current={x.slug === s.slug ? 'page' : undefined}
+              >
+                <SectionIcon name={x.icon} size={16} />
+                {storefrontName(x.name_fa)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <SectionHero
+        eyebrow={storefrontName(s.section.name_fa)}
+        icon={s.icon}
+        title={s.name_fa}
+        tagline={s.tagline_fa}
+        body={s.description_fa}
+        image={sectionImage(s.section.slug, s.image_path)}
+        actions={actions}
+      />
+
+      {s.show_builder && (
+        <section id="builder" className="builder-embed card" aria-label="خانهٔ هوشمند من">
+          <BuilderClient initialMeta={meta} embedded />
+        </section>
+      )}
+
+      <InfoColumns applications={s.applications} benefits={s.benefits} />
+
+      {!isProjects && <KitsBlock kits={kits} consultHref={cHref} />}
+
+      {isProjects ? (
+        <ProjectsBlock projects={s.projects} title="نمونه‌کارها و مطالعات موردی" showEmpty moreHref={`/projects?section=${s.section.slug}`} />
+      ) : (
+        <>
+          <ProductsBlock
+            products={s.products}
+            title={s.show_builder ? 'محصولات قابل استفاده در خانه هوشمند' : 'محصولات این زیربخش'}
+            moreHref={`/shop?category_slug=${s.section.slug}&sub=${s.slug}`}
+            consultHref={cHref}
+          />
+          <ProjectsBlock projects={s.projects} />
+        </>
+      )}
+
+      <ConsultBand title={copy.title} body={copy.body} href={cHref} label={copy.label} />
+    </div>
+  );
+}

@@ -1,0 +1,35 @@
+# Uptime Kuma: view-only status dashboard for the shop (#16). No external alerts.
+# Separate compose project from the shop. Proxied at http://monitor.isense.lan
+name: monitor
+
+services:
+  kuma:
+    image: louislam/uptime-kuma:1
+    container_name: isense-monitor
+    restart: unless-stopped
+    mem_limit: 384m
+    volumes:
+      - ./data:/app/data
+    ports:
+      # host-only, for the push cron script; LAN access goes through proxy-nginx
+      - "127.0.0.1:3001:3001"
+    extra_hosts:
+      # check the full public path (proxy-nginx -> shop gateway), like a LAN client
+      - "shop.isense.lan:host-gateway"
+      - "admin.shop.isense.lan:host-gateway"
+    networks:
+      - proxy_net
+      - shop_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy_net:
+    external: true
+    name: proxy_net
+  shop_net:
+    external: true
+    name: shop_net

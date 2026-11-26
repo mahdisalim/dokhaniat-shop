@@ -1,0 +1,120 @@
+from datetime import datetime
+from pydantic import BaseModel, Field
+
+class CartItemIn(BaseModel):
+    product_id: int
+    qty: int = Field(ge=1, le=100)
+
+class CartQtyIn(BaseModel):
+    qty: int = Field(ge=1, le=100)
+
+class CartItemOut(BaseModel):
+    id: int
+    product_id: int
+    sku: str
+    name_fa: str
+    unit_price_toman: int
+    qty: int
+    unavailable: bool = False
+    notices: list[dict] = []
+    old_price_toman: int | None = None
+    price_locked: bool = False
+    available: int | None = None
+    class Config:
+        from_attributes = True
+
+class CartOut(BaseModel):
+    id: int
+    user_id: int | None = None
+    items: list[CartItemOut]
+    total_toman: int
+    item_count: int = 0
+    changes: list[dict] = []
+    changes_summary: list[dict] = []
+    checkout_blocked: bool = False
+    has_changes: bool = False
+
+class CheckoutIn(BaseModel):
+    # warranty_note is intentionally not accepted from customers (#12).
+    shipping_address: str = ""
+    shipping_method: str = "standard"
+    address_id: int | None = None
+    quote_id: int | None = None
+    discount_code: str | None = None
+    # #23: official (company) invoice details; only used when enabled in admin settings
+    buyer: dict | None = None
+
+class OrderItemOut(BaseModel):
+    product_id: int
+    sku: str
+    name_fa: str
+    unit_price_toman: int
+    qty: int
+    class Config:
+        from_attributes = True
+
+class OrderOut(BaseModel):
+    id: int
+    user_id: int
+    status: str
+    total_toman: int
+    tracking_code: str | None
+    warranty_note: str
+    shipping_address: str
+    shipping_method: str = "standard"
+    created_at: datetime
+    paid_at: datetime | None
+    quote_id: int | None = None
+    consultation_id: int | None = None
+    discount_toman: int = 0
+    subtotal_toman: int | None = None
+    shipping_toman: int = 0
+    shipping_label_fa: str = ""
+    vat_percent: float = 0
+    vat_toman: int = 0
+    buyer_type: str = "individual"
+    buyer_json: str = ""
+    items: list[OrderItemOut]
+    class Config:
+        from_attributes = True
+
+class OrderStatusPatch(BaseModel):
+    status: str | None = None
+    tracking_code: str | None = None
+    note: str = ""
+    actor_name: str | None = None
+
+class AddressIn(BaseModel):
+    label: str = "خانه"
+    full_name: str = ""
+    phone: str = ""
+    province: str = ""
+    city: str = ""
+    line1: str = ""
+    postal_code: str = ""
+    is_default: bool = False
+
+class AddressPatch(BaseModel):
+    label: str | None = None
+    full_name: str | None = None
+    phone: str | None = None
+    province: str | None = None
+    city: str | None = None
+    line1: str | None = None
+    postal_code: str | None = None
+    is_default: bool | None = None
+
+class AddressOut(AddressIn):
+    id: int
+    user_id: int
+    class Config:
+        from_attributes = True
+
+class WishlistIn(BaseModel):
+    product_id: int
+
+class WishlistOut(BaseModel):
+    id: int
+    product_id: int
+    class Config:
+        from_attributes = True

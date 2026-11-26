@@ -1,0 +1,73 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import Breadcrumb from '@/components/sections/Breadcrumb';
+import { SectionHero, InfoColumns, SubsectionGrid, ProductsBlock, ProjectsBlock, ConsultBand } from '@/components/sections/SectionBlocks';
+import SectionIcon from '@/components/sections/SectionIcon';
+import { fetchSection } from '@/lib/server-catalog';
+import { BUILDER_HREF, consultCopy, consultHref, sectionImage, visibleSubs, type Section } from '@/lib/sections';
+import { storefrontName } from '@/lib/display';
+import '@/styles/sections.css';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+  const s = await fetchSection<Section>(params.slug);
+  if (!s) return { title: 'بخش پیدا نشد', robots: { index: false } };
+  return { title: storefrontName(s.name_fa), description: s.tagline_fa || s.description_fa, alternates: { canonical: `/category/${s.slug}` }, openGraph: { title: storefrontName(s.name_fa), description: s.tagline_fa || s.description_fa || undefined, url: `/category/${s.slug}` } };
+}
+
+export default async function SectionPage({ params }: { params: { slug: string } }) {
+  const s = await fetchSection<Section>(params.slug);
+  if (!s) notFound();
+  const subs = visibleSubs(s.subcategories);
+  const builderSub = subs.find((x) => x.show_builder);
+  const copy = consultCopy(s.consult_type);
+  const cHref = consultHref(s.consult_type, s.slug);
+  const actions = [
+    ...(builderSub ? [{ label: 'طراحی خانهٔ هوشمند من', href: `/category/${s.slug}/${builderSub.slug}#builder` }] : []),
+    { label: copy.label, href: cHref, variant: builderSub ? ('ghost' as const) : undefined },
+  ];
+  const products = s.products || [];
+
+  return (
+    <div className="stack sec-page">
+      <Breadcrumb items={[{ label: 'محصولات و راهکارها', href: '/solutions' }, { label: storefrontName(s.name_fa) }]} />
+      <SectionHero
+        eyebrow="آی‌سنس"
+        icon={s.icon}
+        title={s.name_fa}
+        tagline={s.tagline_fa}
+        body={s.description_fa}
+        image={sectionImage(s.slug, s.image_path)}
+        actions={actions}
+      />
+
+      {s.has_subsections && <SubsectionGrid parentSlug={s.slug} subs={subs} heading={`زیربخش‌های ${storefrontName(s.name_fa)}`} />}
+
+      {builderSub && (
+        <section className="builder-promo card" aria-labelledby="bp-h">
+          <span className="builder-promo-icon" aria-hidden="true"><SectionIcon name="home" size={28} /></span>
+          <div className="stack" style={{ gap: '0.25rem', flex: 1 }}>
+            <h2 id="bp-h" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>خانهٔ هوشمند من</h2>
+            <p className="muted" style={{ margin: 0 }}>با چند سؤال کوتاه، سه پکیج اقتصادی، استاندارد و حرفه‌ای از محصولات موجود بگیرید.</p>
+          </div>
+          <Link href={BUILDER_HREF} className="btn">شروع طراحی</Link>
+        </section>
+      )}
+
+      <InfoColumns applications={s.applications} benefits={s.benefits} />
+
+      <ProductsBlock
+        products={products}
+        title={s.has_subsections ? 'محصولات این بخش' : `انواع ${storefrontName(s.name_fa)}`}
+        moreHref={`/shop?category_slug=${s.slug}`}
+        consultHref={cHref}
+      />
+
+      <ProjectsBlock projects={s.projects || []} moreHref={`/projects?section=${s.slug}`} />
+
+      <ConsultBand title={copy.title} body={copy.body} href={cHref} label={copy.label} />
+    </div>
+  );
+}

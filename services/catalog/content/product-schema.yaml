@@ -1,0 +1,110 @@
+# Product types and their typed spec fields (seed only — admin «قالب مشخصات» owns them after first run).
+# kind: text | number | enum | multi | bool.  Option lists are vocabulary for dropdowns, not product data.
+# type "_common" fields apply to every product.  Fields may list several types.
+# room_use / functions get their options live from the builder rooms / needs.
+groups: [مشخصات عمومی, کاربرد, عملکرد, نمایشگر و سخت‌افزار, ارتباطات, برق و تغذیه, ابعاد و ظاهر, شرایط محیطی, گارانتی و استاندارد]
+types:
+  - { key: relay-key, label: کلید لمسی رله‌دار, key_family: true }
+  - { key: command-key, label: کلید لمسی فرمان, key_family: true }
+  - { key: touch-only, label: کلید صرفاً لمسی, key_family: true }
+  - { key: touch-only-intermediate, label: کلید تبدیل / صلیبی, key_family: true }
+  - { key: dimmer, label: کلید دیمر, key_family: true }
+  - { key: doorbell, label: شاسی زنگ, key_family: true }
+  - { key: bathroom-switch, label: کلید سرویس بهداشتی, key_family: true }
+  - { key: curtain-switch, label: کلید پرده برقی, key_family: true }
+  - { key: audio-switch, label: کلید / پنل صوتی, key_family: true }
+  - { key: indoor-panel, label: پنل لمسی داخلی }
+  - { key: onepanel, label: OnePanel }
+  - { key: indoor-monitor, label: مانیتور داخلی آیفون }
+  - { key: door-panel, label: پنل درب / آیفون تصویری }
+  - { key: relay-module, label: ماژول رله }
+  - { key: gateway, label: درگاه ارتباطی (RSIP) }
+  - { key: thermostat, label: ترموستات }
+  - { key: sensor, label: سنسور }
+  - { key: curtain-motor, label: موتور پرده }
+  - { key: smart-lock, label: قفل هوشمند }
+  - { key: grms-device, label: تجهیزات مدیریت اتاق هتل (GRMS) }
+keys: &keys [relay-key, command-key, touch-only, touch-only-intermediate, dimmer, doorbell, bathroom-switch, curtain-switch, audio-switch]
+fields:
+  # ---- common -------------------------------------------------------------
+  - { types: [_common], key: model, label: مدل / کد, kind: text, group: مشخصات عمومی, filterable: false, aliases: [مدل, کد مدل] }
+  - { types: [_common], key: series, label: سری, kind: text, group: مشخصات عمومی }
+  - { types: [_common], key: functions, label: کاربرد (عملکرد), kind: multi, group: کاربرد, help: گزینه‌ها از نیازهای «خانهٔ هوشمند من» می‌آیند؛ سازنده بر اساس آن محصول را پیشنهاد می‌دهد }
+  - { types: [_common], key: room_use, label: فضای مناسب, kind: multi, group: کاربرد, help: خالی = همهٔ فضاها. گزینه‌ها از اتاق‌های «خانهٔ هوشمند من» می‌آیند }
+  - { types: [_common], key: protocol, label: پروتکل / ارتباط, kind: multi, group: ارتباطات, filterable: true, aliases: [پروتکل, پروتکل / ارتباطات, ارتباطات, ارتباطات (Communication)],
+      options: [باس اختصاصی, RS485, KNX, Modbus, Ethernet, Wi-Fi, Zigbee, Bluetooth, Z-Wave, SIP] }
+  - { types: [_common], key: supply_type, label: نوع تغذیه, kind: enum, group: برق و تغذیه, options: [AC, DC, PoE, باتری] }
+  - { types: [_common], key: voltage, label: ولتاژ تغذیه, kind: text, group: برق و تغذیه, aliases: [ولتاژ, تغذیه, تغذیه برق, منبع تغذیه, منبع تغذیه (Power Supply)] }
+  - { types: [_common], key: power_consumption, label: توان مصرفی, kind: number, unit: وات, group: برق و تغذیه }
+  - { types: [_common], key: dimensions, label: ابعاد, kind: text, unit: میلی‌متر, group: ابعاد و ظاهر, aliases: [ابعاد دستگاه, ابعاد دستگاه (Machine Dimension)] }
+  - { types: [_common], key: mount_dimensions, label: ابعاد نصب, kind: text, unit: میلی‌متر, group: ابعاد و ظاهر, aliases: [ابعاد نصب (Mounting Dimension), ابعاد توکار] }
+  - { types: [_common], key: weight, label: وزن, kind: number, unit: گرم, group: ابعاد و ظاهر }
+  - { types: [_common], key: colors, label: رنگ‌ها, kind: multi, group: ابعاد و ظاهر, filterable: true, aliases: [رنگ, رنگ (Color)], options: [سفید, مشکی, خاکستری, نقره‌ای, طلایی] }
+  - { types: [_common], key: finish, label: جنس / روکش, kind: enum, group: ابعاد و ظاهر, options: [شیشه, فلز, آلومینیوم, پلاستیک, ترکیبی] }
+  - { types: [_common], key: mount_type, label: نوع نصب, kind: enum, group: ابعاد و ظاهر, filterable: true, aliases: [روش نصب, روش نصب (Install Method), نصب], options: [توکار, روکار, ریل DIN, رومیزی, سقفی] }
+  - { types: [_common], key: operating_temp, label: دمای کاری, kind: text, unit: °C, group: شرایط محیطی, aliases: [محدوده دمای کاری, محدوده دمای کاری (Working Temperature), محدوده دما] }
+  - { types: [_common], key: humidity, label: رطوبت کاری, kind: text, unit: "%", group: شرایط محیطی, aliases: [رطوبت, رطوبت مجاز, رطوبت قابل تحمل (Humidity)] }
+  - { types: [_common], key: ip_rating, label: درجهٔ حفاظت (IP), kind: enum, group: شرایط محیطی, options: [IP20, IP40, IP44, IP54, IP65, IP66, IP67] }
+  - { types: [_common], key: warranty_months, label: گارانتی, kind: number, unit: ماه, group: گارانتی و استاندارد }
+  - { types: [_common], key: certifications, label: گواهی‌ها و استانداردها, kind: multi, group: گارانتی و استاندارد, options: [CE, RoHS, FCC, استاندارد ملی ایران] }
+  # ---- smart keys ---------------------------------------------------------
+  - { types: *keys, key: gangs, label: تعداد پل, kind: enum, group: عملکرد, filterable: true, aliases: [پل / کانال],
+      options: [{ value: "1", label: یک پل }, { value: "2", label: دو پل }, { value: "3", label: سه پل }, { value: "4", label: چهار پل }, { value: cross, label: صلیبی }] }
+  - { types: *keys, key: load_types, label: نوع بار مناسب, kind: multi, group: عملکرد, options: [LED, رشته‌ای, هالوژن, فلورسنت, موتور / فن] }
+  - { types: *keys, key: max_load, label: حداکثر بار هر پل, kind: number, unit: وات, group: برق و تغذیه }
+  - { types: *keys, key: max_current, label: حداکثر جریان, kind: number, unit: آمپر, group: برق و تغذیه }
+  - { types: *keys, key: neutral_required, label: نیاز به سیم نول, kind: bool, group: برق و تغذیه }
+  - { types: *keys, key: backlight, label: نور پس‌زمینه, kind: bool, group: عملکرد }
+  - { types: *keys, key: feedback, label: بازخورد لمس, kind: multi, group: عملکرد, options: [صوتی, لرزشی, نوری] }
+  # ---- panels / monitors --------------------------------------------------
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: screen_size, label: اندازهٔ نمایشگر, kind: number, unit: اینچ, group: نمایشگر و سخت‌افزار, filterable: true }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: display, label: نمایشگر, kind: text, group: نمایشگر و سخت‌افزار, aliases: [صفحه‌نمایش, صفحه نمایش] }
+  - { types: [indoor-panel, onepanel, indoor-monitor], key: touch_type, label: نوع لمس, kind: enum, group: نمایشگر و سخت‌افزار, options: [خازنی, مقاومتی] }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: os, label: سیستم‌عامل, kind: text, group: نمایشگر و سخت‌افزار, aliases: [سیستم عامل, سیستم عامل (OS)] }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: cpu, label: پردازنده, kind: text, group: نمایشگر و سخت‌افزار, aliases: [پردازنده (CPU)] }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: memory, label: حافظه, kind: text, group: نمایشگر و سخت‌افزار }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: ports, label: پورت‌ها, kind: text, group: ارتباطات, aliases: [پورت‌های جانبی, پورت‌های توسعه] }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: relays, label: رله داخلی, kind: text, group: عملکرد, aliases: [رله‌ها] }
+  - { types: [indoor-panel, onepanel, indoor-monitor], key: builtin_sensors, label: سنسورهای داخلی, kind: multi, group: عملکرد, aliases: [سنسورها], options: [دما, رطوبت, نور, حضور, مجاورت] }
+  - { types: [indoor-panel, onepanel, indoor-monitor, door-panel], key: audio, label: صدا, kind: multi, group: عملکرد, options: [بلندگو, میکروفون] }
+  # ---- door station -------------------------------------------------------
+  - { types: [door-panel], key: camera, label: دوربین, kind: text, group: عملکرد, aliases: [دوربین (Camera)] }
+  - { types: [door-panel], key: viewing_angle, label: زاویهٔ دید, kind: number, unit: درجه, group: عملکرد }
+  - { types: [door-panel], key: night_vision, label: دید در شب, kind: bool, group: عملکرد }
+  - { types: [door-panel, smart-lock], key: access_methods, label: روش‌های دسترسی, kind: multi, group: عملکرد, filterable: true,
+      options: [کارت, رمز عبور, اثر انگشت, تشخیص چهره, QR, اپلیکیشن, کلید مکانیکی] }
+  - { types: [door-panel], key: keypad, label: نوع صفحه‌کلید, kind: text, group: عملکرد, aliases: [نوع کیبورد, نوع کیبورد (Keypad Type)] }
+  - { types: [door-panel], key: card, label: کارت پشتیبانی‌شده, kind: text, group: عملکرد, aliases: [نوع کارت پشتیبانی‌شده (Card Type), نوع کارت پشتیبانی, پشتیبانی از کارت] }
+  # ---- relay module -------------------------------------------------------
+  - { types: [relay-module], key: channels, label: تعداد کانال, kind: number, group: عملکرد, filterable: true }
+  - { types: [relay-module], key: relay_kind, label: نوع خروجی, kind: enum, group: عملکرد, options: [رله معمولی, دیمر, پرده, فن‌کویل] }
+  - { types: [relay-module], key: current_per_channel, label: جریان هر کانال, kind: number, unit: آمپر, group: برق و تغذیه }
+  - { types: [relay-module], key: din_width, label: عرض روی ریل DIN, kind: number, unit: ماژول, group: ابعاد و ظاهر }
+  - { types: [relay-module, grms-device], key: inputs, label: تعداد ورودی, kind: number, group: عملکرد }
+  # ---- gateway ------------------------------------------------------------
+  - { types: [gateway], key: max_devices, label: حداکثر تجهیزات قابل اتصال, kind: number, group: عملکرد }
+  - { types: [gateway], key: app_control, label: کنترل از اپلیکیشن, kind: bool, group: عملکرد }
+  - { types: [gateway], key: remote_access, label: دسترسی از راه دور, kind: bool, group: ارتباطات }
+  # ---- thermostat ---------------------------------------------------------
+  - { types: [thermostat], key: temp_range, label: محدودهٔ تنظیم دما, kind: text, unit: °C, group: عملکرد }
+  - { types: [thermostat, sensor], key: accuracy, label: دقت اندازه‌گیری, kind: text, unit: °C, group: عملکرد }
+  - { types: [thermostat], key: control_targets, label: سیستم قابل کنترل, kind: multi, group: عملکرد, filterable: true, options: [فن‌کویل, اسپلیت, گرمایش از کف, رادیاتور, VRF, چیلر] }
+  - { types: [thermostat], key: fan_speeds, label: سرعت‌های فن, kind: number, group: عملکرد }
+  # ---- sensor -------------------------------------------------------------
+  - { types: [sensor], key: sensor_kind, label: نوع سنسور, kind: enum, group: عملکرد, filterable: true, options: [حرکت / حضور, دما و رطوبت, دود, گاز, نشت آب, درب و پنجره, نور] }
+  - { types: [sensor], key: detection_range, label: برد تشخیص, kind: number, unit: متر, group: عملکرد }
+  - { types: [sensor, smart-lock], key: battery_life, label: عمر باتری, kind: text, group: برق و تغذیه }
+  # ---- curtain motor ------------------------------------------------------
+  - { types: [curtain-motor], key: curtain_kind, label: نوع پرده, kind: enum, group: عملکرد, filterable: true, options: [ریلی, رولر, ونیزی, کرکره] }
+  - { types: [curtain-motor], key: torque, label: گشتاور, kind: number, unit: نیوتن‌متر, group: عملکرد }
+  - { types: [curtain-motor], key: max_weight, label: حداکثر وزن پرده, kind: number, unit: کیلوگرم, group: عملکرد }
+  - { types: [curtain-motor], key: manual_pull, label: باز و بسته شدن دستی, kind: bool, group: عملکرد }
+  # ---- smart lock ---------------------------------------------------------
+  - { types: [smart-lock], key: door_thickness, label: ضخامت درِ مناسب, kind: text, unit: میلی‌متر, group: ابعاد و ظاهر }
+  - { types: [smart-lock], key: emergency_power, label: تغذیهٔ اضطراری, kind: bool, group: برق و تغذیه }
+  - { types: [smart-lock], key: access_log, label: ثبت تاریخچهٔ ورود, kind: bool, group: عملکرد }
+  # ---- hotel GRMS ---------------------------------------------------------
+  - { types: [grms-device], key: grms_role, label: نقش در اتاق هتل, kind: enum, group: عملکرد, filterable: true,
+      options: [کنترلر اتاق, پنل DND / MUR, کارت‌خوان ذخیرهٔ انرژی, ترموستات اتاق, پنل کنار تخت, زنگ درِ اتاق] }
+  - { types: [grms-device], key: outputs, label: تعداد خروجی, kind: number, group: عملکرد }
+  - { types: [grms-device], key: pms_integration, label: اتصال به نرم‌افزار هتل (PMS), kind: bool, group: ارتباطات }

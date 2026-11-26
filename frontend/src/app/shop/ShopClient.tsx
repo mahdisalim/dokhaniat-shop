@@ -1,0 +1,341 @@
+'use client';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { api } from '@/lib/api';
+import { t } from '@/lib/i18n';
+import ProductCard, { ProductCardData } from '@/components/ui/ProductCard';
+import { ProductCardSkeleton } from '@/components/ui/Skeleton';
+import EmptyState from '@/components/ui/EmptyState';
+import SectionIcon from '@/components/sections/SectionIcon';
+import { consultHref, visibleSubs } from '@/lib/sections';
+import { storefrontName, storefrontText, toFaDigits } from '@/lib/display';
+import '@/styles/home.css';
+import '@/styles/sections.css';
+
+type Sub = { id: number; name_fa: string; slug: string; is_default?: boolean; tagline_fa?: string };
+type Cat = {
+  id: number; name_fa: string; slug: string; subcategories: Sub[]; icon?: string;
+  image_path?: string | null; description_fa?: string | null; tagline_fa?: string; consult_type?: string;
+};
+
+const SORTS = [
+  { v: 'newest', l: 'جدیدترین' },
+  { v: 'price_asc', l: 'ارزان‌ترین' },
+  { v: 'price_desc', l: 'گران‌ترین' },
+  { v: 'rating', l: 'بیشترین امتیاز' },
+  { v: 'popular', l: 'پربازدیدترین' },
+];
+
+export type ShopCat = Cat;
+export type ShopInitial = { cats: Cat[]; products: ProductCardData[] | null; key: string };
+
+type State = { cat: string; sub: string; q: string; sort: string; inStock: boolean; type: string; spec: Record<string, string[]> };
+type FacetOpt = { value: string; label_fa: string; count: number };
+type Facets = { types: { key: string; label_fa: string; count: number }[]; facets: { key: string; label_fa: string; unit?: string; options: FacetOpt[] }[] };
+
+function toggle(list: string[], v: string): string[] {
+  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+}
+
+/** Typed-schema filters: product type + every filterable field with 2+ values here (empty groups hidden). */
+function FacetFilters({ facets, st, update }: { facets: Facets | null; st: State; update: (p: Partial<State>) => void }) {
+  if (!facets) return null;
+  const types = st.type ? st.type.split(',') : [];
+  return (
+    <>
+      {facets.types.length > 1 && (
+        <fieldset className="filter-group">
+          <legend className="label">نوع محصول</legend>
+          <div className="filter-options">
+            {facets.types.map((x) => (
+              <button key={x.key} type="button" className={`chip ${types.includes(x.key) ? 'active' : ''}`} aria-pressed={types.includes(x.key)}
+                onClick={() => update({ type: toggle(types, x.key).join(','), spec: {} })}>
+                {x.label_fa} <span className="muted">({toFaDigits(x.count)})</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {facets.facets.map((f) => {
+        const cur = st.spec[f.key] || [];
+        return (
+          <fieldset key={f.key} className="filter-group">
+            <legend className="label">{f.label_fa}{f.unit ? ` (${f.unit})` : ''}</legend>
+            <div className="filter-options">
+              {f.options.map((o) => (
+                <button key={o.value} type="button" className={`chip ${cur.includes(o.value) ? 'active' : ''}`} aria-pressed={cur.includes(o.value)}
+                  onClick={() => update({ spec: { ...st.spec, [f.key]: toggle(cur, o.value) } })}>
+                  {o.label_fa} <span className="muted">({toFaDigits(o.count)})</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+    </>
+  );
+}
+
+function Filters({
+  cats, st, update, onClose, count, facets,
+}: { cats: Cat[]; st: State; update: (p: Partial<State>) => void; onClose?: () => void; count: number; facets: Facets | null }) {
+  const subs = visibleSubs(cats.find((c) => c.slug === st.cat)?.subcategories);
+  const [qLocal, setQLocal] = useState(st.q);
+  useEffect(() => { setQLocal(st.q); }, [st.q]);
+  useEffect(() => {
+    const h = setTimeout(() => { if (qLocal !== st.q) update({ q: qLocal }); }, 300);
+    return () => clearTimeout(h);
+  }, [qLocal]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idp = onClose ? 'm' : 'd';
+  return (
+    <div className="stack shop-filters">
+      <div>
+        <label className="label" htmlFor={`shop-q-${idp}`}>جستجو</label>
+        <input id={`shop-q-${idp}`} type="search" className="input" placeholder="نام یا کد محصول…" value={qLocal} onChange={(e) => setQLocal(e.target.value)} />
+      </div>
+      <fieldset className="filter-group">
+        <legend className="label">بخش</legend>
+        <div className="filter-options">
+          <button type="button" className={`chip ${!st.cat ? 'active' : ''}`} aria-pressed={!st.cat} onClick={() => update({ cat: '', sub: '' })}>همهٔ بخش‌ها</button>
+          {cats.map((c) => (
+            <button key={c.id} type="button" className={`chip chip-icon ${st.cat === c.slug ? 'active' : ''}`} aria-pressed={st.cat === c.slug}
+              onClick={() => update({ cat: c.slug, sub: '' })}>
+              <SectionIcon name={c.icon} size={16} />
+              {storefrontName(c.name_fa)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {!!subs.length && (
+        <fieldset className="filter-group">
+          <legend className="label">زیربخش</legend>
+          <div className="filter-options">
+            <button type="button" className={`chip ${!st.sub ? 'active' : ''}`} aria-pressed={!st.sub} onClick={() => update({ sub: '' })}>همه</button>
+            {subs.map((s) => (
+              <button key={s.id} type="button" className={`chip ${st.sub === s.slug ? 'active' : ''}`} aria-pressed={st.sub === s.slug} onClick={() => update({ sub: s.slug })}>
+                {storefrontName(s.name_fa)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <FacetFilters facets={facets} st={st} update={update} />
+      <div>
+        <label className="label" htmlFor={`shop-sort-${idp}`}>مرتب‌سازی</label>
+        <select id={`shop-sort-${idp}`} className="input" value={st.sort} onChange={(e) => update({ sort: e.target.value })}>
+          {SORTS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+        </select>
+      </div>
+      <label className="check-row">
+        <input type="checkbox" checked={st.inStock} onChange={(e) => update({ inStock: e.target.checked })} />
+        فقط کالاهای موجود
+      </label>
+      {onClose && <button type="button" className="btn block" onClick={onClose}>نمایش {toFaDigits(count)} نتیجه</button>}
+    </div>
+  );
+}
+
+function ShopInner({ initial }: { initial?: ShopInitial }) {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const [cats, setCats] = useState<Cat[]>(initial?.cats || []);
+  const [products, setProducts] = useState<ProductCardData[]>(initial?.products || []);
+  const [loading, setLoading] = useState(!initial?.products);
+  // Server-rendered first page (#20): skip the first client fetch when it matches.
+  const skipKey = useRef<string | null>(initial?.products ? initial.key : null);
+  const [err, setErr] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  const legacyCatId = sp.get('category') ? Number(sp.get('category')) : null;
+  const st: State = {
+    cat: sp.get('category_slug') || (legacyCatId ? (cats.find((c) => c.id === legacyCatId)?.slug || '') : ''),
+    sub: sp.get('sub') || '',
+    q: sp.get('q') || '',
+    sort: sp.get('sort') || 'newest',
+    inStock: sp.get('in_stock') === '1',
+    type: sp.get('product_type') || '',
+    spec: Object.fromEntries(Array.from(sp.entries()).filter(([k, v]) => k.startsWith('spec.') && v).map(([k, v]) => [k.slice(5), v.split(',')])),
+  };
+  const specQs = Object.entries(st.spec).filter(([, v]) => v.length).sort().map(([k, v]) => `${k}=${v.join(',')}`).join('&');
+  const [facets, setFacets] = useState<Facets | null>(null);
+
+  useEffect(() => {
+    if (initial?.cats?.length) return;
+    api<Cat[]>('/catalog/categories', { auth: false })
+      .then(setCats)
+      .catch((e) => setErr(String(e.message || e)));
+  }, []);
+
+  const key = `${st.cat}|${st.sub}|${st.q}|${st.sort}|${st.inStock}|${legacyCatId}|${st.type}|${specQs}`;
+  const facetKey = `${st.cat}|${st.sub}|${st.q}|${st.type}`;
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (st.cat) params.set('category_slug', st.cat);
+    if (st.sub) params.set('subcategory_slug', st.sub);
+    if (st.q.trim()) params.set('q', st.q.trim());
+    if (st.type) params.set('product_type', st.type);
+    api<Facets>(`/catalog/products/facets?${params}`, { auth: false }).then(setFacets).catch(() => setFacets(null));
+  }, [facetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (skipKey.current !== null && skipKey.current === key) { skipKey.current = null; return; }
+    skipKey.current = null;
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (st.cat) params.set('category_slug', st.cat);
+    else if (legacyCatId) params.set('category_id', String(legacyCatId));
+    if (st.sub) params.set('subcategory_slug', st.sub);
+    if (st.q.trim()) params.set('q', st.q.trim());
+    if (st.sort !== 'newest') params.set('sort', st.sort);
+    if (st.inStock) params.set('in_stock', 'true');
+    if (st.type) params.set('product_type', st.type);
+    for (const [k, v] of Object.entries(st.spec)) if (v.length) params.set(`spec.${k}`, v.join(','));
+    const qs = params.toString() ? `?${params}` : '';
+    api<ProductCardData[]>(`/catalog/products${qs}`, { auth: false })
+      .then((r) => { setProducts(r); setErr(''); })
+      .catch((e) => setErr(String(e.message || e)))
+      .finally(() => setLoading(false));
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function update(p: Partial<State>) {
+    const next = { ...st, ...p };
+    const q = new URLSearchParams();
+    if (next.cat) q.set('category_slug', next.cat);
+    if (next.sub) q.set('sub', next.sub);
+    if (next.q.trim()) q.set('q', next.q.trim());
+    if (next.sort && next.sort !== 'newest') q.set('sort', next.sort);
+    if (next.inStock) q.set('in_stock', '1');
+    if (p.cat !== undefined && p.cat !== st.cat) { next.type = ''; next.spec = {}; }
+    if (p.sub !== undefined && p.sub !== st.sub) { next.spec = {}; }
+    if (next.type) q.set('product_type', next.type);
+    for (const [k, v] of Object.entries(next.spec)) if (v.length) q.set(`spec.${k}`, v.join(','));
+    router.replace(q.toString() ? `/shop?${q}` : '/shop', { scroll: false });
+  }
+
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    sheetRef.current?.querySelector<HTMLElement>('input,button')?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheetOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; document.removeEventListener('keydown', onKey); };
+  }, [sheetOpen]);
+
+  const activeCat = cats.find((c) => c.slug === st.cat) || null;
+  const activeSub = visibleSubs(activeCat?.subcategories).find((s) => s.slug === st.sub) || null;
+  const specCount = Object.values(st.spec).reduce((n, v) => n + v.length, 0);
+  const filterCount = useMemo(() => (st.cat ? 1 : 0) + (st.sub ? 1 : 0) + (st.q.trim() ? 1 : 0) + (st.inStock ? 1 : 0) + (st.type ? st.type.split(',').length : 0) + specCount, [st.cat, st.sub, st.q, st.inStock, st.type, specCount]);
+  const optLabel = (key: string, v: string) => facets?.facets.find((f) => f.key === key)?.options.find((o) => o.value === v)?.label_fa || v;
+  const typeLabel = (k: string) => facets?.types.find((x) => x.key === k)?.label_fa || k;
+  const title = activeSub ? storefrontName(activeSub.name_fa) : activeCat ? storefrontName(activeCat.name_fa) : t.shop.title;
+
+  return (
+    <div className="stack fade-up" style={{ gap: '1.25rem' }}>
+      <nav className="breadcrumb" aria-label="مسیر صفحه">
+        <ol>
+          <li><Link href="/">خانه</Link></li>
+          <li>{activeCat ? <Link href="/shop">فروشگاه</Link> : <span aria-current="page">فروشگاه</span>}</li>
+          {activeCat && <li>{activeSub ? <Link href={`/shop?category_slug=${activeCat.slug}`}>{storefrontName(activeCat.name_fa)}</Link> : <span aria-current="page">{storefrontName(activeCat.name_fa)}</span>}</li>}
+          {activeSub && <li><span aria-current="page">{storefrontName(activeSub.name_fa)}</span></li>}
+        </ol>
+      </nav>
+
+      <div className="shop-head">
+        <div className="stack" style={{ gap: '0.25rem' }}>
+          <h1 style={{ margin: 0 }}>{title}</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            {activeSub?.tagline_fa ? storefrontText(activeSub.tagline_fa) : activeCat?.tagline_fa ? storefrontText(activeCat.tagline_fa) : 'فیلتر بر اساس بخش، زیربخش، موجودی یا جستجو'}
+          </p>
+          {activeCat && (
+            <Link className="block-more" href={activeSub ? `/category/${activeCat.slug}/${activeSub.slug}` : `/category/${activeCat.slug}`}>
+              معرفی کامل، کاربردها و مزایا ←
+            </Link>
+          )}
+        </div>
+        <div className="shop-head-side">
+          <span className="muted" aria-live="polite">{loading ? 'در حال بارگذاری…' : `${toFaDigits(products.length)} محصول`}</span>
+          <button type="button" className="btn secondary shop-filters-mobile-trigger" onClick={() => setSheetOpen(true)} aria-haspopup="dialog">
+            فیلترها{filterCount ? ` (${toFaDigits(filterCount)})` : ''}
+          </button>
+        </div>
+      </div>
+
+      {filterCount > 0 && (
+        <div className="active-filters" aria-label="فیلترهای فعال">
+          {activeCat && <button type="button" className="pill" onClick={() => update({ cat: '', sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeCat.name_fa)}`}>{storefrontName(activeCat.name_fa)} ✕</button>}
+          {activeSub && <button type="button" className="pill" onClick={() => update({ sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeSub.name_fa)}`}>{storefrontName(activeSub.name_fa)} ✕</button>}
+          {st.q.trim() && <button type="button" className="pill" onClick={() => update({ q: '' })} aria-label="حذف جستجو">«{st.q}» ✕</button>}
+          {st.inStock && <button type="button" className="pill" onClick={() => update({ inStock: false })} aria-label="حذف فیلتر موجودی">فقط موجود ✕</button>}
+          {st.type && st.type.split(',').map((k) => (
+            <button key={`t-${k}`} type="button" className="pill" onClick={() => update({ type: st.type.split(',').filter((x) => x !== k).join(','), spec: {} })} aria-label={`حذف فیلتر ${typeLabel(k)}`}>{typeLabel(k)} ✕</button>
+          ))}
+          {Object.entries(st.spec).flatMap(([k, vs]) => vs.map((v) => (
+            <button key={`s-${k}-${v}`} type="button" className="pill" onClick={() => update({ spec: { ...st.spec, [k]: vs.filter((x) => x !== v) } })} aria-label={`حذف فیلتر ${optLabel(k, v)}`}>{optLabel(k, v)} ✕</button>
+          )))}
+          <button type="button" className="pill pill-clear" onClick={() => router.replace('/shop', { scroll: false })}>پاک کردن همه</button>
+        </div>
+      )}
+
+      <div className="shop-layout">
+        <aside className="card shop-filters-desktop" aria-label="فیلترها">
+          <Filters cats={cats} st={st} update={update} count={products.length} facets={facets} />
+        </aside>
+
+        <div className="stack">
+          {err && <div className="card" style={{ color: 'var(--color-danger)', background: 'var(--color-danger-soft)' }} role="alert">{err}</div>}
+          <div className="grid grid-3">
+            {loading && Array.from({ length: 6 }).map((_, i) => <ProductCardSkeleton key={i} />)}
+            {!loading && products.map((p) => <ProductCard key={p.id} p={p} />)}
+          </div>
+          {!loading && !products.length && !err && (
+            activeCat ? (
+              <div className="sec-empty card">
+                <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name={activeCat.icon} size={32} /></div>
+                <div className="stack" style={{ gap: '0.35rem' }}>
+                  <strong>{filterCount > 1 ? 'محصولی با این فیلترها پیدا نشد' : 'محصولات این بخش به‌زودی اضافه می‌شوند'}</strong>
+                  <p className="muted" style={{ margin: 0 }}>فیلترها را تغییر دهید یا برای اطلاع از تجهیزات و قیمت، درخواست مشاوره ثبت کنید.</p>
+                </div>
+                <div className="row" style={{ justifyContent: 'center' }}>
+                  <Link className="btn" href={consultHref(activeCat.consult_type || 'general', activeCat.slug)}>درخواست مشاوره و استعلام</Link>
+                  <button type="button" className="btn secondary" onClick={() => router.replace('/shop', { scroll: false })}>نمایش همهٔ محصولات</button>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                image="/images/placeholders/product-demo.png"
+                title={filterCount ? t.shop.empty : 'محصولات فروشگاه به‌زودی اضافه می‌شوند'}
+                body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'فهرست محصولات در حال تکمیل است. برای انتخاب تجهیزات می‌توانید درخواست مشاوره ثبت کنید.'}
+                actionHref="/solutions"
+                actionLabel="مشاهدهٔ راهکارها"
+              />
+            )
+          )}
+        </div>
+      </div>
+
+      {sheetOpen && (
+        <>
+          <div className="filter-backdrop" onClick={() => setSheetOpen(false)} aria-hidden />
+          <div className="filter-sheet" role="dialog" aria-modal="true" aria-label="فیلترها" ref={sheetRef}>
+            <div className="handle" />
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>فیلترها</h2>
+              <button type="button" className="btn sm secondary" onClick={() => setSheetOpen(false)}>بستن</button>
+            </div>
+            <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ShopClient({ initial }: { initial?: ShopInitial }) {
+  return (
+    <Suspense fallback={<div className="grid grid-3">{Array.from({ length: 6 }).map((_, i) => <ProductCardSkeleton key={i} />)}</div>}>
+      <ShopInner initial={initial} />
+    </Suspense>
+  );
+}

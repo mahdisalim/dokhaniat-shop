@@ -1,0 +1,84 @@
+# قوانین «خانه‌ی هوشمند من» — seed منبع؛ بعداً از ادمین قابل ویرایش
+title_fa: خانهٔ هوشمند من
+intro_fa: چند سؤال کوتاه بپرسیم؛ اتاق‌به‌اتاق تجهیزات پیشنهادی آی‌سنس و زیرساخت لازم (مثل ماژول رله یا درگاه RSIP) را می‌بینید و فهرست نهایی را برای مشاوره و استعلام قیمت می‌فرستید.
+rooms:
+  - id: living
+    label_fa: پذیرایی
+    needs: [lighting, climate, curtains, entertainment, control]
+  - id: bedroom
+    label_fa: اتاق خواب
+    needs: [lighting, climate, curtains]
+  - id: kitchen
+    label_fa: آشپزخانه
+    needs: [lighting]
+  - id: bathroom
+    label_fa: سرویس
+    needs: [bathroom]
+  - id: entrance
+    label_fa: ورودی
+    needs: [lighting, doorbell]
+  - id: yard
+    label_fa: حیاط / محوطه
+    needs: [lighting]
+# No SKU lists: every need matches products by type and by their «کاربرد» (functions) spec field,
+# so a product added in admin shows up automatically. Admin edits rooms / needs / rules later.
+needs:
+  lighting:
+    label_fa: روشنایی هوشمند
+    match: { types: [relay-key, command-key, touch-only, dimmer], qty: per_room, prefer: { gangs: "2" },
+             why_fa: "برای کنترل روشنایی {room}؛ تعداد پل نهایی بر اساس مدارهای روشنایی در مشاوره مشخص می‌شود" }
+  climate:
+    label_fa: کنترل دما
+    match: { types: [thermostat], qty: per_room, why_fa: "برای کنترل دمای {room}" }
+  curtains:
+    label_fa: پرده برقی
+    match: { types: [curtain-switch, curtain-motor], qty: per_room, why_fa: "برای کنترل پرده برقی {room}" }
+  entertainment:
+    label_fa: صوت
+    match: { types: [audio-switch], qty: once, why_fa: "برای پخش صدا در {room}" }
+  control:
+    label_fa: کنترل مرکزی
+    match: { types: [indoor-panel, onepanel], qty: once, why_fa: "برای کنترل مرکزی تجهیزات خانه از یک نقطه" }
+  bathroom:
+    label_fa: روشنایی و فن سرویس
+    match: { types: [bathroom-switch], qty: per_room, why_fa: "برای کنترل روشنایی و فن {room}" }
+  doorbell:
+    label_fa: زنگ و آیفون ورودی
+    match: { types: [doorbell, door-panel, indoor-monitor], qty: once, why_fa: "برای ورودی خانه" }
+config:
+  budget_presets_toman:
+    - { key: under_50, label_fa: کمتر از ۵۰ میلیون, max: 50000000 }
+    - { key: mid_50_150, label_fa: ۵۰ تا ۱۵۰ میلیون, min: 50000000, max: 150000000 }
+    - { key: mid_150_400, label_fa: ۱۵۰ تا ۴۰۰ میلیون, min: 150000000, max: 400000000 }
+    - { key: over_400, label_fa: بیش از ۴۰۰ میلیون, min: 400000000 }
+  budget_slider:
+    min: 10000000
+    max: 800000000
+    step: 5000000
+  home_types:
+    - { key: apartment, label_fa: آپارتمان }
+    - { key: villa, label_fa: ویلا }
+    - { key: office, label_fa: دفتر }
+  building_states:
+    - { key: new, label_fa: نوساز, preferred_link: wired }
+    - { key: renovation, label_fa: بازسازی, preferred_link: wired }
+    - { key: ready, label_fa: آماده سکونت, preferred_link: wireless }
+  priorities:
+    - { key: security, label_fa: امنیت }
+    - { key: comfort, label_fa: راحتی }
+    - { key: energy, label_fa: مصرف انرژی }
+    - { key: entertainment, label_fa: سرگرمی }
+  # Each tier = which needs it covers (empty = all chosen) + which product types it prefers.
+  package_tiers:
+    - { key: economy, label_fa: پایه, needs: [lighting, bathroom, doorbell], prefer_types: [relay-key, doorbell, bathroom-switch] }
+    - { key: standard, label_fa: استاندارد, needs: [lighting, bathroom, doorbell, climate, curtains], prefer_types: [relay-key, thermostat, curtain-switch] }
+    - { key: pro, label_fa: کنترل مرکزی, needs: [], prefer_types: [command-key, indoor-panel, onepanel, door-panel] }
+  # Out-of-stock call-for-price products are excluded unless this is turned on in admin.
+  include_out_of_stock_price_on_request: false
+  consult_line_fa: برای این بخش مشاوره بگیرید
+  min_products_for_run: 3
+  low_stock_threshold: 5
+  ready_allow_wired: true
+  # Builder only picks products listed (primary or extra link) in these subsections.
+  # Empty list = no restriction. BMS / hotel / industrial / solar never get auto packages.
+  source_subcategory_slugs: [smart-home, switches-panels, control-modules, security-access, special-solutions]

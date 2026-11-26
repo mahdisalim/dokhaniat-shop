@@ -1,0 +1,165 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { api } from '@/lib/api';
+import { formatJalali } from '@/lib/i18n';
+import { useToast } from '@/context/ToastContext';
+
+type Note = {
+  id: number; kind: string; title: string; body: string;
+  entity_type: string; entity_id: number | null;
+  created_at?: string | null; read: boolean;
+};
+type Payload = { items: Note[]; unread_count: number; pending_acceptance: number };
+
+const MUTE_KEY = 'isense_admin_notify_mute';
+const POLL_MS = 12000;
+
+function playBeep() {
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AC();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.value = 0.06;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.16);
+    ctx.resume().catch(() => undefined);
+  } catch {
+    /* autoplay may be blocked — ignore */
+  }
+}
+
+export default function NotificationBell() {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [data, setData] = useState<Payload>({ items: [], unread_count: 0, pending_acceptance: 0 });
+  const seenRef = useRef<Set<number>>(new Set());
+  const primed = useRef(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try { setMuted(localStorage.getItem(MUTE_KEY) === '1'); } catch { /* ignore */ }
+  }, []);
+
+  const load = useCallback(async (announce: boolean) => {
+    try {
+      const next = await api<Payload>('/orders/admin/notifications');
+      if (announce && primed.current) {
+        const fresh = next.items.filter((n) => !n.read && !seenRef.current.has(n.id));
+        if (fresh.length) {
+          const first = fresh[0];
+          toast.push(first.title || 'اعلان جدید', 'ok');
+          if (!muted) playBeep();
+        }
+      }
+      seenRef.current = new Set(next.items.map((n) => n.id));
+      primed.current = true;
+      setData(next);
+    } catch {
+      /* poll quietly */
+    }
+  }, [muted, toast]);
+
+  useEffect(() => {
+    load(false);
+    // Poll only while the tab is visible (#37); catch up as soon as it is shown again.
+    const t = setInterval(() => { if (!document.hidden) load(true); }, POLL_MS);
+    const onVis = () => { if (!document.hidden) load(true); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, [load]);
+
+  useEffect(() => {
+    function onDoc(e: MouseEvent) {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    try { localStorage.setItem(MUTE_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+  }
+
+  async function markOne(n: Note) {
+    if (!n.read) {
+      await api(`/orders/admin/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
+      setData((d) => ({
+        ...d,
+        unread_count: Math.max(0, d.unread_count - 1),
+        items: d.items.map((x) => x.id === n.id ? { ...x, read: true } : x),
+      }));
+    }
+    setOpen(false);
+  }
+
+  async function markAll() {
+    await api('/orders/admin/notifications/read-all', { method: 'POST' }).catch(() => undefined);
+    setData((d) => ({ ...d, unread_count: 0, items: d.items.map((x) => ({ ...x, read: true })) }));
+  }
+
+  const unread = data.unread_count;
+
+  return (
+    <div className="admin-bell-wrap" ref={boxRef}>
+      <button
+        type="button"
+        className="admin-bell-btn"
+        aria-label="اعلان‌ها"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span aria-hidden>🔔</span>
+        {unread > 0 && <span className="admin-bell-badge">{unread > 99 ? '۹۹+' : String(unread)}</span>}
+      </button>
+      {open && (
+        <div className="admin-bell-panel" role="dialog" aria-label="اعلان‌ها">
+          <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+            <strong>اعلان‌ها</strong>
+            <div className="row" style={{ gap: 6 }}>
+              <button type="button" className="btn ghost sm" onClick={toggleMute} aria-pressed={muted}>
+                {muted ? 'بی‌صدا' : 'باصدا'}
+              </button>
+              {unread > 0 && (
+                <button type="button" className="btn ghost sm" onClick={markAll}>خواندن همه</button>
+              )}
+            </div>
+          </div>
+          {data.pending_acceptance > 0 && (
+            <Link className="admin-bell-pending" href="/orders?status=pending" onClick={() => setOpen(false)}>
+              {data.pending_acceptance} سفارش در انتظار پذیرش
+            </Link>
+          )}
+          <ul className="admin-bell-list">
+            {data.items.length === 0 && <li className="muted">اعلانی نیست</li>}
+            {data.items.slice(0, 20).map((n) => {
+              const href = n.entity_type === 'order' && n.entity_id ? `/orders/${n.entity_id}`
+                : n.entity_type === 'quote' && n.entity_id ? `/quotes/${n.entity_id}`
+                : n.entity_type === 'ticket' && n.entity_id ? `/tickets/${n.entity_id}`
+                : n.entity_type === 'consultation' ? '/consultations'
+                : n.entity_type === 'notification' ? '/notifications'
+                : '/orders';
+              return (
+                <li key={n.id} className={n.read ? '' : 'is-unread'}>
+                  <Link href={href} onClick={() => markOne(n)}>
+                    <strong>{n.title}</strong>
+                    {n.body ? <div className="muted">{n.body}</div> : null}
+                    {n.created_at ? <div className="muted" style={{ fontSize: 11 }}>{formatJalali(n.created_at)}</div> : null}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

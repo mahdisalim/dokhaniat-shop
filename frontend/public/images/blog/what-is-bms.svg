@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" width="1200" height="750" role="img" aria-label="سیستم مدیریت هوشمند ساختمان (BMS)">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1220"/><stop offset=".55" stop-color="#0f2a55"/><stop offset="1" stop-color="#0b6bcb"/></linearGradient>
+<radialGradient id="r" cx=".82" cy=".12" r=".75"><stop offset="0" stop-color="#59a6f5" stop-opacity=".55"/><stop offset="1" stop-color="#59a6f5" stop-opacity="0"/></radialGradient>
+<radialGradient id="r2" cx=".1" cy=".95" r=".6"><stop offset="0" stop-color="#8ec6ff" stop-opacity=".22"/><stop offset="1" stop-color="#8ec6ff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1200" height="750" fill="url(#g)"/><rect width="1200" height="750" fill="url(#r)"/><rect width="1200" height="750" fill="url(#r2)"/>
+<g stroke="#8ec6ff" stroke-opacity=".12">
+<path d="M0 75H1200M0 150H1200M0 225H1200M0 300H1200M0 375H1200M0 450H1200M0 525H1200M0 600H1200M0 675H1200"/>
+<path d="M75 0V750M150 0V750M225 0V750M300 0V750M375 0V750M450 0V750M525 0V750M600 0V750M675 0V750M750 0V750M825 0V750M900 0V750M975 0V750M1050 0V750M1125 0V750"/>
+</g>
+<!-- building -->
+<g fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M480 640V190h240v450"/><path d="M720 330h150v310"/><path d="M330 640V400h150"/><path d="M270 640h660"/>
+<path d="M530 240h40M630 240h40M530 300h40M630 300h40M530 360h40M630 360h40M530 420h40M630 420h40M530 480h40M630 480h40M530 540h40M630 540h40"/>
+<path d="M765 380h60M765 440h60M765 500h60M765 560h60"/><path d="M370 450h70M370 510h70M370 570h70"/>
+<path d="M575 640v-50h50v50"/>
+</g>
+<!-- central controller + links -->
+<g stroke="#8ec6ff" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round" fill="none">
+<path d="M600 130 C 450 120 300 150 215 225"/><path d="M600 130 C 750 120 900 150 985 225"/>
+<path d="M600 130 C 420 200 250 330 190 420"/><path d="M600 130 C 780 200 950 330 1010 420"/>
+</g>
+<g>
+<circle cx="600" cy="120" r="44" fill="#0b6bcb" stroke="#ffffff" stroke-width="4"/>
+<rect x="584" y="104" width="32" height="32" rx="5" fill="none" stroke="#ffffff" stroke-width="4"/><rect x="594" y="114" width="12" height="12" rx="2" fill="#ffffff"/><path d="M592 98v-6M608 98v-6M592 142v6M608 142v6M578 112h-6M578 128h-6M622 112h6M622 128h6" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>
+<circle cx="600" cy="120" r="64" fill="none" stroke="#8ec6ff" stroke-opacity=".45" stroke-width="2"/>
+</g>
+<!-- system nodes: HVAC, lighting, security, energy -->
+<g fill="#0f2a55" stroke="#8ec6ff" stroke-width="3">
+<circle cx="195" cy="240" r="40"/><circle cx="1005" cy="240" r="40"/><circle cx="180" cy="440" r="40"/><circle cx="1020" cy="440" r="40"/>
+</g>
+<g fill="none" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+<!-- HVAC: fan -->
+<circle cx="195" cy="240" r="4" fill="#ffffff"/><path d="M195 236c-4-14 4-20 12-16M199 242c14-2 18 7 13 13M191 244c-8 11-17 8-17 0"/>
+<!-- lighting: bulb -->
+<path d="M993 236a12 12 0 1 1 24 0c0 6-5 9-6 14h-12c-1-5-6-8-6-14z"/><path d="M999 256h12M1001 262h8"/>
+<!-- security: shield -->
+<path d="M180 422l17 7v12c0 10-8 17-17 21-9-4-17-11-17-21v-12z"/><path d="M173 442l5 5 9-10"/>
+<!-- energy: bolt -->
+<path d="M1024 420l-14 22h12l-6 18 16-24h-12z"/>
+</g>
+<g fill="#8ec6ff"><circle cx="300" cy="170" r="5"/><circle cx="900" cy="170" r="5"/><circle cx="260" cy="340" r="5"/><circle cx="940" cy="340" r="5"/></g>
+<text x="600" y="712" text-anchor="middle" font-family="Vazirmatn, Tahoma, sans-serif" font-size="34" font-weight="700" fill="#ffffff" fill-opacity=".9">BMS</text>
+</svg>

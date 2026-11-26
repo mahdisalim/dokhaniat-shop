@@ -1,0 +1,49 @@
+# env / secrets
+.env
+.env.local
+*.pem
+ADMIN_CREDENTIALS.txt
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# node
+node_modules/
+.next/
+out/
+npm-debug.log*
+
+# media / runtime
+media/
+uploads/
+*.log
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+secrets/*
+!secrets/.gitkeep
+backups/
+.env
+services/*/vendor/
+vendor-wheels/
+*.tsbuildinfo
+
+# extra ignore hardening (dumps / env variants)
+*.env
+.env.*
+!.env.example
+*.sql
+*.sql.gz
+*.dump
+!infra/postgres/init-databases.sql

@@ -1,0 +1,70 @@
+"""Quote-hold sweep worker (#30).
+
+Runs as its own compose service (`orders-worker`) so the API can be scaled without
+several processes sweeping at once. Every QUOTE_SWEEP_INTERVAL_SEC seconds it releases
+inventory holds of quotes that expired, were rejected/cancelled or superseded.
+A heartbeat file lets the container healthcheck see that the loop is alive.
+"""
+from __future__ import annotations
+
+import logging
+import signal
+import threading
+import time
+from pathlib import Path
+
+from app.config import settings
+
+log = logging.getLogger("orders.sweep")
+HEARTBEAT = Path("/tmp/sweep-heartbeat")
+_stop = threading.Event()
+
+
+def sweep_once() -> int:
+    from app.db import SessionLocal
+    from app.quote_inventory import sweep_expired_holds
+
+    db = SessionLocal()
+    try:
+        return sweep_expired_holds(db)
+    except Exception:
+        log.exception("quote hold sweep failed")
+        return -1
+    finally:
+        db.close()
+
+
+def _beat() -> None:
+    try:
+        HEARTBEAT.write_text(str(int(time.time())))
+    except OSError:
+        pass
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: _stop.set())
+    interval = max(10, int(settings.quote_sweep_interval_sec))
+    log.info("quote-hold sweep worker started, every %ss", interval)
+    next_run = 0.0
+    while not _stop.is_set():
+        _beat()
+        if time.monotonic() >= next_run:
+            n = sweep_once()
+            if n:
+                log.info("released %s quote hold(s)", n)
+            next_run = time.monotonic() + interval
+        _stop.wait(15)
+    log.info("sweep worker stopped")
+
+
+def healthy(max_age: int = 90) -> bool:
+    try:
+        return time.time() - int(HEARTBEAT.read_text().strip()) <= max_age
+    except (OSError, ValueError):
+        return False
+
+
+if __name__ == "__main__":
+    main()

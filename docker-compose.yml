@@ -1,0 +1,504 @@
+name: isense-shop
+
+# No env_file here (#2): each service gets only the variables it uses, listed
+# under its own `environment:`. Frontends and the gateway get no secrets.
+x-service-common: &service-common
+  restart: unless-stopped
+  networks:
+    - shop_net
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service-common
+    image: postgres:16-alpine
+    container_name: shop-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - shop_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - shop_net
+
+  redis:
+    <<: *service-common
+    image: redis:7-alpine
+    container_name: shop-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 64m
+    cpus: 0.25
+    networks:
+      - shop_net
+
+  auth:
+    <<: *service-common
+    build:
+      context: ./services/auth
+    image: isense-shop-auth:latest
+    container_name: shop-auth
+    depends_on:
+      auth-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: &auth-env
+      # Phone/SMS is off until Kavenegar is wired up (off also forces phone signup off).
+      SMS_PROVIDER: ${SMS_PROVIDER:-off}
+      # Local fallback when notifications is unreachable: real SMTP, never devlog (no codes in logs).
+      MAIL_PROVIDER: ${AUTH_MAIL_PROVIDER:-smtp}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@isense.lan}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
+      # Echo codes only for allowlisted QA identifiers, never for reset (B-1). Default off.
+      OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
+      OTP_DEV_ECHO_ALLOWLIST: ${OTP_DEV_ECHO_ALLOWLIST:-}
+      # Required, no default (#5): compose refuses to start without it.
+      OTP_PEPPER: ${OTP_PEPPER:?OTP_PEPPER must be set in .env}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      SMSIR_API_KEY: ${SMSIR_API_KEY:-}
+      # auto: phone signup/reset turns on by itself once KAVENEGAR_API_KEY is set (on|off force it).
+      PHONE_SIGNUP_MODE: ${PHONE_SIGNUP_MODE:-auto}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+      # OTP delivery goes through the notifications service; local devlog if it is down.
+      NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+      DATABASE_URL: ${AUTH_DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS.txt
+    volumes:
+      - ./secrets:/run/secrets
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+    networks:
+      - shop_net
+
+  catalog:
+    <<: *service-common
+    build:
+      context: ./services/catalog
+    image: isense-shop-catalog:latest
+    container_name: shop-catalog
+    depends_on:
+      catalog-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    environment: &catalog-env
+      DATABASE_URL: ${CATALOG_DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      MEDIA_ROOT: ${MEDIA_ROOT}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      SITE_CONTENT_PATH: /content/site.yaml
+      BUILDER_RULES_PATH: ${BUILDER_RULES_PATH:-}
+      FORCE_CONTENT_SEED: ${FORCE_CONTENT_SEED:-0}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+    volumes:
+      - shop_media:/data/media
+      - ./content:/content:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+    networks:
+      - shop_net
+
+  orders:
+    <<: *service-common
+    build:
+      context: ./services/orders
+    image: isense-shop-orders:latest
+    container_name: shop-orders
+    depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    environment: &orders-env
+      DATABASE_URL: ${ORDERS_DATABASE_URL}
+      ORDERS_MEDIA_ROOT: /data/media
+      MEDIA_ROOT: /data/media
+      REDIS_URL: ${REDIS_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL}
+      PAYMENTS_SERVICE_URL: ${PAYMENTS_SERVICE_URL}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+      NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.isense.lan}
+      QUOTE_SWEEP_IN_API: "0"
+    volumes:
+      - shop_media:/data/media
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+    networks:
+      - shop_net
+
+  payments:
+    <<: *service-common
+    build:
+      context: ./services/payments
+    image: isense-shop-payments:latest
+    container_name: shop-payments
+    depends_on:
+      payments-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+    environment: &payments-env
+      DATABASE_URL: ${PAYMENTS_DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      PAYMENT_GATEWAY: ${PAYMENT_GATEWAY}
+      FAKE_GATEWAY_AUTO_APPROVE: ${FAKE_GATEWAY_AUTO_APPROVE}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+    networks:
+      - shop_net
+
+  # ---- Notifications: internal only (no gateway route, no published port) ----
+  notifications:
+    <<: *service-common
+    build:
+      context: ./services/notifications
+    image: isense-shop-notifications:latest
+    container_name: shop-notifications
+    depends_on:
+      notifications-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment: &notifications-env
+      DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL:?NOTIFICATIONS_DATABASE_URL must be set in .env}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.isense.lan}
+      # auto = SMTP once SMTP_USER + SMTP_PASSWORD are set, devlog until then.
+      MAIL_PROVIDER: ${NOTIF_MAIL_PROVIDER:-auto}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
+      SMTP_SSL: ${SMTP_SSL:-0}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-آی‌سنس}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-support.isense@gmail.com}
+      # auto = Kavenegar once KAVENEGAR_API_KEY is set, devlog until then.
+      SMS_PROVIDER: ${NOTIF_SMS_PROVIDER:-auto}
+      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}
+      KAVENEGAR_OTP_TEMPLATE: ${KAVENEGAR_OTP_TEMPLATE:-}
+      KAVENEGAR_SIGNUP_TEMPLATE: ${KAVENEGAR_SIGNUP_TEMPLATE:-}
+      KAVENEGAR_LOGIN_TEMPLATE: ${KAVENEGAR_LOGIN_TEMPLATE:-}
+      KAVENEGAR_RESET_TEMPLATE: ${KAVENEGAR_RESET_TEMPLATE:-}
+      KAVENEGAR_VERIFY_TEMPLATE: ${KAVENEGAR_VERIFY_TEMPLATE:-}
+      KAVENEGAR_SEND_TTL_TOKEN: ${KAVENEGAR_SEND_TTL_TOKEN:-0}
+      NOTIF_RETENTION_DAYS: ${NOTIF_RETENTION_DAYS:-90}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 160m
+    cpus: 0.5
+    networks:
+      - shop_net
+
+  notifications-worker:
+    <<: *service-common
+    image: isense-shop-notifications:latest
+    pull_policy: never
+    container_name: shop-notifications-worker
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      notifications:
+        condition: service_healthy
+    environment: *notifications-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,time; sys.exit(0 if time.time()-int(open('/tmp/notif-heartbeat').read())<=90 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: 128m
+    cpus: 0.25
+
+  notifications-migrate:
+    <<: *service-common
+    image: isense-shop-notifications:latest
+    pull_policy: never
+    container_name: shop-notifications-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *notifications-env
+    mem_limit: 160m
+    cpus: 0.5
+
+  # ---- #30: one-shot migrations (alembic upgrade head + seed), run before each API starts ----
+  auth-migrate:
+    <<: *service-common
+    image: isense-shop-auth:latest
+    pull_policy: never
+    container_name: shop-auth-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: *auth-env
+    volumes:
+      - ./secrets:/run/secrets
+    mem_limit: 192m
+    cpus: 0.5
+
+  catalog-migrate:
+    <<: *service-common
+    image: isense-shop-catalog:latest
+    pull_policy: never
+    container_name: shop-catalog-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *catalog-env
+    volumes:
+      - ./content:/content:ro
+    mem_limit: 192m
+    cpus: 0.5
+
+  orders-migrate:
+    <<: *service-common
+    image: isense-shop-orders:latest
+    pull_policy: never
+    container_name: shop-orders-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *orders-env
+    mem_limit: 192m
+    cpus: 0.5
+
+  payments-migrate:
+    <<: *service-common
+    image: isense-shop-payments:latest
+    pull_policy: never
+    container_name: shop-payments-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *payments-env
+    mem_limit: 192m
+    cpus: 0.5
+
+  # ---- #30: quote-hold sweep as its own worker (the API process no longer sweeps) ----
+  orders-worker:
+    <<: *service-common
+    image: isense-shop-orders:latest
+    pull_policy: never
+    container_name: shop-orders-worker
+    command: ["python", "-m", "app.sweep_worker"]
+    depends_on:
+      orders:
+        condition: service_healthy
+    environment: *orders-env
+    healthcheck:
+      # stdlib only: importing the app (pydantic settings) is too slow on 0.25 CPU
+      test: ["CMD", "python", "-c", "import sys,time; sys.exit(0 if time.time()-int(open('/tmp/sweep-heartbeat').read())<=90 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: 128m
+    cpus: 0.25
+
+  frontend:
+    <<: *service-common
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
+        PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+    container_name: shop-frontend
+    depends_on:
+      auth:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      CATALOG_INTERNAL_URL: http://catalog:8000
+      # Docker sets HOSTNAME to the container id; Next binds to that and only one iface.
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    mem_limit: 384m
+    cpus: 0.75
+    networks:
+      - shop_net
+      - proxy_net
+
+
+  admin-frontend:
+    <<: *service-common
+    build:
+      context: ./admin-frontend
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
+        PUBLIC_BASE_URL: http://admin.shop.isense.lan
+    container_name: shop-admin-frontend
+    depends_on:
+      auth:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
+      PUBLIC_BASE_URL: http://admin.shop.isense.lan
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    mem_limit: 320m
+    cpus: 0.5
+    networks:
+      - shop_net
+      - proxy_net
+
+  gateway:
+    <<: *service-common
+    image: nginx:1.28.3-alpine
+    container_name: shop-gateway
+    depends_on:
+      - frontend
+      - admin-frontend
+      - auth
+      - catalog
+      - orders
+      - payments
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gateway/snippets:/etc/nginx/snippets:ro
+      - shop_media:/data/media:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    mem_limit: 64m
+    cpus: 0.25
+    # Bound to localhost only for direct smoke; primary access via proxy_net + host nginx
+    ports:
+      - "127.0.0.1:8090:80"
+    networks:
+      - shop_net
+      - proxy_net
+
+volumes:
+  shop_pgdata:
+  shop_media:
+
+networks:
+  shop_net:
+    name: shop_net
+  proxy_net:
+    external: true
+    name: proxy_net

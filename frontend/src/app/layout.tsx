@@ -1,0 +1,70 @@
+import type { Metadata } from 'next';
+import Header from '@/components/Header';
+import { normalizeHeaderSite, type HeaderSite } from '@/lib/site';
+import { fetchSite } from '@/lib/server-catalog';
+import Footer, { type FooterSite } from '@/components/Footer';
+import OrganizationJsonLd from '@/components/seo/OrganizationJsonLd';
+import BottomNav from '@/components/BottomNav';
+import MiniCart from '@/components/shop/MiniCart';
+import ConsultFab from '@/components/shop/ConsultFab';
+import RouteScroll from '@/components/shop/RouteScroll';
+import AppErrorBoundary from '@/components/AppErrorBoundary';
+import AuthSessionGuard from '@/components/AuthSessionGuard';
+import { ToastProvider } from '@/context/ToastContext';
+import { CartUIProvider } from '@/context/CartUIContext';
+import '@/styles/globals.css';
+import '@/styles/sections.css';
+import { t } from '@/lib/i18n';
+
+const BASE_URL = process.env.PUBLIC_BASE_URL || 'http://shop.isense.lan';
+
+// #19: title template, metadataBase, Open Graph / Twitter defaults.
+export const metadata: Metadata = {
+  metadataBase: new URL(BASE_URL),
+  title: { default: `${t.brand} | ${t.tagline}`, template: `%s | ${t.brand}` },
+  description: t.tagline,
+  applicationName: t.brand,
+  icons: { icon: '/images/logo.png', apple: '/images/logo.png' },
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    locale: 'fa_IR',
+    siteName: t.brand,
+    title: t.brand,
+    description: t.tagline,
+    url: '/',
+    images: [{ url: '/images/logo.png', alt: t.brand }],
+  },
+  twitter: { card: 'summary', title: t.brand, description: t.tagline, images: ['/images/logo.png'] },
+};
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const siteData = await fetchSite<{ site?: Partial<HeaderSite> & FooterSite }>();
+  const initialSite = siteData?.site ? normalizeHeaderSite(siteData.site) : null;
+  return (
+    <html lang="fa" dir="rtl">
+      <head>
+        <OrganizationJsonLd site={siteData?.site || null} baseUrl={BASE_URL} />
+        <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/Vazirmatn-Bold.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/Vazirmatn-Medium.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
+      <body>
+        <AppErrorBoundary>
+          <AuthSessionGuard />
+          <ToastProvider>
+            <CartUIProvider>
+              <RouteScroll />
+              <Header initialSite={initialSite} />
+              <main className="container main-pad page-enter">{children}</main>
+              <Footer initialSite={(siteData?.site as FooterSite | undefined) || null} />
+              <BottomNav />
+              <MiniCart />
+              <ConsultFab />
+            </CartUIProvider>
+          </ToastProvider>
+        </AppErrorBoundary>
+      </body>
+    </html>
+  );
+}

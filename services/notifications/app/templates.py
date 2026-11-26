@@ -1,0 +1,265 @@
+"""Built-in Persian templates (RTL HTML + text) and rendering.
+
+Placeholders are {name}. Admin overrides live in the `templates` table; a
+missing row means the default below. Variables are HTML-escaped in the HTML
+part, so customer input can never inject markup into an email.
+"""
+from __future__ import annotations
+
+import html
+import re
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import Template
+
+CHANNELS = ("email", "sms")
+_VAR = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+
+# event -> metadata. audience: who receives it. vars: documented placeholders.
+EVENTS: dict[str, dict] = {
+    "otp_signup": {"label": "کد تأیید ثبت‌نام", "audience": "customer", "vars": ["code", "ttl_min"]},
+    "otp_login": {"label": "کد ورود", "audience": "customer", "vars": ["code", "ttl_min"]},
+    "otp_add_identifier": {"label": "کد تأیید ایمیل/موبایل جدید", "audience": "customer", "vars": ["code", "ttl_min"]},
+    "otp_reset": {"label": "کد بازیابی رمز عبور", "audience": "customer", "vars": ["code", "ttl_min"]},
+    "order_placed": {"label": "ثبت سفارش (مشتری)", "audience": "customer",
+                     "vars": ["order_id", "total", "tracking_code", "order_url", "customer_name"]},
+    "order_status": {"label": "تغییر وضعیت سفارش (مشتری)", "audience": "customer",
+                     "vars": ["order_id", "status_fa", "tracking_code", "note", "order_url", "customer_name"]},
+    "consult_received": {"label": "دریافت درخواست مشاوره (مشتری)", "audience": "customer",
+                         "vars": ["consult_id", "contact_name", "project_type_fa", "consult_url"]},
+    "quote_sent": {"label": "ارسال پیش‌فاکتور (مشتری)", "audience": "customer",
+                   "vars": ["quote_number", "version", "consult_id", "quote_url"]},
+    "ticket_created": {"label": "ثبت تیکت (مشتری)", "audience": "customer",
+                       "vars": ["ticket_id", "subject", "ticket_url", "customer_name"]},
+    "ticket_replied": {"label": "پاسخ به تیکت (مشتری)", "audience": "customer",
+                       "vars": ["ticket_id", "subject", "reply_excerpt", "status_fa", "ticket_url", "customer_name"]},
+    "staff_new_order": {"label": "سفارش جدید (تیم)", "audience": "staff",
+                        "vars": ["order_id", "total", "customer_name", "admin_url"]},
+    "staff_new_consult": {"label": "درخواست مشاوره جدید (تیم)", "audience": "staff",
+                          "vars": ["consult_id", "contact_name", "phone", "email", "project_type_fa",
+                                   "section", "visit_date", "details", "note", "admin_url"]},
+    "staff_new_ticket": {"label": "تیکت جدید (تیم)", "audience": "staff",
+                         "vars": ["ticket_id", "subject", "category_fa", "excerpt", "customer_name", "admin_url"]},
+    "staff_alert": {"label": "اعلان عمومی تیم (پیش‌فاکتور، پاسخ مشتری و …)", "audience": "staff",
+                    "vars": ["title", "body", "admin_url"]},
+    "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
+}
+
+_OTP_HTML = (
+    "<p>سلام،</p>"
+    "<p>{intro}</p>"
+    '<p style="font-size:28px;font-weight:700;letter-spacing:6px;direction:ltr;text-align:center;'
+    'background:#eef6ff;border-radius:12px;padding:14px 0;margin:18px 0;color:#0b6bcb">{code}</p>'
+    "<p>این کد تا {ttl_min} دقیقه معتبر است. آن را در اختیار هیچ‌کس قرار ندهید.</p>"
+    '<p style="color:#64748b;font-size:13px">اگر شما این درخواست را نداده‌اید، این پیام را نادیده بگیرید.</p>'
+)
+
+
+def _otp(subject: str, intro: str, sms_label: str) -> dict:
+    return {
+        "email": {"subject": subject,
+                  "text": intro + "\nکد: {code}\nاعتبار: {ttl_min} دقیقه. این کد را به کسی ندهید.",
+                  "html": _OTP_HTML.replace("{intro}", intro)},
+        "sms": {"subject": "", "text": sms_label + ": {code}\nآی‌سنس", "html": ""},
+    }
+
+
+DEFAULTS: dict[str, dict[str, dict]] = {
+    "otp_signup": _otp("کد تأیید ثبت‌نام در آی‌سنس", "برای تکمیل ثبت‌نام در فروشگاه آی‌سنس، کد زیر را وارد کنید:", "کد تأیید ثبت‌نام آی‌سنس"),
+    "otp_login": _otp("کد ورود به آی‌سنس", "کد ورود شما به فروشگاه آی‌سنس:", "کد ورود آی‌سنس"),
+    "otp_add_identifier": _otp("تأیید شناسه جدید در آی‌سنس", "برای تأیید این ایمیل/شماره در حساب آی‌سنس، کد زیر را وارد کنید:", "کد تأیید شناسه آی‌سنس"),
+    "otp_reset": _otp("بازیابی رمز عبور آی‌سنس", "برای تعیین رمز عبور جدید، کد زیر را وارد کنید:", "کد بازیابی رمز آی‌سنس"),
+    "order_placed": {
+        "email": {"subject": "سفارش #{order_id} ثبت شد",
+                  "text": "{customer_name} عزیز، سفارش #{order_id} با مبلغ {total} تومان ثبت شد.\nکد پیگیری: {tracking_code}\nپیگیری سفارش: {order_url}",
+                  "html": "<p>{customer_name} عزیز،</p><p>سفارش <b>#{order_id}</b> با مبلغ <b>{total} تومان</b> ثبت شد و پس از بررسی، پذیرش آن به شما اطلاع داده می‌شود.</p>"
+                          "<p>کد پیگیری: <b dir=\"ltr\">{tracking_code}</b></p>{button:order_url:مشاهده سفارش}"},
+        "sms": {"subject": "", "text": "سفارش #{order_id} در آی‌سنس ثبت شد. کد پیگیری: {tracking_code}", "html": ""},
+    },
+    "order_status": {
+        "email": {"subject": "وضعیت سفارش #{order_id}: {status_fa}",
+                  "text": "{customer_name} عزیز، وضعیت سفارش #{order_id} به «{status_fa}» تغییر کرد.\n{note}\nکد پیگیری: {tracking_code}\n{order_url}",
+                  "html": "<p>{customer_name} عزیز،</p><p>وضعیت سفارش <b>#{order_id}</b> به <b>«{status_fa}»</b> تغییر کرد.</p>"
+                          "<p>{note}</p><p>کد پیگیری: <b dir=\"ltr\">{tracking_code}</b></p>{button:order_url:مشاهده سفارش}"},
+        "sms": {"subject": "", "text": "سفارش #{order_id} آی‌سنس: {status_fa}. کد پیگیری: {tracking_code}", "html": ""},
+    },
+    "consult_received": {
+        "email": {"subject": "درخواست مشاوره #{consult_id} دریافت شد",
+                  "text": "{contact_name} عزیز، درخواست مشاوره شما ({project_type_fa}) با شماره #{consult_id} ثبت شد. کارشناسان ما به‌زودی با شما تماس می‌گیرند.\n{consult_url}",
+                  "html": "<p>{contact_name} عزیز،</p><p>درخواست مشاوره شما برای <b>{project_type_fa}</b> با شماره <b>#{consult_id}</b> ثبت شد.</p>"
+                          "<p>کارشناسان آی‌سنس به‌زودی برای هماهنگی با شما تماس می‌گیرند.</p>{button:consult_url:پیگیری درخواست}"},
+        "sms": {"subject": "", "text": "درخواست مشاوره #{consult_id} در آی‌سنس ثبت شد. به‌زودی با شما تماس می‌گیریم.", "html": ""},
+    },
+    "quote_sent": {
+        "email": {"subject": "پیش‌فاکتور {quote_number} آماده است",
+                  "text": "پیش‌فاکتور {quote_number} (نسخه {version}) برای مشاوره #{consult_id} آماده است.\n{quote_url}",
+                  "html": "<p>سلام،</p><p>پیش‌فاکتور <b dir=\"ltr\">{quote_number}</b> (نسخه {version}) برای درخواست مشاوره <b>#{consult_id}</b> آماده شد.</p>"
+                          "{button:quote_url:مشاهده پیش‌فاکتور}"},
+        "sms": {"subject": "", "text": "پیش‌فاکتور {quote_number} آی‌سنس ارسال شد. برای مشاهده وارد حساب خود شوید.", "html": ""},
+    },
+    "ticket_created": {
+        "email": {"subject": "تیکت #{ticket_id} ثبت شد: {subject}",
+                  "text": "{customer_name} عزیز، تیکت #{ticket_id} با موضوع «{subject}» ثبت شد. پاسخ پشتیبانی را از همین ایمیل و حساب کاربری دریافت می‌کنید.\n{ticket_url}",
+                  "html": "<p>{customer_name} عزیز،</p><p>تیکت <b>#{ticket_id}</b> با موضوع <b>«{subject}»</b> ثبت شد.</p>"
+                          "<p>پاسخ پشتیبانی به شما اطلاع داده می‌شود.</p>{button:ticket_url:مشاهده تیکت}"},
+        "sms": {"subject": "", "text": "تیکت #{ticket_id} در آی‌سنس ثبت شد.", "html": ""},
+    },
+    "ticket_replied": {
+        "email": {"subject": "پاسخ جدید در تیکت #{ticket_id}",
+                  "text": "{customer_name} عزیز، پشتیبانی آی‌سنس به تیکت #{ticket_id} («{subject}») پاسخ داد:\n\n{reply_excerpt}\n\nوضعیت: {status_fa}\n{ticket_url}",
+                  "html": "<p>{customer_name} عزیز،</p><p>پشتیبانی آی‌سنس به تیکت <b>#{ticket_id}</b> («{subject}») پاسخ داد:</p>"
+                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#f5f9fc;border-right:4px solid #0b6bcb;border-radius:8px">{reply_excerpt}</blockquote>'
+                          "<p>وضعیت: {status_fa}</p>{button:ticket_url:مشاهده و پاسخ}"},
+        "sms": {"subject": "", "text": "پاسخ جدید در تیکت #{ticket_id} آی‌سنس. برای مشاهده وارد حساب خود شوید.", "html": ""},
+    },
+    "staff_new_order": {
+        "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",
+                  "text": "سفارش جدید #{order_id}\nمشتری: {customer_name}\nمبلغ: {total} تومان — در انتظار پذیرش\n{admin_url}",
+                  "html": "<p>سفارش جدید <b>#{order_id}</b> ثبت شد و در انتظار پذیرش است.</p><p>مشتری: {customer_name}<br>مبلغ: <b>{total} تومان</b></p>{button:admin_url:باز کردن در پنل}"},
+        "sms": {"subject": "", "text": "سفارش جدید #{order_id}. مبلغ {total} تومان — در انتظار پذیرش", "html": ""},
+    },
+    "staff_new_consult": {
+        "email": {"subject": "درخواست مشاوره جدید #{consult_id} — {project_type_fa}",
+                  "text": "درخواست مشاوره جدید #{consult_id}\nنام: {contact_name}\nموبایل: {phone}\nایمیل: {email}\nنوع پروژه: {project_type_fa}\nبخش: {section}\nزمان بازدید: {visit_date}\n\nجزئیات:\n{details}\n\nتوضیحات: {note}\n{admin_url}",
+                  "html": "<p>درخواست مشاوره جدید <b>#{consult_id}</b></p>"
+                          '<table style="border-collapse:collapse;width:100%;font-size:14px">'
+                          '<tr><td style="padding:4px 0;color:#64748b;width:120px">نام</td><td>{contact_name}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#64748b">موبایل</td><td dir="ltr" style="text-align:right">{phone}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#64748b">ایمیل</td><td dir="ltr" style="text-align:right">{email}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#64748b">نوع پروژه</td><td>{project_type_fa}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#64748b">بخش</td><td>{section}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#64748b">زمان بازدید</td><td>{visit_date}</td></tr>'
+                          "</table>"
+                          '<p style="margin-top:14px"><b>جزئیات</b></p><p style="background:#f5f9fc;border-radius:8px;padding:10px 14px">{details}</p>'
+                          "<p><b>توضیحات:</b> {note}</p>{button:admin_url:باز کردن در پنل}"},
+        "sms": {"subject": "", "text": "مشاوره جدید #{consult_id}: {contact_name} {phone} — {project_type_fa}", "html": ""},
+    },
+    "staff_new_ticket": {
+        "email": {"subject": "تیکت جدید #{ticket_id}: {subject}",
+                  "text": "تیکت جدید #{ticket_id}\nمشتری: {customer_name}\nدسته: {category_fa}\nموضوع: {subject}\n\n{excerpt}\n{admin_url}",
+                  "html": "<p>تیکت جدید <b>#{ticket_id}</b> از {customer_name}</p><p>دسته: {category_fa}<br>موضوع: <b>{subject}</b></p>"
+                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#f5f9fc;border-right:4px solid #0b6bcb;border-radius:8px">{excerpt}</blockquote>'
+                          "{button:admin_url:پاسخ در پنل}"},
+        "sms": {"subject": "", "text": "تیکت جدید #{ticket_id}. {subject}", "html": ""},
+    },
+    "staff_alert": {
+        "email": {"subject": "{title}", "text": "{title}\n{body}\n{admin_url}",
+                  "html": "<p><b>{title}</b></p><p>{body}</p>{button:admin_url:باز کردن در پنل}"},
+        "sms": {"subject": "", "text": "{title}. {body}", "html": ""},
+    },
+    "test": {
+        "email": {"subject": "پیام آزمایشی آی‌سنس",
+                  "text": "این یک پیام آزمایشی از سرویس اعلان‌های آی‌سنس است.\n{message}",
+                  "html": "<p>این یک پیام آزمایشی از سرویس اعلان‌های آی‌سنس است.</p><p>{message}</p>"},
+        "sms": {"subject": "", "text": "پیام آزمایشی آی‌سنس. {message}", "html": ""},
+    },
+}
+
+# Default on/off per (event, channel). Customer SMS stays on only where it matters.
+DEFAULT_ENABLED: dict[tuple[str, str], bool] = {
+    ("ticket_created", "sms"): False,
+}
+
+
+def default_enabled(event: str, channel: str) -> bool:
+    return DEFAULT_ENABLED.get((event, channel), True)
+
+
+def get_template(db: Session, event: str, channel: str) -> dict:
+    base = DEFAULTS.get(event, {}).get(channel) or {"subject": "", "text": "", "html": ""}
+    row = db.query(Template).filter(Template.event == event, Template.channel == channel).first()
+    if not row:
+        return {"event": event, "channel": channel, "enabled": default_enabled(event, channel),
+                "subject": base["subject"], "body_text": base["text"], "body_html": base["html"],
+                "customized": False, "updated_at": None, "updated_by": ""}
+    return {"event": event, "channel": channel, "enabled": bool(row.enabled),
+            "subject": row.subject, "body_text": row.body_text, "body_html": row.body_html,
+            "customized": True, "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            "updated_by": row.updated_by or ""}
+
+
+def _sub(template: str, data: dict, *, escape: bool) -> str:
+    def val(name: str) -> str:
+        v = data.get(name)
+        s = "" if v is None else str(v)
+        if escape:
+            s = html.escape(s).replace("\n", "<br>")
+        return s
+
+    def button(m: re.Match) -> str:
+        url = str(data.get(m.group(1)) or "")
+        if not url:
+            return ""
+        return (f'<p style="margin:22px 0"><a href="{html.escape(url, quote=True)}" '
+                'style="background:#0b6bcb;color:#ffffff;text-decoration:none;padding:10px 22px;'
+                f'border-radius:10px;display:inline-block;font-weight:600">{html.escape(m.group(2))}</a></p>')
+
+    if escape:
+        template = re.sub(r"\{button:([a-zA-Z_][a-zA-Z0-9_]*):([^}]*)\}", button, template)
+    return _VAR.sub(lambda m: val(m.group(1)), template)
+
+
+_PRIVATE_HOST = re.compile(
+    r"^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0)|"
+    r"\.(lan|local|localhost|localdomain|internal|intranet|home|corp|test|invalid|example)$", re.I)
+
+
+def public_url(url: str) -> str:
+    """Return url only when it points at a public host; LAN links (.lan etc.) hurt deliverability."""
+    u = str(url or "").strip()
+    m = re.match(r"^https?://([^/:?#]+)", u, re.I)
+    if not m:
+        return ""
+    host = m.group(1).lower()
+    return "" if ("." not in host or _PRIVATE_HOST.search(host)) else u
+
+
+def _strip_private_urls(data: dict) -> dict:
+    out = dict(data)
+    for k, v in data.items():
+        if (k.endswith("_url") or k == "site_url") and isinstance(v, str):
+            out[k] = public_url(v)
+    return out
+
+
+def _tidy_text(s: str) -> str:
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(ln.rstrip() for ln in s.splitlines())).strip()
+
+
+def wrap_html(inner: str, data: dict) -> str:
+    shop = html.escape(str(data.get("shop_name") or settings.shop_name_fa))
+    site_url = public_url(str(data.get("site_url") or ""))
+    footer_shop = (f'<a href="{html.escape(site_url, quote=True)}" style="color:#0b6bcb">{shop}</a>'
+                   if site_url else shop)
+    # Simple, self-contained HTML: no remote images, fonts or tracking.
+    return (
+        '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{shop}</title></head>'
+        '<body style="margin:0;padding:0;background:#f5f9fc;font-family:Tahoma,Arial,sans-serif;color:#0f172a">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f9fc;padding:24px 0">'
+        '<tr><td align="center">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" dir="rtl" '
+        'style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0">'
+        f'<tr><td style="background:#0b6bcb;color:#ffffff;padding:18px 24px;font-size:20px;font-weight:700;text-align:right">{shop}</td></tr>'
+        f'<tr><td style="padding:24px;font-size:15px;line-height:1.9;text-align:right">{inner}</td></tr>'
+        '<tr><td style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px;text-align:right">'
+        f'این پیام به‌صورت خودکار از {footer_shop} ارسال شده است.'
+        "</td></tr></table></td></tr></table></body></html>"
+    )
+
+
+def render(db: Session, event: str, channel: str, data: dict) -> dict:
+    t = get_template(db, event, channel)
+    full = _strip_private_urls({"shop_name": settings.shop_name_fa, "site_url": settings.public_base_url, **(data or {})})
+    out = {
+        "enabled": t["enabled"],
+        "subject": _sub(t["subject"], full, escape=False).replace("\n", " ").strip()[:250],
+        "text": _tidy_text(_sub(t["body_text"], full, escape=False)),
+        "html": "",
+    }
+    if channel == "email" and t["body_html"].strip():
+        out["html"] = wrap_html(_sub(t["body_html"], full, escape=True), full)
+    return out

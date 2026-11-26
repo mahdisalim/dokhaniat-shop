@@ -1,0 +1,3 @@
+sku,name_fa,category_slug,category_name_fa,subcategory_slug,subcategory_name_fa,price_toman,stock,image,description_fa,specs
+EX-MIRROR-01,آینه هوشمند نمونه,smart-mirror,آینه هوشمند,smart-mirror-main,مدل‌های اصلی,12500000,10,mirror-01.webp,توضیح کوتاه فارسی,ابعاد=60x80|رزولوشن=1080p|سیستم‌عامل=Android
+EX-LIGHT-01,لامپ هوشمند نمونه,lighting,روشنایی,lighting-bulb,لامپ,890000,50,light-01.webp,لامپ وای‌فای,وات=9|رنگ=RGB|پروتکل=WiFi

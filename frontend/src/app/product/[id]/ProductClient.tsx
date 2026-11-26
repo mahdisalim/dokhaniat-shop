@@ -1,0 +1,375 @@
+'use client';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { api, ensureAccessToken } from '@/lib/api';
+import { loginRequiredPath } from '@/lib/loginRequired';
+import { t, formatToman } from '@/lib/i18n';
+import { storefrontName, storefrontText } from '@/lib/display';
+import { offerAvailability, stockView } from '@/lib/stock';
+import { isPriceOnRequest, purchaseMode } from '@/lib/pricing';
+import NotifyMe from '@/components/shop/NotifyMe';
+import { useToast } from '@/context/ToastContext';
+import { Skeleton } from '@/components/ui/Skeleton';
+import Gallery from '@/components/ui/Gallery';
+import { useCartUI } from '@/context/CartUIContext';
+import ProductCard from '@/components/ui/ProductCard';
+import StickyAtcBar from '@/components/shop/StickyAtcBar';
+import FbtBundle from '@/components/shop/FbtBundle';
+import SmartMirrorWidget from '@/components/shop/SmartMirrorWidget';
+import { getGuestToken, setGuestToken, guestHeaders } from '@/lib/guest';
+import Sku from '@/components/ui/Sku';
+import type { MediaImage } from '@/lib/media';
+import ProductSections from '@/components/shop/ProductSections';
+import ConsultCta from '@/components/shop/ConsultCta';
+import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
+
+type Product = {
+  id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
+  price_toman: number; price_on_request?: boolean; sku: string; image_path?: string | null;
+  image_original_path?: string | null; images?: MediaImage[] | null; slug?: string | null;
+  stock_status?: string; remaining?: number | null;
+  gallery_json?: string; avg_rating?: number; review_count?: number; subcategory_id?: number | null;
+  content?: ProductContent; spec_rows?: SpecRow[]; product_type_label?: string;
+  requires?: MiniProduct[]; articles?: ArticleCard[];
+};
+type Crumb = { cat?: { slug: string; name_fa: string }; sub?: { slug: string; name_fa: string } };
+type Review = { id: number; user_name: string; rating: number; body_fa: string; created_at: string };
+
+export default function ProductClient({
+  initialProduct,
+  initialRelated = [],
+  initialReviews = [],
+  initialError = '',
+}: {
+  initialProduct: Product | null;
+  initialRelated?: Product[];
+  initialReviews?: Review[];
+  initialError?: string;
+}) {
+  const params = useParams();
+  // URL may be /product/<slug> (#20); API calls always use the numeric id.
+  const id = String(initialProduct?.id ?? params.id);
+  const router = useRouter();
+  const toast = useToast();
+  const { flyFrom, setOpen } = useCartUI();
+  const addBtn = useRef<HTMLDivElement>(null);
+  const [p, setP] = useState<Product | null>(initialProduct);
+  const [related, setRelated] = useState<Product[]>(initialRelated);
+  const [reviews, setReviews] = useState<Review[]>(initialReviews);
+  const [tab, setTab] = useState<'specs' | 'guide' | 'reviews'>(() => {
+    const ip = initialProduct;
+    let raw: Record<string, unknown> = {};
+    try { raw = JSON.parse(ip?.specs_json || '{}'); } catch {}
+    const any = (ip?.spec_rows || []).length > 0 || Object.keys(raw).some((k) => !k.startsWith('_'));
+    return any ? 'specs' : (ip?.content?.installation || ip?.guide_fa) ? 'guide' : 'reviews';
+  });
+  const [err, setErr] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+  const [rating, setRating] = useState(5);
+  const [reviewBody, setReviewBody] = useState('');
+  const [crumb, setCrumb] = useState<Crumb>({});
+
+  useEffect(() => {
+    const sid = p?.subcategory_id;
+    if (!sid) return;
+    api<{ slug: string; name_fa: string; subcategories: { id: number; slug: string; name_fa: string; is_default?: boolean }[] }[]>('/catalog/categories', { auth: false })
+      .then((cats) => {
+        for (const c of cats || []) {
+          const s = c.subcategories.find((x) => x.id === sid);
+          if (s) { setCrumb({ cat: { slug: c.slug, name_fa: c.name_fa }, sub: s.is_default ? undefined : { slug: s.slug, name_fa: s.name_fa } }); return; }
+        }
+      })
+      .catch(() => {});
+  }, [p?.subcategory_id]);
+
+  useEffect(() => {
+    if (p) {
+      try {
+        const raw = localStorage.getItem('isense_recent_views') || localStorage.getItem('isense_recent') || '[]';
+        const parsed = JSON.parse(raw);
+        const ids: number[] = Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object'
+          ? parsed.map((x: any) => x.id)
+          : parsed;
+        const next = [{ id: p.id, ts: Date.now() }, ...ids.filter((x: number) => x !== p.id).map((x: number) => ({ id: x, ts: Date.now() }))].slice(0, 12);
+        localStorage.setItem('isense_recent_views', JSON.stringify(next));
+        localStorage.setItem('isense_recent', JSON.stringify(next.map((x) => x.id)));
+      } catch {}
+      api(`/catalog/products/${p.id}/view`, { method: 'POST', auth: false }).catch(() => {});
+      return;
+    }
+    api<Product>(`/catalog/products/${id}`, { auth: false }).then((prod) => {
+      setP(prod);
+    }).catch((e) => setErr(String(e.message || e)));
+    api<Product[]>(`/catalog/products/${id}/related`, { auth: false }).then(setRelated).catch(() => {});
+    api<Review[]>(`/catalog/products/${id}/reviews`, { auth: false }).then(setReviews).catch(() => {});
+  }, [id, p]);
+
+  async function add() {
+    setBusy(true);
+    try {
+      const authed = !!(await ensureAccessToken());
+      if (authed) {
+        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1 }) });
+      } else {
+        let token = getGuestToken();
+        if (!token) {
+          const g = await api<{ guest_token: string }>('/orders/guest/cart', { method: 'POST', auth: false });
+          token = g.guest_token; setGuestToken(token);
+        }
+        await api('/orders/guest/cart/items', {
+          method: 'POST', auth: false, headers: guestHeaders(),
+          body: JSON.stringify({ product_id: Number(id), qty: 1 }),
+        });
+      }
+      flyFrom(addBtn.current);
+      setOpen(true);
+      toast.push(authed ? 'به سبد اضافه شد' : 'به سبد مهمان اضافه شد', 'ok');
+    } catch (e: any) {
+      toast.push(String(e.message || e), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addCompare() {
+    const raw = localStorage.getItem('isense_compare') || '[]';
+    let arr: number[] = [];
+    try { arr = JSON.parse(raw); } catch {}
+    if (!arr.includes(Number(id))) arr.push(Number(id));
+    arr = arr.slice(-4);
+    localStorage.setItem('isense_compare', JSON.stringify(arr));
+    toast.push('به مقایسه اضافه شد', 'ok');
+  }
+
+  async function wish() {
+    if (!(await ensureAccessToken())) { router.push(loginRequiredPath(`/product/${id}`, 'wishlist')); return; }
+    await api('/orders/wishlist', { method: 'POST', body: JSON.stringify({ product_id: Number(id) }) });
+    toast.push('به علاقه‌مندی اضافه شد', 'ok');
+  }
+
+  async function sendReview() {
+    if (!(await ensureAccessToken())) { router.push(loginRequiredPath(`/product/${id}`, 'review')); return; }
+    await api(`/catalog/products/${id}/reviews`, { method: 'POST', body: JSON.stringify({ rating, body_fa: reviewBody }) });
+    toast.push('نظر شما ثبت شد و پس از تأیید نمایش داده می‌شود', 'ok');
+    setReviewBody('');
+  }
+
+  if (err && !p) {
+    return <div className="card" style={{ color: 'var(--color-danger)' }} role="alert">{err}</div>;
+  }
+  if (!p) {
+    return (
+      <div className="product-layout">
+        <Skeleton style={{ aspectRatio: '4/3', width: '100%' }} />
+        <div className="stack">
+          <Skeleton style={{ height: 28, width: '60%' }} />
+          <Skeleton style={{ height: 120, width: '100%' }} />
+        </div>
+      </div>
+    );
+  }
+
+  let specs: Record<string, string> = {};
+  try { specs = JSON.parse(p.specs_json || '{}'); } catch {}
+  // Typed, grouped rows from the schema (empty values already dropped); legacy flat specs as fallback.
+  const groups = groupRows(p.spec_rows || []);
+  const legacy = Object.entries(specs).filter(([k, v]) => !k.startsWith('_') && String(v ?? '').trim() && typeof v !== 'object');
+  const hasSpecs = groups.length > 0 || legacy.length > 0;
+  const installation = p.content?.installation || p.guide_fa || '';
+  let galleryExtra: string[] = [];
+  try { galleryExtra = JSON.parse(p.gallery_json || '[]'); } catch {}
+  const fromApi = (p.images || []).filter((im) => im && im.path);
+  const gallery: MediaImage[] = fromApi.length
+    ? fromApi
+    : [p.image_path, ...galleryExtra.filter(Boolean)]
+        .filter((v, i, a) => !!v && a.indexOf(v) === i)
+        .map((path) => ({ path: path as string, original_path: p.image_original_path || (path as string) }));
+  if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png' });
+  const img = gallery[0].original_path || gallery[0].path;
+  const isMirror = /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
+  const stock = stockView(p);
+
+  const ld = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: storefrontName(p.name_fa),
+    sku: p.sku,
+    image: img,
+    offers: isPriceOnRequest(p) ? {
+      '@type': 'Offer',
+      priceCurrency: 'IRR',
+      availability: offerAvailability(p),
+    } : {
+      '@type': 'Offer',
+      price: p.price_toman,
+      priceCurrency: 'IRR',
+      availability: offerAvailability(p),
+    },
+  };
+
+  return (
+    <div className="stack">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
+      <nav className="breadcrumb" aria-label="مسیر صفحه">
+        <ol>
+          <li><Link href="/">خانه</Link></li>
+          <li><Link href="/shop">فروشگاه</Link></li>
+          {crumb.cat && <li><Link href={`/category/${crumb.cat.slug}`}>{storefrontName(crumb.cat.name_fa)}</Link></li>}
+          {crumb.cat && crumb.sub && <li><Link href={`/category/${crumb.cat.slug}/${crumb.sub.slug}`}>{storefrontName(crumb.sub.name_fa)}</Link></li>}
+          <li><span aria-current="page" className="ellipsis" style={{ maxWidth: '16rem', display: 'inline-block' }}>{storefrontName(p.name_fa)}</span></li>
+        </ol>
+      </nav>
+      <div className="product-layout">
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <Gallery images={gallery} alt={storefrontName(p.name_fa)} />
+        </div>
+        <div className="stack">
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span className="badge"><Sku code={p.sku} /></span>
+            {p.product_type_label && <span className="badge muted">{p.product_type_label}</span>}
+            <span className="badge trust">گارانتی رسمی</span>
+            <span className="badge trust">ارسال سریع</span>
+            {(p.avg_rating || 0) > 0 && <span className="badge">★ {p.avg_rating?.toFixed(1)} ({p.review_count})</span>}
+          </div>
+          <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+          <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
+            {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(p.price_toman)} {t.shop.toman}</>}
+          </div>
+          <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
+          {purchaseMode(p) !== 'call' && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <div ref={addBtn} style={{ display: 'contents' }}>
+            {purchaseMode(p) === 'call' ? (
+              <>
+                <Link className="btn lg" href="/consult">{t.shop.consult}</Link>
+                <Link className="btn secondary" href="/support#contact">{t.shop.call_for_price}</Link>
+              </>
+            ) : (
+              <button type="button" className="btn lg" onClick={add} disabled={busy || !stock.inStock}>{t.shop.add_to_cart}</button>
+            )}
+            </div>
+            <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
+            <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
+          </div>
+          {purchaseMode(p) === 'oos' && <NotifyMe productId={Number(id)} />}
+        </div>
+      </div>
+
+      {isMirror && (
+        <section className="stack">
+          <h2 style={{ margin: 0 }}>پیش‌نمایش آینه هوشمند</h2>
+          <SmartMirrorWidget />
+          <Link href="/demo/smart-mirror" className="btn ghost sm">صفحه دموی کامل</Link>
+        </section>
+      )}
+
+      <ProductSections content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
+
+      <div className="row product-tabs" role="tablist">
+        {([['specs', 'مشخصات'], ['guide', 'راهنما'], ['reviews', 'نظرات']] as const)
+          .filter(([k]) => (k === 'specs' ? hasSpecs : k === 'guide' ? !!installation : true))
+          .map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      {tab === 'specs' && hasSpecs && (
+        <div className="card table-wrap">
+          <table className="table">
+            <tbody>
+              {groups.length > 0
+                ? groups.map((g) => (
+                  <Fragment key={g.group}>
+                    {groups.length > 1 && <tr><th colSpan={2} className="spec-group-title">{g.group}</th></tr>}
+                    {g.rows.map((r) => <tr key={r.key}><th style={{ width: '40%' }}>{r.label}</th><td>{specValue(r)}</td></tr>)}
+                  </Fragment>
+                ))
+                : legacy.map(([k, v]) => <tr key={k}><th style={{ width: '40%' }}>{k}</th><td>{String(v)}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {tab === 'guide' && installation && (
+        <div className="card" style={{ whiteSpace: 'pre-wrap' }}>{installation}</div>
+      )}
+      {tab === 'reviews' && (
+        <div className="stack">
+          {reviews.map((r) => (
+            <div key={r.id} className="card stack">
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>{r.user_name}</strong>
+                <span>{'★'.repeat(r.rating)}</span>
+              </div>
+              <p style={{ margin: 0 }}>{r.body_fa}</p>
+            </div>
+          ))}
+          {reviews.length === 0 && <p className="muted">هنوز نظری نیست.</p>}
+          <div className="card stack">
+            <strong>ثبت نظر</strong>
+            <select className="input" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+              {[5,4,3,2,1].map((n) => <option key={n} value={n}>{n} ستاره</option>)}
+            </select>
+            <textarea className="input" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="نظر شما…" />
+            <button type="button" className="btn" onClick={sendReview}>ارسال</button>
+          </div>
+        </div>
+      )}
+
+      <ConsultCta />
+
+      <div style={{ minHeight: 120 }}><FbtBundle productId={p.id} /></div>
+
+      {related.length > 0 && (
+        <section className="stack related-section">
+          <h2 style={{ margin: 0 }}>محصولات مرتبط</h2>
+          <div className="related-row">
+            {related.map((r) => <ProductCard key={r.id} p={r as any} variant="compact" />)}
+          </div>
+        </section>
+      )}
+      <RecentlyViewed exclude={p.id} />
+      <StickyAtcBar
+        visibleWhenRef={addBtn}
+        price={p.price_toman}
+        callForPrice={isPriceOnRequest(p)}
+        disabled={purchaseMode(p) !== 'purchase'}
+        busy={busy}
+        onAdd={add}
+        href={isPriceOnRequest(p) ? '/consult' : undefined}
+        label={isPriceOnRequest(p) ? t.shop.consult : undefined}
+      />
+    </div>
+  );
+}
+
+function RecentlyViewed({ exclude }: { exclude: number }) {
+  const [items, setItems] = useState<Product[]>([]);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = localStorage.getItem('isense_recent_views') || localStorage.getItem('isense_recent') || '[]';
+        const parsed = JSON.parse(raw);
+        const ids: number[] = Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object'
+          ? parsed.map((x: any) => x.id)
+          : parsed;
+        const filtered = ids.filter((x) => x !== exclude).slice(0, 8);
+        if (filtered.length) {
+          const batch = await api<Product[]>(`/catalog/products/batch?ids=${filtered.join(',')}`, { auth: false });
+          setItems(batch);
+        }
+      } catch {}
+      finally { setReady(true); }
+    })();
+  }, [exclude]);
+  if (!ready) return <div aria-hidden style={{ minHeight: 1 }} />;
+  if (!items.length) return null;
+  return (
+    <section className="stack">
+      <h2 style={{ margin: 0 }}>بازدیدهای اخیر</h2>
+      <div className="grid grid-3">
+        {items.map((r) => <ProductCard key={r.id} p={r as any} />)}
+      </div>
+    </section>
+  );
+}

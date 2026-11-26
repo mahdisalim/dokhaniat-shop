@@ -1,0 +1,310 @@
+import os
+os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+os.environ.setdefault("JWT_SECRET", "test-secret")
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+import jwt
+from app.db import Base, get_db
+from app.main import app
+from app import models  # noqa
+
+engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+Base.metadata.create_all(bind=engine)
+
+def override_db():
+    db = TestingSession()
+    try:
+        yield db
+    finally:
+        db.close()
+
+app.dependency_overrides[get_db] = override_db
+client = TestClient(app)
+
+def admin_headers():
+    token = jwt.encode({"sub": "1", "role": "admin", "type": "access"}, "test-secret", algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+def test_health():
+    assert client.get("/health").json()["service"] == "catalog"
+
+def test_category_product_crud():
+    h = admin_headers()
+    r = client.post("/admin/categories", json={"slug": "c1", "name_fa": "دسته ۱"}, headers=h)
+    assert r.status_code == 200
+    cat_id = r.json()["id"]
+    r = client.post("/admin/subcategories", json={"category_id": cat_id, "slug": "s1", "name_fa": "زیردسته"}, headers=h)
+    assert r.status_code == 200
+    sub_id = r.json()["id"]
+    r = client.post("/admin/products", json={
+        "subcategory_id": sub_id, "sku": "SKU1", "name_fa": "محصول نمونه",
+        "price_toman": 1000, "stock": 5
+    }, headers=h)
+    assert r.status_code == 200
+    assert client.get("/products").status_code == 200
+    assert len(client.get("/categories").json()) >= 1
+
+
+def test_admin_products_bulk_and_view():
+    h = admin_headers()
+    # use product from previous test or create
+    r = client.post("/admin/categories", json={"slug": "c-adm", "name_fa": "ادمین"}, headers=h)
+    assert r.status_code == 200
+    cat_id = r.json()["id"]
+    r = client.post("/admin/subcategories", json={"category_id": cat_id, "slug": "s-adm", "name_fa": "زیر"}, headers=h)
+    sub_id = r.json()["id"]
+    r = client.post("/admin/products", json={
+        "subcategory_id": sub_id, "sku": "SKU-ADM2", "name_fa": "محصول ادمین",
+        "price_toman": 2000, "stock": 1
+    }, headers=h)
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    r = client.get("/admin/products?q=ادمین", headers=h)
+    assert r.status_code == 200
+    assert r.json()["total"] >= 1
+    r = client.post("/admin/products/bulk", json={"ids": [pid], "action": "deactivate"}, headers=h)
+    assert r.status_code == 200
+    r = client.post(f"/products/{pid}/view")
+    assert r.status_code == 200
+    r = client.get(f"/products/batch?ids={pid}")
+    assert r.status_code == 200
+    r = client.get("/admin/audit", headers=h)
+    assert r.status_code == 200
+    assert r.json()["total"] >= 1
+    r = client.get("/admin/alerts/low-stock", headers=h)
+    assert r.status_code == 200
+
+
+PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+
+def _make_cat_sub(sku_prefix="F"):
+    h = admin_headers()
+    slug = sku_prefix.lower()
+    cat = client.post("/admin/categories", json={"slug": f"c-{slug}", "name_fa": f"بخش {sku_prefix}"}, headers=h)
+    assert cat.status_code == 200, cat.text
+    cat_id = cat.json()["id"]
+    sub = client.post("/admin/subcategories", json={"category_id": cat_id, "slug": f"s-{slug}", "name_fa": "زیربخش"}, headers=h)
+    assert sub.status_code == 200, sub.text
+    return h, cat_id, sub.json()["id"]
+
+
+def test_admin_product_form_images_and_preview(tmp_path, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    h, _cat_id, sub_id = _make_cat_sub("IMG")
+    r = client.post("/admin/products", json={
+        "subcategory_id": sub_id, "sku": "SKU-IMG-1", "name_fa": "محصول تصویری",
+        "price_toman": 1500, "stock": 3, "slug": "mahsool-tasviri",
+        "meta_title_fa": "عنوان متا", "builder_enabled": True,
+        "builder_tier": "pro", "specs_json": '{"ولتاژ": "12V"}',
+    }, headers=h)
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    assert r.json()["slug"] == "mahsool-tasviri"
+    assert r.json()["sku"] == "SKU-IMG-1"
+
+    dup = client.post("/admin/products", json={
+        "subcategory_id": sub_id, "sku": "SKU-IMG-1", "name_fa": "تکراری",
+    }, headers=h)
+    assert dup.status_code == 400
+    assert "کد کالا" in dup.json()["detail"]
+
+    bad = client.post(f"/admin/products/{pid}/images", files={"file": ("note.txt", b"hello", "text/plain")}, headers=h)
+    assert bad.status_code == 422
+
+    a = client.post(f"/admin/products/{pid}/images", files={"file": ("a.png", PNG_1X1, "image/png")}, headers=h)
+    b = client.post(f"/admin/products/{pid}/images", files={"file": ("b.png", PNG_1X1, "image/png")}, headers=h)
+    assert a.status_code == 200, a.text
+    assert b.status_code == 200, b.text
+    id_a, id_b = a.json()["id"], b.json()["id"]
+    assert a.json()["path"].startswith("/media/")
+    prev = client.get(f"/admin/products/{pid}/preview", headers=h).json()
+    assert prev["product"]["sku"] == "SKU-IMG-1"
+    assert prev["product"]["slug"] == "mahsool-tasviri"
+    assert prev["product"]["meta_title_fa"] == "عنوان متا"
+    assert prev["product"]["builder_enabled"] is True
+    assert prev["product"]["builder_tier"] == "pro"
+    assert len(prev["images"]) == 2
+    first_path = prev["product"]["image_path"]
+    assert first_path == prev["images"][0]["path"]
+
+    # reorder: make second image first / primary
+    r = client.post(f"/admin/products/{pid}/images/reorder", json={"image_ids": [id_b, id_a]}, headers=h)
+    assert r.status_code == 200, r.text
+    prev = client.get(f"/admin/products/{pid}/preview", headers=h).json()
+    assert prev["images"][0]["id"] == id_b
+    assert prev["product"]["image_path"] == prev["images"][0]["path"]
+
+    r = client.post(f"/admin/products/{pid}/images/{id_a}/primary", headers=h)
+    assert r.status_code == 200
+    prev = client.get(f"/admin/products/{pid}/preview", headers=h).json()
+    assert prev["images"][0]["id"] == id_a
+    assert prev["product"]["image_path"] == prev["images"][0]["path"]
+
+    # delete primary -> next becomes primary
+    primary_path = prev["product"]["image_path"]
+    r = client.delete(f"/admin/products/{pid}/images/{id_a}", headers=h)
+    assert r.status_code == 200
+    prev = client.get(f"/admin/products/{pid}/preview", headers=h).json()
+    assert prev["images"][0]["id"] == id_b
+    assert prev["product"]["image_path"] == prev["images"][0]["path"]
+    assert prev["product"]["image_path"] != primary_path
+
+    # unpublish hides from storefront
+    client.patch(f"/admin/products/{pid}/full", json={"is_active": False}, headers=h)
+    assert client.get(f"/products/{pid}").status_code == 404
+    client.patch(f"/admin/products/{pid}/full", json={"is_active": True}, headers=h)
+    assert client.get(f"/products/{pid}").status_code == 200
+
+    r = client.delete(f"/admin/products/{pid}", headers=h)
+    assert r.status_code == 200
+    assert client.get(f"/admin/products/{pid}/preview", headers=h).status_code == 404
+    assert client.get(f"/products/{pid}").status_code == 404
+
+
+def test_admin_project_uploads_and_draft(tmp_path, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    h = admin_headers()
+    r = client.post("/admin/projects", json={
+        "slug": "draft-proj-1", "title_fa": "پروژه پیش‌نویس", "city_fa": "تهران", "summary_fa": "خلاصه",
+    }, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["is_published"] is False
+    pid = r.json()["id"]
+    assert client.get("/projects/draft-proj-1").status_code == 404
+
+    cov = client.post(f"/admin/projects/{pid}/cover", files={"file": ("c.png", PNG_1X1, "image/png")}, headers=h)
+    assert cov.status_code == 200, cov.text
+    assert cov.json()["cover_path"].startswith("/media/")
+
+    bad = client.post(
+        f"/admin/projects/{pid}/images/upload",
+        files={"before": ("a.txt", b"x", "text/plain"), "after": ("b.png", PNG_1X1, "image/png")},
+        headers=h,
+    )
+    assert bad.status_code == 422
+
+    pair = client.post(
+        f"/admin/projects/{pid}/images/upload",
+        data={"caption_fa": "قبل و بعد"},
+        files={"before": ("b1.png", PNG_1X1, "image/png"), "after": ("a1.png", PNG_1X1, "image/png")},
+        headers=h,
+    )
+    assert pair.status_code == 200, pair.text
+    img_id = pair.json()["id"]
+
+    pub = client.patch(f"/admin/projects/{pid}", json={
+        "slug": "draft-proj-1", "title_fa": "پروژه پیش‌نویس", "is_published": True,
+    }, headers=h)
+    assert pub.status_code == 200
+    live = client.get("/projects/draft-proj-1")
+    assert live.status_code == 200
+    body = live.json()
+    assert body["cover_path"].startswith("/media/")
+    assert len(body["images"]) == 1
+    assert body["images"][0]["caption_fa"] == "قبل و بعد"
+
+    assert client.delete(f"/admin/projects/{pid}/images/{img_id}", headers=h).status_code == 200
+    assert client.delete(f"/admin/projects/{pid}", headers=h).status_code == 200
+    assert client.get("/projects/draft-proj-1").status_code == 404
+
+
+def test_reviews_mine():
+    h = admin_headers()
+    cat = client.post("/admin/categories", json={"slug": "c-rev-mine", "name_fa": "بخش نظر"}, headers=h)
+    assert cat.status_code == 200, cat.text
+    sub = client.post("/admin/subcategories", json={"category_id": cat.json()["id"], "slug": "s-rev-mine", "name_fa": "زیربخش"}, headers=h)
+    prod = client.post("/admin/products", json={
+        "sku": "REV-MINE-1", "name_fa": "محصول نظر من", "price_toman": 1000,
+        "stock": 5, "subcategory_id": sub.json()["id"],
+    }, headers=h)
+    assert prod.status_code == 200, prod.text
+    pid = prod.json()["id"]
+    user = {"Authorization": f"Bearer {jwt.encode({'sub': '9', 'role': 'customer', 'type': 'access'}, 'test-secret', algorithm='HS256')}"}
+    other = {"Authorization": f"Bearer {jwt.encode({'sub': '10', 'role': 'customer', 'type': 'access'}, 'test-secret', algorithm='HS256')}"}
+    r = client.post(f"/products/{pid}/reviews", json={"rating": 5, "body_fa": "عالی بود", "user_name": "علی"}, headers=user)
+    assert r.status_code == 200, r.text
+    mine = client.get("/reviews/mine", headers=user)
+    assert mine.status_code == 200, mine.text
+    rows = mine.json()
+    assert len(rows) == 1
+    assert rows[0]["product_id"] == pid
+    assert rows[0]["product_name_fa"] == "محصول نظر من"
+    assert rows[0]["body_fa"] == "عالی بود"
+    assert client.get("/reviews/mine", headers=other).json() == []
+    assert client.get("/reviews/mine").status_code == 401
+
+
+def test_duplicate_and_soft_delete():
+    h, _cat_id, sub_id = _make_cat_sub("DUP")
+    r = client.post("/admin/products", json={
+        "subcategory_id": sub_id, "sku": "SKU-DUP-1", "name_fa": "محصول اصلی",
+        "price_toman": 9000, "stock": 4, "slug": "asli-dup", "is_active": True,
+    }, headers=h)
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    dup = client.post(f"/admin/products/{pid}/duplicate", headers=h)
+    assert dup.status_code == 200, dup.text
+    body = dup.json()
+    assert body["id"] != pid
+    assert body["sku"] != "SKU-DUP-1" and body["sku"].startswith("SKU-DUP-1")
+    assert body["is_active"] is False
+    assert body["name_fa"].endswith("(کپی)")
+    assert client.get(f"/products/{body['id']}").status_code == 404  # draft
+
+    gone = client.post("/admin/products/bulk", json={"ids": [pid], "action": "delete"}, headers=h)
+    assert gone.status_code == 200, gone.text
+    listed = client.get("/admin/products?q=SKU-DUP-1", headers=h).json()
+    assert all(x["sku"] != "SKU-DUP-1" for x in listed["items"])
+    assert client.get(f"/products/{pid}").status_code == 404
+    trash = client.get("/admin/products?trash=true&q=SKU-DUP-1", headers=h).json()
+    assert any(x["id"] == pid for x in trash["items"])
+    rest = client.post("/admin/products/bulk", json={"ids": [pid], "action": "restore"}, headers=h)
+    assert rest.status_code == 200
+    assert client.get(f"/products/{pid}").status_code == 200
+
+
+def test_images_zip_import_is_validated_p2(tmp_path, monkeypatch):
+    import io as _io, zipfile as _zf
+    from app.config import settings
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    (tmp_path / "keep.png").write_bytes(b"original")
+    buf = _io.BytesIO()
+    with _zf.ZipFile(buf, "w") as z:
+        z.writestr("keep.png", png)                 # same name as existing media
+        z.writestr("evil.html", b"<script>alert(1)</script>")
+        z.writestr("fake.png", b"<svg onload=alert(1)>")
+        z.writestr("pic.svg", b"<svg/>")
+        z.writestr("__MACOSX/x.png", png)
+    r = client.post("/admin/import/images-zip", headers=admin_headers(),
+                    files={"file": ("imgs.zip", buf.getvalue(), "application/zip")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["files"] == 1
+    reasons = {s["file"] for s in body["skipped"]}
+    assert {"evil.html", "fake.png", "pic.svg"} <= reasons
+    assert (tmp_path / "keep.png").read_bytes() == b"original"   # never overwritten
+    saved = [p.name for p in tmp_path.iterdir()]
+    assert not any(n.endswith((".html", ".svg")) for n in saved)
+    # not a zip
+    bad = client.post("/admin/import/images-zip", headers=admin_headers(),
+                      files={"file": ("x.zip", b"nope", "application/zip")})
+    assert bad.status_code == 422
+
+
+def test_cors_same_origin_only_p3():
+    ok = client.options("/products", headers={"Origin": "http://shop.isense.lan", "Access-Control-Request-Method": "GET"})
+    assert ok.headers.get("access-control-allow-origin") == "http://shop.isense.lan"
+    assert "access-control-allow-credentials" not in ok.headers
+    bad = client.get("/products", headers={"Origin": "http://evil.example"})
+    assert "access-control-allow-origin" not in bad.headers

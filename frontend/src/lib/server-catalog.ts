@@ -1,0 +1,59 @@
+/** Server-only catalog fetches (Docker network or public gateway). */
+const CATALOG_BASE =
+  process.env.CATALOG_INTERNAL_URL ||
+  process.env.INTERNAL_API_BASE ||
+  'http://catalog:8000';
+
+async function getJson<T>(path: string, revalidate?: number): Promise<T | null> {
+  try {
+    const init: RequestInit & { next?: { revalidate: number } } = revalidate
+      ? { next: { revalidate }, headers: { Accept: 'application/json' } }
+      : { cache: 'no-store', headers: { Accept: 'application/json' } };
+    const res = await fetch(`${CATALOG_BASE}${path}`, init);
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSite<T = unknown>() {
+  return getJson<T>('/site');
+}
+
+export async function fetchCategories<T = unknown>() {
+  return getJson<T>('/categories');
+}
+
+export async function fetchProducts<T = unknown>() {
+  return getJson<T>('/products');
+}
+
+export async function fetchBuilderMeta<T = any>() {
+  return getJson<T>('/builder/meta');
+}
+
+export async function fetchProduct<T = unknown>(id: string | number) {
+  return getJson<T>(`/products/${id}`);
+}
+
+export async function fetchSections<T = unknown>() {
+  return getJson<T>('/sections');
+}
+
+export async function fetchSection<T = unknown>(slug: string) {
+  return getJson<T>(`/sections/${encodeURIComponent(slug)}`);
+}
+
+export async function fetchSubsection<T = unknown>(slug: string, sub: string) {
+  return getJson<T>(`/sections/${encodeURIComponent(slug)}/${encodeURIComponent(sub)}`);
+}
+
+export async function fetchProjects<T = unknown>(query = '') {
+  return getJson<T>(`/projects${query}`);
+}
+
+/** Generic catalog GET; pass revalidate (seconds) to allow a short server cache (#32). */
+export async function fetchJson<T = unknown>(path: string, revalidate?: number) {
+  return getJson<T>(path, revalidate);
+}

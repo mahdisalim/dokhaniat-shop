@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300" role="img" aria-label="دستگیره هوشمند">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1220"/><stop offset=".55" stop-color="#0f2a55"/><stop offset="1" stop-color="#0b6bcb"/></linearGradient>
+<radialGradient id="r" cx=".8" cy=".15" r=".7"><stop offset="0" stop-color="#59a6f5" stop-opacity=".55"/><stop offset="1" stop-color="#59a6f5" stop-opacity="0"/></radialGradient></defs>
+<rect width="480" height="300" fill="url(#g)"/><rect width="480" height="300" fill="url(#r)"/>
+<g fill="none" stroke="#8ec6ff" stroke-opacity=".18"><path d="M0 0V300"/><path d="M40 0V300"/><path d="M80 0V300"/><path d="M120 0V300"/><path d="M160 0V300"/><path d="M200 0V300"/><path d="M240 0V300"/><path d="M280 0V300"/><path d="M320 0V300"/><path d="M360 0V300"/><path d="M400 0V300"/><path d="M440 0V300"/><path d="M480 0V300"/><path d="M0 0H480"/><path d="M0 40H480"/><path d="M0 80H480"/><path d="M0 120H480"/><path d="M0 160H480"/><path d="M0 200H480"/><path d="M0 240H480"/><path d="M0 280H480"/></g>
+<g fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="190" y="60" width="100" height="190" rx="18"/><circle cx="240" cy="115" r="26" stroke="#8ec6ff"/>
+<path d="M232 115h16M240 107v16" stroke="#8ec6ff"/><path d="M240 160v20"/><path d="M240 180h-60a14 14 0 0 1 0-28h24" />
+<g stroke="#59a6f5" stroke-width="2.5"><circle cx="220" cy="210" r="5"/><circle cx="240" cy="210" r="5"/><circle cx="260" cy="210" r="5"/><circle cx="220" cy="230" r="5"/><circle cx="240" cy="230" r="5"/><circle cx="260" cy="230" r="5"/></g>
+<path d="M320 120a40 40 0 0 1 0 50M335 105a62 62 0 0 1 0 80" stroke="#8ec6ff"/></g></svg>

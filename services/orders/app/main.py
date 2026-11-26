@@ -1,0 +1,649 @@
+from app.cors import cors_kwargs
+from app.internal_auth import install as install_internal_guard
+from app.api_docs import docs_kwargs
+from datetime import datetime, timezone
+from contextlib import asynccontextmanager
+import logging
+import threading
+import httpx
+from fastapi import FastAPI, Depends, HTTPException, Response
+from pydantic import BaseModel
+from fastapi.responses import HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import or_, String, cast
+from sqlalchemy.orm import Session, joinedload
+from app.db import get_db
+from app.models import Cart, CartItem, Order, OrderItem, Address, WishlistItem, OrderStatusHistory
+from app.schemas import CartItemIn, CartQtyIn, CartOut, CartItemOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
+from app.security import get_auth_payload, require_admin
+from app.config import settings
+from app.guest.api import router as guest_router
+from app.admin_ext import router as admin_ext_router, render_invoice_html
+from app.tickets import router as tickets_router
+from app.lifecycle import assert_transition, normalize, is_paid, actions as lifecycle_actions
+from app.notify import notify_new_order, notify_order_status
+from app.inventory_client import inventory_call, sync_inventory_after_transition
+from app.catalog_client import fetch_product, available_of
+from app.cart_reconcile import acknowledge_items, cart_payload, reconcile_items, stock_error
+from app.quote_inventory import sweep_expired_holds, transfer_hold_to_order
+from app.quotes_api import router as quotes_router, checkout_from_quote
+from app.quotes import validate_discount_code, redeem_code, normalize_code
+from app.listing import filter_dates, page, csv_response, iso_tehran
+from app import commerce
+
+
+
+log = logging.getLogger("orders")
+_sweep_stop = threading.Event()
+
+
+def _sweep_loop():
+    from app.sweep_worker import sweep_once
+    while not _sweep_stop.wait(300):
+        sweep_once()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # #30: the quote-hold sweep normally runs in the separate orders-worker service.
+    # The in-process thread stays only as a fallback for single-process/dev runs.
+    if settings.quote_sweep_in_api:
+        t = threading.Thread(target=_sweep_loop, name="quote-hold-sweep", daemon=True)
+        t.start()
+    yield
+    _sweep_stop.set()
+
+
+app = FastAPI(title="I-sense Orders Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
+install_internal_guard(app)
+from app import ratelimit as _rl
+_rl.install_ip_context(app)
+app.add_middleware(CORSMiddleware, **cors_kwargs())
+app.include_router(guest_router)
+app.include_router(admin_ext_router)
+app.include_router(quotes_router)
+app.include_router(tickets_router)
+from app.notify_admin import router as notify_admin_router  # noqa: E402
+app.include_router(notify_admin_router)
+
+def _user_id(payload: dict) -> int:
+    return int(payload["sub"])
+
+def _get_or_create_cart(db: Session, user_id: int) -> Cart:
+    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == user_id).first()
+    if not cart:
+        cart = Cart(user_id=user_id)
+        db.add(cart)
+        db.commit()
+        db.refresh(cart)
+        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.id == cart.id).first()
+    return cart
+
+def _cart_out(cart: Cart, changes=None) -> dict:
+    return cart_payload(cart, changes)
+
+def _reconcile_cart(db: Session, cart: Cart, *, commit: bool = True) -> tuple[Cart, list]:
+    changes = reconcile_items(list(cart.items or []))
+    if commit:
+        db.commit()
+        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.id == cart.id).first()
+    return cart, changes
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "orders"}
+
+@app.get("/cart", response_model=CartOut)
+def get_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
+    return _cart_out(cart, changes)
+
+@app.post("/cart/ack", response_model=CartOut)
+def ack_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    cart, _ = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)), commit=False)
+    acknowledge_items(list(cart.items or []))
+    db.commit()
+    cart = _get_or_create_cart(db, _user_id(payload))
+    return _cart_out(cart, [])
+
+@app.post("/cart/items", response_model=CartOut)
+def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    product = fetch_product(body.product_id)
+    if not product:
+        raise HTTPException(400, detail={"message_fa": "محصول پیدا نشد", "code": "product_not_found"})
+    from app.cart_reconcile import reject_if_call_for_price
+    reject_if_call_for_price(product)
+    avail = available_of(product)
+    cart = _get_or_create_cart(db, _user_id(payload))
+    existing = next((i for i in cart.items if i.product_id == body.product_id), None)
+    new_qty = (existing.qty if existing else 0) + body.qty
+    if avail < new_qty:
+        raise stock_error(avail)
+    price = int(product["price_toman"])
+    if existing:
+        existing.qty = new_qty
+        existing.unit_price_toman = price
+        existing.name_fa = product["name_fa"]
+        existing.sku = product["sku"]
+        existing.unavailable = False
+        if existing.seen_price_toman is None:
+            existing.seen_price_toman = price
+    else:
+        db.add(CartItem(
+            cart_id=cart.id,
+            product_id=product["id"],
+            sku=product["sku"],
+            name_fa=product["name_fa"],
+            unit_price_toman=price,
+            qty=body.qty,
+            seen_price_toman=price,
+        ))
+    db.commit()
+    cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
+    return _cart_out(cart, changes)
+
+@app.patch("/cart/items/{product_id}", response_model=CartOut)
+def update_cart_item(product_id: int, body: CartQtyIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    cart = _get_or_create_cart(db, _user_id(payload))
+    existing = next((i for i in cart.items if i.product_id == product_id), None)
+    if not existing:
+        raise HTTPException(404, detail={"message_fa": "این کالا در سبد نیست", "code": "not_in_cart"})
+    product = fetch_product(product_id)
+    from app.cart_reconcile import reject_if_call_for_price
+    reject_if_call_for_price(product)
+    avail = available_of(product)
+    qty = int(body.qty or 1)
+    if avail < qty:
+        raise stock_error(avail)
+    existing.qty = qty
+    existing.unavailable = False
+    db.commit()
+    cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
+    return _cart_out(cart, changes)
+
+@app.delete("/cart/items/{product_id}", response_model=CartOut)
+def remove_cart_item(product_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    cart = _get_or_create_cart(db, _user_id(payload))
+    for item in list(cart.items):
+        if item.product_id == product_id:
+            db.delete(item)
+    db.commit()
+    cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
+    return _cart_out(cart, changes)
+
+@app.post("/checkout", response_model=OrderOut)
+def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    if body.quote_id:
+        from app.quotes import get_quote, require_customer_visible
+        quote = get_quote(db, int(body.quote_id))
+        require_customer_visible(quote, uid, payload.get("role") == "admin")
+        # Optional extra customer code (if not already locked on the quote).
+        if body.discount_code and not quote.discount_code_str:
+            from app.quotes import apply_code_to_quote
+            apply_code_to_quote(db, quote, body.discount_code)
+        order = checkout_from_quote(
+            db, quote,
+            shipping_address=body.shipping_address,
+            shipping_method=getattr(body, "shipping_method", None) or "standard",
+            buyer=body.buyer,
+        )
+        db.commit()
+        order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order.id).first()
+        return order
+    cart = _get_or_create_cart(db, uid)
+    cart, _ = _reconcile_cart(db, cart, commit=True)
+    if not cart.items:
+        raise HTTPException(400, detail={"message_fa": "سبد خرید خالی است", "code": "cart_empty"})
+    if any(getattr(i, "unavailable", False) for i in cart.items):
+        raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
+    # re-check each line against live stock
+    for i in cart.items:
+        product = fetch_product(i.product_id)
+        avail = available_of(product)
+        if avail < int(i.qty or 0):
+            raise stock_error(avail)
+    items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
+    code_id = None
+    code_amt = 0
+    raw_code = (body.discount_code or "").strip()
+    if raw_code:
+        row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid)
+        code_id = row.id
+    # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
+    cfg = commerce.load(db)
+    buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(body.buyer) if body.buyer else None)
+    breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None))
+    code_amt = breakdown["discount_toman"]
+    total = breakdown["total_toman"]
+    order = Order(
+        user_id=uid,
+        status="pending",
+        total_toman=total,
+        shipping_address=body.shipping_address,
+        # Warranty text comes from admin/product data only (#12); empty until real terms exist.
+        warranty_note="",
+        shipping_method=getattr(body, "shipping_method", None) or "standard",
+        discount_code_id=code_id,
+        discount_toman=code_amt,
+    )
+    commerce.apply_to_order(order, breakdown, buyer)
+    db.add(order)
+    db.flush()
+    for i in cart.items:
+        db.add(OrderItem(
+            order_id=order.id,
+            product_id=i.product_id,
+            sku=i.sku,
+            name_fa=i.name_fa,
+            unit_price_toman=i.unit_price_toman,
+            qty=i.qty,
+        ))
+    for i in list(cart.items):
+        db.delete(i)
+    db.add(OrderStatusHistory(
+        order_id=order.id, from_status="", to_status="pending",
+        note="ثبت سفارش", actor_name="مشتری",
+    ))
+    redeem_code(db, code_id=code_id, user_id=uid, order_id=order.id, quote_id=None)
+    # Admin "new order" alert fires from mark_paid, not here (#13).
+    db.commit()
+    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order.id).first()
+    return order
+
+@app.get("/orders/mine", response_model=list[OrderOut])
+def my_orders(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    return (
+        db.query(Order).options(joinedload(Order.items))
+        .filter(Order.user_id == _user_id(payload))
+        .order_by(Order.id.desc())
+        .all()
+    )
+
+@app.get("/orders/{order_id}", response_model=OrderOut)
+def get_order(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(404)
+    if order.user_id != _user_id(payload) and payload.get("role") != "admin":
+        raise HTTPException(403)
+    return order
+
+def _owned_order(order_id: int, db: Session, payload: dict) -> Order:
+    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(404)
+    if order.user_id != _user_id(payload) and payload.get("role") != "admin":
+        raise HTTPException(403)
+    return order
+
+@app.get("/orders/{order_id}/history")
+def my_order_history(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    order = _owned_order(order_id, db, payload)
+    rows = (
+        db.query(OrderStatusHistory)
+        .filter(OrderStatusHistory.order_id == order.id)
+        .order_by(OrderStatusHistory.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": r.id, "from_status": r.from_status, "to_status": r.to_status,
+            "note": r.note, "actor_user_id": r.actor_user_id,
+            "actor_name": getattr(r, "actor_name", "") or "",
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+@app.get("/orders/{order_id}/invoice.html", response_class=HTMLResponse)
+def my_order_invoice(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    order = _owned_order(order_id, db, payload)
+    return HTMLResponse(render_invoice_html(order))
+
+def _admin_orders_query(db: Session, q: str | None, status: str | None, date_from: str | None, date_to: str | None):
+    query = db.query(Order)
+    query = filter_dates(query, Order.created_at, date_from, date_to)
+    if status:
+        query = query.filter(Order.status == normalize(status))
+    if q and q.strip():
+        term = q.strip()
+        like = f"%{term}%"
+        clauses = [Order.tracking_code.ilike(like), Order.shipping_address.ilike(like), Order.warranty_note.ilike(like)]
+        if term.isdigit():
+            clauses.append(Order.id == int(term))
+            clauses.append(Order.user_id == int(term))
+        else:
+            clauses.append(cast(Order.id, String).ilike(like))
+        query = query.filter(or_(*clauses))
+    return query
+
+
+@app.get("/admin/orders", response_model=list[OrderOut])
+def admin_orders(
+    response: Response,
+    q: str | None = None,
+    status: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    before_id: int | None = None,
+    limit: int | None = None,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_admin),
+):
+    """Newest first; #36 date filters + cursor paging (X-Total-Count / X-Next-Cursor headers)."""
+    query = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items))
+    return page(query, Order.id, before_id=before_id, limit=limit, default_limit=200, response=response)
+
+
+@app.get("/admin/orders/export.csv")
+def admin_orders_export(
+    q: str | None = None,
+    status: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_admin),
+):
+    """#37: CSV (Excel-friendly, UTF-8 BOM) of the filtered orders for accounting."""
+    from app.lifecycle import STATUS_FA
+    rows = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
+    header = ["شماره سفارش", "تاریخ ثبت", "تاریخ پرداخت", "کاربر", "وضعیت", "تعداد اقلام", "جمع اقلام (تومان)",
+              "تخفیف (تومان)", "هزینه ارسال (تومان)", "مالیات (تومان)", "مبلغ کل (تومان)", "روش ارسال", "کد رهگیری", "آدرس"]
+    def gen():
+        for o in rows:
+            items_total = sum(int(i.unit_price_toman) * int(i.qty) for i in o.items)
+            yield [o.id, iso_tehran(o.created_at), iso_tehran(o.paid_at), o.user_id, STATUS_FA.get(normalize(o.status), o.status),
+                   sum(int(i.qty) for i in o.items), items_total, int(o.discount_toman or 0),
+                   int(getattr(o, "shipping_toman", 0) or 0), int(getattr(o, "vat_toman", 0) or 0), int(o.total_toman or 0),
+                   o.shipping_method or "", o.tracking_code or "", (o.shipping_address or "").replace("\n", " ")]
+    return csv_response("orders.csv", header, gen())
+
+
+class BulkStatusIn(BaseModel):
+    ids: list[int]
+    status: str
+    note: str | None = None
+    actor_name: str | None = None
+
+
+@app.post("/admin/orders/bulk-status")
+def admin_orders_bulk_status(body: BulkStatusIn, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    """#37: apply one status change to many orders. Each order goes through the same lifecycle
+    checks and inventory sync as a single change; failures are reported per order, not all-or-nothing."""
+    ids = list(dict.fromkeys(int(i) for i in body.ids))[:200]
+    if not ids:
+        raise HTTPException(422, "هیچ سفارشی انتخاب نشده است")
+    done, failed = [], []
+    for oid in ids:
+        try:
+            admin_patch_order(oid, OrderStatusPatch(status=body.status, note=body.note or "", actor_name=body.actor_name), db, admin)
+            done.append(oid)
+        except HTTPException as e:
+            db.rollback()
+            d = e.detail
+            failed.append({"id": oid, "error": d if isinstance(d, str) else (d.get("message") if isinstance(d, dict) else str(d))})
+    return {"ok": done, "failed": failed}
+
+@app.patch("/admin/orders/{order_id}", response_model=OrderOut)
+def admin_patch_order(order_id: int, body: OrderStatusPatch, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    from app.models import OrderStatusHistory, AuditLog
+    import json
+    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(404)
+    before = {"status": order.status, "tracking_code": order.tracking_code}
+    tracking = body.tracking_code if body.tracking_code is not None else order.tracking_code
+    hist = None
+    if body.status and normalize(body.status) != normalize(order.status):
+        dest = assert_transition(order.status, body.status, reason=body.note, tracking=tracking)
+        actor_name = (body.actor_name or "").strip() or "ادمین"
+        hist = OrderStatusHistory(
+            order_id=order.id, from_status=normalize(order.status), to_status=dest,
+            note=body.note or "", actor_user_id=int(admin["sub"]) if admin.get("sub") else None,
+            actor_name=actor_name,
+        )
+        db.add(hist)
+        try:
+            sync_inventory_after_transition(order, dest, before["status"])
+        except HTTPException:
+            db.rollback()
+            raise
+        order.status = dest
+    if body.tracking_code is not None:
+        order.tracking_code = body.tracking_code
+    db.add(AuditLog(
+        actor_user_id=int(admin["sub"]) if admin.get("sub") else None,
+        actor_email=str(admin.get("email") or admin.get("role") or ""),
+        action="status_change", entity_type="order", entity_id=str(order_id),
+        before_json=json.dumps(before), after_json=json.dumps({"status": order.status, "tracking_code": order.tracking_code}),
+    ))
+    db.commit()
+    db.refresh(order)
+    if hist is not None:
+        notify_order_status(order, normalize(before["status"]), order.status, body.note or "", hist.id)
+    return order
+
+class AdminAlertIn(BaseModel):
+    kind: str
+    title: str
+    body: str = ""
+    entity_type: str = "notification"
+    entity_id: str = ""
+    dedupe_minutes: int = 30
+
+
+@app.post("/internal/admin-alert")
+def internal_admin_alert(body: AdminAlertIn, db: Session = Depends(get_db)):
+    """Bell-only admin alert from another service (e.g. notifications: OTP email permanently failed).
+    The same kind is raised at most once per dedupe window so an outage does not flood the bell."""
+    from datetime import timedelta
+    from app.models import AdminNotification
+    kind = body.kind.strip()[:32] or "system"
+    since = datetime.now(timezone.utc) - timedelta(minutes=max(0, body.dedupe_minutes))
+    if body.dedupe_minutes > 0 and db.query(AdminNotification).filter(
+            AdminNotification.kind == kind, AdminNotification.created_at >= since).first():
+        return {"ok": True, "deduped": True}
+    row = AdminNotification(kind=kind, title=body.title.strip()[:255], body=body.body[:2000],
+                            entity_type=body.entity_type[:64], entity_id=str(body.entity_id)[:64])
+    db.add(row)
+    db.commit()
+    return {"ok": True, "id": row.id}
+
+
+@app.post("/internal/mark-paid/{order_id}", response_model=OrderOut)
+def mark_paid(order_id: int, db: Session = Depends(get_db)):
+    """Called by payments service after successful gateway callback."""
+    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(404)
+    if is_paid(order):
+        return order
+    # Hold stock as reserved (available drops; on-hand is committed at accept).
+    # Reserved quotes transfer the existing hold so stock is not double-counted.
+    transferred = False
+    if getattr(order, "quote_id", None):
+        from app.quotes import get_quote
+        try:
+            quote = get_quote(db, int(order.quote_id))
+        except HTTPException:
+            quote = None
+        if quote and getattr(quote, "reserve_inventory", False):
+            result = transfer_hold_to_order(quote, order.id)
+            transferred = bool(result.get("held"))
+    if not transferred:
+        inventory_call("reserve", order)
+    # Payment is recorded on paid_at; fulfillment stays pending until an admin accepts.
+    order.paid_at = datetime.now(timezone.utc)
+    order.status = normalize(order.status)
+    if not order.tracking_code:
+        order.tracking_code = f"IS-{order.id:06d}"
+    # #13: the admin bell rings only once the order is actually paid.
+    notify_new_order(db, order)
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+# ---- Round3 addresses / wishlist / admin sales ----
+@app.get("/addresses", response_model=list[AddressOut])
+def list_addresses(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    return db.query(Address).filter(Address.user_id == _user_id(payload)).order_by(Address.id.desc()).all()
+
+@app.post("/addresses", response_model=AddressOut)
+def create_address(body: AddressIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    if body.is_default:
+        for a in db.query(Address).filter(Address.user_id == uid).all():
+            a.is_default = False
+    row = Address(user_id=uid, **body.model_dump())
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+@app.patch("/addresses/{address_id}", response_model=AddressOut)
+def patch_address(address_id: int, body: AddressPatch, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    row = db.query(Address).filter(Address.id == address_id, Address.user_id == uid).first()
+    if not row:
+        raise HTTPException(404)
+    data = body.model_dump(exclude_unset=True)
+    if data.get("is_default"):
+        for a in db.query(Address).filter(Address.user_id == uid, Address.id != row.id).all():
+            a.is_default = False
+    for k, v in data.items():
+        setattr(row, k, v)
+    db.commit()
+    db.refresh(row)
+    return row
+
+@app.delete("/addresses/{address_id}")
+def delete_address(address_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    row = db.query(Address).filter(Address.id == address_id, Address.user_id == uid).first()
+    if not row:
+        raise HTTPException(404)
+    db.delete(row)
+    db.commit()
+    return {"ok": True}
+
+@app.get("/wishlist", response_model=list[WishlistOut])
+def list_wishlist(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    return db.query(WishlistItem).filter(WishlistItem.user_id == _user_id(payload)).order_by(WishlistItem.id.desc()).all()
+
+@app.post("/wishlist", response_model=WishlistOut)
+def add_wishlist(body: WishlistIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    existing = db.query(WishlistItem).filter(WishlistItem.user_id == uid, WishlistItem.product_id == body.product_id).first()
+    if existing:
+        return existing
+    row = WishlistItem(user_id=uid, product_id=body.product_id)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+@app.delete("/wishlist/{product_id}")
+def remove_wishlist(product_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = _user_id(payload)
+    row = db.query(WishlistItem).filter(WishlistItem.user_id == uid, WishlistItem.product_id == product_id).first()
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
+
+@app.get("/admin/stats")
+def admin_order_stats(days: int = 14, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    from datetime import datetime, timedelta, timezone
+    from collections import Counter
+    from app.models import ConsultationRequest
+    days = max(1, min(int(days or 14), 90))
+    orders = db.query(Order).all()
+    paid_exact = [o for o in orders if is_paid(o)]
+    pipeline = ("accepted", "preparing", "packing", "shipped", "delivered", "paid", "processing", "completed")
+    fulfilled = [o for o in orders if normalize(o.status) in ("accepted", "preparing", "packing", "shipped", "delivered") or is_paid(o)]
+    by_day = {}
+    for o in fulfilled:
+        key = o.created_at.strftime("%Y-%m-%d") if o.created_at else "unknown"
+        by_day[key] = by_day.get(key, 0) + int(o.total_toman or 0)
+    today = datetime.now(timezone.utc).date()
+    series = []
+    for i in range(days - 1, -1, -1):
+        d = today - timedelta(days=i)
+        key = d.strftime("%Y-%m-%d")
+        series.append({"day": key, "total": int(by_day.get(key, 0))})
+    consults = db.query(ConsultationRequest).all()
+    return {
+        "orders_total": len(orders),
+        "orders_paid": len(paid_exact),
+        "orders_pending_acceptance": sum(1 for o in orders if normalize(o.status) == "pending"),
+        "revenue_toman": sum(int(o.total_toman or 0) for o in paid_exact),
+        "revenue_pipeline_toman": sum(int(o.total_toman or 0) for o in fulfilled),
+        "status_counts": dict(Counter(o.status or "unknown" for o in orders)),
+        "days": days,
+        "revenue_by_day": series,
+        "consultations_total": len(consults),
+        "consultations_by_status": dict(Counter((c.status or "new") for c in consults)),
+        "recent": [
+            {"id": o.id, "status": o.status, "total_toman": o.total_toman, "tracking_code": o.tracking_code}
+            for o in sorted(orders, key=lambda x: x.id, reverse=True)[:10]
+        ],
+    }
+
+
+@app.post("/internal/adopt-legacy-inventory")
+def adopt_legacy_inventory(db: Session = Depends(get_db)):
+    """One-time: convert paid-but-not-accepted orders from the old decrement-at-payment model."""
+    orders = (
+        db.query(Order).options(joinedload(Order.items))
+        .filter(Order.paid_at.isnot(None))
+        .all()
+    )
+    adopted = 0
+    skipped = 0
+    for order in orders:
+        if normalize(order.status) != "pending":
+            skipped += 1
+            continue
+        inventory_call("adopt-legacy-reserves", order)
+        adopted += 1
+    return {"ok": True, "adopted": adopted, "skipped": skipped}
+
+
+# ---------- #23 commerce settings ----------
+@app.get("/checkout-config")
+def checkout_config(db: Session = Depends(get_db)):
+    """Public: shipping methods, VAT and whether official invoices are offered."""
+    return commerce.public_view(commerce.load(db))
+
+
+@app.post("/checkout-quote")
+def checkout_quote_preview(body: dict, db: Session = Depends(get_db)):
+    """Public preview of the totals breakdown for a given items total / discount / method."""
+    try:
+        items_total = int(body.get("items_total_toman") or 0)
+        discount = int(body.get("discount_toman") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "مبلغ نامعتبر است")
+    return commerce.compute(commerce.load(db), items_total, discount, body.get("shipping_method"))
+
+
+@app.get("/admin/commerce-settings")
+def admin_get_commerce(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    return commerce.load(db).model_dump()
+
+
+@app.put("/admin/commerce-settings")
+def admin_put_commerce(body: commerce.CommerceSettings, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    from app.models import AuditLog
+    before = commerce.load(db).model_dump_json()
+    saved = commerce.save(db, body)
+    db.add(AuditLog(
+        actor_user_id=int(admin["sub"]) if admin.get("sub") else None,
+        actor_email=str(admin.get("email") or admin.get("role") or ""),
+        action="settings_change", entity_type="commerce_settings", entity_id="commerce",
+        before_json=before, after_json=saved.model_dump_json(),
+    ))
+    db.commit()
+    return saved.model_dump()

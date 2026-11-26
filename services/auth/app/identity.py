@@ -1,0 +1,462 @@
+"""Register, password login, forgot/reset, and account identifier/password APIs."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import User
+from app.otp import (
+    PURPOSE_ADD,
+    PURPOSE_RESET,
+    PURPOSE_SIGNUP,
+    find_user_by_target,
+    identifier_verified,
+    issue_otp,
+    now_utc,
+    parse_identifier,
+    phone_signup_enabled,
+    resend_cooldown_sec,
+    verify_otp,
+)
+from app.schemas import (
+    ForgotIn,
+    IdentifierIn,
+    IdentifierVerifyIn,
+    LoginIn,
+    PasswordChangeIn,
+    ProfilePatch,
+    RegisterIn,
+    RegisterPendingOut,
+    ResendIn,
+    ResetIn,
+    TokenOut,
+    UserOut,
+    VerifyIn,
+)
+from app import ratelimit
+from app.security import (
+    create_token,
+    tokens_pair,
+    revoke_all_sessions,
+    get_current_user,
+    hash_password,
+    MSG_NOT_ADMIN,
+    MSG_USER_INACTIVE,
+    verify_password,
+)
+
+router = APIRouter()
+
+MSG_PICK_ONE = "یکی از ایمیل یا شماره موبایل را وارد کنید (نه هر دو)."
+MSG_ALREADY = "این ایمیل یا شماره قبلاً ثبت شده است"
+MSG_TAKEN = "این ایمیل یا شماره برای حساب دیگری ثبت شده است"
+MSG_UNVERIFIED = "حساب شما هنوز تأیید نشده است. کد تأیید را وارد کنید."
+MSG_INVALID_PHONE_ON = "ورود نامعتبر است. ایمیل، شماره یا رمز را بررسی کنید؛ یا از ورود با پیامک / ثبت‌نام استفاده کنید."
+MSG_INVALID_EMAIL_ONLY = "ورود نامعتبر است. ایمیل و رمز عبور را بررسی کنید؛ حساب ندارید؟ ثبت‌نام کنید."
+
+
+def _msg_invalid() -> str:
+    return MSG_INVALID_PHONE_ON if phone_signup_enabled() else MSG_INVALID_EMAIL_ONLY
+
+
+MSG_INACTIVE = "حساب غیرفعال است"
+MSG_FORGOT_GENERIC = "اگر این ایمیل یا شماره در حسابی تأیید شده باشد، کد بازیابی ارسال شد."
+MSG_NEED_CURRENT = "برای تغییر رمز، رمز فعلی را وارد کنید"
+MSG_BAD_CURRENT = "رمز فعلی نادرست است"
+MSG_HAS_IDENT = "این شناسه از قبل روی حساب شما ثبت شده است"
+MSG_NEED_OTHER = "فقط شناسه‌ای که هنوز روی حساب نیست را اضافه کنید"
+
+
+def to_user_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        phone=user.phone,
+        full_name=user.full_name,
+        role=user.role,
+        is_active=user.is_active,
+        email_verified=user.email_verified_at is not None,
+        phone_verified=user.phone_verified_at is not None,
+        has_password=bool(user.password_hash),
+    )
+
+
+def tokens_for(user: User) -> TokenOut:
+    access, refresh = tokens_pair(user)
+    return TokenOut(
+        access_token=access,
+        refresh_token=refresh,
+        role=user.role,
+        user_id=user.id,
+        full_name=user.full_name or "",
+    )
+
+
+def _client_ip(request: Request) -> str:
+    return ratelimit.client_ip(request)
+
+
+# A real bcrypt hash of a random string, so unknown accounts cost the same time (#27).
+_DUMMY_HASH = hash_password("isense-timing-equaliser-not-a-password")
+
+
+MSG_PHONE_SIGNUP_SOON = "ثبت‌نام با موبایل به‌زودی فعال می‌شود؛ لطفاً با ایمیل ثبت‌نام کنید"
+MSG_PHONE_RESET_SOON = "بازیابی رمز با موبایل به‌زودی فعال می‌شود؛ لطفاً ایمیل حساب خود را وارد کنید"
+MSG_PHONE_VERIFY_SOON = "تأیید شماره موبایل به‌زودی فعال می‌شود"
+
+
+def _phone_soon(msg: str):
+    raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
+
+
+def _channel_target_from_register(body: RegisterIn) -> tuple[str, str, str | None]:
+    """Returns (channel, target, optional_phone). While SMS is not live, signup needs an email and a
+    phone is only kept as an optional, unverified contact."""
+    has_email = bool(body.email and str(body.email).strip())
+    has_phone = bool(body.phone and str(body.phone).strip())
+    if not phone_signup_enabled():
+        if not has_email:
+            _phone_soon(MSG_PHONE_SIGNUP_SOON)
+        channel, target = parse_identifier(None, email=str(body.email))
+        extra = None
+        if has_phone:
+            try:
+                _, extra = parse_identifier(None, phone=body.phone)
+            except HTTPException:
+                extra = None
+        return channel, target, extra
+    if has_email == has_phone:
+        raise HTTPException(422, MSG_PICK_ONE)
+    channel, target = parse_identifier(None, email=str(body.email) if has_email else None, phone=body.phone)
+    return channel, target, None
+
+
+@router.get("/signup-config")
+def signup_config():
+    """Public: which identifiers can be used to sign up / reset (no secrets)."""
+    return {"phone_signup_enabled": phone_signup_enabled(), "email_enabled": True,
+            "phone_message_fa": "" if phone_signup_enabled() else MSG_PHONE_SIGNUP_SOON}
+
+
+@router.post("/register", response_model=RegisterPendingOut)
+def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    channel, target, extra_phone = _channel_target_from_register(body)
+    ratelimit.hit("register", "ip", _client_ip(request))
+    ratelimit.hit("register", "id", f"{channel}:{target}")
+    existing = find_user_by_target(db, channel, target)
+    if existing and identifier_verified(existing, channel):
+        raise HTTPException(400, MSG_ALREADY)
+    if existing:
+        # Unverified in-progress signup: refresh password and resend code.
+        existing.password_hash = hash_password(body.password)
+        if body.full_name:
+            existing.full_name = body.full_name
+        db.commit()
+        user = existing
+    else:
+        user = User(
+            email=target if channel == "email" else None,
+            phone=target if channel == "sms" else None,
+            password_hash=hash_password(body.password),
+            full_name=body.full_name or "",
+            role="customer",
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    if extra_phone and not user.phone and not find_user_by_target(db, "sms", extra_phone):
+        # optional contact number, unverified until SMS verification goes live
+        user.phone = extra_phone
+        db.commit()
+    issued = issue_otp(
+        db,
+        channel=channel,
+        target=target,
+        purpose=PURPOSE_SIGNUP,
+        ip=_client_ip(request),
+        user_id=user.id,
+    )
+    return RegisterPendingOut(
+        ok=True,
+        channel=channel,
+        expires_in_sec=issued["expires_in_sec"],
+        dev_code=issued.get("dev_code"),
+        resend_after_sec=issued.get("resend_after_sec", resend_cooldown_sec()),
+        message="کد تأیید ارسال شد",
+    )
+
+
+@router.post("/register/resend", response_model=RegisterPendingOut)
+def register_resend(body: ResendIn, request: Request, db: Session = Depends(get_db)):
+    channel, target = parse_identifier(body.identifier, body.email, body.phone)
+    if channel == "sms" and not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_SIGNUP_SOON)
+    user = find_user_by_target(db, channel, target)
+    # Generic if missing or already verified — except already-verified gets a clear login hint
+    if not user:
+        raise HTTPException(400, "حسابی با این مشخصات برای تأیید پیدا نشد. ابتدا ثبت‌نام کنید.")
+    if identifier_verified(user, channel):
+        raise HTTPException(400, "این حساب قبلاً تأیید شده است. وارد شوید.")
+    issued = issue_otp(
+        db,
+        channel=channel,
+        target=target,
+        purpose=PURPOSE_SIGNUP,
+        ip=_client_ip(request),
+        user_id=user.id,
+    )
+    return RegisterPendingOut(
+        ok=True,
+        channel=channel,
+        expires_in_sec=issued["expires_in_sec"],
+        dev_code=issued.get("dev_code"),
+        resend_after_sec=issued.get("resend_after_sec", resend_cooldown_sec()),
+        message="کد تأیید دوباره ارسال شد",
+    )
+
+
+@router.post("/register/verify", response_model=TokenOut)
+def register_verify(body: VerifyIn, request: Request, db: Session = Depends(get_db)):
+    channel, target = parse_identifier(body.identifier, body.email, body.phone)
+    ratelimit.hit("otp_verify", "ip", _client_ip(request))
+    ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
+    verify_otp(db, channel=channel, target=target, purpose=PURPOSE_SIGNUP, code=body.code)
+    user = find_user_by_target(db, channel, target)
+    if not user or not user.is_active:
+        raise HTTPException(400, "کد نامعتبر یا منقضی است")
+    if channel == "email":
+        user.email_verified_at = now_utc()
+    else:
+        user.phone_verified_at = now_utc()
+    if body.full_name and not user.full_name:
+        user.full_name = body.full_name
+    db.commit()
+    db.refresh(user)
+    return tokens_for(user)
+
+
+@router.post("/login", response_model=TokenOut)
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    return _password_login(body, request, db, admin_only=False)
+
+
+@router.post("/admin/login", response_model=TokenOut)
+def admin_login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    """Admin panel login: never issues tokens to a non-admin account (only reachable on the admin host)."""
+    return _password_login(body, request, db, admin_only=True)
+
+
+def _password_login(body: LoginIn, request: Request, db: Session, *, admin_only: bool) -> TokenOut:
+    raw = (body.identifier or body.email or "").strip()
+    if not raw:
+        raise HTTPException(422, "ایمیل یا شماره موبایل لازم است")
+    channel, target = parse_identifier(raw)
+    ident = f"{channel}:{target}"
+    ratelimit.hit("login", "ip", _client_ip(request))
+    ratelimit.check("login", "id", ident)
+    user = find_user_by_target(db, channel, target)
+    if not user or not user.password_hash:
+        verify_password(body.password, _DUMMY_HASH)
+        ratelimit.count("login", "id", ident)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_msg_invalid())
+    if not verify_password(body.password, user.password_hash):
+        ratelimit.count("login", "id", ident)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_msg_invalid())
+    if admin_only and user.role != "admin":
+        ratelimit.count("login", "id", ident)
+        raise HTTPException(status_code=403, detail={"message": MSG_NOT_ADMIN, "message_fa": MSG_NOT_ADMIN, "code": "not_admin"})
+    ratelimit.reset("login", "id", ident)
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail=MSG_INACTIVE)
+    if not identifier_verified(user, channel):
+        raise HTTPException(
+            status_code=403,
+            detail={"message": MSG_UNVERIFIED, "code": "unverified", "channel": channel},
+        )
+    return tokens_for(user)
+
+
+@router.post("/password/forgot")
+def password_forgot(body: ForgotIn, request: Request, db: Session = Depends(get_db)):
+    # Always generic — do not reveal whether the identifier exists.
+    generic = {"ok": True, "message": MSG_FORGOT_GENERIC, "expires_in_sec": 5 * 60,
+               "resend_after_sec": resend_cooldown_sec()}
+    try:
+        channel, target = parse_identifier(body.identifier, body.email, body.phone)
+    except HTTPException:
+        return generic
+    if channel == "sms" and not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_RESET_SOON)
+    user_pre = find_user_by_target(db, channel, target)
+    if not (user_pre and user_pre.is_active and identifier_verified(user_pre, channel)):
+        # No code is sent, but still count per IP so enumeration is throttled.
+        ratelimit.hit("otp_send", "ip", _client_ip(request))
+    user = find_user_by_target(db, channel, target)
+    if user and user.is_active and identifier_verified(user, channel) and user.password_hash:
+        try:
+            issued = issue_otp(
+                db,
+                channel=channel,
+                target=target,
+                purpose=PURPOSE_RESET,
+                ip=_client_ip(request),
+                user_id=user.id,
+            )
+            if issued.get("dev_code"):
+                generic["dev_code"] = issued["dev_code"]
+                generic["channel"] = channel
+        except HTTPException as exc:
+            if exc.status_code == 429:
+                raise
+    elif user and user.is_active and identifier_verified(user, channel) and not user.password_hash:
+        # Legacy OTP user with no password: still allow set-via-reset on verified identifier
+        try:
+            issued = issue_otp(
+                db,
+                channel=channel,
+                target=target,
+                purpose=PURPOSE_RESET,
+                ip=_client_ip(request),
+                user_id=user.id,
+            )
+            if issued.get("dev_code"):
+                generic["dev_code"] = issued["dev_code"]
+                generic["channel"] = channel
+        except HTTPException as exc:
+            if exc.status_code == 429:
+                raise
+    return generic
+
+
+@router.post("/password/reset")
+def password_reset(body: ResetIn, request: Request, db: Session = Depends(get_db)):
+    channel, target = parse_identifier(body.identifier, body.email, body.phone)
+    ratelimit.hit("otp_verify", "ip", _client_ip(request))
+    ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
+    ch = verify_otp(db, channel=channel, target=target, purpose=PURPOSE_RESET, code=body.code)
+    user = find_user_by_target(db, channel, target)
+    if not user or not user.is_active or not identifier_verified(user, channel):
+        raise HTTPException(400, "کد نامعتبر یا منقضی است")
+    if ch.user_id and ch.user_id != user.id:
+        raise HTTPException(400, "کد نامعتبر یا منقضی است")
+    user.password_hash = hash_password(body.new_password)
+    revoke_all_sessions(user)  # #10: old refresh tokens die with the old password
+    db.commit()
+    return {"ok": True, "message": "رمز عبور به‌روز شد. اکنون می‌توانید وارد شوید."}
+
+
+@router.post("/account/password")
+def account_password(
+    body: PasswordChangeIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ratelimit.hit("password_change", "user", str(user.id))
+    if user.password_hash:
+        if not body.current_password:
+            raise HTTPException(400, MSG_NEED_CURRENT)
+        if not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(400, MSG_BAD_CURRENT)
+    user.password_hash = hash_password(body.new_password)
+    revoke_all_sessions(user)  # #10: sign out other devices
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    out = {"ok": True, "message": "رمز عبور ذخیره شد", "has_password": True}
+    out.update(tokens_for(user).model_dump())  # keep this device signed in
+    return out
+
+
+@router.post("/account/identifiers/request", response_model=RegisterPendingOut)
+def account_identifier_request(
+    body: IdentifierIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    has_email = bool(body.email and str(body.email).strip())
+    has_phone = bool(body.phone and str(body.phone).strip())
+    if has_email == has_phone:
+        raise HTTPException(422, MSG_PICK_ONE)
+    channel, target = parse_identifier(None, email=str(body.email) if has_email else None, phone=body.phone)
+    if channel == "sms" and not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_VERIFY_SOON)
+    if channel == "email" and user.email and user.email_verified_at:
+        raise HTTPException(400, MSG_HAS_IDENT)
+    if channel == "sms" and user.phone and user.phone_verified_at:
+        raise HTTPException(400, MSG_HAS_IDENT)
+    other = find_user_by_target(db, channel, target)
+    if other and other.id != user.id:
+        raise HTTPException(400, MSG_TAKEN)
+    issued = issue_otp(
+        db,
+        channel=channel,
+        target=target,
+        purpose=PURPOSE_ADD,
+        ip=_client_ip(request),
+        user_id=user.id,
+    )
+    return RegisterPendingOut(
+        ok=True,
+        channel=channel,
+        expires_in_sec=issued["expires_in_sec"],
+        dev_code=issued.get("dev_code"),
+        resend_after_sec=issued.get("resend_after_sec", resend_cooldown_sec()),
+        message="کد تأیید ارسال شد",
+    )
+
+
+@router.post("/account/identifiers/verify", response_model=UserOut)
+def account_identifier_verify(
+    body: IdentifierVerifyIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    has_email = bool(body.email and str(body.email).strip())
+    has_phone = bool(body.phone and str(body.phone).strip())
+    if has_email == has_phone:
+        raise HTTPException(422, MSG_PICK_ONE)
+    channel, target = parse_identifier(None, email=str(body.email) if has_email else None, phone=body.phone)
+    verify_otp(
+        db,
+        channel=channel,
+        target=target,
+        purpose=PURPOSE_ADD,
+        code=body.code,
+        user_id=user.id,
+    )
+    other = find_user_by_target(db, channel, target)
+    if other and other.id != user.id:
+        raise HTTPException(400, MSG_TAKEN)
+    fresh = db.query(User).filter(User.id == user.id).first()
+    if not fresh:
+        raise HTTPException(401, MSG_USER_INACTIVE)
+    if channel == "email":
+        fresh.email = target
+        fresh.email_verified_at = now_utc()
+    else:
+        fresh.phone = target
+        fresh.phone_verified_at = now_utc()
+    db.commit()
+    db.refresh(fresh)
+    return to_user_out(fresh)
+
+
+@router.patch("/account/profile", response_model=UserOut)
+def account_profile_patch(
+    body: ProfilePatch,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    name = (body.full_name or "").strip()
+    if not name:
+        raise HTTPException(422, "نام الزامی است")
+    fresh = db.query(User).filter(User.id == user.id).first()
+    if not fresh:
+        raise HTTPException(401, MSG_USER_INACTIVE)
+    fresh.full_name = name
+    db.commit()
+    db.refresh(fresh)
+    return to_user_out(fresh)
+
