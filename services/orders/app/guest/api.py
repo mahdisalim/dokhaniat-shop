@@ -37,6 +37,7 @@ GUEST_TTL_DAYS = 7
 class GuestItemIn(BaseModel):
     product_id: int
     qty: int = 1
+    offer_id: int | None = None
 
 
 class PackageSaveIn(BaseModel):
@@ -125,10 +126,12 @@ def _guest_out(cart: GuestCart, changes=None) -> dict:
 
 
 def _reconcile_guest(db, cart, *, commit=True):
-    changes = reconcile_items(list(cart.items or []))
+    keep = list(cart.items or [])  # strong refs: per-line facts (_available, vendor) survive the re-query
+    changes = reconcile_items(keep)
     if commit:
         db.commit()
         cart = db.query(GuestCart).options(joinedload(GuestCart.items)).filter(GuestCart.id == cart.id).first()
+        cart._keep = keep
     return cart, changes
 
 
@@ -235,11 +238,17 @@ def guest_add_item(
     cart = _get_or_create_guest(db, x_guest_token)
     if len(cart.items) >= MAX_LINES and not any(i.product_id == body.product_id for i in cart.items):
         raise HTTPException(400, f"max {MAX_LINES} lines")
-    product = _fetch_product(body.product_id)
+    from app.offers import line_product
+    product = line_product(body.product_id, body.offer_id)
+    if not product:
+        raise HTTPException(400, detail={"message_fa": "محصول پیدا نشد", "code": "product_not_found"})
+    if product.get("offer_missing"):
+        raise HTTPException(400, detail={"message_fa": "این پیشنهاد فروشنده در دسترس نیست", "code": "offer_not_found"})
     from app.cart_reconcile import reject_if_call_for_price
     reject_if_call_for_price(product)
     existing = next((i for i in cart.items if i.product_id == body.product_id), None)
-    new_qty = (existing.qty if existing else 0) + body.qty
+    same_offer = existing is not None and (existing.offer_id or None) == (body.offer_id or None)
+    new_qty = (existing.qty if same_offer else 0) + body.qty
     total_qty = sum(i.qty for i in cart.items if i.product_id != body.product_id) + new_qty
     if total_qty > MAX_QTY:
         raise HTTPException(400, f"max total qty {MAX_QTY}")
@@ -248,6 +257,10 @@ def guest_add_item(
         raise stock_error(avail)
     price = int(product["price_toman"])
     if existing:
+        if not same_offer:
+            existing.offer_id = body.offer_id or None
+            existing.seen_price_toman = price
+            existing.notice_json = ""
         existing.qty = new_qty
         existing.unit_price_toman = price
         existing.name_fa = product["name_fa"]
@@ -265,6 +278,7 @@ def guest_add_item(
                 unit_price_toman=price,
                 qty=body.qty,
                 seen_price_toman=price,
+                offer_id=body.offer_id or None,
             )
         )
     db.commit()
@@ -321,12 +335,17 @@ def merge_guest_cart(
     for gi in gcart.items:
         existing = next((i for i in cart.items if i.product_id == gi.product_id), None)
         if existing:
-            existing.qty += gi.qty
+            if (existing.offer_id or None) != (gi.offer_id or None):
+                existing.offer_id = gi.offer_id
+                existing.qty = gi.qty
+            else:
+                existing.qty += gi.qty
             existing.unit_price_toman = gi.unit_price_toman
         else:
             db.add(
                 CartItem(
                     cart_id=cart.id,
+                    offer_id=gi.offer_id,
                     product_id=gi.product_id,
                     sku=gi.sku,
                     name_fa=gi.name_fa,

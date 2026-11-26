@@ -11,7 +11,7 @@ import { useToast } from '@/context/ToastContext';
 
 type Notice = { code: string; message_fa: string; old_price_toman?: number; new_price_toman?: number; available?: number };
 type CartItem = {
-  product_id: number; name_fa: string; sku?: string; qty: number; unit_price_toman: number;
+  product_id: number; name_fa: string; sku?: string; qty: number; unit_price_toman: number; vendor_name_fa?: string;
   unavailable?: boolean; notices?: Notice[]; old_price_toman?: number | null; available?: number | null;
 };
 type Cart = {
@@ -95,7 +95,7 @@ function CartView() {
       <div className="stack fade-up">
         <h1 style={{ margin: 0 }}>{t.cart.title}</h1>
         <EmptyState
-          image="/images/placeholders/empty-cart.png"
+          art="cart"
           title={t.cart.empty}
           body={guest
             ? 'برای افزودن محصول و ادامه خرید وارد حساب شوید.'
@@ -133,6 +133,7 @@ function CartView() {
                 <tr key={i.product_id} style={i.unavailable ? { opacity: 0.85 } : undefined}>
                   <td>
                     <div>{i.name_fa}</div>
+                    {i.vendor_name_fa ? <div className="muted" style={{ fontSize: 'var(--text-sm)' }}>فروشنده: {i.vendor_name_fa}</div> : null}
                     {i.unavailable && <div className="badge stock out">ناموجود شد</div>}
                     {(i.notices || []).filter((n) => n.code !== 'unavailable').map((n) => (
                       <div key={n.code} className="muted" style={{ fontSize: 13 }}>{n.message_fa}</div>
@@ -141,9 +142,9 @@ function CartView() {
                   <td>
                     {i.unavailable ? toFaDigits(i.qty) : (
                       <div className="row" style={{ gap: 4 }}>
-                        <button type="button" className="btn ghost sm" onClick={() => setQty(i.product_id, i.qty - 1)} disabled={i.qty <= 1}>−</button>
-                        <span>{toFaDigits(i.qty)}</span>
-                        <button type="button" className="btn ghost sm" onClick={() => setQty(i.product_id, i.qty + 1)} disabled={max != null && i.qty >= max}>+</button>
+                        <button type="button" className="btn ghost sm" aria-label="کم کردن تعداد" onClick={() => setQty(i.product_id, i.qty - 1)} disabled={i.qty <= 1}>−</button>
+                        <span aria-live="polite">{toFaDigits(i.qty)}</span>
+                        <button type="button" className="btn ghost sm" aria-label="افزایش تعداد" onClick={() => setQty(i.product_id, i.qty + 1)} disabled={max != null && i.qty >= max}>+</button>
                       </div>
                     )}
                   </td>

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
@@ -7,6 +8,7 @@ import { storefrontName } from '@/lib/display';
 import SectionIcon from '@/components/sections/SectionIcon';
 import { productHref } from '@/lib/productHref';
 import Sku from '@/components/ui/Sku';
+import Portal from '@/components/ui/Portal';
 import { isPriceOnRequest } from '@/lib/pricing';
 
 type P = { id: number; name_fa: string; price_toman: number; price_on_request?: boolean; image_path?: string | null; sku: string };
@@ -20,6 +22,8 @@ export default function LiveSearch() {
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const desktopInputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const goAll = () => { const v = q.trim(); if (!v) return; setOpen(false); router.push(`/shop?q=${encodeURIComponent(v)}`); };
 
   function openSearch() {
     setOpen(true);
@@ -37,6 +41,13 @@ export default function LiveSearch() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -79,6 +90,7 @@ export default function LiveSearch() {
       </button>
 
       {open && (
+        <Portal>
         <div className="search-modal" role="dialog" aria-modal="true" aria-label="جستجوی کالا">
           <div className="search-panel card stack">
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -90,10 +102,15 @@ export default function LiveSearch() {
               <input
                 ref={inputRef}
                 className="input"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
                 placeholder="جستجوی کالا، برند یا دسته…"
                 aria-label="عبارت جستجو"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goAll(); } }}
               />
             </div>
             {loading && (
@@ -116,7 +133,7 @@ export default function LiveSearch() {
               {items.length > 0 && secs.length > 0 && <div className="search-group-title">محصولات</div>}
               {items.map((p) => (
                 <Link key={p.id} href={productHref(p)} className="search-row" onClick={() => setOpen(false)}>
-                  <img src={p.image_path || '/images/placeholders/product-demo.png'} alt="" width={48} height={48} />
+                  <img src={p.image_path || '/images/placeholders/product-demo.png?v=2'} alt="" width={48} height={48} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="ellipsis">{storefrontName(p.name_fa)}</div>
                     <div className="muted" style={{ fontSize: 12 }}><Sku code={p.sku} /></div>
@@ -134,6 +151,7 @@ export default function LiveSearch() {
           </div>
           <div className="search-backdrop" onClick={() => setOpen(false)} />
         </div>
+        </Portal>
       )}
     </>
   );

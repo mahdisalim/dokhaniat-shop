@@ -61,6 +61,16 @@ html[data-brand-theme="tobacco-lounge"][data-theme="dark"] {
   --text: #f5f0e6;
   --text-muted: #c9b79c;
   --color-border: #4a3424;
+  /* The light block above out-ranks the generic [data-theme=dark] tokens, so every surface/state
+     token it sets must be re-set here or dark mode shows cream patches with pale text. */
+  --color-surface: #22170f;
+  --color-white: #fffbf3;
+  --color-muted: #c9b79c;
+  --color-ink: #f5f0e6;
+  --color-accent: #b5562f;
+  --color-accent-soft: #3b2216;
+  --color-accent-text: #f2c29a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --primary: #c59949;
   --primary-hover: #d4ab62;
   --primary-soft: #2c1e14;
@@ -87,3 +97,9 @@ html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .mini-cart,
 html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .search-panel { background: #2c1e14; border-color: #4a3424; }
 html[data-brand-theme="tobacco-lounge"] .price { color: var(--color-brand-500); }
 html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .price { color: var(--color-gold); }
+/* Stock/discount badges sit on product photos: keep them opaque and high-contrast in dark mode. */
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.low { background: #3b2216; color: #f2c29a; border: 1px solid rgba(242, 194, 154, 0.35); }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.ok { background: #10291f; color: #6ee7b7; border: 1px solid rgba(110, 231, 183, 0.3); }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.out { background: #22170f; color: #d9c9b0; border: 1px solid #4a3424; }
+/* Light placeholder artwork would glare on the dark lounge background. */
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] img[src*="/images/placeholders/"] { filter: brightness(0.72) sepia(0.15); }

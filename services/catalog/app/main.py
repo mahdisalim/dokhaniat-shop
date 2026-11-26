@@ -45,7 +45,9 @@ app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts
 app.include_router(stock_alerts_router)
 from app.marketplace import router as marketplace_router, default_offer
+from app.authors import router as authors_router  # noqa: E402
 app.include_router(marketplace_router)
+app.include_router(authors_router)
 install_stock_alerts()
 
 @app.get("/health")
@@ -140,7 +142,8 @@ def list_products(
         like = f"%{q.strip()}%"
         query = query.filter((Product.name_fa.ilike(like)) | (Product.sku.ilike(like)) | (Product.description_fa.ilike(like)))
     if in_stock:
-        query = query.filter((Product.stock - Product.reserved) > 0)
+        from app.marketplace import sellable_in_stock_clause
+        query = query.filter(((Product.stock - Product.reserved) > 0) | sellable_in_stock_clause())
     order = {
         "newest": [Product.id.desc()],
         "price_asc": [Product.price_toman.asc(), Product.id.desc()],
@@ -245,6 +248,12 @@ def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     offer = default_offer(db, p.id) if db is not None else None
     data["vendor_id"] = offer.vendor_id if offer else settings.platform_vendor_id
     data["offer_id"] = offer.id if offer else None
+    # Phase 1: a cart line without an explicit offer is sold by the platform vendor at the product price.
+    if db is not None:
+        from app.models import Offer as _Offer
+        plat = db.query(_Offer).filter(_Offer.product_id == p.id, _Offer.vendor_id == settings.platform_vendor_id).first()
+        data["platform_offer_id"] = plat.id if plat else None
+        data["platform_vendor_name_fa"] = settings.platform_vendor_name_fa
     return data
 
 

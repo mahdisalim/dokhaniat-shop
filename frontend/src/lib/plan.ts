@@ -8,9 +8,12 @@ export type MiniProduct = {
   id: number; sku: string; slug?: string | null; name_fa: string; image_path?: string | null;
   price_toman: number; price_on_request?: boolean; product_type?: string; note_fa?: string; qty?: number | null;
 };
+/** Public author byline (Phase 4 adds author pages via slug). */
+export type ArticleAuthor = { id: number | null; slug: string | null; name_fa: string; kind: string; bio_fa?: string; avatar_url: string };
+
 export type ArticleCard = {
   id?: number; slug: string; title_fa: string; excerpt_fa?: string; cover_path?: string | null; cover_srcset?: string;
-  category_fa?: string; tags?: string[]; tag_links?: { name: string; slug: string }[]; author_fa?: string; reading_minutes?: number; published_at?: string | null;
+  category_fa?: string; tags?: string[]; tag_links?: { name: string; slug: string }[]; author_fa?: string; author?: ArticleAuthor | null; reading_minutes?: number; published_at?: string | null;
 };
 export type Block =
   | { type: 'heading'; level: 2 | 3; text: string }

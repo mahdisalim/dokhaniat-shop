@@ -15,5 +15,8 @@ class Settings(BaseSettings):
     # #30: in compose the sweep runs in the orders-worker service, so the API sets this to 0.
     quote_sweep_in_api: bool = True
     quote_sweep_interval_sec: int = 60
+    # Phase 1: vendor ecosystem webhook for suborder.upsert events (empty = keep in outbox only).
+    vendor_events_url: str = ""
+    vendor_events_inline: bool = True
 
 settings = Settings()

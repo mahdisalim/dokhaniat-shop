@@ -23,7 +23,7 @@ export default function Footer() {
       <div className="container stack" style={{ gap: '2rem' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div className="brand">
-            <img src={site?.logo || '/images/logo.png'} alt="" width={36} height={36} />
+            <img src={site?.logo || '/images/logo.png?v=2'} alt="" width={36} height={36} />
             <span>{site?.name || t.brand}</span>
           </div>
           {site?.contact && (

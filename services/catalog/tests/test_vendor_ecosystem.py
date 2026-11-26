@@ -1,0 +1,128 @@
+"""Phase 1: internal vendor / offer APIs used by the vendor service, offer-level inventory, vendor page."""
+import os
+os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+os.environ.setdefault("JWT_SECRET", "test-secret")
+
+import jwt
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from conftest import INTERNAL_HEADERS as H
+from app.db import Base, get_db
+from app.main import app
+from app import models  # noqa
+from app.models import Offer, Product
+from app.marketplace import ensure_platform_offers
+
+engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+S = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+Base.metadata.create_all(bind=engine)
+
+
+def _db():
+    db = S()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def tok(role, sub="1"):
+    return {"Authorization": "Bearer " + jwt.encode({"sub": sub, "role": role, "type": "access"}, "test-secret", algorithm="HS256")}
+
+
+def _c():
+    app.dependency_overrides[get_db] = _db
+    return TestClient(app)
+
+
+def _product(c, sku="VE-1", price=100000, stock=5):
+    db = S(); ensure_platform_offers(db); db.commit(); db.close()
+    r = c.post("/admin/products", json={"sku": sku, "name_fa": "کالای " + sku, "price_toman": price, "stock": stock}, headers=tok("super_admin"))
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_internal_vendor_offer_flow_and_buy_box():
+    c = _c()
+    pid = _product(c)
+    assert c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "الف"}).status_code == 403
+    r = c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "فروشگاه الف", "owner_user_id": 7,
+                                          "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
+    assert r.status_code == 200, r.text
+    vid = r.json()["id"]
+    # upsert is idempotent by slug
+    assert c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "فروشگاه الف ۲", "owner_user_id": 7,
+                                             "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H).json()["id"] == vid
+    bad = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 90000, "stock": 3,
+                                                          "fulfillment_modes": ["platform_shipping"]}, headers=H)
+    assert bad.status_code == 422
+    r = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 90000, "stock": 3,
+                                                        "fulfillment_modes": ["vendor_shipping"], "sale_mode": "retail_only"}, headers=H)
+    assert r.status_code == 200, r.text
+    oid = r.json()["id"]
+    assert r.json()["product"]["id"] == pid and r.json()["sale_mode"] == "retail"
+    assert c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 1}, headers=H).status_code == 409
+    offers = c.get(f"/products/{pid}/offers").json()
+    assert [o["id"] for o in offers][0] == oid  # cheaper in-stock vendor wins the buy box
+    assert c.get(f"/internal/products/{pid}", headers=H).json()["offer_id"] == oid
+    lst = c.get(f"/internal/offers?ids={oid}", headers=H).json()
+    assert lst[0]["price_toman"] == 90000 and lst[0]["available"] == 3 and lst[0]["vendor_status"] == "active"
+    page = c.get("/vendors/shop-a/products").json()
+    assert page["products"][0]["offer_id"] == oid and page["products"][0]["price_toman"] == 90000
+    assert c.get(f"/admin/vendors/{vid}/offers", headers=tok("super_admin")).json()[0]["id"] == oid
+    # suspend hides the offer from the buy box
+    assert c.patch(f"/internal/vendors/{vid}", json={"status": "suspended"}, headers=H).json()["status"] == "suspended"
+    assert oid not in [o["id"] for o in c.get(f"/products/{pid}/offers").json()]
+    assert c.get("/vendors/shop-a/products").status_code == 404
+    c.patch(f"/internal/vendors/{vid}", json={"status": "active"}, headers=H)
+    r = c.patch(f"/internal/vendors/{vid}/offers/{oid}", json={"price_toman": 95000, "is_active": False}, headers=H)
+    assert r.json()["price_toman"] == 95000 and r.json()["is_active"] is False
+
+
+def test_offer_level_inventory_reserve_commit_restock():
+    c = _c()
+    pid = _product(c, sku="VE-2", stock=10)
+    vid = c.post("/internal/vendors", json={"slug": "shop-b", "name_fa": "ب", "fulfillment_modes": ["vendor_shipping"]}, headers=H).json()["id"]
+    oid = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 5000, "stock": 2}, headers=H).json()["id"]
+    r = c.post("/internal/inventory/reserve", json={"order_id": 501, "items": [{"product_id": pid, "offer_id": oid, "qty": 3}]}, headers=H)
+    assert r.status_code == 409
+    r = c.post("/internal/inventory/reserve", json={"order_id": 502, "items": [{"product_id": pid, "offer_id": oid, "qty": 2}]}, headers=H)
+    assert r.status_code == 200, r.text
+    db = S()
+    o, p = db.get(Offer, oid), db.get(Product, pid)
+    assert (o.stock, o.reserved) == (2, 2) and (p.stock, p.reserved) == (10, 0)  # product stock untouched
+    db.close()
+    assert c.patch(f"/internal/vendors/{vid}/offers/{oid}", json={"stock": 1}, headers=H).status_code == 409
+    assert c.post("/internal/inventory/commit", json={"order_id": 502, "items": []}, headers=H).status_code == 200
+    db = S(); o = db.get(Offer, oid); assert (o.stock, o.reserved) == (0, 0); db.close()
+    assert c.post("/internal/inventory/restock", json={"order_id": 502, "items": []}, headers=H).status_code == 200
+    db = S(); o = db.get(Offer, oid); assert (o.stock, o.reserved) == (2, 0); db.close()
+    # platform (mirroring) offer id still reserves on the product
+    plat = next(x for x in c.get(f"/internal/products/{pid}/offers", headers=H).json() if x["mirrors_product"])
+    assert c.post("/internal/inventory/reserve", json={"order_id": 503, "items": [{"product_id": pid, "offer_id": plat["id"], "qty": 4}]}, headers=H).status_code == 200
+    db = S(); p = db.get(Product, pid); assert p.reserved == 4; db.close()
+    assert c.post("/internal/inventory/release", json={"order_id": 503, "items": []}, headers=H).status_code == 200
+
+
+def test_listing_reflects_vendor_offers():
+    """A product the platform doesn't stock is still listed in stock at the best seller's price."""
+    c = _c()
+    pid = _product(c, sku="VE-LIST", price=500000, stock=0)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["stock_status"] == "out" and card["price_toman"] == 500000
+    assert pid not in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
+    vid = c.post("/internal/vendors", json={"slug": "shop-list", "name_fa": "فروشگاه فهرست", "owner_user_id": 8,
+                                            "fulfillment_modes": ["vendor_shipping"]}, headers=H).json()["id"]
+    c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 450000, "stock": 2,
+                                                    "fulfillment_modes": ["vendor_shipping"]}, headers=H)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["price_toman"] == 450000 and card["stock_status"] == "low" and card["seller_count"] == 2
+    assert pid in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
+    assert c.get(f"/products/{pid}").json()["stock_status"] == "low"
+    c.patch(f"/internal/vendors/{vid}", json={"status": "suspended"}, headers=H)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["stock_status"] == "out" and card["price_toman"] == 500000
+    c.patch(f"/internal/vendors/{vid}", json={"status": "active"}, headers=H)

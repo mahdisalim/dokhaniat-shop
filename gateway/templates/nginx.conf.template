@@ -105,7 +105,8 @@ http {
       include /etc/nginx/snippets/security-headers.conf;
     }
 
-    # #31: site images (logo, hero, banners) change rarely: 30 days.
+    # #31: site images (logo, hero, banners) change rarely. 7 days (was 30): a re-skin must not stay
+    # stale in browsers for a month; brand rasters that changed carry a ?v= cache-buster.
     location /images/ {
       set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
@@ -113,7 +114,7 @@ http {
       proxy_set_header Host $host;
       proxy_hide_header Cache-Control;
       proxy_hide_header Expires;
-      add_header Cache-Control "public, max-age=2592000";
+      add_header Cache-Control "public, max-age=604800";
       include /etc/nginx/snippets/security-headers.conf;
     }
 
@@ -169,6 +170,15 @@ http {
     include /etc/nginx/snippets/security-headers.conf;
 
     include /etc/nginx/snippets/api-common.conf;
+
+    # Phase 1: super-admin pages of the vendor ecosystem (separate deploy unit, UPSTREAM_VENDOR).
+    # Only /admin/* of the vendor service is exposed on the admin host.
+    location /api/vendor/admin/ {
+      set $u_vendor ${UPSTREAM_VENDOR};
+      rewrite ^/api/vendor/(.*)$ /$1 break;
+      proxy_pass $u_vendor;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
 
     location / {
       set $u_admin ${UPSTREAM_ADMIN_FRONTEND};

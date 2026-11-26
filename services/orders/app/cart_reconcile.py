@@ -73,6 +73,14 @@ def reconcile_items(items: list, *, price_locked: bool = False) -> list[dict]:
     if not items:
         return []
     products = fetch_products([getattr(i, "product_id", 0) for i in items])
+    # Phase 1: lines bound to a vendor offer use that offer's price / stock.
+    from app.offers import fetch_offers, overlay
+    offer_ids = [getattr(i, "offer_id", None) for i in items]
+    offers = fetch_offers(offer_ids) if any(offer_ids) else {}
+    products = {
+        int(i.product_id): overlay(products[int(i.product_id)], getattr(i, "offer_id", None), offers)
+        for i in items if int(i.product_id) in products
+    }
     changes: list[dict] = []
     for item in items:
         pid = int(item.product_id)
@@ -96,6 +104,8 @@ def reconcile_items(items: list, *, price_locked: bool = False) -> list[dict]:
             continue
 
         item.unavailable = False
+        item._vendor_id = product.get("vendor_id")
+        item._vendor_name_fa = product.get("vendor_name_fa") or ""
         notices = [n for n in notices if n.get("code") != "unavailable"]
         avail = available_of(product)
         item._available = avail
@@ -151,6 +161,9 @@ def line_out(item) -> dict:
         "old_price_toman": old_price,
         "price_locked": bool(getattr(item, "price_locked", False)),
         "available": getattr(item, "_available", None),
+        "offer_id": getattr(item, "offer_id", None),
+        "vendor_id": getattr(item, "_vendor_id", None),
+        "vendor_name_fa": getattr(item, "_vendor_name_fa", "") or "",
     }
 
 

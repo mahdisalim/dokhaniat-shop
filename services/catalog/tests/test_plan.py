@@ -209,3 +209,33 @@ def test_blog_tags_endpoints_and_related():
     sug2 = client.post("/admin/articles/suggest-tags", headers=H(), json={**base, "tags": ["KNX"]}).json()
     assert "knx" not in [s["slug"] for s in sug2]
     assert any(t["slug"] == "پیش-نویس" for t in client.get("/admin/article-tags", headers=H()).json())
+
+
+def test_authors_avatar_and_article_byline():
+    base = {"title_fa": "راهنمای نویسنده", "excerpt_fa": "خلاصه", "status": "published",
+            "blocks": [{"type": "paragraph", "html": "متن"}]}
+    # free-text author -> default brand avatar (never a raster from another theme)
+    a = client.post("/admin/articles", headers=H(), json={**base, "slug": "au-free", "author_fa": "تیم محتوا"}).json()
+    assert a["author"]["name_fa"] == "تیم محتوا" and a["author"]["avatar_url"] == "/images/avatars/default.svg"
+    lst = client.get("/admin/authors", headers=H()).json()
+    assert "hookah" in lst["presets"] and "default" in lst["presets"]
+    au = {"slug": "sara", "display_name_fa": "سارا", "avatar_preset": "hookah"}
+    assert client.post("/admin/authors", headers=H(), json={**au, "avatar_preset": "blue"}).status_code == 422
+    assert client.post("/admin/authors", headers=H(), json={**au, "avatar_path": "https://evil/x.png"}).status_code == 422
+    r = client.post("/admin/authors", headers=H(), json=au)
+    assert r.status_code == 200, r.text
+    aid = r.json()["id"]
+    assert r.json()["avatar_url"] == "/images/avatars/hookah.svg"
+    assert client.post("/admin/authors", headers=H(), json=au).status_code == 409
+    a = client.post("/admin/articles", headers=H(), json={**base, "slug": "au-linked", "author_id": aid}).json()
+    assert a["author_id"] == aid and a["author_fa"] == "سارا" and a["author"]["avatar_url"] == "/images/avatars/hookah.svg"
+    # upload wins over preset
+    r = client.patch(f"/admin/authors/{aid}", headers=H(), json={**au, "avatar_path": "/media/blog-abc-480.webp"})
+    assert r.json()["avatar_url"] == "/media/blog-abc-480.webp"
+    pub = client.get("/articles/au-linked").json()
+    assert pub["author"]["name_fa"] == "سارا" and pub["author"]["avatar_url"] == "/media/blog-abc-480.webp"
+    assert "user_id" not in pub["author"]
+    # deactivated profile falls back to the snapshot name + default avatar
+    client.patch(f"/admin/authors/{aid}", headers=H(), json={**au, "is_active": False})
+    assert client.get("/articles/au-linked").json()["author"]["avatar_url"] == "/images/avatars/default.svg"
+    assert client.post("/admin/articles", headers=H(), json={**base, "slug": "au-bad", "author_id": 9999}).status_code == 422

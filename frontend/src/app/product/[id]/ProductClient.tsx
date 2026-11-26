@@ -23,6 +23,7 @@ import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
 import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
+import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
 import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
 import { FEATURES } from '@/lib/features';
 
@@ -71,6 +72,8 @@ export default function ProductClient({
   const [rating, setRating] = useState(5);
   const [reviewBody, setReviewBody] = useState('');
   const [crumb, setCrumb] = useState<Crumb>({});
+  // Phase 1: the seller (offer) chosen in the buy box; its price/stock win over the product's.
+  const [offer, setOffer] = useState<PublicOffer | null>(null);
 
   useEffect(() => {
     const sid = p?.subcategory_id;
@@ -112,7 +115,7 @@ export default function ProductClient({
     try {
       const authed = !!(await ensureAccessToken());
       if (authed) {
-        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1 }) });
+        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }) });
       } else {
         let token = getGuestToken();
         if (!token) {
@@ -121,7 +124,7 @@ export default function ProductClient({
         }
         await api('/orders/guest/cart/items', {
           method: 'POST', auth: false, headers: guestHeaders(),
-          body: JSON.stringify({ product_id: Number(id), qty: 1 }),
+          body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }),
         });
       }
       flyFrom(addBtn.current);
@@ -187,7 +190,7 @@ export default function ProductClient({
     : [p.image_path, ...galleryExtra.filter(Boolean)]
         .filter((v, i, a) => !!v && a.indexOf(v) === i)
         .map((path) => ({ path: path as string, original_path: p.image_original_path || (path as string) }));
-  if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png' });
+  if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png?v=2' });
   const img = gallery[0].original_path || gallery[0].path;
   const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);
@@ -236,10 +239,11 @@ export default function ProductClient({
           </div>
           <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
           <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
-            {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(p.price_toman)} {t.shop.toman}</>}
+            {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(offer?.price_toman ?? p.price_toman)} {t.shop.toman}</>}
           </div>
+          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} />}
           <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
-          {purchaseMode(p) !== 'call' && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
+          {purchaseMode(p) !== 'call' && !offer && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <div ref={addBtn} style={{ display: 'contents' }}>
             {purchaseMode(p) === 'call' ? (
@@ -248,13 +252,13 @@ export default function ProductClient({
                 <Link className="btn secondary" href="/support#contact">{t.shop.call_for_price}</Link>
               </>
             ) : (
-              <button type="button" className="btn lg" onClick={add} disabled={busy || !stock.inStock}>{t.shop.add_to_cart}</button>
+              <button type="button" className="btn lg" onClick={add} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
             )}
             </div>
             <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
             <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
           </div>
-          {purchaseMode(p) === 'oos' && <NotifyMe productId={Number(id)} />}
+          {purchaseMode(p) === 'oos' && !offer?.in_stock && <NotifyMe productId={Number(id)} />}
         </div>
       </div>
 
@@ -308,10 +312,10 @@ export default function ProductClient({
           {reviews.length === 0 && <p className="muted">هنوز نظری نیست.</p>}
           <div className="card stack">
             <strong>ثبت نظر</strong>
-            <select className="input" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+            <select className="input" aria-label="امتیاز شما" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
               {[5,4,3,2,1].map((n) => <option key={n} value={n}>{n} ستاره</option>)}
             </select>
-            <textarea className="input" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="نظر شما…" />
+            <textarea className="input" aria-label="متن نظر" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="نظر شما…" />
             <button type="button" className="btn" onClick={sendReview}>ارسال</button>
           </div>
         </div>
@@ -332,9 +336,9 @@ export default function ProductClient({
       <RecentlyViewed exclude={p.id} />
       <StickyAtcBar
         visibleWhenRef={addBtn}
-        price={p.price_toman}
+        price={offer?.price_toman ?? p.price_toman}
         callForPrice={isPriceOnRequest(p)}
-        disabled={purchaseMode(p) !== 'purchase'}
+        disabled={purchaseMode(p) === 'call' || !(offer ? offer.in_stock : purchaseMode(p) === 'purchase')}
         busy={busy}
         onAdd={add}
         href={isPriceOnRequest(p) ? '/consult' : undefined}

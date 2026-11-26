@@ -23,6 +23,8 @@ class CartItem(Base):
     notice_json: Mapped[str] = mapped_column(Text, default="")
     unavailable: Mapped[bool] = mapped_column(Boolean, default=False)
     price_locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Phase 1: the vendor offer this line is bought from (catalog id, no FK). None = platform vendor.
+    offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cart: Mapped[Cart] = relationship(back_populates="items")
 
 class Address(Base):
@@ -112,8 +114,47 @@ class VendorOrder(Base):
     responsibility_transferred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    # Phase 1 (vendor ecosystem)
+    vendor_name_fa: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    status_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     order: Mapped[Order] = relationship(back_populates="vendor_orders")
     items: Mapped[list[OrderItem]] = relationship(foreign_keys=[OrderItem.vendor_order_id], viewonly=True)
+
+    @property
+    def status_fa(self) -> str:
+        from app.vendor_orders import STATUS_FA
+        return STATUS_FA.get(self.status, self.status)
+
+
+class VendorOrderHistory(Base):
+    __tablename__ = "vendor_order_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_order_id: Mapped[int] = mapped_column(ForeignKey("vendor_orders.id", ondelete="CASCADE"), index=True)
+    from_status: Mapped[str] = mapped_column(String(32), default="")
+    to_status: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str] = mapped_column(Text, default="")
+    actor: Mapped[str] = mapped_column(String(128), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EventOutbox(Base):
+    """Transactional outbox: events for other services (Phase 1: the vendor ecosystem).
+
+    Written in the same transaction as the change; delivered at least once as a webhook to
+    VENDOR_EVENTS_URL (consumers dedupe by event_id)."""
+    __tablename__ = "event_outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    event_type: Mapped[str] = mapped_column(String(64), index=True)
+    aggregate_id: Mapped[int] = mapped_column(Integer, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending | delivered
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(String(255), default="")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class GuestCart(Base):
@@ -140,6 +181,7 @@ class GuestCartItem(Base):
     notice_json: Mapped[str] = mapped_column(Text, default="")
     unavailable: Mapped[bool] = mapped_column(Boolean, default=False)
     price_locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     guest_cart: Mapped[GuestCart] = relationship(back_populates="items")
 
 

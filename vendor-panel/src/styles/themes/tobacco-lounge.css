@@ -1,0 +1,105 @@
+/*
+ * Theme: Tobacco Lounge (default). Dark mahogany + cream + ~10% antique gold for CTAs/prices.
+ * Selected by <html data-brand-theme="tobacco-lounge"> (NEXT_PUBLIC_BRAND_THEME). To add a theme
+ * for another vertical, copy this file, change the id and tokens, and import it in layout.tsx.
+ * Body text is always dark brown on cream (never gold on cream: RTL/Persian contrast).
+ */
+html[data-brand-theme="tobacco-lounge"] {
+  --color-brand-50: #f7efe2;
+  --color-brand-100: #ecdcc2;
+  --color-brand-200: #d9bf96;
+  --color-brand-300: #c59949;
+  --color-brand-400: #a77a3a;
+  --color-brand-500: #3d2817;
+  --color-brand-600: #2c1810;
+  --color-brand-700: #24140c;
+  --color-brand-800: #1a120c;
+  --color-brand-900: #120c08;
+
+  --color-white: #fffbf3;
+  --color-black: #1a120c;
+  --color-ink: #2c1810;
+  --color-muted: #5c4a3a;
+  --color-border: #e4d8c4;
+  --color-surface: #f5f0e6;
+  --color-gold: #c59949;
+  --color-gold-hover: #b4883a;
+
+  --bg: #f5f0e6;
+  --bg-elevated: #fffbf3;
+  --text: #2c1810;
+  --text-muted: #5c4a3a;
+  --primary: #3d2817;
+  --primary-hover: #2c1810;
+  --primary-soft: #f7efe2;
+  --cta: #c59949;
+  --cta-hover: #b4883a;
+  --cta-text: #1a120c;
+  --color-accent: #8b3a1f;
+  --color-accent-soft: #f6e6dc;
+  --color-accent-text: #6e2d17;
+  --header-bg: #1a120c;
+  --header-text: #f5f0e6;
+  --footer-bg: #1a120c;
+  --footer-text: #d9c9b0;
+  --focus: #c59949;
+  --shadow-sm: 0 1px 2px rgba(44, 24, 16, 0.08);
+  --shadow-md: 0 8px 24px rgba(44, 24, 16, 0.1);
+  --shadow-lg: 0 18px 50px rgba(61, 40, 23, 0.16);
+  --shadow-focus: 0 0 0 3px rgba(197, 153, 73, 0.45);
+  /* legacy aliases still used in globals.css */
+  --brand: #3d2817;
+  --surface: #f5f0e6;
+  --surface-2: #efe6d6;
+  --border: #e4d8c4;
+  --muted: #5c4a3a;
+}
+
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] {
+  --bg: #1a120c;
+  --bg-elevated: #2c1e14;
+  --text: #f5f0e6;
+  --text-muted: #c9b79c;
+  --color-border: #4a3424;
+  /* The light block above out-ranks the generic [data-theme=dark] tokens, so every surface/state
+     token it sets must be re-set here or dark mode shows cream patches with pale text. */
+  --color-surface: #22170f;
+  --color-white: #fffbf3;
+  --color-muted: #c9b79c;
+  --color-ink: #f5f0e6;
+  --color-accent: #b5562f;
+  --color-accent-soft: #3b2216;
+  --color-accent-text: #f2c29a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --primary: #c59949;
+  --primary-hover: #d4ab62;
+  --primary-soft: #2c1e14;
+  --cta: #c59949;
+  --cta-hover: #d4ab62;
+  --cta-text: #1a120c;
+  --header-bg: #120c08;
+  --footer-bg: #120c08;
+  --focus: #c59949;
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.5);
+  --brand: #c59949;
+  --surface: #1a120c;
+  --surface-2: #2c1e14;
+  --border: #4a3424;
+  --muted: #c9b79c;
+  background: #1a120c;
+}
+
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] body { background: #1a120c; }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .site-header { background: #120c08; }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .card,
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .mini-cart,
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .search-panel { background: #2c1e14; border-color: #4a3424; }
+html[data-brand-theme="tobacco-lounge"] .price { color: var(--color-brand-500); }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .price { color: var(--color-gold); }
+/* Stock/discount badges sit on product photos: keep them opaque and high-contrast in dark mode. */
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.low { background: #3b2216; color: #f2c29a; border: 1px solid rgba(242, 194, 154, 0.35); }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.ok { background: #10291f; color: #6ee7b7; border: 1px solid rgba(110, 231, 183, 0.3); }
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] .badge.stock.out { background: #22170f; color: #d9c9b0; border: 1px solid #4a3424; }
+/* Light placeholder artwork would glare on the dark lounge background. */
+html[data-brand-theme="tobacco-lounge"][data-theme="dark"] img[src*="/images/placeholders/"] { filter: brightness(0.72) sepia(0.15); }

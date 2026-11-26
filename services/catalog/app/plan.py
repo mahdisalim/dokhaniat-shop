@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import (
-    Article, ArticleProduct, AuditLog, Category, Kit, Product, ProductRequirement,
+    Article, ArticleProduct, AuditLog, Author, Category, Kit, Product, ProductRequirement,
     ProductType, ProductTypeField, Subcategory,
 )
 from app.product_content import (
@@ -30,6 +30,7 @@ from app.blog import (
 )
 from app.product_query import live_product, not_deleted
 from app.security import require_admin
+from app.authors import byline
 
 router = APIRouter(tags=["plan"])
 
@@ -746,6 +747,7 @@ def _article_out(db: Session, a: Article, *, full: bool = True, live_only: bool 
          "cover_path": a.cover_path, "cover_srcset": a.cover_srcset or "", "status": a.status,
          "category_fa": a.category_fa or "", "tags": _jl(a.tags_json, []),
          "tag_links": [{"name": t, "slug": tag_slug(t)} for t in _jl(a.tags_json, []) if tag_slug(t)], "author_fa": a.author_fa or "",
+         "author_id": a.author_id, "author": byline(db.get(Author, a.author_id) if a.author_id else None, a.author_fa or ""),
          "reading_minutes": a.reading_minutes or 0, "sort_order": a.sort_order,
          "published_at": _iso(shown), "publish_at": _iso(a.publish_at), "updated_at": _iso(a.updated_at)}
     if full:
@@ -830,6 +832,7 @@ class ArticleIn(BaseModel):
     category_fa: str = ""
     tags: list[str] = Field(default_factory=list)
     author_fa: str = ""
+    author_id: int | None = None
     cover_path: str | None = None
     cover_srcset: str = ""
     meta_title_fa: str = ""
@@ -869,6 +872,12 @@ def _apply_article(db: Session, a: Article, body: ArticleIn):
     a.category_fa = (body.category_fa or "").strip()[:64]
     a.tags_json = json.dumps(normalize_tags(body.tags), ensure_ascii=False)
     a.author_fa = (body.author_fa or "").strip()[:128]
+    a.author_id = None
+    if body.author_id:
+        au = db.get(Author, body.author_id)
+        if not au:
+            raise HTTPException(422, "نویسنده انتخاب‌شده پیدا نشد")
+        a.author_id, a.author_fa = au.id, au.display_name_fa[:128]  # snapshot keeps old clients working
     if body.cover_path is not None:
         cp = (body.cover_path or "").strip()
         # uploaded media, or a bundled storefront illustration (/images/...)

@@ -355,6 +355,24 @@ class Kit(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class Author(Base):
+    """Content author profile (blog / guides). Minimal now: name + avatar (preset key or uploaded image).
+    Designed for the Phase 4 content_creator role: ``user_id`` links an auth user (other service, no FK),
+    ``kind`` distinguishes a team byline from a person, ``slug``/``bio_fa`` back future author pages."""
+    __tablename__ = "authors"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name_fa: Mapped[str] = mapped_column(String(128))
+    bio_fa: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(16), default="person")  # team | person
+    avatar_preset: Mapped[str] = mapped_column(String(32), default="default")
+    avatar_path: Mapped[str | None] = mapped_column(String(512), nullable=True)  # uploaded /media/... wins over preset
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class Article(Base):
     """Blog / guide article (/guides)."""
     __tablename__ = "articles"
@@ -368,7 +386,8 @@ class Article(Base):
     cover_srcset: Mapped[str] = mapped_column(String(1024), default="")
     category_fa: Mapped[str] = mapped_column(String(64), default="", index=True)
     tags_json: Mapped[str] = mapped_column(Text, default="[]")
-    author_fa: Mapped[str] = mapped_column(String(128), default="")
+    author_fa: Mapped[str] = mapped_column(String(128), default="")  # display-name snapshot / free-text fallback
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("authors.id", ondelete="SET NULL"), nullable=True, index=True)
     reading_minutes: Mapped[int] = mapped_column(Integer, default=0)
     publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|scheduled|published

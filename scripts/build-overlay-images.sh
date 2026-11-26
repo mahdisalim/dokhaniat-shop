@@ -6,7 +6,8 @@
 #   * Frontends: `npm ci && next build` runs inside the base frontend image (node:20-alpine), then
 #     the standalone output is copied into a fresh container of that image and committed.
 # Usage: BASE_IMAGE_PREFIX=<prefix of loaded images> scripts/build-overlay-images.sh [service...]
-# Reads IMAGE_PREFIX / IMAGE_TAG / BRAND_* / PUBLIC_BASE_URL / ADMIN_BASE_URL from .env.
+# Reads IMAGE_PREFIX / IMAGE_TAG / BRAND_* / PUBLIC_BASE_URL / ADMIN_BASE_URL / VENDOR_PANEL_URL from .env.
+# Vendor ecosystem images: `... build-overlay-images.sh vendor vendor-panel`.
 # (The base frontend image sets NODE_ENV=production, so devDependencies such as typescript are
 # installed explicitly with --include=dev; otherwise tsconfig path aliases are not resolved.)
 # Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`).
@@ -21,10 +22,21 @@ BASE_TAG="${BASE_IMAGE_TAG:-latest}"
 SERVICES=("$@")
 [ ${#SERVICES[@]} -eq 0 ] && SERVICES=(auth catalog orders payments notifications frontend admin-frontend)
 
+# A new service has no base image of its own yet: layer it on a sibling with the same
+# dependencies (the vendor service pins the same requirements as orders; the vendor panel is a
+# Next.js app like the storefront).
+base_of() {
+  case "$1" in
+    vendor) echo orders ;;
+    vendor-panel) echo frontend ;;
+    *) echo "$1" ;;
+  esac
+}
+
 py_service() {
   local svc=$1 c="ovl-$1-$$" src="services/$1"
   docker rm -f "$c" >/dev/null 2>&1 || true
-  docker run -d --name "$c" -u root --entrypoint sh "$BASE-$svc:$BASE_TAG" -c 'sleep 600' >/dev/null
+  docker run -d --name "$c" -u root --entrypoint sh "$BASE-$(base_of "$svc"):$BASE_TAG" -c 'sleep 600' >/dev/null
   docker exec "$c" rm -rf /app/app /app/alembic /app/content
   docker cp "$src/app" "$c:/app/app"
   docker cp "$src/alembic" "$c:/app/alembic"
@@ -36,12 +48,16 @@ py_service() {
   docker commit --change 'USER app' --change 'WORKDIR /app' --change 'ENTRYPOINT ["/entrypoint.sh"]' \
     --change 'CMD ["serve"]' "$c" "$PREFIX-$svc:$TAG" >/dev/null
   docker rm "$c" >/dev/null
-  echo "built $PREFIX-$svc:$TAG (overlay on $BASE-$svc:$BASE_TAG)"
+  echo "built $PREFIX-$svc:$TAG (overlay on $BASE-$(base_of "$svc"):$BASE_TAG)"
 }
 
 fe_service() {
-  local app=$1 c="ovl-$1-$$" base="$BASE-$1:$BASE_TAG" public_url
-  if [ "$app" = "admin-frontend" ]; then public_url="$(envval ADMIN_BASE_URL)"; else public_url="$(envval PUBLIC_BASE_URL)"; fi
+  local app=$1 c="ovl-$1-$$" base="$BASE-$(base_of "$1"):$BASE_TAG" public_url
+  case "$app" in
+    admin-frontend) public_url="$(envval ADMIN_BASE_URL)" ;;
+    vendor-panel) public_url="$(envval VENDOR_PANEL_URL)" ;;
+    *) public_url="$(envval PUBLIC_BASE_URL)" ;;
+  esac
   # earlier failed runs may leave root-owned build output behind: clean it as root
   docker run --rm -u root -v "$ROOT/$app:/w" --entrypoint sh "$base" -c 'rm -rf /w/.next /w/node_modules'
   docker run --rm -u root --network host -v "$ROOT/$app:/w" -w /w --entrypoint sh \
@@ -52,6 +68,7 @@ fe_service() {
     -e NEXT_PUBLIC_BRAND_LOGO="$(envval BRAND_LOGO)" -e NEXT_PUBLIC_FEATURE_SMART_PLANNER="$(envval FEATURE_SMART_PLANNER)" \
     -e NEXT_PUBLIC_FEATURE_PROJECTS="$(envval FEATURE_PROJECTS)" -e NEXT_PUBLIC_FEATURE_CONSULT="$(envval FEATURE_CONSULT)" \
     -e NEXT_PUBLIC_FEATURE_CONSULT_FAB="$(envval FEATURE_CONSULT_FAB)" \
+    -e NEXT_PUBLIC_VENDOR_PANEL_URL="$(envval VENDOR_PANEL_URL)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \
     "$base" -c "npm ci --include=dev --no-audit --no-fund --loglevel=error && npm run build; rc=\$?; chown -R $(id -u):$(id -g) /w; exit \$rc"
   docker rm -f "$c" >/dev/null 2>&1 || true
@@ -71,7 +88,7 @@ fe_service() {
 
 for s in "${SERVICES[@]}"; do
   case "$s" in
-    frontend|admin-frontend) fe_service "$s" ;;
+    frontend|admin-frontend|vendor-panel) fe_service "$s" ;;
     *) py_service "$s" ;;
   esac
 done

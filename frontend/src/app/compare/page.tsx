@@ -64,7 +64,7 @@ export default function ComparePage() {
                 {cols.map((p) => (
                   <th key={p.id}>
                     <Link href={productHref(p)}>
-                      <img src={p.image_path || '/images/logo.png'} alt="" width={72} height={72} style={{ borderRadius: 8, objectFit: 'contain' }} />
+                      <img src={p.image_path || '/images/logo.png?v=2'} alt="" width={72} height={72} style={{ borderRadius: 8, objectFit: 'contain' }} />
                       <div>{storefrontName(p.name_fa)}</div>
                     </Link>
                     <button type="button" className="btn ghost sm" onClick={() => remove(p.id)} aria-label={`حذف ${storefrontName(p.name_fa)} از مقایسه`}>حذف</button>

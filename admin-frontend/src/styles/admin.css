@@ -245,3 +245,27 @@ html[data-theme="dark"] .seo-snippet, html[data-theme="dark"] .blog-frame-wrap {
 .tag-input-list { position: absolute; inset-inline: 0; top: 48px; z-index: 30; list-style: none; margin: 0; padding: 4px; max-height: 260px; overflow: auto; }
 .tag-input-list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
 .tag-input-list li.on, .tag-input-list li:hover { background: var(--color-brand-50, #fbf7f2); }
+
+/* ===== Mobile QA (t1179u) ===== */
+@media (max-width: 900px) {
+  /* closed drawer: off-screen AND out of the tab order / a11y tree */
+  .admin-sidebar { visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; overflow-y: auto; }
+  .admin-sidebar.open { visibility: visible; transition: transform .2s ease; }
+  .admin-menu-btn, .admin-bell-btn, .admin-drawer-close { width: 44px; height: 44px; min-width: 44px; }
+  .admin-topbar .btn.sm, .admin-main .btn, .admin-main .btn.sm, .admin-main .chip { min-height: 44px; }
+  .admin-side-nav a { min-height: 44px; display: flex; align-items: center; }
+  .admin-user { display: none; }
+  .admin-main .input, .admin-main select, .admin-main textarea { font-size: 16px; }
+  /* wide data tables scroll sideways inside their card instead of squeezing words letter by letter */
+  .admin-main table.table { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
+  .admin-main table.table td { white-space: normal; min-width: 7rem; }
+}
+@media (max-width: 480px) {
+  .admin-brand-text { display: none; }
+  .admin-topbar { gap: .5rem; padding: 0 .75rem; }
+}
+@media (max-width: 900px) {
+  .admin-topbar .brand { min-width: 44px; min-height: 44px; justify-content: center; }
+  .admin-main a.muted { display: inline-flex; align-items: center; min-height: 44px; }
+  .admin-main .row { flex-wrap: wrap; }
+}

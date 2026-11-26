@@ -14,6 +14,7 @@ import { FEATURES } from '@/lib/features';
 import HeaderAccount from '@/components/account/HeaderAccount';
 import { useCartUI } from '@/context/CartUIContext';
 import { storefrontName } from '@/lib/display';
+import { applyTheme, currentTheme } from '@/lib/theme';
 
 import { normalizeHeaderSite, type HeaderSite } from '@/lib/site';
 export type { HeaderSite };
@@ -57,6 +58,28 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   const [cartCount, setCartCount] = useState(0);
   const [wishCount, setWishCount] = useState(0);
   const moreRef = useRef<HTMLDivElement>(null);
+  // Mobile: the action row scrolls sideways; fade hints show when more buttons are off-screen.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = actionsRef.current;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      const pos = Math.abs(el.scrollLeft); // RTL: 0 at the start, negative towards the end
+      setEdges((p) => {
+        const n = { start: max > 2 && pos > 2, end: max > 2 && pos < max - 2 };
+        return p.start === n.start && p.end === n.end ? p : n;
+      });
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    Array.from(el.children).forEach((c) => ro?.observe(c));
+    window.addEventListener('resize', update);
+    return () => { el.removeEventListener('scroll', update); ro?.disconnect(); window.removeEventListener('resize', update); };
+  }, [auth?.access_token]);
   const { setOpen } = useCartUI();
 
   useEffect(() => {
@@ -70,6 +93,9 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
       setTheme(saved);
       document.documentElement.setAttribute('data-theme', saved);
     }
+    const onTheme = () => setTheme(currentTheme());
+    window.addEventListener(bev('theme'), onTheme);
+    return () => window.removeEventListener(bev('theme'), onTheme);
   }, []);
 
   useEffect(() => {
@@ -144,8 +170,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem(bk('theme'), next);
+    applyTheme(next);
   }
 
   const allNav = site.nav.length ? site.nav : [
@@ -226,7 +251,8 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
           </div>
         </nav>
 
-        <div className="header-actions">
+        <div className={`header-actions-wrap ${edges.start ? 'more-start' : ''} ${edges.end ? 'more-end' : ''}`}>
+        <div className="header-actions" ref={actionsRef}>
           <MobileMenu extra={[...primary, ...moreItems].filter((n, i, arr) => n.href !== '/' && arr.findIndex((x) => x.href === n.href) === i)} />
           <LiveSearch />
           <IconBtn label="تغییر تم" onClick={toggleTheme} className="theme-toggle">{theme === 'light' ? '🌙' : '☀️'}</IconBtn>
@@ -234,6 +260,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
           <IconBtn label="مقایسه" href="/compare" count={compareCount} className="compare-link">⇄</IconBtn>
           <IconBtn label={t.nav.cart} onClick={() => setOpen(true)} className="header-cart-btn" count={cartCount} attrs={{ 'data-cart-target': '1' }}>🛒</IconBtn>
           <HeaderAccount />
+        </div>
         </div>
       </div>
     </header>

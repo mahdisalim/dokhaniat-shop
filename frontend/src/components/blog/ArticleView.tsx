@@ -8,6 +8,9 @@ import ArticleBlocks from './ArticleBlocks';
 import ArticleCard, { ARTICLE_FALLBACK_COVER } from './ArticleCard';
 import ConsultCta from '@/components/shop/ConsultCta';
 
+/** Theme avatar (brand mark) used when an article has no author profile or avatar. */
+export const DEFAULT_AVATAR = '/images/avatars/default.svg';
+
 /** Full article layout — storefront page and admin live preview render exactly this. */
 export default function ArticleView({ a, preview = false }: { a: Article; preview?: boolean }) {
   const hasCta = (a.blocks || []).some((b) => b.type === 'cta');
@@ -36,9 +39,9 @@ export default function ArticleView({ a, preview = false }: { a: Article; previe
         <h1>{a.title_fa || 'بدون عنوان'}</h1>
         {a.excerpt_fa && <p className="article-lead">{a.excerpt_fa}</p>}
         <div className="article-byline">
-          <img src="/images/logo.png" alt="" width={36} height={36} />
+          <img className="author-avatar" src={a.author?.avatar_url || DEFAULT_AVATAR} alt="" width={44} height={44} decoding="async" />
           <div>
-            <strong>{a.author_fa || `تیم ${BRAND.name}`}</strong>
+            <strong>{a.author?.name_fa || a.author_fa || `تیم ${BRAND.name}`}</strong>
             <span className="muted article-meta">
               {[a.published_at ? faDate(a.published_at) : '', a.reading_minutes ? `${toFaDigits(a.reading_minutes)} دقیقه مطالعه` : ''].filter(Boolean).join(' · ')}
             </span>

@@ -1,0 +1,25 @@
+import type { Metadata, Viewport } from 'next';
+import '@/styles/globals.css';
+import '@/styles/panel.css';
+import { BRAND, THEME_COLOR } from '@/lib/brand';
+import Header from '@/components/Header';
+
+export const viewport: Viewport = { themeColor: THEME_COLOR, width: 'device-width', initialScale: 1 };
+
+export const metadata: Metadata = {
+  title: `پنل فروشندگان | ${BRAND.name}`,
+  robots: { index: false, follow: false },
+  icons: { icon: '/images/logo-mark.svg' },
+  description: 'پنل فروشندگان: مدیریت پیشنهادها، موجودی و سفارش‌ها',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme}>
+      <body>
+        <Header />
+        <main className="container vp-main">{children}</main>
+      </body>
+    </html>
+  );
+}

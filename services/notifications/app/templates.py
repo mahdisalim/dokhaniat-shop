@@ -44,6 +44,9 @@ EVENTS: dict[str, dict] = {
                          "vars": ["ticket_id", "subject", "category_fa", "excerpt", "customer_name", "admin_url"]},
     "staff_alert": {"label": "اعلان عمومی تیم (پیش‌فاکتور، پاسخ مشتری و …)", "audience": "staff",
                     "vars": ["title", "body", "admin_url"]},
+    "vendor_new_suborder": {"label": "سفارش جدید (فروشنده)", "audience": "vendor",
+                            "vars": ["suborder_id", "order_id", "shop_name_vendor", "item_count", "subtotal",
+                                     "fulfillment_fa", "panel_url"]},
     "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
 }
 
@@ -113,6 +116,14 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                           '<blockquote style="margin:12px 0;padding:10px 14px;background:#fcf9f5;border-right:4px solid #a67730;border-radius:8px">{reply_excerpt}</blockquote>'
                           "<p>وضعیت: {status_fa}</p>{button:ticket_url:مشاهده و پاسخ}"},
         "sms": {"subject": "", "text": "پاسخ جدید در تیکت #{ticket_id} {shop_name}. برای مشاهده وارد حساب خود شوید.", "html": ""},
+    },
+    "vendor_new_suborder": {
+        "email": {"subject": "سفارش جدید #{suborder_id} برای {shop_name_vendor}",
+                  "text": "سفارش جدید #{suborder_id} (سفارش مشتری #{order_id}) پرداخت شد.\nتعداد اقلام: {item_count}\nمبلغ: {subtotal} تومان\nنحوه تحویل: {fulfillment_fa}\nلطفاً آن را در پنل فروشندگان بپذیرید.\n{panel_url}",
+                  "html": "<p>سفارش جدید <b>#{suborder_id}</b> (سفارش مشتری #{order_id}) برای <b>{shop_name_vendor}</b> پرداخت شد.</p>"
+                          "<p>تعداد اقلام: {item_count}<br>مبلغ: <b>{subtotal} تومان</b><br>نحوه تحویل: {fulfillment_fa}</p>"
+                          "<p>لطفاً آن را در پنل فروشندگان بپذیرید.</p>{button:panel_url:باز کردن پنل فروشنده}"},
+        "sms": {"subject": "", "text": "سفارش جدید #{suborder_id} در پنل فروشندگان {shop_name} — {subtotal} تومان", "html": ""},
     },
     "staff_new_order": {
         "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",

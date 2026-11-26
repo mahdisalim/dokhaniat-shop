@@ -11,15 +11,16 @@ import { IMG_ACCEPT } from '@/lib/images';
 import BlockEditor, { type Block } from './BlockEditor';
 import ProductPicker from '../ProductPicker';
 import TagInput from './TagInput';
+import { type Author, type AuthorsResp, DEFAULT_AVATAR } from '@/lib/authors';
 
 type Status = 'draft' | 'scheduled' | 'published';
 type Form = {
   slug: string; title_fa: string; excerpt_fa: string; status: Status; publish_at: string; category_fa: string; tags: string[];
-  author_fa: string; cover_path: string; cover_srcset: string; meta_title_fa: string; meta_description_fa: string;
+  author_fa: string; author_id: number | null; cover_path: string; cover_srcset: string; meta_title_fa: string; meta_description_fa: string;
   products: { id: number; name_fa: string }[]; blocks: Block[];
 };
 const EMPTY: Form = {
-  slug: '', title_fa: '', excerpt_fa: '', status: 'draft', publish_at: '', category_fa: '', tags: [], author_fa: `تیم ${BRAND.name}`,
+  slug: '', title_fa: '', excerpt_fa: '', status: 'draft', publish_at: '', category_fa: '', tags: [], author_fa: `تیم ${BRAND.name}`, author_id: null,
   cover_path: '', cover_srcset: '', meta_title_fa: '', meta_description_fa: '', products: [], blocks: [],
 };
 const STATUS_FA: Record<Status, string> = { draft: 'پیش‌نویس', scheduled: 'زمان‌بندی‌شده', published: 'منتشرشده' };
@@ -55,6 +56,9 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
   const slugTouched = useRef(!!articleId);
 
   const set = (patch: Partial<Form>) => { setF((x) => ({ ...x, ...patch })); setDirty(true); };
+  const [authors, setAuthors] = useState<Author[]>([]);
+  useEffect(() => { if (ready) api<AuthorsResp>('/catalog/admin/authors').then((d) => setAuthors(d.items)).catch(() => setAuthors([])); }, [ready]); // eslint-disable-line
+  const author = authors.find((x) => x.id === f.author_id) || null;
 
   useEffect(() => {
     if (!ready || !articleId) return;
@@ -62,7 +66,7 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
       const cards = a.product_cards || {};
       setF({
         slug: a.slug, title_fa: a.title_fa, excerpt_fa: a.excerpt_fa || '', status: a.status, publish_at: toLocalInput(a.publish_at),
-        category_fa: a.category_fa || '', tags: a.tags || [], author_fa: a.author_fa || '',
+        category_fa: a.category_fa || '', tags: a.tags || [], author_fa: a.author_fa || '', author_id: a.author_id ?? null,
         cover_path: a.cover_path || '', cover_srcset: a.cover_srcset || '', meta_title_fa: a.meta_title_fa || '', meta_description_fa: a.meta_description_fa || '',
         products: (a.products || []).map((p: any) => ({ id: p.id, name_fa: p.name_fa })),
         blocks: (a.blocks || []).map((b: any) => (b.type === 'product' ? { ...b, name_fa: cards[String(b.product_id)]?.name_fa } : b)),
@@ -77,7 +81,7 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
     return {
       slug: f.slug.trim(), title_fa: f.title_fa.trim(), excerpt_fa: f.excerpt_fa, status: f.status,
       publish_at: f.status === 'scheduled' && f.publish_at ? new Date(f.publish_at).toISOString() : null,
-      category_fa: f.category_fa, tags: f.tags, author_fa: f.author_fa,
+      category_fa: f.category_fa, tags: f.tags, author_fa: f.author_fa, author_id: f.author_id,
       cover_path: f.cover_path || '', cover_srcset: f.cover_srcset, meta_title_fa: f.meta_title_fa, meta_description_fa: f.meta_description_fa,
       product_ids: f.products.map((p) => p.id),
       blocks: f.blocks.filter((b) => b.type !== 'product' || b.product_id).map((b) => (b.type === 'product' ? { type: 'product', product_id: b.product_id } : b)),
@@ -210,9 +214,20 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
                 <TagInput value={f.tags} onChange={(tags) => set({ tags })}
                   suggestFor={{ title_fa: f.title_fa, excerpt_fa: f.excerpt_fa, category_fa: f.category_fa, blocks: suggestBlocks }} />
               </div>
-              <div className="stack" style={{ gap: 4 }}>
-                <label className="label" htmlFor="a-author">نویسنده</label>
-                <input id="a-author" className="input" value={f.author_fa} onChange={(e) => set({ author_fa: e.target.value })} />
+              <div className="stack" style={{ gap: 4, gridColumn: '1 / -1' }}>
+                <label className="label" htmlFor="a-author-id">نویسنده</label>
+                <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+                  <img className="avatar-sm" src={author?.avatar_url || DEFAULT_AVATAR} alt="" width={36} height={36} />
+                  <select id="a-author-id" className="input" style={{ flex: 1, minWidth: 180 }} value={f.author_id ?? ''}
+                    onChange={(e) => { const id = e.target.value ? Number(e.target.value) : null; const au = authors.find((x) => x.id === id); set({ author_id: id, ...(au ? { author_fa: au.name_fa } : {}) }); }}>
+                    <option value="">نام دلخواه (آواتار پیش‌فرض)</option>
+                    {authors.filter((x) => x.is_active || x.id === f.author_id).map((x) => <option key={x.id} value={x.id}>{x.name_fa}</option>)}
+                  </select>
+                  <Link className="btn sm ghost" href="/blog/authors" target="_blank">مدیریت نویسندگان</Link>
+                </div>
+                {!f.author_id && (
+                  <input id="a-author" aria-label="نام نویسنده" className="input" value={f.author_fa} placeholder="نام نویسنده" onChange={(e) => set({ author_fa: e.target.value })} />
+                )}
               </div>
             </div>
             <span className="label">تصویر شاخص</span>

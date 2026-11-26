@@ -438,7 +438,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
     }
   }
 
-  const previewSrc = images[0]?.path || pending[0]?.url || (p.image_path as string) || "/images/placeholders/product-demo.png";
+  const previewSrc = images[0]?.path || pending[0]?.url || (p.image_path as string) || "/images/placeholders/product-demo.png?v=2";
   const catName = tree.find((s) => s.id === catId)?.name_fa;
   const subName = subsOfCat.find((s) => s.id === p.subcategory_id)?.name_fa;
 

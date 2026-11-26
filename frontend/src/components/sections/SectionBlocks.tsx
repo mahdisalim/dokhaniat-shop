@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import ProductCard, { ProductCardData } from '@/components/ui/ProductCard';
 import SectionIcon from './SectionIcon';
+import EmptyArt from '@/components/ui/EmptyArt';
 import { storefrontName, storefrontText, toFaDigits } from '@/lib/display';
 import type { ProjectSummary } from '@/lib/sections';
 import { productHref } from '@/lib/productHref';
@@ -117,10 +118,10 @@ export function ProductsBlock({
           {products.map((p) => <ProductCard key={p.id} p={p} />)}
         </div>
       ) : (
-        <div className="sec-empty card">
-          <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name="box" size={32} /></div>
+        <div className="sec-empty card" role="status">
+          <EmptyArt kind="products" />
           <div className="stack" style={{ gap: '0.35rem' }}>
-            <strong>{emptyTitle || 'کالاهای این بخش به‌زودی اضافه می‌شوند'}</strong>
+            <h3 className="sec-empty-title">{emptyTitle || 'کالاهای این بخش به‌زودی اضافه می‌شوند'}</h3>
             <p className="muted" style={{ margin: 0 }}>
               {emptyBody || 'فروشنده‌ها در حال افزودن کالا هستند. اگر دنبال کالای خاصی هستید، استعلام بگیرید.'}
             </p>

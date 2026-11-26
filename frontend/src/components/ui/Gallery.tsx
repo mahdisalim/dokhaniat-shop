@@ -5,7 +5,7 @@ import { galleryAttrs, type MediaImage } from '@/lib/media';
 type Props = { images: Array<string | MediaImage>; alt: string };
 
 export default function Gallery({ images, alt }: Props) {
-  const pics = images.length ? images : ['/images/placeholders/product-demo.png'];
+  const pics = images.length ? images : ['/images/placeholders/product-demo.png?v=2'];
   const [idx, setIdx] = useState(0);
   const [zoom, setZoom] = useState(false);
   const startX = useRef<number | null>(null);

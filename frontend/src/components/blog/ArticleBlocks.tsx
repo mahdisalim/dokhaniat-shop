@@ -12,7 +12,7 @@ function ProductBlock({ p, note }: { p?: MiniProduct; note?: string }) {
   return (
     <aside className="card card-hover article-product">
       <Link href={productHref(p)} className="row article-product-link">
-        <img src={p.image_path || '/images/placeholders/product-demo.png'} alt="" width={96} height={96} loading="lazy" />
+        <img src={p.image_path || '/images/placeholders/product-demo.png?v=2'} alt="" width={96} height={96} loading="lazy" />
         <span className="stack" style={{ gap: 4, minWidth: 0 }}>
           <strong className="ellipsis-2">{storefrontName(p.name_fa)}</strong>
           {note && <span className="muted" style={{ fontSize: 'var(--text-sm)' }}>{note}</span>}

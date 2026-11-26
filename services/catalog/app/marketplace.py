@@ -113,7 +113,7 @@ def offer_public(offer: Offer) -> dict[str, Any]:
         "product_id": offer.product_id,
         "vendor": {"id": offer.vendor.id, "slug": offer.vendor.slug, "name_fa": offer.vendor.name_fa, "kind": offer.vendor.kind},
         "price_toman": eff["price_toman"],
-        "in_stock": eff["stock"] > 0,
+        "in_stock": eff["stock"] - eff["reserved"] > 0,
         "sale_mode": offer.sale_mode,
         "min_order_qty": int(offer.min_order_qty or 1),
         "fulfillment_modes": _offer_modes(offer),
@@ -129,6 +129,39 @@ def offer_internal(offer: Offer) -> dict[str, Any]:
     return d
 
 
+def offer_summary(db: Session, product_ids: list[int]) -> dict[int, dict[str, int]]:
+    """Listing overlay (Phase 1): per product, the buy-box price (cheapest in-stock sellable offer,
+    else cheapest), total available units across sellers and the number of sellers."""
+    ids = [int(i) for i in product_ids if i is not None]
+    if not ids:
+        return {}
+    rows = (
+        db.query(Offer).join(Vendor)
+        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active")
+        .all()
+    )
+    by: dict[int, list[Offer]] = {}
+    for o in rows:
+        by.setdefault(o.product_id, []).append(o)
+    out: dict[int, dict[str, int]] = {}
+    for pid, offers in by.items():
+        effs = [effective(o) for o in offers]
+        avail = [max(0, e["stock"] - e["reserved"]) for e in effs]
+        priced = [(a <= 0, e["price_toman"]) for e, a in zip(effs, avail) if e["price_toman"] > 0]
+        best = min(priced)[1] if priced else 0
+        out[pid] = {"price_toman": best, "available": sum(avail), "seller_count": len(offers)}
+    return out
+
+
+def sellable_in_stock_clause():
+    """SQL filter: some active vendor's own (non-mirroring) active offer has free stock."""
+    from sqlalchemy import exists, and_
+    return exists().where(and_(
+        Offer.product_id == Product.id, Offer.is_active.is_(True), Offer.mirrors_product.is_(False),
+        (Offer.stock - Offer.reserved) > 0, Vendor.id == Offer.vendor_id, Vendor.status == "active",
+    ))
+
+
 def _sellable(db: Session, product_id: int) -> list[Offer]:
     rows = (
         db.query(Offer).join(Vendor)
@@ -136,7 +169,7 @@ def _sellable(db: Session, product_id: int) -> list[Offer]:
         .all()
     )
     # Buy-box order (Phase 0): in stock first, then cheapest, then platform first.
-    return sorted(rows, key=lambda o: (effective(o)["stock"] <= 0, effective(o)["price_toman"], o.vendor.kind != "platform", o.id))
+    return sorted(rows, key=lambda o: (effective(o)["stock"] - effective(o)["reserved"] <= 0, effective(o)["price_toman"], o.vendor.kind != "platform", o.id))
 
 
 def default_offer(db: Session, product_id: int) -> Offer | None:
@@ -150,6 +183,13 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
         "fulfillment_modes": _modes(v.fulfillment_modes_json),
         "returns_policy_fa": v.returns_policy_fa or "",
     }
+    # Phase 1: public city / pickup point (set by the vendor service on approval).
+    try:
+        contact = json.loads(v.contact_json or "{}")
+    except ValueError:
+        contact = {}
+    d["city"] = str(contact.get("city") or "")
+    d["pickup_address"] = str(contact.get("pickup_address") or "")
     if private:
         d.update({
             "status": v.status, "owner_user_id": v.owner_user_id,
@@ -278,3 +318,221 @@ def admin_product_offers(product_id: int, db: Session = Depends(get_db), _: dict
 @router.get("/internal/products/{product_id}/offers")
 def internal_product_offers(product_id: int, db: Session = Depends(get_db)):
     return [offer_internal(o) for o in db.query(Offer).filter(Offer.product_id == product_id).order_by(Offer.id).all()]
+
+
+# ================================================================ Phase 1: vendor ecosystem APIs
+# The vendor service (separate deploy unit, own DB) owns onboarding. It calls these internal routes
+# with X-Internal-Token; catalog keeps the public vendor projection and the offers (price/stock).
+SALE_MODE_ALIASES = {"retail_only": "retail", "wholesale_only": "wholesale", "both": "both",
+                     "retail": "retail", "wholesale": "wholesale"}
+
+
+def _sale_mode(v: str | None) -> str:
+    m = SALE_MODE_ALIASES.get((v or "retail").strip().lower())
+    if not m:
+        raise HTTPException(422, detail={"message_fa": "نوع فروش نامعتبر", "code": "bad_sale_mode"})
+    return m
+
+
+def _product_brief(p: Product | None) -> dict[str, Any]:
+    if p is None:
+        return {}
+    return {"id": p.id, "sku": p.sku, "name_fa": p.name_fa, "slug": p.slug, "image_path": p.image_path,
+            "is_active": bool(p.is_active) and not p.deleted_at}
+
+
+def offer_vendor_view(o: Offer) -> dict[str, Any]:
+    d = offer_internal(o)
+    d["product"] = _product_brief(o.product)
+    d["fulfillment_modes_own"] = _modes(o.fulfillment_modes_json)
+    return d
+
+
+class InternalVendorIn(BaseModel):
+    slug: str = Field(min_length=2, max_length=64)
+    name_fa: str = Field(min_length=1, max_length=255)
+    owner_user_id: int | None = None
+    status: str = "active"
+    fulfillment_modes: list[str] = Field(default_factory=lambda: ["vendor_shipping"])
+    returns_policy_fa: str = ""
+    contact: dict = Field(default_factory=dict)
+
+
+class InternalVendorPatch(BaseModel):
+    name_fa: str | None = None
+    status: str | None = None
+    fulfillment_modes: list[str] | None = None
+    returns_policy_fa: str | None = None
+    contact: dict | None = None
+
+
+@router.post("/internal/vendors")
+def internal_upsert_vendor(body: InternalVendorIn, db: Session = Depends(get_db)):
+    """Create or update the catalog vendor for an approved vendor-service application (by slug)."""
+    if not _SLUG.match(body.slug):
+        raise HTTPException(422, detail={"message_fa": "شناسه فروشنده نامعتبر", "code": "bad_slug"})
+    if body.status not in VENDOR_STATUSES:
+        raise HTTPException(422, detail={"message_fa": "وضعیت نامعتبر", "code": "bad_status"})
+    v = db.query(Vendor).filter(Vendor.slug == body.slug).first()
+    if v is not None and v.kind == "platform":
+        raise HTTPException(409, detail={"message_fa": "این شناسه رزرو است", "code": "slug_taken"})
+    if v is None:
+        v = Vendor(slug=body.slug, kind="third_party")
+        db.add(v)
+    v.name_fa = body.name_fa
+    v.owner_user_id = body.owner_user_id
+    v.status = body.status
+    v.fulfillment_modes_json = json.dumps(_clean_modes(body.fulfillment_modes))
+    v.returns_policy_fa = body.returns_policy_fa
+    v.contact_json = json.dumps(body.contact or {}, ensure_ascii=False)
+    db.commit()
+    db.refresh(v)
+    return vendor_out(v, private=True)
+
+
+@router.patch("/internal/vendors/{vendor_id}")
+def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session = Depends(get_db)):
+    v = db.get(Vendor, vendor_id)
+    if not v or v.kind == "platform":
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    data = body.model_dump(exclude_unset=True)
+    if "status" in data:
+        if data["status"] not in VENDOR_STATUSES:
+            raise HTTPException(422, detail={"message_fa": "وضعیت نامعتبر", "code": "bad_status"})
+        v.status = data["status"]
+    if "fulfillment_modes" in data:
+        v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"]))
+    if "contact" in data:
+        v.contact_json = json.dumps(data["contact"] or {}, ensure_ascii=False)
+    for k in ("name_fa", "returns_policy_fa"):
+        if k in data and data[k] is not None:
+            setattr(v, k, data[k])
+    db.commit()
+    db.refresh(v)
+    return vendor_out(v, private=True)
+
+
+class OfferIn(BaseModel):
+    product_id: int
+    price_toman: int = Field(gt=0)
+    stock: int = Field(ge=0, default=0)
+    fulfillment_modes: list[str] = Field(default_factory=list)
+    is_active: bool = True
+    sale_mode: str = "retail"
+
+
+class OfferPatch(BaseModel):
+    price_toman: int | None = Field(default=None, gt=0)
+    stock: int | None = Field(default=None, ge=0)
+    fulfillment_modes: list[str] | None = None
+    is_active: bool | None = None
+    sale_mode: str | None = None
+
+
+def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
+    v = db.get(Vendor, vendor_id)
+    if not v or v.kind == "platform":
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    return v
+
+
+def _check_offer_modes(v: Vendor, modes: list[str]) -> list[str]:
+    modes = _clean_modes(modes)
+    allowed = _modes(v.fulfillment_modes_json)
+    bad = [m for m in modes if allowed and m not in allowed]
+    if bad:
+        raise HTTPException(422, detail={"message_fa": "این روش تحویل برای فروشگاه شما فعال نیست", "code": "mode_not_allowed"})
+    return modes
+
+
+@router.get("/internal/vendors/{vendor_id}/offers")
+def internal_vendor_offers(vendor_id: int, db: Session = Depends(get_db)):
+    _vendor_or_404(db, vendor_id)
+    rows = db.query(Offer).filter(Offer.vendor_id == vendor_id).order_by(Offer.id.desc()).all()
+    return [offer_vendor_view(o) for o in rows]
+
+
+@router.post("/internal/vendors/{vendor_id}/offers")
+def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(get_db)):
+    v = _vendor_or_404(db, vendor_id)
+    p = db.get(Product, body.product_id)
+    if not p or p.deleted_at:
+        raise HTTPException(404, detail={"message_fa": "کالای مرجع پیدا نشد", "code": "product_not_found"})
+    if db.query(Offer).filter(Offer.product_id == p.id, Offer.vendor_id == v.id).first():
+        raise HTTPException(409, detail={"message_fa": "برای این کالا قبلاً پیشنهاد ثبت کرده‌اید", "code": "offer_exists"})
+    o = Offer(product_id=p.id, vendor_id=v.id, price_toman=body.price_toman, stock=body.stock, reserved=0,
+              mirrors_product=False, sale_mode=_sale_mode(body.sale_mode), min_order_qty=1,
+              fulfillment_modes_json=json.dumps(_check_offer_modes(v, body.fulfillment_modes)), is_active=body.is_active)
+    db.add(o)
+    db.commit()
+    db.refresh(o)
+    return offer_vendor_view(o)
+
+
+@router.patch("/internal/vendors/{vendor_id}/offers/{offer_id}")
+def internal_patch_offer(vendor_id: int, offer_id: int, body: OfferPatch, db: Session = Depends(get_db)):
+    v = _vendor_or_404(db, vendor_id)
+    o = db.get(Offer, offer_id)
+    if not o or o.vendor_id != v.id:
+        raise HTTPException(404, "پیشنهاد پیدا نشد")
+    data = body.model_dump(exclude_unset=True)
+    if data.get("stock") is not None:
+        if int(data["stock"]) < int(o.reserved or 0):
+            raise HTTPException(409, detail={"message_fa": "موجودی نمی‌تواند از مقدار رزروشده کمتر باشد", "code": "below_reserved"})
+        o.stock = int(data["stock"])
+    if data.get("price_toman") is not None:
+        o.price_toman = int(data["price_toman"])
+    if data.get("fulfillment_modes") is not None:
+        o.fulfillment_modes_json = json.dumps(_check_offer_modes(v, data["fulfillment_modes"]))
+    if data.get("is_active") is not None:
+        o.is_active = bool(data["is_active"])
+    if data.get("sale_mode") is not None:
+        o.sale_mode = _sale_mode(data["sale_mode"])
+    db.commit()
+    db.refresh(o)
+    return offer_vendor_view(o)
+
+
+@router.get("/internal/offers")
+def internal_offers(ids: str = "", db: Session = Depends(get_db)):
+    """Orders service: live price/stock for the offers bound to cart / order lines."""
+    id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    if not id_list:
+        return []
+    rows = db.query(Offer).filter(Offer.id.in_(id_list)).all()
+    out = []
+    for o in rows:
+        d = offer_internal(o)
+        d["vendor_status"] = o.vendor.status if o.vendor else "suspended"
+        d["available"] = max(0, d["stock"] - d["reserved"])
+        out.append(d)
+    return out
+
+
+@router.get("/vendors/{slug}/products")
+def vendor_products(slug: str, db: Session = Depends(get_db)):
+    """Public vendor page: the vendor's active offers as product cards (price = the vendor's price)."""
+    v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active").first()
+    if not v:
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    rows = (db.query(Offer).filter(Offer.vendor_id == v.id, Offer.is_active.is_(True))
+            .order_by(Offer.id.desc()).limit(200).all())
+    out = []
+    for o in rows:
+        p = o.product
+        if p is None or p.deleted_at or not p.is_active:
+            continue
+        eff = effective(o, p)
+        out.append({"id": p.id, "sku": p.sku, "name_fa": p.name_fa, "slug": p.slug, "image_path": p.image_path,
+                    "price_toman": eff["price_toman"], "stock": max(0, eff["stock"] - eff["reserved"]),
+                    "in_stock": eff["stock"] - eff["reserved"] > 0, "offer_id": o.id,
+                    "avg_rating": float(p.avg_rating or 0), "review_count": int(p.review_count or 0)})
+    return {"vendor": vendor_out(v), "products": out}
+
+
+@router.get("/admin/vendors/{vendor_id}/offers")
+def admin_vendor_offers(vendor_id: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    if not db.get(Vendor, vendor_id):
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    rows = db.query(Offer).filter(Offer.vendor_id == vendor_id).order_by(Offer.id.desc()).all()
+    return [offer_vendor_view(o) for o in rows]

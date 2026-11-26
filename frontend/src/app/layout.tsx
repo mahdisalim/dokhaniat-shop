@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Header from '@/components/Header';
 import { normalizeHeaderSite, type HeaderSite } from '@/lib/site';
 import { fetchSite } from '@/lib/server-catalog';
@@ -16,18 +16,20 @@ import '@/styles/globals.css';
 import '@/styles/sections.css';
 import '@/styles/marketplace.css';
 import { t } from '@/lib/i18n';
-import { BRAND } from '@/lib/brand';
+import { BRAND, THEME_COLOR } from '@/lib/brand';
 import { FEATURES } from '@/lib/features';
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || BRAND.shopUrl;
 
 // #19: title template, metadataBase, Open Graph / Twitter defaults.
+export const viewport: Viewport = { themeColor: THEME_COLOR, width: 'device-width', initialScale: 1 };
+
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
   title: { default: `${t.brand} | ${t.tagline}`, template: `%s | ${t.brand}` },
   description: t.tagline,
   applicationName: t.brand,
-  icons: { icon: BRAND.logo, apple: '/images/logo.png' },
+  icons: { icon: BRAND.logo, apple: '/images/logo.png?v=2' },
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
@@ -36,9 +38,9 @@ export const metadata: Metadata = {
     title: t.brand,
     description: t.tagline,
     url: '/',
-    images: [{ url: '/images/logo.png', alt: t.brand }],
+    images: [{ url: '/images/logo.png?v=2', alt: t.brand }],
   },
-  twitter: { card: 'summary', title: t.brand, description: t.tagline, images: ['/images/logo.png'] },
+  twitter: { card: 'summary', title: t.brand, description: t.tagline, images: ['/images/logo.png?v=2'] },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

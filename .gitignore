@@ -43,6 +43,7 @@ vendor-wheels/
 *.env
 .env.*
 !.env.example
+!.env.vendor.example
 *.sql
 *.sql.gz
 *.dump

@@ -1,0 +1,169 @@
+# Vendor ecosystem (Phase 1): a separate deploy unit beside the core stack.
+#   docker compose -f compose.vendor.yml --env-file .env.vendor -p <VENDOR_COMPOSE_PROJECT> up -d
+# Own database, own network, own host name (VENDOR_DOMAIN). It reaches the core only through the
+# *_SERVICE_URL / CORE_AUTH_URL values (HTTP + X-Internal-Token). On a single host it may join the
+# core network (CORE_NETWORK) just to resolve those URLs; on another host point the URLs at private
+# addresses instead and drop that network. See docs/architecture.md §11.6.
+name: ${VENDOR_COMPOSE_PROJECT:-marketplace-vendor}
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-vendor-env: &vendor-env
+  DATABASE_URL: postgresql+psycopg://${VENDOR_POSTGRES_USER:?set in .env.vendor}:${VENDOR_POSTGRES_PASSWORD:?set in .env.vendor}@vendor-postgres:5432/vendor
+  JWT_SECRET: ${JWT_SECRET:?must equal the core JWT_SECRET}
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?must equal the core INTERNAL_API_TOKEN}
+  CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
+  ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
+  AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth:8000}
+  NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+  VENDOR_PANEL_URL: ${VENDOR_PANEL_URL:-http://seller.local}
+  CORS_ORIGINS: ${VENDOR_CORS_ORIGINS:-}
+  BRAND_NAME: ${BRAND_NAME:-Marketplace}
+
+services:
+  vendor-postgres:
+    <<: *common
+    image: ${VENDOR_POSTGRES_IMAGE:-postgres:16-alpine}
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-postgres
+    environment:
+      POSTGRES_USER: ${VENDOR_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${VENDOR_POSTGRES_PASSWORD}
+      POSTGRES_DB: vendor
+    volumes:
+      - vendor_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d vendor"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [vendor_net]
+
+  vendor-migrate:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-vendor:${IMAGE_TAG:-latest}
+    build:
+      context: ./services/vendor
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-vendor-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      vendor-postgres:
+        condition: service_healthy
+    environment: *vendor-env
+    mem_limit: 192m
+    networks: [vendor_net]
+
+  vendor:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-vendor:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-vendor
+    depends_on:
+      vendor-migrate:
+        condition: service_completed_successfully
+    environment: *vendor-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 192m
+    cpus: 0.5
+    networks: [vendor_net, core]
+
+  vendor-worker:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-vendor:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-vendor-worker
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      vendor:
+        condition: service_healthy
+    environment: *vendor-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; from app.worker import healthy; sys.exit(0 if healthy() else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 128m
+    cpus: 0.25
+    networks: [vendor_net, core]
+
+  vendor-panel:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-vendor-panel:${IMAGE_TAG:-latest}
+    build:
+      context: ./vendor-panel
+      args:
+        NEXT_PUBLIC_API_BASE: /api
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
+        NEXT_PUBLIC_SHOP_URL: ${PUBLIC_BASE_URL:-}
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-vendor-panel
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 192m
+    cpus: 0.5
+    networks: [vendor_net]
+
+  vendor-gateway:
+    <<: *common
+    image: nginx:1.28.3-alpine
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-gateway
+    environment:
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      VENDOR_DOMAIN: ${VENDOR_DOMAIN:-seller.local}
+      GATEWAY_RESOLVER: ${GATEWAY_RESOLVER:-127.0.0.11}
+      UPSTREAM_VENDOR_PANEL: ${UPSTREAM_VENDOR_PANEL:-http://vendor-panel:3000}
+      UPSTREAM_VENDOR: ${UPSTREAM_VENDOR:-http://vendor:8000}
+      CORE_AUTH_URL: ${CORE_AUTH_URL:-http://auth:8000}
+    depends_on: [vendor-panel, vendor]
+    volumes:
+      - ./vendor-gateway/templates:/etc/nginx/templates:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 64m
+    cpus: 0.25
+    ports:
+      - "${VENDOR_GATEWAY_BIND:-127.0.0.1:8094}:80"
+    networks: [vendor_net, core, proxy_net]
+
+volumes:
+  vendor_pgdata:
+    name: ${VENDOR_PGDATA_VOLUME:-marketplace_vendor_pgdata}
+
+networks:
+  vendor_net:
+    name: ${VENDOR_NETWORK:-marketplace_vendor_net}
+  # Single host: the core's internal network (resolves auth/catalog/orders/notifications).
+  # Multi-host: set CORE_NETWORK to any existing network (e.g. the proxy network) and use private URLs.
+  core:
+    external: true
+    name: ${CORE_NETWORK:-marketplace_net}
+  proxy_net:
+    external: true
+    name: ${PROXY_NETWORK:-proxy_net}

@@ -161,7 +161,7 @@ export default function MegaMenu() {
                         {(current.featured || []).slice(0, 2).map((p) => (
                           <Link key={p.id} href={productHref(p)} className="mega-product-card" onClick={close}>
                             <div className="mega-product-img">
-                              <img src={p.image_path || '/images/placeholders/product-demo.png'} alt="" width={120} height={90} />
+                              <img src={p.image_path || '/images/placeholders/product-demo.png?v=2'} alt="" width={120} height={90} />
                             </div>
                             <div className="mega-product-body">
                               <div className="mega-product-title ellipsis" title={storefrontName(p.name_fa)}>{storefrontName(p.name_fa)}</div>

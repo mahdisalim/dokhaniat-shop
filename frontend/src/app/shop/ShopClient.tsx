@@ -283,7 +283,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
           )}
         </div>
         <div className="shop-head-side">
-          <span className="muted" aria-live="polite">{loading ? 'در حال بارگذاری…' : `${toFaDigits(products.length)} محصول`}</span>
+          <span className="muted shop-count" aria-live="polite">{loading ? 'در حال بارگذاری…' : products.length ? `${toFaDigits(products.length)} کالا` : ''}</span>
           <button type="button" className="btn secondary shop-filters-mobile-trigger" onClick={() => setSheetOpen(true)} aria-haspopup="dialog">
             فیلترها{filterCount ? ` (${toFaDigits(filterCount)})` : ''}
           </button>
@@ -332,11 +332,13 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
               </div>
             ) : (
               <EmptyState
-                image="/images/placeholders/product-demo.png"
+                art="products"
                 title={filterCount ? t.shop.empty : 'کالاها به‌زودی توسط فروشنده‌ها اضافه می‌شوند'}
                 body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'فروشنده‌ها در حال افزودن کالا هستند. فروشگاه یا عمده‌فروشی دارید؟ به ما بپیوندید.'}
-                actionHref="/become-vendor"
-                actionLabel="فروشنده شوید"
+                actionHref={filterCount ? undefined : '/become-vendor'}
+                actionLabel={filterCount ? undefined : 'فروشنده شوید'}
+                secondaryHref={filterCount ? '/shop' : '/consult'}
+                secondaryLabel={filterCount ? 'پاک کردن فیلترها' : 'استعلام کالا'}
               />
             )
           )}
