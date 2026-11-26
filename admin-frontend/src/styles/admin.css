@@ -317,7 +317,8 @@ html[data-theme="dark"] .seo-snippet, html[data-theme="dark"] .blog-frame-wrap {
   .rv .btn, .rv .btn.sm, .rv-filters .chip, .rv-table .btn { min-height: 44px; }
   .rv .input { font-size: 16px; min-height: 44px; }
   .rv-sec-head .rv-decide { margin-inline-start: 0; flex-basis: 100%; }
-  .rv-decide .btn { flex: 1; }
+  .rv-decide .btn { flex: 1; min-width: 44px; }
+  .rv-table td a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .rv-bar .row .btn { flex: 1 1 140px; }
 }
 @media (max-width: 720px) {
@@ -328,3 +329,9 @@ html[data-theme="dark"] .seo-snippet, html[data-theme="dark"] .blog-frame-wrap {
   .rv-table td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-size: var(--text-sm); flex: none; }
   .rv-table td:last-child .btn { width: 100%; }
 }
+.rv .btn.ghost { color: var(--text); border-color: var(--color-border); }
+.rv .btn.ghost:hover { background: var(--primary-soft); }
+/* WCAG AA: darker status colours on light surfaces; light tints in dark mode */
+html:not([data-theme="dark"]) { --color-danger: #b91c1c; --color-ok: #047857; }
+html[data-theme="dark"] .rv-reason, html[data-theme="dark"] .rv-alert { color: #fca5a5; }
+html[data-theme="dark"] .rv-exp { color: #6ee7b7; }

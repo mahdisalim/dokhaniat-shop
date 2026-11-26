@@ -173,3 +173,13 @@
   .vp-jdate-row { grid-template-columns: 1fr 1.5fr 1.2fr; gap: 6px; }
   .vp-jdate-row .select { padding-inline: .4rem; }
 }
+@media (max-width: 899px) { .vp-header .btn.sm { min-width: 44px; justify-content: center; } }
+/* ghost buttons are styled for the dark header; inside content they use the text colour */
+.vp-main .btn.ghost { color: var(--text); border-color: var(--color-border); }
+.vp-main .btn.ghost:hover { background: var(--primary-soft); }
+.vp-theme svg { width: 20px; height: 20px; }
+/* WCAG AA: darker status reds on the pale "soft" tints in light mode; dark-on-gold for selected chips in dark mode */
+html:not([data-theme="dark"]) { --color-danger: #b91c1c; }
+html[data-theme="dark"] .vp-tabs button.on,
+html[data-theme="dark"] .vp-flow li.current { color: #1a120c; }
+html[data-theme="dark"] .vp-reason { color: #fca5a5; }
