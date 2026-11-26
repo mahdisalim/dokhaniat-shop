@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import ProjectsClient, { type ProjectsInitial } from './ProjectsClient';
 import { fetchProjects, fetchSections } from '@/lib/server-catalog';
@@ -8,7 +9,7 @@ type SP = { [k: string]: string | string[] | undefined };
 
 export const metadata: Metadata = {
   title: 'پروژه‌های اجراشده',
-  description: 'نمونه‌کارهای واقعی آی‌سنس در خانه، ساختمان و هتل هوشمند به تفکیک بخش.',
+  description: `نمونه‌کارهای واقعی ${BRAND.name} در خانه، ساختمان و هتل هوشمند به تفکیک بخش.`,
   alternates: { canonical: '/projects' },
 };
 

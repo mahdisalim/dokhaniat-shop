@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
@@ -37,7 +38,7 @@ export default async function ArticlePage({ params }: { params: { slug: string }
     datePublished: a.published_at || undefined,
     dateModified: a.updated_at || a.published_at || undefined,
     author: a.author_fa ? { '@type': 'Organization', name: a.author_fa } : undefined,
-    publisher: { '@type': 'Organization', name: 'آی‌سنس', logo: { '@type': 'ImageObject', url: `${base}/images/logo.png` } },
+    publisher: { '@type': 'Organization', name: `${BRAND.name}`, logo: { '@type': 'ImageObject', url: `${base}/images/logo.png` } },
     mainEntityOfPage: `${base}/guides/${a.slug}`,
     articleSection: a.category_fa || undefined,
     keywords: (a.tags || []).join('، ') || undefined,

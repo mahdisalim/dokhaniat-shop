@@ -1,4 +1,5 @@
 'use client';
+import { bev } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -31,14 +32,14 @@ export default function WishlistPanel() {
   async function remove(pid: number) {
     await api(`/orders/wishlist/${pid}`, { method: 'DELETE' });
     setItems((xs) => (xs || []).filter((x) => x.w.product_id !== pid));
-    window.dispatchEvent(new Event('isense-wishlist'));
+    window.dispatchEvent(new Event(bev('wishlist')));
     toast.push('از علاقه‌مندی‌ها حذف شد', 'ok');
   }
 
   async function addToCart(pid: number) {
     try {
       await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: pid, qty: 1 }) });
-      window.dispatchEvent(new Event('isense-cart'));
+      window.dispatchEvent(new Event(bev('cart')));
       toast.push('به سبد اضافه شد', 'ok');
     } catch (ex: any) {
       toast.push(String(ex.message || ex), 'danger');

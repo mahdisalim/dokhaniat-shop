@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import type { ArticleCard as A } from '@/lib/plan';
 import ArticleCard from '@/components/blog/ArticleCard';
@@ -26,9 +27,9 @@ export default function GuidesListing({ articles, cats, tags, cat = '', tag = nu
 
       <header className="guides-hero">
         <div className="guides-hero-text">
-          <span className="guides-hero-kicker"><SectionIcon name="sparkle" size={16} /> بلاگ آی‌سنس</span>
+          <span className="guides-hero-kicker"><SectionIcon name="sparkle" size={16} /> بلاگ {BRAND.name}</span>
           <h1>{tag ? `مقاله‌های برچسب «${tag.name_fa}»` : cat || 'راهنماها و مقاله‌های هوشمندسازی'}</h1>
-          <p>{tag ? `همهٔ راهنماها و مقاله‌های آی‌سنس دربارهٔ ${tag.name_fa}. ` : ''}آموزش‌های کاربردی دربارهٔ خانه و ساختمان هوشمند، سیستم‌های مدیریت ساختمان و انتخاب درست تجهیزات؛ ساده، دقیق و بدون اغراق.</p>
+          <p>{tag ? `همهٔ راهنماها و مقاله‌های ${BRAND.name} دربارهٔ ${tag.name_fa}. ` : ''}آموزش‌های کاربردی دربارهٔ خانه و ساختمان هوشمند، سیستم‌های مدیریت ساختمان و انتخاب درست تجهیزات؛ ساده، دقیق و بدون اغراق.</p>
           {total > 0 && <span className="guides-hero-count">{toFaDigits(total)} مقاله</span>}
         </div>
       </header>

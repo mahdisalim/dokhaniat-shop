@@ -1,3 +1,4 @@
+import { bk, bev } from '@/lib/brand';
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
 export type TokenBundle = {
@@ -83,9 +84,9 @@ function bundleStillUsable(b: TokenBundle): boolean {
   return !jwtExpired(b.access_token, 0) || !jwtExpired(b.refresh_token, 0);
 }
 
-const TOKEN_KEY = 'isense_auth';
-const AUTH_EVENT = 'isense-auth';
-const AUTH_CHANNEL = 'isense-auth';
+const TOKEN_KEY = bk('auth');
+const AUTH_EVENT = bev('auth');
+const AUTH_CHANNEL = bev('auth');
 const ME_MAX_AGE_MS = 3 * 60 * 1000;
 
 // useSyncExternalStore requires getSnapshot to return a cached reference

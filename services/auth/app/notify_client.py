@@ -13,7 +13,7 @@ import httpx
 
 from app.internal_auth import internal_headers
 
-log = logging.getLogger("isense.auth.notify")
+log = logging.getLogger("marketplace.auth.notify")
 
 
 def notifications_url() -> str:

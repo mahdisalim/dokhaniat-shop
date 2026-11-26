@@ -1,4 +1,5 @@
 'use client';
+import { bk } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -13,7 +14,7 @@ type Row = { key: string; label: string; unit?: string; values: string[] };
 type Live = { id: number; stock?: number; stock_status?: string; remaining?: number | null; avg_rating?: number };
 
 function saved(): number[] {
-  try { return (JSON.parse(localStorage.getItem('isense_compare') || '[]') as number[]).filter((x) => Number.isInteger(x)).slice(-4); } catch { return []; }
+  try { return (JSON.parse(localStorage.getItem(bk('compare')) || '[]') as number[]).filter((x) => Number.isInteger(x)).slice(-4); } catch { return []; }
 }
 
 export default function ComparePage() {
@@ -38,10 +39,10 @@ export default function ComparePage() {
     }).finally(() => setReady(true));
   }, [ids]);
 
-  function clear() { localStorage.setItem('isense_compare', '[]'); setIds([]); }
+  function clear() { localStorage.setItem(bk('compare'), '[]'); setIds([]); }
   function remove(id: number) {
     const next = ids.filter((x) => x !== id);
-    localStorage.setItem('isense_compare', JSON.stringify(next));
+    localStorage.setItem(bk('compare'), JSON.stringify(next));
     setIds(next);
   }
 

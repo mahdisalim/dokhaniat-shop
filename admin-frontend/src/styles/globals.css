@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './themes/tobacco-lounge.css';
 
 @font-face {
   font-family: 'Vazirmatn';

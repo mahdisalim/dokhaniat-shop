@@ -1,4 +1,5 @@
 'use client';
+import { bev } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import type { Article } from '@/lib/plan';
 import ArticleView from '@/components/blog/ArticleView';
@@ -21,12 +22,12 @@ export default function PreviewClient() {
     function onMsg(e: MessageEvent) {
       if (!allowedOrigin(e.origin)) return;
       const d = e.data;
-      if (!d || d.type !== 'isense-article-preview' || typeof d.article !== 'object') return;
+      if (!d || d.type !== bev('article-preview') || typeof d.article !== 'object') return;
       setA(d.article as Article);
       if (d.view === 'card' || d.view === 'article') setView(d.view);
     }
     window.addEventListener('message', onMsg);
-    if (window.parent !== window) window.parent.postMessage({ type: 'isense-preview-ready' }, '*');
+    if (window.parent !== window) window.parent.postMessage({ type: bev('preview-ready') }, '*');
     return () => window.removeEventListener('message', onMsg);
   }, []);
   if (!a) return <p className="muted">در انتظار پیش‌نمایش…</p>;

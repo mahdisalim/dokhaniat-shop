@@ -1,3 +1,4 @@
+from app.branding import BRAND_FA, BRAND_TAGLINE_FA
 import os as _os
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
@@ -306,8 +307,8 @@ def put_display_settings(payload: dict, db: Session = Depends(get_db), _: dict =
 
 DEFAULT_SITE = {
   "site": {
-    "name": "آی‌سنس",
-    "tagline": "فروشگاه تجهیزات هوشمند آی‌سنس",
+    "name": BRAND_FA,
+    "tagline": BRAND_TAGLINE_FA,
     "logo": "/images/logo.png",
     "nav": [
       {"label": "خانه", "href": "/"},

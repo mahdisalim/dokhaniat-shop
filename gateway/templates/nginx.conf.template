@@ -4,6 +4,10 @@ pid /var/run/nginx.pid;
 
 events { worker_connections 1024; }
 
+# Rendered by the nginx image entrypoint (envsubst) from gateway/templates/*.template.
+# Domains and upstream URLs are config (.env), so the gateway can sit on another host than
+# the services it proxies (true multi-host). Only variables defined in the environment are
+# substituted; nginx's own $vars are left alone.
 http {
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
@@ -20,7 +24,8 @@ http {
   gzip_vary on;
 
 
-  resolver 127.0.0.11 valid=10s ipv6=off;
+  # Docker DNS by default; on multi-host set GATEWAY_RESOLVER to a real DNS server.
+  resolver ${GATEWAY_RESOLVER} valid=10s ipv6=off;
 
   charset utf-8;
   charset_types application/json text/plain;
@@ -38,16 +43,16 @@ http {
   # ---- Security headers (#8) ----
   # Next.js needs inline scripts/styles (no nonce middleware), so 'unsafe-inline'
   # stays for those; everything else is same-origin only. Admin is stricter.
-  map $host $isense_csp {
-    admin.shop.isense.lan "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://shop.isense.lan https://shop.isense.lan; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  map $host $mkt_csp {
+    ${ADMIN_DOMAIN} "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://${SHOP_DOMAIN} https://${SHOP_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
     default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
   }
-  map $host $isense_xfo {
-    admin.shop.isense.lan "DENY";
+  map $host $mkt_xfo {
+    ${ADMIN_DOMAIN} "DENY";
     default "SAMEORIGIN";
   }
   # Uploaded media: images render inline, anything else downloads (#11).
-  map $uri $isense_media_disposition {
+  map $uri $mkt_media_disposition {
     ~*\.(png|jpe?g|webp|gif|avif|ico)$ "";
     default "attachment";
   }
@@ -60,7 +65,7 @@ http {
   # ---- Storefront ----
   server {
     listen 80;
-    server_name shop.isense.lan _;
+    server_name ${SHOP_DOMAIN} _;
     error_page 429 = @rate_limited;
     include /etc/nginx/snippets/security-headers.conf;
 
@@ -78,7 +83,7 @@ http {
 
     # #21: real favicon (the logo) instead of a 404.
     location = /favicon.ico {
-      set $u_fe http://frontend:3000;
+      set $u_fe ${UPSTREAM_FRONTEND};
       rewrite ^ /images/logo.png break;
       proxy_pass $u_fe;
       proxy_http_version 1.1;
@@ -89,7 +94,7 @@ http {
     }
 
     location /_next/static/ {
-      set $u_fe http://frontend:3000;
+      set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
       proxy_http_version 1.1;
       proxy_set_header Host $host;
@@ -102,7 +107,7 @@ http {
 
     # #31: site images (logo, hero, banners) change rarely: 30 days.
     location /images/ {
-      set $u_fe http://frontend:3000;
+      set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
       proxy_http_version 1.1;
       proxy_set_header Host $host;
@@ -113,7 +118,7 @@ http {
     }
 
     location /fonts/ {
-      set $u_fe http://frontend:3000;
+      set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
       proxy_http_version 1.1;
       proxy_set_header Host $host;
@@ -125,8 +130,8 @@ http {
 
     # Blog live preview: the only storefront page the admin panel may frame (draft data via postMessage, noindex).
     location = /guides/preview {
-      set $u_fe http://frontend:3000;
-      set $isense_preview_ancestors "'self' http://admin.$host https://admin.$host";
+      set $u_fe ${UPSTREAM_FRONTEND};
+      set $mkt_preview_ancestors "'self' http://admin.$host https://admin.$host";
       proxy_pass $u_fe;
       proxy_http_version 1.1;
       proxy_set_header Host $host;
@@ -139,11 +144,11 @@ http {
       add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=(self)" always;
       add_header X-Robots-Tag "noindex, nofollow" always;
       add_header Cache-Control "no-store" always;
-      add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors $isense_preview_ancestors" always;
+      add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors $mkt_preview_ancestors" always;
     }
 
     location / {
-      set $u_fe http://frontend:3000;
+      set $u_fe ${UPSTREAM_FRONTEND};
       proxy_pass $u_fe;
       proxy_http_version 1.1;
       proxy_set_header Upgrade $http_upgrade;
@@ -158,14 +163,14 @@ http {
   # ---- Admin panel ----
   server {
     listen 80;
-    server_name admin.shop.isense.lan;
+    server_name ${ADMIN_DOMAIN};
     error_page 429 = @rate_limited;
     include /etc/nginx/snippets/security-headers.conf;
 
     include /etc/nginx/snippets/api-common.conf;
 
     location / {
-      set $u_admin http://admin-frontend:3000;
+      set $u_admin ${UPSTREAM_ADMIN_FRONTEND};
       proxy_pass $u_admin;
       proxy_http_version 1.1;
       proxy_set_header Upgrade $http_upgrade;

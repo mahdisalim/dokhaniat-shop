@@ -1,7 +1,10 @@
-"""Same-origin CORS (#25): only the two shop hosts, no credentials (auth is a bearer header)."""
+"""Same-origin CORS (#25): only the configured shop/admin hosts, no credentials (auth is a bearer header)."""
 import os
 
-DEFAULT_ORIGINS = "http://shop.isense.lan,http://admin.shop.isense.lan"
+# White-label: origins come from config. CORS_ORIGINS wins; otherwise the public shop/admin URLs.
+DEFAULT_ORIGINS = ",".join(
+    u.rstrip("/") for u in (os.environ.get("PUBLIC_BASE_URL", ""), os.environ.get("ADMIN_BASE_URL", "")) if u
+)
 
 
 def cors_kwargs() -> dict:

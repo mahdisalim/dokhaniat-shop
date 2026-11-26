@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 /** Round 6 section / subsection types shared by storefront pages. */
 import type { ProductCardData } from '@/components/ui/ProductCard';
 
@@ -57,7 +58,7 @@ export const BUILDER_HREF = '/category/smart-building/smart-home#builder';
 export const CONSULT_COPY: Record<string, { title: string; body: string; label: string }> = {
   smart_home: {
     title: 'ترجیح می‌دهید با کارشناس صحبت کنید؟',
-    body: 'اگر نقشه یا شرایط خاصی دارید، درخواست مشاوره ثبت کنید تا کارشناسان آی‌سنس پکیج را با شما نهایی کنند.',
+    body: `اگر نقشه یا شرایط خاصی دارید، درخواست مشاوره ثبت کنید تا کارشناسان ${BRAND.name} پکیج را با شما نهایی کنند.`,
     label: 'درخواست مشاورهٔ خانه هوشمند',
   },
   bms: {
@@ -92,7 +93,7 @@ export const CONSULT_COPY: Record<string, { title: string; body: string; label: 
   },
   general: {
     title: 'سؤالی دارید؟',
-    body: 'درخواست خود را ثبت کنید تا کارشناسان آی‌سنس با شما تماس بگیرند.',
+    body: `درخواست خود را ثبت کنید تا کارشناسان ${BRAND.name} با شما تماس بگیرند.`,
     label: 'درخواست مشاوره',
   },
 };

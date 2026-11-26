@@ -7,7 +7,7 @@ import smtplib
 from abc import ABC, abstractmethod
 from email.message import EmailMessage
 
-log = logging.getLogger("isense.mail")
+log = logging.getLogger("marketplace.mail")
 
 
 class MailProvider(ABC):
@@ -33,7 +33,7 @@ class SmtpProvider(MailProvider):
         port = int(os.environ.get("SMTP_PORT") or "587")
         user = os.environ.get("SMTP_USER", "")
         password = os.environ.get("SMTP_PASSWORD", "")
-        from_addr = os.environ.get("SMTP_FROM") or user or "noreply@isense.lan"
+        from_addr = os.environ.get("SMTP_FROM") or user or "noreply@example.com"
         starttls = os.environ.get("SMTP_STARTTLS", "1").lower() in ("1", "true", "yes")
         msg = EmailMessage()
         msg["From"] = from_addr

@@ -1,7 +1,7 @@
 """Import the 28 products crawled from the previous i-sense.ir site.
 
 Usage (inside the catalog container):
-  python -m app.import_old_site --data-dir /data/import/isense-old-site --stock 15
+  python -m app.import_old_site --data-dir /data/import/old-site --stock 15
 """
 from __future__ import annotations
 

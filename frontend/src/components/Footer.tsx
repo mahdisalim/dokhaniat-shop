@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -172,7 +173,7 @@ export default function Footer({ initialSite }: { initialSite?: Site | null }) {
       <div className="container stack" style={{ gap: '2rem' }}>
         <div className="footer-brand-row">
           <div className="brand footer-brand">
-            <img src={site?.logo || '/images/logo.png'} alt="لوگوی آی‌سنس" width={36} height={36} />
+            <img src={site?.logo || '/images/logo.png'} alt={`لوگوی ${BRAND.name}`} width={36} height={36} />
             <div className="footer-brand-text">
               <span className="footer-brand-name">{site?.name || t.brand}</span>
               {tagline ? <p className="footer-tagline">{tagline}</p> : null}

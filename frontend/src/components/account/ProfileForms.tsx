@@ -1,4 +1,5 @@
 'use client';
+import { bev } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import { api, loadAuth, saveAuth, Me, TokenBundle } from '@/lib/api';
 import { t } from '@/lib/i18n';
@@ -28,7 +29,7 @@ export default function ProfileForms() {
       if (auth && m.full_name && auth.full_name !== m.full_name) {
         const next: TokenBundle = { ...auth, full_name: m.full_name };
         saveAuth(next);
-        window.dispatchEvent(new Event('isense-auth'));
+        window.dispatchEvent(new Event(bev('auth')));
       }
     });
   }
@@ -51,7 +52,7 @@ export default function ProfileForms() {
       const auth = loadAuth();
       if (auth) {
         saveAuth({ ...auth, full_name: updated.full_name });
-        window.dispatchEvent(new Event('isense-auth'));
+        window.dispatchEvent(new Event(bev('auth')));
       }
       toast.push('نام ذخیره شد', 'ok');
     } catch (ex: any) {

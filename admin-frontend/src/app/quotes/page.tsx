@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -60,7 +61,7 @@ function Inner() {
   }
 
   async function exportCsv() {
-    try { await downloadCsv(`/orders/admin/quotes/export.csv${qs(filters())}`, `isense-quotes-${todayStamp()}.csv`); }
+    try { await downloadCsv(`/orders/admin/quotes/export.csv${qs(filters())}`, `${BRAND.key}-quotes-${todayStamp()}.csv`); }
     catch (e: any) { toast.push(String(e.message || e), 'danger'); }
   }
 

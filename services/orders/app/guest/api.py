@@ -560,7 +560,7 @@ def create_consultation(
         db.commit()
     except Exception:
         db.rollback()
-        logging.getLogger("isense.orders").exception("consultation notification failed")
+        logging.getLogger("marketplace.orders").exception("consultation notification failed")
     return {"ok": True, "id": row.id, "status": row.status, "project_type": row.project_type}
 
 

@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
@@ -23,8 +24,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   const { key, articles, tag } = await load(params.slug);
   if (!tag || !articles.length) return { title: 'برچسب پیدا نشد', robots: { index: false } };
   return {
-    title: `#${tag.name_fa} | بلاگ آی‌سنس`,
-    description: `${articles.length.toLocaleString('fa-IR')} مقالهٔ آموزشی آی‌سنس با برچسب «${tag.name_fa}»؛ راهنمای خانه و ساختمان هوشمند و انتخاب تجهیزات.`,
+    title: `#${tag.name_fa} | بلاگ ${BRAND.name}`,
+    description: `${articles.length.toLocaleString('fa-IR')} مقالهٔ آموزشی ${BRAND.name} با برچسب «${tag.name_fa}»؛ راهنمای خانه و ساختمان هوشمند و انتخاب تجهیزات.`,
     alternates: { canonical: `/guides/tag/${encodeURIComponent(key)}` },
   };
 }

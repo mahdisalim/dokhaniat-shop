@@ -1,3 +1,4 @@
+import { bk, bev } from '@/lib/brand';
 import { authFetch, saveAuth, revokeServerSession, SESSION_EXPIRED_FA } from '@/lib/api';
 
 export const ORDER_STATUS_FA: Record<string, string> = {
@@ -75,9 +76,9 @@ export function logoutNow() {
   revokeServerSession();
   saveAuth(null);
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('isense-auth'));
-    window.dispatchEvent(new Event('isense-cart'));
-    window.dispatchEvent(new Event('isense-wishlist'));
+    window.dispatchEvent(new Event(bev('auth')));
+    window.dispatchEvent(new Event(bev('cart')));
+    window.dispatchEvent(new Event(bev('wishlist')));
   }
 }
 
@@ -86,7 +87,7 @@ export type RecentView = { id: number; ts?: number };
 export function listRecentViews(): RecentView[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('isense_recent_views') || localStorage.getItem('isense_recent') || '[]';
+    const raw = localStorage.getItem(bk('recent_views')) || localStorage.getItem(bk('recent')) || '[]';
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     if (parsed[0] && typeof parsed[0] === 'object') {

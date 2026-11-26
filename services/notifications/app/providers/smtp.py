@@ -35,15 +35,15 @@ class SmtpProvider(Provider):
     def send(self, msg: OutMessage) -> Result:
         from app.outbox import is_public_email
         if not is_public_email(msg.to):
-            # e.g. admin@isense.lan — never hand it to Gmail (it would bounce with NXDOMAIN)
+            # e.g. admin@shop.lan — never hand it to Gmail (it would bounce with NXDOMAIN)
             raise DeliveryError("invalid recipient: non-public email domain", permanent=True)
         host = _env("SMTP_HOST")
         port = int(_env("SMTP_PORT", "587") or 587)
         user = _env("SMTP_USER")
         password = os.environ.get("SMTP_PASSWORD") or ""
         from_addr = _env("MAIL_FROM") or user
-        from_name = _env("MAIL_FROM_NAME", "آی‌سنس")
-        reply_to = _env("MAIL_REPLY_TO", "support.isense@gmail.com")
+        from_name = _env("MAIL_FROM_NAME", os.environ.get("SHOP_NAME_FA", ""))
+        reply_to = _env("MAIL_REPLY_TO", "")
         use_ssl = _truthy(_env("SMTP_SSL", "0"))
         starttls = _truthy(_env("SMTP_STARTTLS", "1"))
 

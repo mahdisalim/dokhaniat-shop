@@ -1,4 +1,5 @@
 'use client';
+import { isSuperAdmin } from '@/lib/roles';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { loadAuth, TokenBundle } from '@/lib/api';
@@ -11,7 +12,7 @@ export function useRequireAdmin(): { auth: TokenBundle | null; ready: boolean } 
 
   useEffect(() => {
     const a = loadAuth();
-    if (!a || a.role !== 'admin') {
+    if (!a || !isSuperAdmin(a.role)) {
       router.replace('/login');
       return;
     }

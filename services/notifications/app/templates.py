@@ -62,57 +62,57 @@ def _otp(subject: str, intro: str, sms_label: str) -> dict:
         "email": {"subject": subject,
                   "text": intro + "\nکد: {code}\nاعتبار: {ttl_min} دقیقه. این کد را به کسی ندهید.",
                   "html": _OTP_HTML.replace("{intro}", intro)},
-        "sms": {"subject": "", "text": sms_label + ": {code}\nآی‌سنس", "html": ""},
+        "sms": {"subject": "", "text": sms_label + ": {code}\n{shop_name}", "html": ""},
     }
 
 
 DEFAULTS: dict[str, dict[str, dict]] = {
-    "otp_signup": _otp("کد تأیید ثبت‌نام در آی‌سنس", "برای تکمیل ثبت‌نام در فروشگاه آی‌سنس، کد زیر را وارد کنید:", "کد تأیید ثبت‌نام آی‌سنس"),
-    "otp_login": _otp("کد ورود به آی‌سنس", "کد ورود شما به فروشگاه آی‌سنس:", "کد ورود آی‌سنس"),
-    "otp_add_identifier": _otp("تأیید شناسه جدید در آی‌سنس", "برای تأیید این ایمیل/شماره در حساب آی‌سنس، کد زیر را وارد کنید:", "کد تأیید شناسه آی‌سنس"),
-    "otp_reset": _otp("بازیابی رمز عبور آی‌سنس", "برای تعیین رمز عبور جدید، کد زیر را وارد کنید:", "کد بازیابی رمز آی‌سنس"),
+    "otp_signup": _otp("کد تأیید ثبت‌نام در {shop_name}", "برای تکمیل ثبت‌نام در فروشگاه {shop_name}، کد زیر را وارد کنید:", "کد تأیید ثبت‌نام {shop_name}"),
+    "otp_login": _otp("کد ورود به {shop_name}", "کد ورود شما به فروشگاه {shop_name}:", "کد ورود {shop_name}"),
+    "otp_add_identifier": _otp("تأیید شناسه جدید در {shop_name}", "برای تأیید این ایمیل/شماره در حساب {shop_name}، کد زیر را وارد کنید:", "کد تأیید شناسه {shop_name}"),
+    "otp_reset": _otp("بازیابی رمز عبور {shop_name}", "برای تعیین رمز عبور جدید، کد زیر را وارد کنید:", "کد بازیابی رمز {shop_name}"),
     "order_placed": {
         "email": {"subject": "سفارش #{order_id} ثبت شد",
                   "text": "{customer_name} عزیز، سفارش #{order_id} با مبلغ {total} تومان ثبت شد.\nکد پیگیری: {tracking_code}\nپیگیری سفارش: {order_url}",
                   "html": "<p>{customer_name} عزیز،</p><p>سفارش <b>#{order_id}</b> با مبلغ <b>{total} تومان</b> ثبت شد و پس از بررسی، پذیرش آن به شما اطلاع داده می‌شود.</p>"
                           "<p>کد پیگیری: <b dir=\"ltr\">{tracking_code}</b></p>{button:order_url:مشاهده سفارش}"},
-        "sms": {"subject": "", "text": "سفارش #{order_id} در آی‌سنس ثبت شد. کد پیگیری: {tracking_code}", "html": ""},
+        "sms": {"subject": "", "text": "سفارش #{order_id} در {shop_name} ثبت شد. کد پیگیری: {tracking_code}", "html": ""},
     },
     "order_status": {
         "email": {"subject": "وضعیت سفارش #{order_id}: {status_fa}",
                   "text": "{customer_name} عزیز، وضعیت سفارش #{order_id} به «{status_fa}» تغییر کرد.\n{note}\nکد پیگیری: {tracking_code}\n{order_url}",
                   "html": "<p>{customer_name} عزیز،</p><p>وضعیت سفارش <b>#{order_id}</b> به <b>«{status_fa}»</b> تغییر کرد.</p>"
                           "<p>{note}</p><p>کد پیگیری: <b dir=\"ltr\">{tracking_code}</b></p>{button:order_url:مشاهده سفارش}"},
-        "sms": {"subject": "", "text": "سفارش #{order_id} آی‌سنس: {status_fa}. کد پیگیری: {tracking_code}", "html": ""},
+        "sms": {"subject": "", "text": "سفارش #{order_id} {shop_name}: {status_fa}. کد پیگیری: {tracking_code}", "html": ""},
     },
     "consult_received": {
         "email": {"subject": "درخواست مشاوره #{consult_id} دریافت شد",
                   "text": "{contact_name} عزیز، درخواست مشاوره شما ({project_type_fa}) با شماره #{consult_id} ثبت شد. کارشناسان ما به‌زودی با شما تماس می‌گیرند.\n{consult_url}",
                   "html": "<p>{contact_name} عزیز،</p><p>درخواست مشاوره شما برای <b>{project_type_fa}</b> با شماره <b>#{consult_id}</b> ثبت شد.</p>"
-                          "<p>کارشناسان آی‌سنس به‌زودی برای هماهنگی با شما تماس می‌گیرند.</p>{button:consult_url:پیگیری درخواست}"},
-        "sms": {"subject": "", "text": "درخواست مشاوره #{consult_id} در آی‌سنس ثبت شد. به‌زودی با شما تماس می‌گیریم.", "html": ""},
+                          "<p>کارشناسان {shop_name} به‌زودی برای هماهنگی با شما تماس می‌گیرند.</p>{button:consult_url:پیگیری درخواست}"},
+        "sms": {"subject": "", "text": "درخواست مشاوره #{consult_id} در {shop_name} ثبت شد. به‌زودی با شما تماس می‌گیریم.", "html": ""},
     },
     "quote_sent": {
         "email": {"subject": "پیش‌فاکتور {quote_number} آماده است",
                   "text": "پیش‌فاکتور {quote_number} (نسخه {version}) برای مشاوره #{consult_id} آماده است.\n{quote_url}",
                   "html": "<p>سلام،</p><p>پیش‌فاکتور <b dir=\"ltr\">{quote_number}</b> (نسخه {version}) برای درخواست مشاوره <b>#{consult_id}</b> آماده شد.</p>"
                           "{button:quote_url:مشاهده پیش‌فاکتور}"},
-        "sms": {"subject": "", "text": "پیش‌فاکتور {quote_number} آی‌سنس ارسال شد. برای مشاهده وارد حساب خود شوید.", "html": ""},
+        "sms": {"subject": "", "text": "پیش‌فاکتور {quote_number} {shop_name} ارسال شد. برای مشاهده وارد حساب خود شوید.", "html": ""},
     },
     "ticket_created": {
         "email": {"subject": "تیکت #{ticket_id} ثبت شد: {subject}",
                   "text": "{customer_name} عزیز، تیکت #{ticket_id} با موضوع «{subject}» ثبت شد. پاسخ پشتیبانی را از همین ایمیل و حساب کاربری دریافت می‌کنید.\n{ticket_url}",
                   "html": "<p>{customer_name} عزیز،</p><p>تیکت <b>#{ticket_id}</b> با موضوع <b>«{subject}»</b> ثبت شد.</p>"
                           "<p>پاسخ پشتیبانی به شما اطلاع داده می‌شود.</p>{button:ticket_url:مشاهده تیکت}"},
-        "sms": {"subject": "", "text": "تیکت #{ticket_id} در آی‌سنس ثبت شد.", "html": ""},
+        "sms": {"subject": "", "text": "تیکت #{ticket_id} در {shop_name} ثبت شد.", "html": ""},
     },
     "ticket_replied": {
         "email": {"subject": "پاسخ جدید در تیکت #{ticket_id}",
-                  "text": "{customer_name} عزیز، پشتیبانی آی‌سنس به تیکت #{ticket_id} («{subject}») پاسخ داد:\n\n{reply_excerpt}\n\nوضعیت: {status_fa}\n{ticket_url}",
-                  "html": "<p>{customer_name} عزیز،</p><p>پشتیبانی آی‌سنس به تیکت <b>#{ticket_id}</b> («{subject}») پاسخ داد:</p>"
+                  "text": "{customer_name} عزیز، پشتیبانی {shop_name} به تیکت #{ticket_id} («{subject}») پاسخ داد:\n\n{reply_excerpt}\n\nوضعیت: {status_fa}\n{ticket_url}",
+                  "html": "<p>{customer_name} عزیز،</p><p>پشتیبانی {shop_name} به تیکت <b>#{ticket_id}</b> («{subject}») پاسخ داد:</p>"
                           '<blockquote style="margin:12px 0;padding:10px 14px;background:#f5f9fc;border-right:4px solid #0b6bcb;border-radius:8px">{reply_excerpt}</blockquote>'
                           "<p>وضعیت: {status_fa}</p>{button:ticket_url:مشاهده و پاسخ}"},
-        "sms": {"subject": "", "text": "پاسخ جدید در تیکت #{ticket_id} آی‌سنس. برای مشاهده وارد حساب خود شوید.", "html": ""},
+        "sms": {"subject": "", "text": "پاسخ جدید در تیکت #{ticket_id} {shop_name}. برای مشاهده وارد حساب خود شوید.", "html": ""},
     },
     "staff_new_order": {
         "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",
@@ -150,10 +150,10 @@ DEFAULTS: dict[str, dict[str, dict]] = {
         "sms": {"subject": "", "text": "{title}. {body}", "html": ""},
     },
     "test": {
-        "email": {"subject": "پیام آزمایشی آی‌سنس",
-                  "text": "این یک پیام آزمایشی از سرویس اعلان‌های آی‌سنس است.\n{message}",
-                  "html": "<p>این یک پیام آزمایشی از سرویس اعلان‌های آی‌سنس است.</p><p>{message}</p>"},
-        "sms": {"subject": "", "text": "پیام آزمایشی آی‌سنس. {message}", "html": ""},
+        "email": {"subject": "پیام آزمایشی {shop_name}",
+                  "text": "این یک پیام آزمایشی از سرویس اعلان‌های {shop_name} است.\n{message}",
+                  "html": "<p>این یک پیام آزمایشی از سرویس اعلان‌های {shop_name} است.</p><p>{message}</p>"},
+        "sms": {"subject": "", "text": "پیام آزمایشی {shop_name}. {message}", "html": ""},
     },
 }
 

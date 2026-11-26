@@ -1,4 +1,5 @@
-const KEY = 'isense_guest';
+import { bk } from '@/lib/brand';
+const KEY = bk('guest');
 
 export function getGuestToken(): string | null {
   if (typeof window === 'undefined') return null;
