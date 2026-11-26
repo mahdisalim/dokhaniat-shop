@@ -105,6 +105,38 @@ ARTICLES = [
 ]
 
 
+def _now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+def load_articles() -> list[dict]:
+    """Seed articles: ARTICLES_PATH (vertical content pack YAML) when set, else the built-in draft."""
+    import os
+    from pathlib import Path
+    p = (os.environ.get("ARTICLES_PATH") or "").strip()
+    if p and Path(p).exists():
+        import yaml
+        data = yaml.safe_load(Path(p).read_text(encoding="utf-8")) or {}
+        out = []
+        for a in data.get("articles") or []:
+            blocks = []
+            for b in a.get("blocks") or []:
+                if "h" in b:
+                    blocks.append(_h(b["h"]))
+                elif "p" in b:
+                    blocks.append(_p(b["p"]))
+                elif "ul" in b:
+                    blocks.append(_ul(*b["ul"]))
+                elif "tip" in b:
+                    blocks.append(_tip(b["tip"], b.get("tone", "tip")))
+            out.append({"slug": a["slug"], "title": a["title"], "excerpt": a.get("excerpt", ""), "category": a.get("category", ""),
+                        "tags": a.get("tags") or [], "blocks": blocks, "status": a.get("status", "draft"),
+                        "cover": a.get("cover")})
+        return out
+    return ARTICLES
+
+
 def _schema_path():
     from pathlib import Path
     import os
@@ -129,10 +161,18 @@ def seed_schema(db, cat_id=None) -> dict:
     groups = list(data.get("groups") or [])
     nt = nf = 0
     for i, t in enumerate(data.get("types") or []):
-        if not db.query(ProductType).filter(ProductType.key == t["key"]).first():
-            db.add(ProductType(key=t["key"], label_fa=t["label"], category_id=cat_id,
+        # optional "category: <slug>" binds the type to a category (category attribute schema / filters)
+        tcat = cat_id
+        if t.get("category"):
+            c = db.query(Category).filter(Category.slug == t["category"]).first()
+            tcat = c.id if c else cat_id
+        row = db.query(ProductType).filter(ProductType.key == t["key"]).first()
+        if not row:
+            db.add(ProductType(key=t["key"], label_fa=t["label"], category_id=tcat,
                                is_key_family=bool(t.get("key_family")), sort_order=i * 10))
             nt += 1
+        elif row.category_id is None and tcat is not None:
+            row.category_id = tcat  # fill a missing binding; never move an admin-assigned type
     db.flush()
     seq: dict[str, int] = {}
     for f in data.get("fields") or []:
@@ -185,15 +225,18 @@ def run(db) -> dict:
 
     from app.blog import clean_blocks, plain_text, reading_minutes
     n = 0
-    for i, art in enumerate(ARTICLES):
+    for i, art in enumerate(load_articles()):
         if db.query(Article).filter(Article.slug == art["slug"]).first():
             continue
         blocks = clean_blocks([b for b in art["blocks"] if b.get("type") != "product"])
-        db.add(Article(slug=art["slug"], title_fa=art["title"], excerpt_fa=art["excerpt"], status="draft", sort_order=i,
+        db.add(Article(slug=art["slug"], title_fa=art["title"], excerpt_fa=art["excerpt"], status=art.get("status") or "draft", sort_order=i,
                        blocks_json=json.dumps(blocks, ensure_ascii=False), body_fa=plain_text(blocks),
                        reading_minutes=reading_minutes(blocks), category_fa=art["category"],
                        tags_json=json.dumps(art["tags"], ensure_ascii=False), author_fa="تیم " + BRAND_FA,
-                       meta_title_fa=art["title"], meta_description_fa=art["excerpt"][:300]))
+                       meta_title_fa=art["title"], meta_description_fa=art["excerpt"][:300],
+                       cover_path=art.get("cover") or None,
+                       published_at=_now() if art.get("status") == "published" else None))
+
         n += 1
     report["article_drafts"] = n
 

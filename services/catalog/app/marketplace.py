@@ -25,7 +25,9 @@ from app.models import Offer, Product, Vendor
 from app.security import get_auth_payload, require_admin, require_roles
 from app.roles import VENDOR
 
-FULFILLMENT_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup", "wholesale")
+# Delivery modes only (who moves the goods). Wholesale is a sales channel / pricing model, kept on
+# offers as sale_mode + min_order_qty; quantity price tiers come in Phase 2 (docs/architecture.md §6b).
+FULFILLMENT_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup")
 SALE_MODES = ("retail", "wholesale", "both")
 VENDOR_STATUSES = ("pending", "active", "suspended")
 

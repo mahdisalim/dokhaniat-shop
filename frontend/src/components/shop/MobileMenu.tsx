@@ -1,4 +1,5 @@
 'use client';
+import { FEATURES } from '@/lib/features';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -91,11 +92,13 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
                 <Link href="/login" className="btn sm mm-login" onClick={() => setOpen(false)}>ورود / ثبت‌نام</Link>
               )}
             </div>
-            <Link href={BUILDER_HREF} className="mm-builder">
-              <SectionIcon name="home" size={22} />
-              <span className="mm-builder-text"><strong>خانهٔ هوشمند من</strong><span>طراحی پکیج در چند دقیقه</span></span>
-            </Link>
-            <div className="mm-title">محصولات و راهکارها</div>
+            {FEATURES.smartPlanner && (
+              <Link href={BUILDER_HREF} className="mm-builder">
+                <SectionIcon name="home" size={22} />
+                <span className="mm-builder-text"><strong>خانهٔ هوشمند من</strong><span>طراحی پکیج در چند دقیقه</span></span>
+              </Link>
+            )}
+            <div className="mm-title">دسته‌بندی کالاها</div>
             {!cats && <div className="skeleton" style={{ height: 180 }} />}
             <ul className="mm-sections">
               {(cats || []).map((c) => {

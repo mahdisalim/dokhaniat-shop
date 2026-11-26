@@ -49,6 +49,9 @@ fe_service() {
     -e PUBLIC_BASE_URL="$public_url" -e NEXT_PUBLIC_SHOP_URL="$(envval PUBLIC_BASE_URL)" \
     -e NEXT_PUBLIC_BRAND_NAME="$(envval BRAND_NAME_FA)" -e NEXT_PUBLIC_BRAND_TAGLINE="$(envval BRAND_TAGLINE_FA)" \
     -e NEXT_PUBLIC_BRAND_THEME="$(envval BRAND_THEME)" -e NEXT_PUBLIC_BRAND_KEY="$(envval BRAND_KEY)" \
+    -e NEXT_PUBLIC_BRAND_LOGO="$(envval BRAND_LOGO)" -e NEXT_PUBLIC_FEATURE_SMART_PLANNER="$(envval FEATURE_SMART_PLANNER)" \
+    -e NEXT_PUBLIC_FEATURE_PROJECTS="$(envval FEATURE_PROJECTS)" -e NEXT_PUBLIC_FEATURE_CONSULT="$(envval FEATURE_CONSULT)" \
+    -e NEXT_PUBLIC_FEATURE_CONSULT_FAB="$(envval FEATURE_CONSULT_FAB)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \
     "$base" -c "npm ci --include=dev --no-audit --no-fund --loglevel=error && npm run build; rc=\$?; chown -R $(id -u):$(id -g) /w; exit \$rc"
   docker rm -f "$c" >/dev/null 2>&1 || true

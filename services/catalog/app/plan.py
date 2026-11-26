@@ -139,6 +139,33 @@ def _num_key(s: str):
         return (1, 0.0, s)
 
 
+def _category_type_keys(db: Session, category_slug: str | None, subcategory_slug: str | None) -> list[str]:
+    cat_id = None
+    if subcategory_slug:
+        sub = db.query(Subcategory).filter(Subcategory.slug == subcategory_slug).first()
+        cat_id = sub.category_id if sub else None
+    elif category_slug:
+        cat = db.query(Category).filter(Category.slug == category_slug).first()
+        cat_id = cat.id if cat else None
+    if not cat_id:
+        return []
+    rows = (db.query(ProductType).filter(ProductType.category_id == cat_id, ProductType.is_active == True)  # noqa: E712
+            .order_by(ProductType.sort_order, ProductType.id).all())
+    return [t.key for t in rows]
+
+
+def _in_range(values: list[str], spec: str) -> bool:
+    lo, _, hi = spec.partition("..")
+    for v in values:
+        try:
+            x = float(v)
+        except ValueError:
+            continue
+        if (not lo or x >= float(lo)) and (not hi or x <= float(hi)):
+            return True
+    return False
+
+
 @router.get("/products/facets")
 def product_facets(
     category_slug: str | None = None, subcategory_slug: str | None = None, q: str | None = None,
@@ -155,8 +182,12 @@ def product_facets(
     wanted = [x for x in (product_type or "").split(",") if x]
     scope = [p for p in rows if not wanted or (p.product_type or "") in wanted]
     type_keys = sorted({p.product_type for p in scope if p.product_type})
+    # Category attribute schema: product types bound to the selected category (product_types.category_id)
+    # always contribute their filterable fields, so a category shows its filters even before it has products.
+    cat_types = _category_type_keys(db, category_slug, subcategory_slug)
+    schema_keys = [k for k in cat_types if not wanted or k in wanted]
     fields: dict[str, ProductTypeField] = {}
-    for tk in [COMMON] + type_keys:
+    for tk in [COMMON] + type_keys + schema_keys:
         for f in db.query(ProductTypeField).filter(ProductTypeField.type_key == tk, ProductTypeField.filterable == True).all():  # noqa: E712
             fields.setdefault(f.key, f)
     facets = []
@@ -165,15 +196,22 @@ def product_facets(
         for p in scope:
             for v in set(_values_of(p, key)):
                 counts[v] = counts.get(v, 0) + 1
-        if len(counts) < 2:
+        from_schema = bool(cat_types) and (f.type_key == COMMON or f.type_key in schema_keys)
+        if len(counts) < 2 and not from_schema:
             continue
         labels = {o["value"]: o["label"] for o in field_options(db, f)}
         order = [o["value"] for o in field_options(db, f)]
         if f.kind == "bool":
             labels = {"1": "دارد", "0": "ندارد"}
-        vals = sorted(counts, key=lambda v: (order.index(v) if v in order else 999, _num_key(v)))
+            order = ["1", "0"]
+        vocab = order if from_schema and f.kind in ("enum", "multi", "bool") else []
+        vals = sorted(set(counts) | set(vocab), key=lambda v: (order.index(v) if v in order else 999, _num_key(v)))
+        nums = [float(v) for v in counts if _num_key(v)[0] == 0]
         facets.append({"key": key, "label_fa": f.label_fa, "kind": f.kind, "unit": f.unit or "",
-                       "options": [{"value": v, "label_fa": labels.get(v, v), "count": counts[v]} for v in vals]})
+                       "range": ({"min": min(nums), "max": max(nums)} if nums else {"min": None, "max": None}) if f.kind == "number" else None,
+                       "options": [{"value": v, "label_fa": labels.get(v, v), "count": counts.get(v, 0)} for v in vals]})
+    for k in cat_types:
+        tcount.setdefault(k, 0)
     out_types = sorted(
         [{"key": k, "label_fa": types[k].label_fa if k in types else k, "count": n,
           "is_key_family": bool(types[k].is_key_family) if k in types else False,
@@ -182,6 +220,7 @@ def product_facets(
     )
     gangs = next((x for x in facets if x["key"] == "gangs"), None)
     return {"types": out_types if len(out_types) > 1 else [], "facets": facets,
+            "schema_scoped": bool(cat_types),
             # legacy shape kept for the current storefront chips
             "gangs": gangs["options"] if gangs else []}
 
@@ -193,8 +232,10 @@ def apply_spec_filters(rows: list[Product], product_type: str | None, spec_filte
     for key, wanted in spec_filters.items():
         if not wanted:
             continue
-        ws = set(wanted)
-        rows = [p for p in rows if ws & set(_values_of(p, key))]
+        ranges = [w for w in wanted if ".." in w]
+        ws = set(w for w in wanted if ".." not in w)
+        rows = [p for p in rows
+                if (ws & set(_values_of(p, key))) or any(_in_range(_values_of(p, key), r) for r in ranges)]
     return rows
 
 

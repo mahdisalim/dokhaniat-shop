@@ -28,8 +28,8 @@ export default function GuidesListing({ articles, cats, tags, cat = '', tag = nu
       <header className="guides-hero">
         <div className="guides-hero-text">
           <span className="guides-hero-kicker"><SectionIcon name="sparkle" size={16} /> بلاگ {BRAND.name}</span>
-          <h1>{tag ? `مقاله‌های برچسب «${tag.name_fa}»` : cat || 'راهنماها و مقاله‌های هوشمندسازی'}</h1>
-          <p>{tag ? `همهٔ راهنماها و مقاله‌های ${BRAND.name} دربارهٔ ${tag.name_fa}. ` : ''}آموزش‌های کاربردی دربارهٔ خانه و ساختمان هوشمند، سیستم‌های مدیریت ساختمان و انتخاب درست تجهیزات؛ ساده، دقیق و بدون اغراق.</p>
+          <h1>{tag ? `مقاله‌های برچسب «${tag.name_fa}»` : cat || 'راهنماها و مقاله‌ها'}</h1>
+          <p>{tag ? `همهٔ راهنماها و مقاله‌های ${BRAND.name} دربارهٔ ${tag.name_fa}. ` : ''}راهنمای خرید، انتخاب و نگهداری؛ ساده، دقیق و بدون اغراق.</p>
           {total > 0 && <span className="guides-hero-count">{toFaDigits(total)} مقاله</span>}
         </div>
       </header>
@@ -74,7 +74,7 @@ export default function GuidesListing({ articles, cats, tags, cat = '', tag = nu
             <strong>به‌زودی</strong>
             <p className="muted" style={{ margin: 0 }}>مقاله‌های آموزشی به‌زودی منتشر می‌شوند. تا آن زمان، برای پرسش‌هایتان درخواست مشاوره ثبت کنید.</p>
           </div>
-          <Link href="/consult" className="btn">درخواست مشاوره</Link>
+          <Link href="/consult" className="btn">استعلام کالا</Link>
         </div>
       )}
     </div>

@@ -3,7 +3,7 @@ import type { ArticleCard as A } from '@/lib/plan';
 import { toFaDigits } from '@/lib/display';
 import { faDate } from '@/lib/plan';
 
-export const ARTICLE_FALLBACK_COVER = '/images/sections/smart-building.svg';
+export const ARTICLE_FALLBACK_COVER = '/images/placeholders/article.svg';
 
 /** Blog card. `featured` = wide hero card for the newest article on /guides. */
 export default function ArticleCard({ a, linked = true, featured = false }: { a: A; linked?: boolean; featured?: boolean }) {

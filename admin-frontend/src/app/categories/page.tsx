@@ -15,10 +15,10 @@ type Cat = Node & { subcategories: Node[] };
 type Tree = { sections: Cat[]; consult_types: string[]; page_kinds: string[] };
 
 const CT_LABEL: Record<string, string> = {
-  '': 'ارث‌بری از بخش', general: 'عمومی', smart_home: 'خانه هوشمند (پکیج)', bms: 'BMS', hotel: 'هتل',
+  '': 'ارث‌بری از بخش', general: 'عمومی', product_inquiry: 'استعلام کالا', wholesale: 'خرید عمده', vendor_lead: 'همکاری / فروشنده شوید', smart_home: 'خانه هوشمند (پکیج)', bms: 'BMS', hotel: 'هتل',
   building: 'ساختمان', smart_lock: 'دستگیره هوشمند', industrial: 'صنعتی', solar: 'خورشیدی',
 };
-const ICONS = ['building', 'dashboard', 'home', 'hotel', 'switch', 'module', 'energy', 'shield', 'sparkle', 'lock', 'factory', 'sensor', 'people', 'asset', 'folder', 'sun', 'battery', 'panel', 'sunhome'];
+const ICONS = ['cigarette', 'cigar', 'hookah', 'vape', 'pipe', 'lighter', 'leaf', 'ashtray', 'bottle', 'coal', 'paper', 'box', 'gift', 'building', 'dashboard', 'home', 'hotel', 'switch', 'module', 'energy', 'shield', 'sparkle', 'lock', 'factory', 'sensor', 'people', 'asset', 'folder', 'sun', 'battery', 'panel', 'sunhome'];
 
 type Draft = {
   name_fa: string; slug: string; tagline_fa: string; description_fa: string; image_path: string; icon: string;

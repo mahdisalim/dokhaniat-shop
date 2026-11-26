@@ -74,7 +74,7 @@ export default function WishlistPanel() {
                 {purchaseMode(p) === 'purchase'
                   ? <button type="button" className="btn sm" onClick={() => addToCart(p.id)}>افزودن به سبد</button>
                   : purchaseMode(p) === 'call'
-                    ? <Link className="btn sm" href="/consult">درخواست مشاوره</Link>
+                    ? <Link className="btn sm" href="/consult">استعلام کالا</Link>
                     : <span className={`badge stock ${stockView(p).className}`}>{stockView(p).label}</span>}
                 <Link className="btn secondary sm" href={productHref(p)}>مشاهده</Link>
                 <button type="button" className="btn secondary sm" onClick={() => remove(p.id)}>حذف</button>

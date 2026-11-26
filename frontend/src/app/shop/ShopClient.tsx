@@ -32,7 +32,8 @@ export type ShopInitial = { cats: Cat[]; products: ProductCardData[] | null; key
 
 type State = { cat: string; sub: string; q: string; sort: string; inStock: boolean; type: string; spec: Record<string, string[]> };
 type FacetOpt = { value: string; label_fa: string; count: number };
-type Facets = { types: { key: string; label_fa: string; count: number }[]; facets: { key: string; label_fa: string; unit?: string; options: FacetOpt[] }[] };
+type Facet = { key: string; label_fa: string; kind?: string; unit?: string; range?: { min: number | null; max: number | null } | null; options: FacetOpt[] };
+type Facets = { types: { key: string; label_fa: string; count: number }[]; facets: Facet[]; schema_scoped?: boolean };
 
 function toggle(list: string[], v: string): string[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
@@ -46,7 +47,7 @@ function FacetFilters({ facets, st, update }: { facets: Facets | null; st: State
     <>
       {facets.types.length > 1 && (
         <fieldset className="filter-group">
-          <legend className="label">نوع محصول</legend>
+          <legend className="label">نوع کالا</legend>
           <div className="filter-options">
             {facets.types.map((x) => (
               <button key={x.key} type="button" className={`chip ${types.includes(x.key) ? 'active' : ''}`} aria-pressed={types.includes(x.key)}
@@ -59,21 +60,48 @@ function FacetFilters({ facets, st, update }: { facets: Facets | null; st: State
       )}
       {facets.facets.map((f) => {
         const cur = st.spec[f.key] || [];
+        if (f.kind === 'number') return <RangeFacet key={f.key} f={f} cur={cur} onChange={(v) => update({ spec: { ...st.spec, [f.key]: v } })} />;
         return (
           <fieldset key={f.key} className="filter-group">
             <legend className="label">{f.label_fa}{f.unit ? ` (${f.unit})` : ''}</legend>
-            <div className="filter-options">
-              {f.options.map((o) => (
-                <button key={o.value} type="button" className={`chip ${cur.includes(o.value) ? 'active' : ''}`} aria-pressed={cur.includes(o.value)}
-                  onClick={() => update({ spec: { ...st.spec, [f.key]: toggle(cur, o.value) } })}>
-                  {o.label_fa} <span className="muted">({toFaDigits(o.count)})</span>
-                </button>
-              ))}
-            </div>
+            {f.options.length ? (
+              <div className="filter-options">
+                {f.options.map((o) => (
+                  <button key={o.value} type="button" className={`chip ${cur.includes(o.value) ? 'active' : ''} ${o.count ? '' : 'chip-empty'}`} aria-pressed={cur.includes(o.value)}
+                    onClick={() => update({ spec: { ...st.spec, [f.key]: toggle(cur, o.value) } })}>
+                    {o.label_fa} <span className="muted">({toFaDigits(o.count)})</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="muted filter-none">با اضافه شدن کالا، گزینه‌ها اینجا نمایش داده می‌شوند.</p>
+            )}
           </fieldset>
         );
       })}
     </>
+  );
+}
+
+/** Number facet: min–max inputs, sent as spec.<key>=min..max */
+function RangeFacet({ f, cur, onChange }: { f: Facet; cur: string[]; onChange: (v: string[]) => void }) {
+  const [lo0, hi0] = (cur.find((x) => x.includes('..')) || '..').split('..');
+  const [lo, setLo] = useState(lo0);
+  const [hi, setHi] = useState(hi0);
+  useEffect(() => { setLo(lo0); setHi(hi0); }, [lo0, hi0]);
+  const apply = () => onChange(lo || hi ? [`${lo}..${hi}`] : []);
+  const ph = (v: number | null | undefined, d: string) => (v === null || v === undefined ? d : toFaDigits(String(v)));
+  return (
+    <fieldset className="filter-group">
+      <legend className="label">{f.label_fa}{f.unit ? ` (${f.unit})` : ''}</legend>
+      <div className="filter-range">
+        <input className="input" inputMode="numeric" aria-label={`حداقل ${f.label_fa}`} placeholder={`از ${ph(f.range?.min, '')}`} value={lo}
+          onChange={(e) => setLo(e.target.value.replace(/[^\d.]/g, ''))} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} />
+        <span aria-hidden>تا</span>
+        <input className="input" inputMode="numeric" aria-label={`حداکثر ${f.label_fa}`} placeholder={`${ph(f.range?.max, '')}`} value={hi}
+          onChange={(e) => setHi(e.target.value.replace(/[^\d.]/g, ''))} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} />
+      </div>
+    </fieldset>
   );
 }
 
@@ -92,12 +120,12 @@ function Filters({
     <div className="stack shop-filters">
       <div>
         <label className="label" htmlFor={`shop-q-${idp}`}>جستجو</label>
-        <input id={`shop-q-${idp}`} type="search" className="input" placeholder="نام یا کد محصول…" value={qLocal} onChange={(e) => setQLocal(e.target.value)} />
+        <input id={`shop-q-${idp}`} type="search" className="input" placeholder="نام کالا، برند یا کد…" value={qLocal} onChange={(e) => setQLocal(e.target.value)} />
       </div>
       <fieldset className="filter-group">
-        <legend className="label">بخش</legend>
+        <legend className="label">دسته‌بندی</legend>
         <div className="filter-options">
-          <button type="button" className={`chip ${!st.cat ? 'active' : ''}`} aria-pressed={!st.cat} onClick={() => update({ cat: '', sub: '' })}>همهٔ بخش‌ها</button>
+          <button type="button" className={`chip ${!st.cat ? 'active' : ''}`} aria-pressed={!st.cat} onClick={() => update({ cat: '', sub: '' })}>همهٔ دسته‌ها</button>
           {cats.map((c) => (
             <button key={c.id} type="button" className={`chip chip-icon ${st.cat === c.slug ? 'active' : ''}`} aria-pressed={st.cat === c.slug}
               onClick={() => update({ cat: c.slug, sub: '' })}>
@@ -109,7 +137,7 @@ function Filters({
       </fieldset>
       {!!subs.length && (
         <fieldset className="filter-group">
-          <legend className="label">زیربخش</legend>
+          <legend className="label">زیر‌دسته</legend>
           <div className="filter-options">
             <button type="button" className={`chip ${!st.sub ? 'active' : ''}`} aria-pressed={!st.sub} onClick={() => update({ sub: '' })}>همه</button>
             {subs.map((s) => (
@@ -294,21 +322,21 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
               <div className="sec-empty card">
                 <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name={activeCat.icon} size={32} /></div>
                 <div className="stack" style={{ gap: '0.35rem' }}>
-                  <strong>{filterCount > 1 ? 'محصولی با این فیلترها پیدا نشد' : 'محصولات این بخش به‌زودی اضافه می‌شوند'}</strong>
-                  <p className="muted" style={{ margin: 0 }}>فیلترها را تغییر دهید یا برای اطلاع از تجهیزات و قیمت، درخواست مشاوره ثبت کنید.</p>
+                  <strong>{filterCount > 1 ? 'کالایی با این فیلترها پیدا نشد' : 'کالاهای این دسته به‌زودی اضافه می‌شوند'}</strong>
+                  <p className="muted" style={{ margin: 0 }}>فیلترها را تغییر دهید؛ اگر دنبال کالای خاصی هستید، استعلام بگیرید.</p>
                 </div>
                 <div className="row" style={{ justifyContent: 'center' }}>
-                  <Link className="btn" href={consultHref(activeCat.consult_type || 'general', activeCat.slug)}>درخواست مشاوره و استعلام</Link>
+                  <Link className="btn" href={consultHref(activeCat.consult_type || 'general', activeCat.slug)}>استعلام کالا</Link>
                   <button type="button" className="btn secondary" onClick={() => router.replace('/shop', { scroll: false })}>نمایش همهٔ محصولات</button>
                 </div>
               </div>
             ) : (
               <EmptyState
                 image="/images/placeholders/product-demo.png"
-                title={filterCount ? t.shop.empty : 'محصولات فروشگاه به‌زودی اضافه می‌شوند'}
-                body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'فهرست محصولات در حال تکمیل است. برای انتخاب تجهیزات می‌توانید درخواست مشاوره ثبت کنید.'}
-                actionHref="/solutions"
-                actionLabel="مشاهدهٔ راهکارها"
+                title={filterCount ? t.shop.empty : 'کالاها به‌زودی توسط فروشنده‌ها اضافه می‌شوند'}
+                body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'فروشنده‌ها در حال افزودن کالا هستند. فروشگاه یا عمده‌فروشی دارید؟ به ما بپیوندید.'}
+                actionHref="/become-vendor"
+                actionLabel="فروشنده شوید"
               />
             )
           )}

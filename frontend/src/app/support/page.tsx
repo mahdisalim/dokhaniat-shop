@@ -44,7 +44,7 @@ export default async function SupportPage() {
         ) : (
           <p className="muted" style={{ margin: 0 }}>{t.support.contact_body}</p>
         )}
-        <Link className="btn secondary" href="/consult">درخواست مشاوره</Link>
+        <Link className="btn secondary" href="/consult">استعلام کالا</Link>
         <p className="muted" style={{ margin: 0 }}>برای پیگیری یک موضوع مشخص می‌توانید تیکت ثبت کنید.</p>
         <Link className="btn" href="/support/tickets/new">ثبت تیکت</Link>
       </div>

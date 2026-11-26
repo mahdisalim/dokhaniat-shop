@@ -2,6 +2,7 @@ import { BRAND } from '@/lib/brand';
 import type { MetadataRoute } from 'next';
 import { fetchJson, fetchProjects, fetchSections } from '@/lib/server-catalog';
 import { productHref } from '@/lib/productHref';
+import { FEATURES } from '@/lib/features';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,18 +19,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const out: MetadataRoute.Sitemap = [
     url('/', 1, 'daily'),
     url('/shop', 0.9, 'daily'),
-    url('/solutions', 0.8),
-    url('/projects', 0.7),
-    url('/consult', 0.6, 'monthly'),
+    ...(FEATURES.projects ? [url('/solutions', 0.8), url('/projects', 0.7)] : []),
+    url('/become-vendor', 0.6, 'monthly'),
     url('/support', 0.5, 'monthly'),
     url('/faq', 0.5, 'monthly'),
-    url('/builder', 0.6, 'monthly'),
+    ...(FEATURES.smartPlanner ? [url('/builder', 0.6, 'monthly')] : []),
     url('/guides', 0.6, 'weekly'),
   ];
   const [sections, products, projects, articles] = await Promise.all([
     fetchSections<Sec[]>(),
     fetchJson<Prod[]>('/products'),
-    fetchProjects<Proj[]>(''),
+    FEATURES.projects ? fetchProjects<Proj[]>('') : Promise.resolve([] as Proj[]),
     fetchJson<{ slug: string; updated_at?: string | null; published_at?: string | null }[]>('/articles'),
   ]);
   const tags = await fetchJson<{ slug: string }[]>('/article-tags');

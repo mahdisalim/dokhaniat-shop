@@ -14,7 +14,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   const cat = one(searchParams.category);
   return {
     title: cat ? `${cat} | بلاگ ${BRAND.name}` : 'بلاگ و راهنماها',
-    description: `مقاله‌های آموزشی ${BRAND.name} دربارهٔ خانه و ساختمان هوشمند، BMS، انتخاب تجهیزات و فرایند مشاوره و نصب.`,
+    description: `مقاله‌های آموزشی ${BRAND.name} ؛ راهنمای خرید، انتخاب و نگهداری کالاها.`,
     alternates: { canonical: cat ? `/guides?category=${encodeURIComponent(cat)}` : '/guides' },
   };
 }

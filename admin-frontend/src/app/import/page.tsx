@@ -47,7 +47,7 @@ export default function ImportPage() {
         <h3 style={{ marginBottom: 0 }}>آپلود ZIP تصاویر (نام = SKU)</h3>
         <input type="file" accept=".zip" onChange={(e) => e.target.files?.[0] && uploadImages(e.target.files[0])} />
         {importResult != null && (
-          <pre style={{ overflow: 'auto', maxHeight: 280, fontSize: 12, background: 'var(--surface-2,#f3f6fa)', padding: 12, borderRadius: 8 }} dir="ltr">
+          <pre style={{ overflow: 'auto', maxHeight: 280, fontSize: 12, background: 'var(--surface-2,#faf6f3)', padding: 12, borderRadius: 8 }} dir="ltr">
             {JSON.stringify(importResult, null, 2)}
           </pre>
         )}

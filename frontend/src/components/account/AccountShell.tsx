@@ -13,7 +13,7 @@ const ITEMS = [
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
   { href: '/account/profile', label: 'اطلاعات حساب', exact: false },
-  { href: '/account/consultations', label: 'مشاوره‌ها', exact: false },
+  { href: '/account/consultations', label: 'درخواست‌ها', exact: false },
   { href: '/account/quotes', label: 'پیش‌فاکتورها', exact: false },
   { href: '/account/reviews', label: 'نظرها', exact: false },
   { href: '/account/recent', label: 'بازدیدهای اخیر', exact: false },

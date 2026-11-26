@@ -19,9 +19,12 @@ A Digikala-style **multi-vendor marketplace**:
 * **Orders are split per vendor:** the customer pays once for an `Order`; each vendor gets a
   `VendorOrder` (sub-order) and only ever sees its own. The super admin sees everything (oversight,
   commission, settlement).
-* **Vendors choose how they deliver** (unlike Digikala): platform shipping, own shipping, in-person
-  pickup only, and/or wholesale. Responsibility transfer and the returns path depend on the mode
-  (section 6).
+* **Vendors choose how they deliver** (unlike Digikala): exactly three fulfillment modes —
+  platform shipping, own (vendor) shipping, in-person pickup. Responsibility transfer and the
+  returns path depend on the mode (section 6).
+* **Wholesale is a business model, not a delivery mode:** a vendor sells retail, wholesale or both;
+  wholesale offers carry a minimum order quantity and quantity price tiers, optionally visible only
+  to B2B customers (section 6b). Any wholesale order is still delivered by one of the three modes.
 * **True microservices**, deployable on ~10 hosts that may not share a network (section 4).
 * **White-label:** a new vertical = config + seed/content pack + theme (section 9).
 
@@ -31,7 +34,7 @@ A Digikala-style **multi-vendor marketplace**:
 |---|---|---|
 | **0** | Architecture doc; roles (`super_admin/vendor/content_creator/customer`); `vendors` + `offers` (Model B), Vendor #1 + migration of existing products; `vendor_orders` sub-order schema + split at checkout; Tobacco Lounge theme; white-label config (brand, domains, names, theme, vertical packs); multi-host-ready config | **this PR** |
 | 1 | MVP marketplace: vendor signup + super-admin approval, vendor panel (own offers, own sub-orders, status/tracking), buy box + "other sellers" on product page, cart lines bound to `offer_id`, per-vendor stock/reservations on offers, per-sub-order lifecycle, per-vendor shipping fee, fulfillment mode chosen per sub-order, simple commission rate | next |
-| 2 | Price ladders (quantity tiers / wholesale price lists), shipping zones per vendor, pickup locations | |
+| 2 | Pricing & wholesale (§6b): quantity price tiers, wholesale-only offers, B2B customer type, wholesale price lists; shipping zones per vendor, pickup locations | |
 | 3 | Real payment gateway, settlement & commission ledger, payouts, legal/compliance layer for the vertical (age gate, licences, restricted-sale rules) | |
 | 4 | Vendor storefront pages, content-creator role & approved content under products, AI review analysis (infrastructure first, provider later) | |
 
@@ -80,7 +83,7 @@ vendors(id, slug UNIQUE, name_fa, kind[platform|third_party], status[pending|act
         owner_user_id -> auth.users.id (no FK), fulfillment_modes_json, returns_policy_fa,
         contact_json, commission_percent, created_at)
 offers(id, product_id -> products.id, vendor_id -> vendors.id, price_toman, stock, reserved,
-       mirrors_product, sale_mode[retail|wholesale|both], min_order_qty,
+       mirrors_product, sale_mode[retail|wholesale|both] (sales channel, not delivery), min_order_qty,
        fulfillment_modes_json, is_active, created_at, updated_at,
        UNIQUE(product_id, vendor_id))
 ```
@@ -130,10 +133,47 @@ order_items  + vendor_id, offer_id, vendor_order_id -> vendor_orders.id
 | `platform_shipping` | platform logistics (vendor hands over to platform) | to platform at handover from vendor; to customer on delivery | platform tracking code on the sub-order | through platform support; platform return policy; platform collects & routes to vendor | responsible until delivery; arbitrates returns |
 | `vendor_shipping` | vendor (own courier/post) | to customer on delivery by the vendor | vendor enters tracking code | directly with the vendor under the vendor's published policy; platform ticket as escalation | intermediary; steps in on formal complaint |
 | `in_person_pickup` | none (customer collects) | at handover at the vendor's location | status "ready for pickup" → "picked up" | at the vendor's location under the vendor's policy | not responsible for transport; records the handover |
-| `wholesale` | per agreement (vendor or platform) | at bulk handover per the contract | per contract | per contract between buyer and vendor | records and mediates only |
 
 `app/vendor_split.py: RESPONSIBILITY_TRANSFER` encodes the transfer point per mode; Phase 1 sets
 `responsibility_transferred_at` when a sub-order reaches it and drives returns from this table.
+`FULFILLMENT_MODES` (catalog `marketplace.py`, orders `vendor_split.py`) contains only these three
+values; the admin API rejects anything else (e.g. `wholesale`) with 422.
+
+## 6b. Pricing & wholesale (sales channel, not fulfillment)
+
+Wholesale changes **who may buy and at what price**, never **how goods move**. A bulk order for a
+café is shipped by the platform, shipped by the vendor or picked up in person, like any other order.
+
+The vendor decides, **per vendor (default) and per offer (override)**:
+
+1. **Sales mode** — `retail_only` (single units, any quantity), `wholesale_only`, or `both`.
+2. **Quantity price tiers** — the vendor's own ladder, e.g. 1–9 units: P1, 10–49: P2, 50+: P3.
+3. **Pack unit** — what one "unit" of a wholesale line is: `pack` (بسته), `carton` (کارتن / باکس),
+   `box`, with `units_per_pack` (e.g. 10 packs per carton).
+4. **MOQ** — minimum order quantity for the wholesale side, counted in pack units.
+5. **Flavor / variant mix policy** (wholesale) —
+   `mix_free` (buyer mixes flavors freely within the carton / order),
+   `fixed_per_unit` (each carton is a single flavor), or
+   `mix_with_min` (mixing allowed, but at least `min_per_variant` units of each chosen flavor).
+
+| Concept | Schema plan | Status |
+|---|---|---|
+| Vendor default sales mode | `vendors.sales_mode` = `retail_only` \| `wholesale_only` \| `both` (+ defaults for pack unit, MOQ, mix policy) | Phase 1 (signup asks for it; today the «همکاری با ما» lead captures `sales_channel` and `business_kind`) |
+| Offer sales mode | `offers.sale_mode` — Phase 0 column holds `retail` \| `wholesale` \| `both`; Phase 1 migration renames values to `retail_only` / `wholesale_only` / `both` | column exists; enforced Phase 1 |
+| MOQ | `offers.min_order_qty` (in pack units) | column exists (Phase 0); cart validation Phase 1 |
+| Pack unit | `offers.pack_unit` = `piece` \| `pack` \| `carton` \| `box`, `offers.units_per_pack` | Phase 1 |
+| Quantity price tiers | `offer_price_tiers(offer_id, min_qty, price_toman, channel)`; unit price = tier with the largest `min_qty` ≤ quantity, else `offers.price_toman` | Phase 2 |
+| Variant / flavor mix policy | `offers.mix_policy` = `mix_free` \| `fixed_per_unit` \| `mix_with_min`, `offers.min_per_variant`; variants = child products or a `variant` spec (e.g. `flavor`) grouped under one offer | Phase 2 |
+| Wholesale-only offers | `sale_mode=wholesale_only` hidden from retail buyers / buy box, shown to B2B customers | Phase 2 |
+| Customer type (B2C / B2B) | auth profile `customer_type` + business details (shop licence, tax id), approved by super admin | Phase 2 |
+| Wholesale price lists / quotes | existing quote (پیش‌فاکتور) flow per vendor sub-order | Phase 2 |
+
+Cart rules (Phase 1/2): a wholesale line is valid only if quantity ≥ MOQ, quantity is a whole number
+of pack units, the buyer may buy that channel, and the flavor split satisfies the mix policy.
+
+Buy-box rule (Phase 1/2): compare offers at the buyer's quantity and customer type (tier price,
+MOQ satisfied, channel allowed). Until tiers exist, «خرید عمده» on the storefront is a request
+form (`/consult?type=wholesale`) that reaches the vendors as a lead.
 
 ## 7. Theme: Tobacco Lounge (default)
 
@@ -171,8 +211,9 @@ core columns).
    `PGDATA_VOLUME`, `MEDIA_VOLUME`, `INTERNAL_NETWORK` (keep old volume names to keep data).
 3. **Theme**: copy `styles/themes/tobacco-lounge.css` to `<id>.css` in both frontends, change the
    tokens and the `data-brand-theme` id, import it in `styles/globals.css`, set `BRAND_THEME=<id>`.
-4. **Content pack**: create `content/verticals/<vertical>/site.yaml` (site identity, footer,
-   category tree) and point `SITE_CONTENT_PATH` at it.
+4. **Content pack**: create `content/verticals/<vertical>/site.yaml` (site identity, all storefront
+   copy, footer, pages, category tree) and point `SITE_CONTENT_PATH` at it; optional blog seed via
+   `ARTICLES_PATH`; pick public request forms with `CONSULT_TYPES` and features with `FEATURE_*`.
 5. **Attribute schema**: create `services/catalog/content/verticals/<vertical>/product-schema.yaml`
    (product types + typed fields) and point `PRODUCT_SCHEMA_PATH` at it.
 6. **Logo & images**: replace `public/images/logo.png` (or set `NEXT_PUBLIC_BRAND_LOGO`), rebuild
@@ -192,6 +233,49 @@ No Python/TypeScript change is needed for a new vertical.
 - [x] Gateway templated (domains, upstream URLs, resolver); compose names from `.env`
 - [x] Tests: roles, vendors/offers, sub-order split
 - [x] `.env.example` updated; no secrets committed
+
+## 10b. Phase 0.5 — the storefront becomes a real tobacco marketplace
+
+**Content pack (all copy is data).** `content/verticals/tobacco/site.yaml` (`SITE_CONTENT_PATH`) holds
+every storefront string: hero, homepage blocks (category showcase, brands, new/bestseller rails,
+why-us, vendor CTA, guides teaser, 18+ notice, trust/Enamad badges), header nav, footer columns,
+newsletter (UI only), social/contact, static pages (`/about`, `/pages/<slug>`), the vendor page
+(`/become-vendor`), support page, FAQ groups, SEO, and the **category tree** (5 categories, 34
+subcategories). The blog seed lives in `services/catalog/content/verticals/tobacco/articles.yaml`
+(`ARTICLES_PATH`). `FORCE_CONTENT_SEED=1` on a catalog migrate re-applies the pack.
+
+**Filters per category.** `product-schema.yaml` binds each product type to a category
+(`category: <slug>`). `/catalog/products/facets?category_slug=…` returns the common fields
+(brand first, origin country) plus the fields of that category's types — **even with zero
+products** (enum/bool options with count 0, number fields as min–max ranges, `spec.<key>=min..max`).
+
+**Feature flags (build time, `.env` → `NEXT_PUBLIC_FEATURE_*`).**
+
+| Flag | Default | Hides when false |
+|---|---|---|
+| `FEATURE_SMART_PLANNER` | `false` | package builder (`/builder`, `/demo`, `/downloads`), «خانهٔ هوشمند من» links, builder embeds on subcategory pages, legacy home, admin «قوانین سازنده» |
+| `FEATURE_PROJECTS` | `false` | `/projects`, `/solutions`, project blocks, admin «پروژه‌ها» |
+| `FEATURE_CONSULT` | `true` | `/consult` (also used for vendor leads, wholesale and product inquiries) |
+| `FEATURE_CONSULT_FAB` | `false` | floating consult button |
+
+Disabled routes redirect to `/shop` (`frontend/src/middleware.ts`). Orders reads `CONSULT_TYPES`
+(comma list) to choose which request forms are public; dokhaniat uses
+`product_inquiry,wholesale,vendor_lead,general`.
+
+**Smart-home code kept for reuse.** Nothing was deleted: `components/home/LegacyHome.tsx`, the
+builder (`app/builder`, `components/builder`, catalog `plan.py` / `builder_rules`), projects and
+the smart-mirror widget all compile and come back by flipping the flags. Ideas for this vertical:
+- *Humidor / storage planner* — reuse the builder rules engine: room size + cigar count → humidor
+  size, humidifier and hygrometer bundle.
+- *Hookah setup quiz* — the builder's step UI picks bowl, hose, charcoal and tobacco by taste.
+- *Starter-kit bundles* — the package/quote flow turns a picked pod + liquid + coils into one
+  pre-invoice (wholesale buyers).
+- *Projects* → showcase of lounges/cafés supplied by vendors (B2B references).
+
+**Images.** `frontend/public/images/verticals/tobacco/` — AI-generated WebP placeholders (no
+logos/faces/text, < 120 KB each), `logo-mark.svg` (gold on brown, `BRAND_LOGO`), `pattern.svg`
+(footer/hero texture). Paths are referenced from the content pack, so a new vertical brings its
+own folder. All hard-coded blues were recoloured to the theme hue.
 
 ## 11. Phase 1 — next
 

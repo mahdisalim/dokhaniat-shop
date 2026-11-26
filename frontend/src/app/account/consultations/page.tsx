@@ -21,15 +21,15 @@ export default function ConsultationsPage() {
   return (
     <div className="stack fade-up">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0 }}>مشاوره‌ها</h1>
-        <Link className="btn sm secondary" href="/consult">درخواست مشاوره جدید</Link>
+        <h1 style={{ margin: 0 }}>درخواست‌ها</h1>
+        <Link className="btn sm secondary" href="/consult">درخواست جدید</Link>
       </div>
       {!rows && <div className="card skeleton" style={{ height: 140 }} />}
-      {rows && !rows.length && <p className="muted">هنوز درخواست مشاوره‌ای ثبت نکرده‌اید.</p>}
+      {rows && !rows.length && <p className="muted">هنوز درخواستی ثبت نکرده‌اید.</p>}
       {rows?.map((r) => (
         <article key={r.id} className="card stack">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <strong>{r.project_type_fa || 'مشاوره'}</strong>
+            <strong>{r.project_type_fa || 'درخواست'}</strong>
             <span className={`badge ${r.status === 'done' ? 'ok' : r.status === 'cancelled' ? 'muted' : 'trust'}`}>
               {statusLabel(CONSULT_STATUS_FA, r.status)}
             </span>

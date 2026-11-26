@@ -181,7 +181,7 @@ def _sample_data(event: str, message: str) -> dict:
     sample = {
         "code": "123456", "ttl_min": 5, "order_id": 1001, "total": "۱٬۲۵۰٬۰۰۰", "tracking_code": "IS-001001",
         "status_fa": "ارسال‌شده", "note": "", "order_url": "", "customer_name": "مشتری آزمایشی",
-        "consult_id": 501, "contact_name": "مشتری آزمایشی", "project_type_fa": "خانه هوشمند", "consult_url": "",
+        "consult_id": 501, "contact_name": "مشتری آزمایشی", "project_type_fa": "استعلام کالا", "consult_url": "",
         "quote_number": "Q-0501-1", "version": 1, "quote_url": "", "ticket_id": 77, "subject": "پیام آزمایشی",
         "reply_excerpt": "این یک پاسخ آزمایشی است.", "ticket_url": "", "phone": "09120000000",
         "email": "test@example.com", "section": "—", "visit_date": "—", "details": "متراژ: ۱۲۰ متر\nتعداد اتاق: ۳",

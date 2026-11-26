@@ -52,7 +52,7 @@ export default function AccountOverviewPage() {
           <strong>{addrCount}</strong>
         </Link>
         <Link href="/account/consultations" className="card account-stat">
-          <span className="muted">مشاوره‌ها</span>
+          <span className="muted">درخواست‌ها</span>
           <strong>{consultCount}</strong>
         </Link>
         <Link href="/account/quotes" className="card account-stat">

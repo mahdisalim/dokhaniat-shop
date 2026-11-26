@@ -13,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Order, OrderItem, VendorOrder
 
-FULFILLMENT_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup", "wholesale")
+# Delivery modes only. Wholesale is NOT a delivery mode: it is a sales channel / pricing model on the
+# vendor and offer (sale_mode, min_order_qty, quantity price tiers — see docs/architecture.md §6b).
+FULFILLMENT_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup")
 
 # Where responsibility for the goods passes from the seller side to the customer, per mode.
 # Kept in code so the vendor panel / support tools can show it (see docs/architecture.md).
@@ -21,7 +23,6 @@ RESPONSIBILITY_TRANSFER = {
     "platform_shipping": "delivered_to_customer_by_platform",
     "vendor_shipping": "delivered_to_customer_by_vendor",
     "in_person_pickup": "handed_over_at_vendor_location",
-    "wholesale": "bulk_handover_per_contract",
 }
 
 

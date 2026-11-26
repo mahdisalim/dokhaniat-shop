@@ -136,7 +136,7 @@ export default function FbtBundle({ productId }: { productId: number }) {
         )}
         {selected.length > 0 && allCall && (
           <Link className="btn" href={consultHref(callItems.map((p) => p.id))}>
-            درخواست مشاوره برای این مجموعه
+            استعلام این مجموعه
           </Link>
         )}
         {selected.length > 0 && !allCall && purchasable.length > 0 && (
@@ -155,7 +155,7 @@ export default function FbtBundle({ productId }: { productId: number }) {
         {mixed && (
           <p className="fbt-note">
             برخی از موارد انتخاب‌شده «{t.shop.call_for_price}» هستند و به سبد اضافه نمی‌شوند.{' '}
-            <Link href={consultHref(callItems.map((p) => p.id))}>درخواست مشاوره برای این موارد</Link>
+            <Link href={consultHref(callItems.map((p) => p.id))}>استعلام این موارد</Link>
           </p>
         )}
         {note && !mixed && <p className="fbt-note">{note}</p>}

@@ -9,6 +9,7 @@ import { getGuestToken } from '@/lib/guest';
 import SectionIcon from '@/components/sections/SectionIcon';
 import { BUILDER_HREF } from '@/lib/sections';
 import { storefrontName, toAsciiDigits, toFaDigits } from '@/lib/display';
+import { FEATURES } from '@/lib/features';
 
 type Opt = { value: string; label_fa: string };
 type Field = {
@@ -123,7 +124,7 @@ export default function ConsultClient() {
         if (cancelled || !prods?.length) return;
         const summary = prods.map((x) => ({ id: x.id, sku: x.sku || '', name_fa: storefrontName(x.name_fa) }));
         const lines = summary.map((x) => `• ${x.name_fa}${x.sku ? ` (${x.sku})` : ''}`);
-        const prefill = `درخواست مشاوره برای این مجموعه:\n${lines.join('\n')}`;
+        const prefill = `استعلام این مجموعه:\n${lines.join('\n')}`;
         setDetails((d) => (d.interested_products ? d : { ...d, interested_products: summary }));
         setContact((c) => (c.note_fa.trim() ? c : { ...c, note_fa: prefill }));
       } catch { /* ignore prefill errors */ }
@@ -258,11 +259,11 @@ export default function ConsultClient() {
         <span className="consult-done-icon" aria-hidden="true"><SectionIcon name="shield" size={36} /></span>
         <h1 ref={headingRef} tabIndex={-1} style={{ margin: 0 }}>درخواست شما ثبت شد</h1>
         <p className="muted" style={{ margin: 0 }}>
-          شمارهٔ پیگیری: <strong dir="ltr">{toFaDigits(done.id)}</strong> — کارشناسان {BRAND.name} برای {def?.label_fa} با شما تماس می‌گیرند.
+          شمارهٔ پیگیری: <strong dir="ltr">{toFaDigits(done.id)}</strong> — همکاران {BRAND.name} دربارهٔ «{def?.label_fa}» با شما تماس می‌گیرند.
         </p>
         <div className="row" style={{ justifyContent: 'center' }}>
           <Link className="btn" href="/">بازگشت به صفحهٔ اصلی</Link>
-          <Link className="btn secondary" href="/solutions">مشاهدهٔ راهکارها</Link>
+          <Link className="btn secondary" href={FEATURES.projects ? '/solutions' : '/shop'}>{FEATURES.projects ? 'مشاهدهٔ راهکارها' : 'مشاهدهٔ فروشگاه'}</Link>
         </div>
       </section>
     );
@@ -272,8 +273,8 @@ export default function ConsultClient() {
     return (
       <section className="stack" aria-labelledby="ctype-h">
         <div className="stack" style={{ gap: '0.35rem' }}>
-          <h1 id="ctype-h" ref={headingRef} tabIndex={-1} style={{ margin: 0 }}>درخواست مشاوره و استعلام</h1>
-          <p className="muted" style={{ margin: 0 }}>نوع پروژه را انتخاب کنید؛ فقط چند سؤال کوتاه مخصوص همان پروژه پرسیده می‌شود.</p>
+          <h1 id="ctype-h" ref={headingRef} tabIndex={-1} style={{ margin: 0 }}>چه درخواستی دارید؟</h1>
+          <p className="muted" style={{ margin: 0 }}>نوع درخواست را انتخاب کنید؛ فقط چند سؤال کوتاه مخصوص همان درخواست پرسیده می‌شود.</p>
         </div>
         <ul className="ctype-grid">
           {types.map((t) => (
@@ -303,10 +304,10 @@ export default function ConsultClient() {
           <h1 id="cf-h" ref={headingRef} tabIndex={-1} style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{def.label_fa}</h1>
           <p className="muted" style={{ margin: 0 }}>{def.intro_fa}</p>
         </div>
-        <button type="button" className="btn sm secondary" onClick={() => { setTypeKey(''); setStep(0); }}>تغییر نوع پروژه</button>
+        <button type="button" className="btn sm secondary" onClick={() => { setTypeKey(''); setStep(0); }}>تغییر نوع درخواست</button>
       </div>
 
-      {def.auto_package && step === 0 && (
+      {FEATURES.smartPlanner && def.auto_package && step === 0 && (
         <p className="consult-hint">
           برای خانه می‌توانید ابتدا با <Link href={BUILDER_HREF}>«خانهٔ هوشمند من»</Link> پکیج پیشنهادی و قیمت تقریبی بگیرید.
         </p>

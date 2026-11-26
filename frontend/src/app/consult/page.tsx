@@ -5,14 +5,14 @@ import Breadcrumb from '@/components/sections/Breadcrumb';
 import '@/styles/sections.css';
 
 export const metadata: Metadata = {
-  title: 'درخواست مشاوره و استعلام',
-  description: 'فرم کوتاه مشاوره و استعلام قیمت برای خانه و ساختمان هوشمند، BMS، هتل، دستگیره هوشمند، پروژه‌های صنعتی و نیروگاه خورشیدی.',
+  title: 'استعلام، خرید عمده و همکاری',
+  description: 'فرم کوتاه استعلام کالا، خرید عمده و درخواست همکاری فروشندگان.',
 };
 
 export default function ConsultPage() {
   return (
     <div className="stack sec-page consult-page">
-      <Breadcrumb items={[{ label: 'درخواست مشاوره' }]} />
+      <Breadcrumb items={[{ label: 'استعلام و درخواست' }]} />
       <Suspense fallback={<div className="card skeleton" style={{ height: 420 }} />}>
         <ConsultClient />
       </Suspense>

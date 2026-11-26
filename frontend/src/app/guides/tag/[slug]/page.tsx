@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   if (!tag || !articles.length) return { title: 'برچسب پیدا نشد', robots: { index: false } };
   return {
     title: `#${tag.name_fa} | بلاگ ${BRAND.name}`,
-    description: `${articles.length.toLocaleString('fa-IR')} مقالهٔ آموزشی ${BRAND.name} با برچسب «${tag.name_fa}»؛ راهنمای خانه و ساختمان هوشمند و انتخاب تجهیزات.`,
+    description: `${articles.length.toLocaleString('fa-IR')} مقالهٔ آموزشی ${BRAND.name} با برچسب «${tag.name_fa}»؛ راهنمای انتخاب و نگهداری.`,
     alternates: { canonical: `/guides/tag/${encodeURIComponent(key)}` },
   };
 }

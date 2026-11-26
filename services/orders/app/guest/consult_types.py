@@ -166,9 +166,73 @@ TYPES: dict[str, dict[str, Any]] = {
 }
 
 
+# Marketplace-generic request types (any vertical). Copy can be adjusted per brand via BRAND_FA.
+TYPES["vendor_lead"] = {
+    "label_fa": "همکاری با ما / فروشنده شوید",
+    "intro_fa": "اگر فروشگاه، عمده‌فروشی یا نمایندگی دارید و می‌خواهید محصولاتتان را در " + BRAND_FA
+                + " بفروشید، مشخصات کلی کسب‌وکارتان را بفرستید تا برای ادامهٔ همکاری با شما تماس بگیریم.",
+    "steps": [
+        {"title_fa": "کسب‌وکار شما", "fields": [
+            {"key": "business_name", "kind": "text", "label_fa": "نام فروشگاه یا شرکت", "required": True, "max_len": 120},
+            {"key": "business_kind", "kind": "select", "label_fa": "نوع فعالیت", "required": True,
+             "options": _opt(("retail", "فروشگاه خرده‌فروشی"), ("wholesale", "عمده‌فروش / پخش"),
+                             ("importer", "واردکننده / نمایندگی رسمی"), ("producer", "تولیدکننده"), ("other", "سایر"))},
+            {"key": "license", "kind": "select", "label_fa": "مجوز فعالیت", "required": True,
+             "options": _opt(("yes", "مجوز / پروانهٔ کسب دارم"), ("in_progress", "در حال اخذ مجوز"), ("no", "ندارم"))},
+        ]},
+        {"title_fa": "محصولات و ارسال", "fields": [
+            {"key": "categories_note", "kind": "text", "label_fa": "چه محصولاتی عرضه می‌کنید؟", "required": True, "max_len": 300,
+             "placeholder_fa": "مثلاً تنباکوی قلیان، ذغال و لوازم قلیان"},
+            # Sales channel (pricing model) — separate from delivery modes below.
+            {"key": "sales_channel", "kind": "select", "label_fa": "به چه کسانی می‌فروشید؟", "required": False,
+             "options": _opt(("retail", "مشتری تکی (خرده)"), ("wholesale", "فروشگاه و کافه (عمده)"), ("both", "هر دو"))},
+            {"key": "fulfillment", "kind": "multi", "label_fa": "روش‌های تحویل", "required": False,
+             "options": _opt(("platform", "ارسال از انبار بازارچه"), ("own_shipping", "ارسال توسط خودم"),
+                             ("pickup", "تحویل حضوری از فروشگاه"))},
+            CITY,
+        ]},
+    ],
+}
+TYPES["wholesale"] = {
+    "label_fa": "خرید عمده",
+    "intro_fa": "برای خرید عمده یا سفارش برای فروشگاه و کافه، محصول و تعداد تقریبی را بنویسید.",
+    "steps": [
+        {"title_fa": "سفارش عمده", "fields": [
+            {"key": "items_note", "kind": "text", "label_fa": "محصول و تعداد تقریبی", "required": True, "max_len": 300},
+            {"key": "buyer_kind", "kind": "select", "label_fa": "خریدار", "required": True,
+             "options": _opt(("shop", "فروشگاه"), ("cafe", "کافه / لانژ"), ("company", "شرکت"), ("other", "سایر"))},
+            CITY,
+        ]},
+    ],
+}
+TYPES["product_inquiry"] = {
+    "label_fa": "استعلام موجودی یا قیمت کالا",
+    "intro_fa": "نام کالا یا برندی را که دنبالش هستید بنویسید تا موجودی و قیمت را از فروشنده‌ها استعلام کنیم.",
+    "steps": [
+        {"title_fa": "کالا", "fields": [
+            {"key": "product_note", "kind": "text", "label_fa": "نام کالا / برند", "required": True, "max_len": 200},
+            CITY,
+        ]},
+    ],
+}
+
+_ALL_ORDER = ["product_inquiry", "wholesale", "vendor_lead", "smart_home", "bms", "hotel", "building", "smart_lock",
+              "industrial", "solar", "general"]
+
+
+def enabled_types() -> list[str]:
+    """CONSULT_TYPES (comma list, config) selects which request types the storefront offers.
+    Empty -> every type (legacy behaviour). Unknown keys are ignored; "general" is always kept."""
+    import os
+    raw = [x.strip() for x in (os.environ.get("CONSULT_TYPES") or "").split(",") if x.strip()]
+    keys = [k for k in raw if k in TYPES] or list(_ALL_ORDER)
+    if "general" not in keys:
+        keys.append("general")
+    return keys
+
+
 def public_types() -> list[dict]:
-    order = ["smart_home", "bms", "hotel", "building", "smart_lock", "industrial", "solar", "general"]
-    return [{"key": k, **TYPES[k]} for k in order]
+    return [{"key": k, **TYPES[k]} for k in enabled_types()]
 
 
 def label_for(project_type: str) -> str:

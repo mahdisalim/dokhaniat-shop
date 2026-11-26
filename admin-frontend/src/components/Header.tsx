@@ -1,4 +1,5 @@
 'use client';
+import { FEATURES } from '@/lib/features';
 import { bk } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -62,7 +63,7 @@ export default function Header() {
           {nav.map((n) => (
             <Link key={n.href} className={active(n.href)} href={n.href}>{n.label}</Link>
           ))}
-          <Link className={active('/builder')} href="/builder">خانه‌ی هوشمند من</Link>
+          {FEATURES.smartPlanner && <Link className={active('/builder')} href="/builder">خانه‌ی هوشمند من</Link>}
           <Link className={active('/compare')} href="/compare">مقایسه</Link>
         </nav>
         <div className="row header-actions">

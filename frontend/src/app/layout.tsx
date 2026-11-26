@@ -14,8 +14,10 @@ import { ToastProvider } from '@/context/ToastContext';
 import { CartUIProvider } from '@/context/CartUIContext';
 import '@/styles/globals.css';
 import '@/styles/sections.css';
+import '@/styles/marketplace.css';
 import { t } from '@/lib/i18n';
 import { BRAND } from '@/lib/brand';
+import { FEATURES } from '@/lib/features';
 
 const BASE_URL = process.env.PUBLIC_BASE_URL || BRAND.shopUrl;
 
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
   title: { default: `${t.brand} | ${t.tagline}`, template: `%s | ${t.brand}` },
   description: t.tagline,
   applicationName: t.brand,
-  icons: { icon: '/images/logo.png', apple: '/images/logo.png' },
+  icons: { icon: BRAND.logo, apple: '/images/logo.png' },
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
@@ -61,7 +63,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Footer initialSite={(siteData?.site as FooterSite | undefined) || null} />
               <BottomNav />
               <MiniCart />
-              <ConsultFab />
+              {FEATURES.consultFab && <ConsultFab />}
             </CartUIProvider>
           </ToastProvider>
         </AppErrorBoundary>

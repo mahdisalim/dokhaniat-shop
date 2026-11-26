@@ -61,11 +61,14 @@ def test_admin_vendor_crud_and_rbac():
     assert client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف"}, headers=tok("customer")).status_code == 403
     assert client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف"}, headers=tok("vendor")).status_code == 403
     r = client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف", "owner_user_id": 42,
-                                            "fulfillment_modes": ["in_person_pickup", "wholesale"]}, headers=tok("admin"))
+                                            "fulfillment_modes": ["in_person_pickup", "vendor_shipping"]}, headers=tok("admin"))
     assert r.status_code == 200, r.text
     vid = r.json()["id"]
     assert r.json()["status"] == "pending"
     assert client.post("/admin/vendors", json={"slug": "v-b", "name_fa": "ب", "fulfillment_modes": ["drone"]},
+                       headers=tok("super_admin")).status_code == 422
+    # wholesale is a sales channel / pricing model, not a delivery mode
+    assert client.post("/admin/vendors", json={"slug": "v-c", "name_fa": "ج", "fulfillment_modes": ["wholesale"]},
                        headers=tok("super_admin")).status_code == 422
     # pending vendors are not public
     assert all(v["slug"] != "v-a" for v in client.get("/vendors").json())

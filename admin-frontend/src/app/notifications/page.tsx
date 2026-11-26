@@ -485,7 +485,7 @@ export default function NotificationsPage() {
               <div className="stack" style={{ gap: 6 }}>
                 {preview.subject && <div><strong>موضوع:</strong> {preview.subject}</div>}
                 <pre className="card" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{preview.text}</pre>
-                {preview.html && <iframe title="پیش‌نمایش ایمیل" sandbox="" srcDoc={preview.html} style={{ width: '100%', height: 420, border: '1px solid var(--border, #e2e8f0)', borderRadius: 12, background: '#fff' }} />}
+                {preview.html && <iframe title="پیش‌نمایش ایمیل" sandbox="" srcDoc={preview.html} style={{ width: '100%', height: 420, border: '1px solid var(--border, #f0e9e2)', borderRadius: 12, background: '#fff' }} />}
               </div>
             )}
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>

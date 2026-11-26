@@ -7,19 +7,28 @@ import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { logoutNow } from '@/lib/account';
 import { useAuth } from '@/lib/useAuth';
+import SectionIcon from '@/components/sections/SectionIcon';
 import { contactEntries, mailtoHref, telHref, type SiteContact } from '@/lib/contact';
 
 type FooterCol = { title: string; links: { label: string; href: string }[] };
+type Badge = { title: string; body?: string; icon?: string };
 export type FooterSite = {
   name: string; logo: string; tagline?: string;
   footer?: { columns?: FooterCol[]; copyright?: string };
   contact?: SiteContact;
+  about_short?: string;
+  age_notice?: string;
+  social?: { label: string; href: string }[];
+  newsletter?: { title?: string; body?: string; placeholder?: string; button?: string; note?: string };
+  trust_badges?: Badge[];
 };
 type Site = FooterSite;
 
 function isAccountColumn(c: FooterCol): boolean {
   if ((c.title || '').trim() === 'حساب') return true;
-  return (c.links || []).some((l) => {
+  // Only a column made purely of login / account links is the account column (a «خدمات مشتریان»
+  // column that also links /account/orders stays a normal link column).
+  return (c.links || []).length > 0 && (c.links || []).every((l) => {
     const h = (l.href || '').split('?')[0].split('#')[0];
     return h === '/login' || h === '/register' || h === '/login-required' || h.startsWith('/account');
   });
@@ -68,7 +77,7 @@ function FooterContactColumn({ contact }: { contact?: SiteContact }) {
   if (!phones.length && !emails.length && !hours) return null;
   return (
     <div className="stack footer-col" style={{ gap: '0.5rem' }}>
-      <strong style={{ color: 'white' }}>ارتباط با ما</strong>
+      <strong className="ft-col-title">ارتباط با ما</strong>
       {phones.map((p, i) => (
         <Link key={`p-${i}-${p.value}`} href={telHref(p.value)} className="footer-contact-item">
           <FooterIcon name="phone" />
@@ -115,9 +124,9 @@ function FooterAccountColumn({ title }: { title: string }) {
 
   return (
     <div className="stack footer-col" style={{ gap: '0.5rem' }}>
-      <strong style={{ color: 'white' }}>{title || 'حساب'}</strong>
+      <strong className="ft-col-title">{title || 'حساب'}</strong>
       {/* Reserve logged-in height so «ورود» does not flash, then jump, after hydration. */}
-      <div className="footer-account-links" style={{ visibility: ready ? 'visible' : 'hidden', minHeight: '11rem' }}>
+      <div className="footer-account-links" style={{ visibility: ready ? 'visible' : 'hidden', minHeight: '6rem' }}>
         {items.map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}
         {loggedIn && (
           <button
@@ -141,7 +150,7 @@ function orderedColumns(cols: FooterCol[]): Array<{ kind: 'cms' | 'account' | 'c
   for (const c of cleaned) {
     if (isAccountColumn(c)) {
       out.push({ kind: 'account', col: c });
-      out.push({ kind: 'contact' });
+      if (!contactPlaced) out.push({ kind: 'contact' });
       contactPlaced = true;
     } else {
       out.push({ kind: 'cms', col: c });
@@ -155,8 +164,25 @@ function orderedColumns(cols: FooterCol[]): Array<{ kind: 'cms' | 'account' | 'c
 function withBlogLink<T extends { kind: string; col?: FooterCol }>(cols: T[]): T[] {
   const linkCols = cols.filter((c) => c.kind !== 'account' && c.kind !== 'contact' && c.col);
   if (!linkCols.length || linkCols.some((c) => c.col!.links.some((l) => l.href.startsWith('/guides')))) return cols;
-  const target = linkCols.find((c) => c.col!.title.includes('فروشگاه')) || linkCols[0];
+  const target = linkCols.find((c) => c.col!.title.includes('فروشگاه')) || linkCols.find((c) => c.col!.links.some((l) => l.href === '/faq')) || linkCols[0];
   return cols.map((c) => (c === target ? { ...c, col: { ...c.col!, links: [...c.col!.links, { label: 'بلاگ و راهنماها', href: '/guides' }] } } : c));
+}
+
+function Newsletter({ cfg }: { cfg: NonNullable<FooterSite['newsletter']> }) {
+  const [sent, setSent] = useState(false);
+  return (
+    <form className="ft-news" onSubmit={(e) => { e.preventDefault(); setSent(true); }}>
+      <div>
+        <strong>{cfg.title || 'خبرنامه'}</strong>
+        {cfg.body && <p>{cfg.body}</p>}
+      </div>
+      <div className="ft-news-row">
+        <input className="input" type="text" inputMode="email" aria-label={cfg.placeholder || 'ایمیل'} placeholder={cfg.placeholder || 'ایمیل'} />
+        <button type="submit" className="btn mk-gold">{cfg.button || 'عضویت'}</button>
+      </div>
+      {sent && <p className="ft-news-note" role="status">{cfg.note || 'به‌زودی فعال می‌شود.'}</p>}
+    </form>
+  );
 }
 
 export default function Footer({ initialSite }: { initialSite?: Site | null }) {
@@ -168,39 +194,67 @@ export default function Footer({ initialSite }: { initialSite?: Site | null }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cols = withBlogLink(orderedColumns(site?.footer?.columns || []));
   const tagline = (site?.tagline || t.tagline || '').trim();
+  const badges = (site?.trust_badges || []).filter((b) => b && b.title);
+  const social = (site?.social || []).filter((x) => x && x.href);
   return (
-    <footer className="site-footer">
+    <footer className="site-footer ft">
       <div className="container stack" style={{ gap: '2rem' }}>
-        <div className="footer-brand-row">
-          <div className="brand footer-brand">
-            <img src={site?.logo || '/images/logo.png'} alt={`لوگوی ${BRAND.name}`} width={36} height={36} />
-            <div className="footer-brand-text">
-              <span className="footer-brand-name">{site?.name || t.brand}</span>
-              {tagline ? <p className="footer-tagline">{tagline}</p> : null}
-            </div>
-          </div>
-        </div>
-        {!!cols.length && (
-          <div className="footer-grid">
-            {cols.map((slot, i) => {
-              if (slot.kind === 'account') {
-                return <FooterAccountColumn key={`account:${slot.col?.title || i}`} title={slot.col?.title || 'حساب'} />;
-              }
-              if (slot.kind === 'contact') {
-                return <FooterContactColumn key="contact" contact={site?.contact} />;
-              }
-              const c = slot.col!;
-              return (
-                <div key={c.title} className="stack footer-col" style={{ gap: '0.5rem' }}>
-                  <strong style={{ color: 'white' }}>{c.title}</strong>
-                  {c.links.map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}
-                </div>
-              );
-            })}
+        {(site?.newsletter || badges.length > 0) && (
+          <div className="ft-top">
+            {site?.newsletter && <Newsletter cfg={site.newsletter} />}
+            {badges.length > 0 && (
+              <ul className="ft-badges" aria-label="نمادها و ضمانت‌ها">
+                {badges.map((b) => (
+                  <li key={b.title}>
+                    <span className="ft-badge-icon" aria-hidden><SectionIcon name={b.icon} size={22} /></span>
+                    <span><strong>{b.title}</strong>{b.body && <small>{b.body}</small>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
-        <div style={{ borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: '1rem', fontSize: 'var(--text-sm)' }}>
-          {site?.footer?.copyright || `© ${t.brand}`}
+        <div className="ft-main">
+          <div className="ft-brand stack" style={{ gap: '0.75rem' }}>
+            <Link href="/" className="brand footer-brand">
+              <img src={site?.logo || BRAND.logo} alt={`لوگوی ${BRAND.name}`} width={44} height={44} />
+              <span className="footer-brand-text">
+                <span className="footer-brand-name">{site?.name || t.brand}</span>
+                {tagline ? <span className="footer-tagline">{tagline}</span> : null}
+              </span>
+            </Link>
+            {site?.about_short && <p className="ft-about">{site.about_short}</p>}
+            {social.length > 0 && (
+              <div className="ft-social">
+                {social.map((x) => <a key={x.href} href={x.href} target="_blank" rel="noopener noreferrer">{x.label}</a>)}
+              </div>
+            )}
+          </div>
+          {!!cols.length && (
+            <div className="footer-grid">
+              {cols.map((slot, i) => {
+                if (slot.kind === 'account') {
+                  return <FooterAccountColumn key={`account:${slot.col?.title || i}`} title={slot.col?.title || 'حساب'} />;
+                }
+                if (slot.kind === 'contact') {
+                  return <FooterContactColumn key="contact" contact={site?.contact} />;
+                }
+                const c = slot.col!;
+                return (
+                  <div key={c.title} className="stack footer-col" style={{ gap: '0.5rem' }}>
+                    <strong className="ft-col-title">{c.title}</strong>
+                    {c.links.map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="ft-bottom">
+          {site?.age_notice && (
+            <p className="ft-age"><span className="mk-age-badge" aria-hidden>۱۸+</span>{site.age_notice}</p>
+          )}
+          <span>{site?.footer?.copyright || `© ${t.brand}`}</span>
         </div>
       </div>
     </footer>

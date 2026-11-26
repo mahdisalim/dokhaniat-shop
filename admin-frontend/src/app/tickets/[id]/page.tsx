@@ -70,7 +70,7 @@ export default function AdminTicketDetailPage() {
       <div className="muted">{tkt.category_fa} {tkt.user_id ? `— کاربر #${tkt.user_id}` : ''}</div>
       <ol className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {(tkt.messages || []).map((m) => (
-          <li key={m.id} className="card stack" style={{ background: m.author_role === 'admin' ? 'rgba(11,107,203,.05)' : undefined }}>
+          <li key={m.id} className="card stack" style={{ background: m.author_role === 'admin' ? 'rgba(166, 119, 48,.05)' : undefined }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>{m.author_role === 'admin' ? 'پشتیبان' : 'مشتری'}</strong>
               {m.created_at && <span className="muted" style={{ fontSize: 12 }}>{formatJalali(m.created_at)}</span>}

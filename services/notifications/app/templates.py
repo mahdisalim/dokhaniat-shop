@@ -27,7 +27,7 @@ EVENTS: dict[str, dict] = {
                      "vars": ["order_id", "total", "tracking_code", "order_url", "customer_name"]},
     "order_status": {"label": "تغییر وضعیت سفارش (مشتری)", "audience": "customer",
                      "vars": ["order_id", "status_fa", "tracking_code", "note", "order_url", "customer_name"]},
-    "consult_received": {"label": "دریافت درخواست مشاوره (مشتری)", "audience": "customer",
+    "consult_received": {"label": "دریافت درخواست (مشتری)", "audience": "customer",
                          "vars": ["consult_id", "contact_name", "project_type_fa", "consult_url"]},
     "quote_sent": {"label": "ارسال پیش‌فاکتور (مشتری)", "audience": "customer",
                    "vars": ["quote_number", "version", "consult_id", "quote_url"]},
@@ -37,7 +37,7 @@ EVENTS: dict[str, dict] = {
                        "vars": ["ticket_id", "subject", "reply_excerpt", "status_fa", "ticket_url", "customer_name"]},
     "staff_new_order": {"label": "سفارش جدید (تیم)", "audience": "staff",
                         "vars": ["order_id", "total", "customer_name", "admin_url"]},
-    "staff_new_consult": {"label": "درخواست مشاوره جدید (تیم)", "audience": "staff",
+    "staff_new_consult": {"label": "درخواست جدید (تیم)", "audience": "staff",
                           "vars": ["consult_id", "contact_name", "phone", "email", "project_type_fa",
                                    "section", "visit_date", "details", "note", "admin_url"]},
     "staff_new_ticket": {"label": "تیکت جدید (تیم)", "audience": "staff",
@@ -51,9 +51,9 @@ _OTP_HTML = (
     "<p>سلام،</p>"
     "<p>{intro}</p>"
     '<p style="font-size:28px;font-weight:700;letter-spacing:6px;direction:ltr;text-align:center;'
-    'background:#eef6ff;border-radius:12px;padding:14px 0;margin:18px 0;color:#0b6bcb">{code}</p>'
+    'background:#fbf7f2;border-radius:12px;padding:14px 0;margin:18px 0;color:#a67730">{code}</p>'
     "<p>این کد تا {ttl_min} دقیقه معتبر است. آن را در اختیار هیچ‌کس قرار ندهید.</p>"
-    '<p style="color:#64748b;font-size:13px">اگر شما این درخواست را نداده‌اید، این پیام را نادیده بگیرید.</p>'
+    '<p style="color:#877868;font-size:13px">اگر شما این درخواست را نداده‌اید، این پیام را نادیده بگیرید.</p>'
 )
 
 
@@ -86,16 +86,16 @@ DEFAULTS: dict[str, dict[str, dict]] = {
         "sms": {"subject": "", "text": "سفارش #{order_id} {shop_name}: {status_fa}. کد پیگیری: {tracking_code}", "html": ""},
     },
     "consult_received": {
-        "email": {"subject": "درخواست مشاوره #{consult_id} دریافت شد",
-                  "text": "{contact_name} عزیز، درخواست مشاوره شما ({project_type_fa}) با شماره #{consult_id} ثبت شد. کارشناسان ما به‌زودی با شما تماس می‌گیرند.\n{consult_url}",
-                  "html": "<p>{contact_name} عزیز،</p><p>درخواست مشاوره شما برای <b>{project_type_fa}</b> با شماره <b>#{consult_id}</b> ثبت شد.</p>"
+        "email": {"subject": "درخواست #{consult_id} دریافت شد",
+                  "text": "{contact_name} عزیز، درخواست شما ({project_type_fa}) با شماره #{consult_id} ثبت شد. همکاران ما به‌زودی با شما تماس می‌گیرند.\n{consult_url}",
+                  "html": "<p>{contact_name} عزیز،</p><p>درخواست شما برای <b>{project_type_fa}</b> با شماره <b>#{consult_id}</b> ثبت شد.</p>"
                           "<p>کارشناسان {shop_name} به‌زودی برای هماهنگی با شما تماس می‌گیرند.</p>{button:consult_url:پیگیری درخواست}"},
-        "sms": {"subject": "", "text": "درخواست مشاوره #{consult_id} در {shop_name} ثبت شد. به‌زودی با شما تماس می‌گیریم.", "html": ""},
+        "sms": {"subject": "", "text": "درخواست #{consult_id} در {shop_name} ثبت شد. به‌زودی با شما تماس می‌گیریم.", "html": ""},
     },
     "quote_sent": {
         "email": {"subject": "پیش‌فاکتور {quote_number} آماده است",
-                  "text": "پیش‌فاکتور {quote_number} (نسخه {version}) برای مشاوره #{consult_id} آماده است.\n{quote_url}",
-                  "html": "<p>سلام،</p><p>پیش‌فاکتور <b dir=\"ltr\">{quote_number}</b> (نسخه {version}) برای درخواست مشاوره <b>#{consult_id}</b> آماده شد.</p>"
+                  "text": "پیش‌فاکتور {quote_number} (نسخه {version}) برای درخواست #{consult_id} آماده است.\n{quote_url}",
+                  "html": "<p>سلام،</p><p>پیش‌فاکتور <b dir=\"ltr\">{quote_number}</b> (نسخه {version}) برای درخواست <b>#{consult_id}</b> آماده شد.</p>"
                           "{button:quote_url:مشاهده پیش‌فاکتور}"},
         "sms": {"subject": "", "text": "پیش‌فاکتور {quote_number} {shop_name} ارسال شد. برای مشاهده وارد حساب خود شوید.", "html": ""},
     },
@@ -110,7 +110,7 @@ DEFAULTS: dict[str, dict[str, dict]] = {
         "email": {"subject": "پاسخ جدید در تیکت #{ticket_id}",
                   "text": "{customer_name} عزیز، پشتیبانی {shop_name} به تیکت #{ticket_id} («{subject}») پاسخ داد:\n\n{reply_excerpt}\n\nوضعیت: {status_fa}\n{ticket_url}",
                   "html": "<p>{customer_name} عزیز،</p><p>پشتیبانی {shop_name} به تیکت <b>#{ticket_id}</b> («{subject}») پاسخ داد:</p>"
-                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#f5f9fc;border-right:4px solid #0b6bcb;border-radius:8px">{reply_excerpt}</blockquote>'
+                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#fcf9f5;border-right:4px solid #a67730;border-radius:8px">{reply_excerpt}</blockquote>'
                           "<p>وضعیت: {status_fa}</p>{button:ticket_url:مشاهده و پاسخ}"},
         "sms": {"subject": "", "text": "پاسخ جدید در تیکت #{ticket_id} {shop_name}. برای مشاهده وارد حساب خود شوید.", "html": ""},
     },
@@ -121,26 +121,26 @@ DEFAULTS: dict[str, dict[str, dict]] = {
         "sms": {"subject": "", "text": "سفارش جدید #{order_id}. مبلغ {total} تومان — در انتظار پذیرش", "html": ""},
     },
     "staff_new_consult": {
-        "email": {"subject": "درخواست مشاوره جدید #{consult_id} — {project_type_fa}",
-                  "text": "درخواست مشاوره جدید #{consult_id}\nنام: {contact_name}\nموبایل: {phone}\nایمیل: {email}\nنوع پروژه: {project_type_fa}\nبخش: {section}\nزمان بازدید: {visit_date}\n\nجزئیات:\n{details}\n\nتوضیحات: {note}\n{admin_url}",
-                  "html": "<p>درخواست مشاوره جدید <b>#{consult_id}</b></p>"
+        "email": {"subject": "درخواست جدید #{consult_id} — {project_type_fa}",
+                  "text": "درخواست جدید #{consult_id}\nنام: {contact_name}\nموبایل: {phone}\nایمیل: {email}\nنوع درخواست: {project_type_fa}\nبخش: {section}\nزمان بازدید: {visit_date}\n\nجزئیات:\n{details}\n\nتوضیحات: {note}\n{admin_url}",
+                  "html": "<p>درخواست جدید <b>#{consult_id}</b></p>"
                           '<table style="border-collapse:collapse;width:100%;font-size:14px">'
-                          '<tr><td style="padding:4px 0;color:#64748b;width:120px">نام</td><td>{contact_name}</td></tr>'
-                          '<tr><td style="padding:4px 0;color:#64748b">موبایل</td><td dir="ltr" style="text-align:right">{phone}</td></tr>'
-                          '<tr><td style="padding:4px 0;color:#64748b">ایمیل</td><td dir="ltr" style="text-align:right">{email}</td></tr>'
-                          '<tr><td style="padding:4px 0;color:#64748b">نوع پروژه</td><td>{project_type_fa}</td></tr>'
-                          '<tr><td style="padding:4px 0;color:#64748b">بخش</td><td>{section}</td></tr>'
-                          '<tr><td style="padding:4px 0;color:#64748b">زمان بازدید</td><td>{visit_date}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868;width:120px">نام</td><td>{contact_name}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868">موبایل</td><td dir="ltr" style="text-align:right">{phone}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868">ایمیل</td><td dir="ltr" style="text-align:right">{email}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868">نوع درخواست</td><td>{project_type_fa}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868">بخش</td><td>{section}</td></tr>'
+                          '<tr><td style="padding:4px 0;color:#877868">زمان بازدید</td><td>{visit_date}</td></tr>'
                           "</table>"
-                          '<p style="margin-top:14px"><b>جزئیات</b></p><p style="background:#f5f9fc;border-radius:8px;padding:10px 14px">{details}</p>'
+                          '<p style="margin-top:14px"><b>جزئیات</b></p><p style="background:#fcf9f5;border-radius:8px;padding:10px 14px">{details}</p>'
                           "<p><b>توضیحات:</b> {note}</p>{button:admin_url:باز کردن در پنل}"},
-        "sms": {"subject": "", "text": "مشاوره جدید #{consult_id}: {contact_name} {phone} — {project_type_fa}", "html": ""},
+        "sms": {"subject": "", "text": "درخواست جدید #{consult_id}: {contact_name} {phone} — {project_type_fa}", "html": ""},
     },
     "staff_new_ticket": {
         "email": {"subject": "تیکت جدید #{ticket_id}: {subject}",
                   "text": "تیکت جدید #{ticket_id}\nمشتری: {customer_name}\nدسته: {category_fa}\nموضوع: {subject}\n\n{excerpt}\n{admin_url}",
                   "html": "<p>تیکت جدید <b>#{ticket_id}</b> از {customer_name}</p><p>دسته: {category_fa}<br>موضوع: <b>{subject}</b></p>"
-                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#f5f9fc;border-right:4px solid #0b6bcb;border-radius:8px">{excerpt}</blockquote>'
+                          '<blockquote style="margin:12px 0;padding:10px 14px;background:#fcf9f5;border-right:4px solid #a67730;border-radius:8px">{excerpt}</blockquote>'
                           "{button:admin_url:پاسخ در پنل}"},
         "sms": {"subject": "", "text": "تیکت جدید #{ticket_id}. {subject}", "html": ""},
     },
@@ -193,7 +193,7 @@ def _sub(template: str, data: dict, *, escape: bool) -> str:
         if not url:
             return ""
         return (f'<p style="margin:22px 0"><a href="{html.escape(url, quote=True)}" '
-                'style="background:#0b6bcb;color:#ffffff;text-decoration:none;padding:10px 22px;'
+                'style="background:#a67730;color:#ffffff;text-decoration:none;padding:10px 22px;'
                 f'border-radius:10px;display:inline-block;font-weight:600">{html.escape(m.group(2))}</a></p>')
 
     if escape:
@@ -231,21 +231,21 @@ def _tidy_text(s: str) -> str:
 def wrap_html(inner: str, data: dict) -> str:
     shop = html.escape(str(data.get("shop_name") or settings.shop_name_fa))
     site_url = public_url(str(data.get("site_url") or ""))
-    footer_shop = (f'<a href="{html.escape(site_url, quote=True)}" style="color:#0b6bcb">{shop}</a>'
+    footer_shop = (f'<a href="{html.escape(site_url, quote=True)}" style="color:#a67730">{shop}</a>'
                    if site_url else shop)
     # Simple, self-contained HTML: no remote images, fonts or tracking.
     return (
         '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>{shop}</title></head>'
-        '<body style="margin:0;padding:0;background:#f5f9fc;font-family:Tahoma,Arial,sans-serif;color:#0f172a">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f9fc;padding:24px 0">'
+        '<body style="margin:0;padding:0;background:#fcf9f5;font-family:Tahoma,Arial,sans-serif;color:#2a1c0f">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fcf9f5;padding:24px 0">'
         '<tr><td align="center">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" dir="rtl" '
-        'style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0">'
-        f'<tr><td style="background:#0b6bcb;color:#ffffff;padding:18px 24px;font-size:20px;font-weight:700;text-align:right">{shop}</td></tr>'
+        'style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #f0e9e2">'
+        f'<tr><td style="background:#a67730;color:#ffffff;padding:18px 24px;font-size:20px;font-weight:700;text-align:right">{shop}</td></tr>'
         f'<tr><td style="padding:24px;font-size:15px;line-height:1.9;text-align:right">{inner}</td></tr>'
-        '<tr><td style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px;text-align:right">'
+        '<tr><td style="padding:14px 24px;background:#fcfaf8;color:#877868;font-size:12px;text-align:right">'
         f'این پیام به‌صورت خودکار از {footer_shop} ارسال شده است.'
         "</td></tr></table></td></tr></table></body></html>"
     )

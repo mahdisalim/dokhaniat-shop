@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 OLD_HREFS = {
-    "/guides",
+    # "/guides" is the blog now (kept as a real link)
     "/downloads",
     "/guide",
     "/download",
