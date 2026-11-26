@@ -48,7 +48,9 @@ A Digikala-style **multi-vendor marketplace**:
 | `payments` | payments, gateways | one payment per parent order; settlement later (Phase 3) |
 | `notifications` | outbox, templates | sends with `{shop_name}` from config |
 | `frontend` | — | storefront (Next.js), theme via `data-brand-theme` |
-| `admin-frontend` | — | super-admin panel; vendor panel joins in Phase 1 |
+| `admin-frontend` | — | super-admin panel (vendor approval, vendor offers / sub-orders) |
+| `vendor` *(vendor ecosystem)* | vendor profiles, applications, product requests, sub-order inbox projection | onboarding source of truth; Phase 1 (§11) |
+| `vendor-panel` *(vendor ecosystem)* | — | seller UI at `VENDOR_DOMAIN` |
 | `gateway` | — | nginx: public routing, rate limits, security headers (templated) |
 
 Services never share a database or import each other's code. Cross-service references are plain
@@ -277,7 +279,135 @@ logos/faces/text, < 120 KB each), `logo-mark.svg` (gold on brown, `BRAND_LOGO`),
 (footer/hero texture). Paths are referenced from the content pack, so a new vertical brings its
 own folder. All hard-coded blues were recoloured to the theme hue.
 
-## 11. Phase 1 — next
+## 11. Phase 1 — vendor ecosystem (separate deploy unit)
+
+Vendor features are a **second ecosystem that runs beside the core**. It has its own services, its
+own database, its own frontend and host name, and its own Compose project. It can run on another
+host and network. It talks to the core **only** through HTTP APIs (config URLs + `X-Internal-Token`)
+and **events** (an outbox in `orders` that delivers webhooks). Nothing reads another service's database.
+
+```
+            core (project: dokhaniat)                      vendor ecosystem (project: dokhaniat-vendor)
+ ┌──────────────────────────────────────────┐        ┌──────────────────────────────────────────────┐
+ │ gateway (shop / admin hosts)              │        │ vendor-gateway (VENDOR_DOMAIN, e.g. seller.*) │
+ │  /api/vendor/* (admin host) ──────────────┼──HTTP─▶│  /           → vendor-panel (Next.js)         │
+ │ auth  catalog  orders  payments  notif.  │        │  /api/vendor → vendor (FastAPI)               │
+ │   ▲      ▲  ▲     │ outbox ──webhook──────┼──────▶ │  /api/auth   → core auth (CORE_AUTH_URL)      │
+ │   │      │  └─────┼─────── HTTP ◀─────────┼─────── │ vendor ──▶ catalog / orders / auth / notif.   │
+ │   └──────┴────────┴──── HTTP ◀────────────┼─────── │ vendor-postgres (own DB: vendor)              │
+ └──────────────────────────────────────────┘        └──────────────────────────────────────────────┘
+```
+
+### 11.1 Service boundaries & data ownership
+
+| Service | Owns (own DB) | Does not own |
+|---|---|---|
+| `vendor` (new) | vendor applications & profiles (shop name, slug, contact, address, `sales_mode`, delivery modes, pickup address, status `pending/approved/suspended`), documents (placeholder metadata), new-product requests, **sub-order inbox projection** (read model fed by events), processed-event log | identity (auth), reference products / offers / stock (catalog), orders & sub-orders (orders) |
+| `vendor-panel` (new) | — (UI only) | — |
+| `vendor-gateway` (new) | — | — |
+| `auth` | users, roles | grants role `vendor` when the vendor service asks (`/internal/users/{id}/role`) |
+| `catalog` | reference products, **catalog vendor record** (public projection used by the buy box: id, slug, name, status, delivery modes), **offers with real price/stock**, inventory ledger | vendor onboarding data |
+| `orders` | carts (line → `offer_id`), orders, **vendor_orders** (sub-orders, status lifecycle, tracking), event outbox | vendor profiles |
+| `notifications` | message outbox, templates (`vendor_new_suborder`) | — |
+
+The vendor service is the **source of truth for onboarding**. On approval it creates or updates
+the catalog vendor (`catalog_vendor_id`) and grants the auth role. Orders is the **source of truth
+for sub-orders**; the vendor service keeps an idempotent projection for the panel and writes status
+changes back through orders' API.
+
+### 11.2 APIs
+
+**vendor service** (public via vendor-gateway `/api/vendor/`; admin routes also via the core admin
+host `/api/vendor/admin/*`):
+
+| Route | Who | What |
+|---|---|---|
+| `POST /applications` | logged-in user (JWT from auth) | apply / update own pending application |
+| `GET /me` | owner | profile + status (+ catalog vendor id when approved) |
+| `PATCH /me` | owner | edit profile (slug and status are locked) |
+| `POST /me/documents`, `GET /me/documents` | owner | documents placeholder (metadata only) |
+| `GET /products/search?q=` | approved vendor | reference products (proxied from catalog) |
+| `GET/POST /offers`, `PATCH /offers/{id}` | approved vendor | own offers → catalog internal API |
+| `GET/POST /product-requests` | approved vendor | request a new reference product |
+| `GET /suborders`, `GET /suborders/{id}` | approved vendor | inbox (projection) |
+| `POST /suborders/{id}/status` | approved vendor | lifecycle step / tracking code → orders internal API |
+| `GET /dashboard` | approved vendor | counts |
+| `GET /admin/vendors`, `GET /admin/vendors/{id}` | super_admin | list / detail (+ offers and sub-orders through core APIs) |
+| `POST /admin/vendors/{id}/approve`, `/suspend`, `/reactivate` | super_admin | status changes (catalog + auth sync) |
+| `GET /admin/product-requests`, `POST /admin/product-requests/{id}/approve|reject` | super_admin | link a request to a reference product |
+| `POST /internal/events` | orders (internal token) | event intake (idempotent by `event_id`) |
+
+**core additions:** auth `POST /internal/users/{id}/role` (only `customer` ↔ `vendor`).
+Catalog `POST /internal/vendors`, `PATCH /internal/vendors/{id}`, `GET/POST /internal/vendors/{id}/offers`,
+`PATCH /internal/vendors/{id}/offers/{oid}`, `GET /internal/offers?ids=`, public
+`GET /vendors/{slug}/products`, admin `GET /admin/vendors/{id}/offers`.
+Orders `GET /internal/vendor-orders?vendor_id=`, `POST /internal/vendor-orders/{id}/status`, admin
+`GET /admin/vendor-orders?vendor_id=`. The cart accepts `offer_id`, and the customer order payload
+lists sub-orders with vendor name, status and tracking code.
+
+### 11.3 Events
+
+`orders` writes an `event_outbox` row in the **same transaction** as the change, then delivers it
+(right after commit and again from the worker sweep, with backoff) as
+`POST {VENDOR_EVENTS_URL}` with `X-Internal-Token`. Delivery is at least once; consumers dedupe by
+`event_id`. No `VENDOR_EVENTS_URL` → rows stay `pending` (the core works without the vendor stack).
+
+| Event | When | Payload |
+|---|---|---|
+| `suborder.upsert` | sub-order created, order paid, status / tracking changed | full snapshot: id, order_id, vendor_id, status, payment_status, fulfillment_mode, items, totals, tracking_code, ship-to (for the vendor), timestamps, `version` |
+
+The vendor service upserts its projection only when `version` is newer. It notifies the vendor
+(`vendor_new_suborder`) the first time it sees a **paid** sub-order.
+
+### 11.4 Sub-order lifecycle
+
+`new → accepted → preparing → shipped | ready_for_pickup → delivered`, plus `rejected` (from new) and
+`cancelled` (before shipped / ready). `ready_for_pickup` is only for `in_person_pickup`; `shipped`
+needs a tracking code when the mode is `vendor_shipping`. The vendor may accept only after the
+parent order is paid. Orders validates every transition and keeps per-sub-order history. The
+customer sees each sub-order's status in the account. The parent order's admin lifecycle is
+unchanged in Phase 1.
+
+### 11.5 Offer-level stock & price
+
+Catalog offers carry real `price_toman`, `stock` and `reserved`. The platform vendor's offer keeps
+`mirrors_product=true`, so Vendor #1 stock stays on the product and the existing ledger. Inventory
+`reserve / commit / release / restock` take items `{product_id, offer_id, qty}`: a non-mirroring offer
+is reserved on the offer row with the same atomic conditional update, and anything else is
+reserved on the product. Cart lines store `offer_id`. Price and stock are re-read from that offer on
+every reconcile and at checkout. A missing or inactive offer marks the line unavailable.
+
+### 11.6 Deploy units
+
+| Unit | Compose | Containers (prefix `VENDOR_CONTAINER_PREFIX`, default `vnd`) | Network |
+|---|---|---|---|
+| core | `docker-compose.yml` (project `COMPOSE_PROJECT_NAME`) | unchanged + gateway route `/api/vendor/` → `UPSTREAM_VENDOR` | own + `proxy_net` |
+| vendor | `compose.vendor.yml` (project `VENDOR_COMPOSE_PROJECT`, env `.env.vendor`) | `vendor-postgres`, `vendor-migrate`, `vendor`, `vendor-worker`, `vendor-panel`, `vendor-gateway` | own `vendor_net` + `proxy_net` + optional `CORE_NETWORK` (single host only) |
+
+On a single host the vendor stack joins the core network only to reach the internal URLs. On
+multi-host deployments, set `CATALOG_SERVICE_URL`, `ORDERS_SERVICE_URL`, `AUTH_SERVICE_URL`,
+`NOTIFICATIONS_SERVICE_URL` and `CORE_AUTH_URL` to reachable private addresses. On the core side, set
+`VENDOR_EVENTS_URL` / `UPSTREAM_VENDOR`.
+
+### 11.7 Task list (Phase 1)
+
+1. Docs (this section). 2. auth role endpoint. 3. catalog internal vendor/offer APIs, offer
+inventory, vendor public page API. 4. orders: cart `offer_id`, offer-aware reconcile / checkout /
+inventory, sub-order lifecycle + internal API, outbox + delivery, admin sub-orders, customer
+sub-order view. 5. notifications template `vendor_new_suborder`. 6. `services/vendor` (+ tests).
+7. `vendor-panel` (signup, dashboard, offers, product requests, orders inbox, profile). 8.
+admin-frontend: vendors list / approve / suspend, vendor detail (offers, sub-orders), product
+requests. 9. storefront: buy box + seller choice, vendor page `/vendors/<slug>`, sub-order status in
+account, `/become-vendor` → vendor panel signup. 10. `compose.vendor.yml`, vendor gateway, proxy
+vhost `VENDOR_DOMAIN`, hosts entry. 11. e2e smoke: vendor signup → approve → offer → customer order
+→ vendor inbox → status → customer sees it.
+
+**Left for Phase 2:** wholesale tiers / MOQ / mix policy enforcement (§6b), per-vendor shipping
+fees and zones, partial cancel/refund with per-vendor stock release, parent status derived from
+sub-orders, real document upload & review, vendor team members, returns workflow. Phase 3:
+commission ledger, settlement, real gateway.
+
+## 12. Phase 1 — original backlog (superseded by §11)
 
 1. Vendor signup + approval flow (super admin approves `pending` vendors; user role → `vendor`).
 2. Vendor panel (admin-frontend area or separate app): own offers CRUD, own sub-orders only,
