@@ -163,7 +163,8 @@ http {
   # ---- Admin panel ----
   server {
     listen 80;
-    server_name ${ADMIN_DOMAIN};
+    # ADMIN_DOMAIN_ALIASES: optional extra hostnames (space separated), e.g. a legacy admin host.
+    server_name ${ADMIN_DOMAIN} ${ADMIN_DOMAIN_ALIASES};
     error_page 429 = @rate_limited;
     include /etc/nginx/snippets/security-headers.conf;
 
