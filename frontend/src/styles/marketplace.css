@@ -42,7 +42,7 @@ html[data-theme="dark"] .mk-age { background: #2a1610; color: #f0c9b5; border-co
 .mk-more:hover { color: var(--color-gold-hover, var(--primary-hover)); }
 
 /* Category tiles */
-.mk-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; }
+.mk-cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
 .mk-cat { display: grid; align-content: start; gap: 0.6rem; padding: 0.6rem 0.6rem 0.9rem; border-radius: var(--radius-lg); background: var(--bg-elevated); border: 1px solid var(--color-border); box-shadow: var(--shadow-sm); transition: transform .15s ease, box-shadow .15s ease; }
 .mk-cat:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .mk-cat-media { position: relative; display: block; border-radius: var(--radius-md); overflow: hidden; aspect-ratio: 4 / 3; background: #2c1e14; }

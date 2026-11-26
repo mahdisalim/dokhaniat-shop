@@ -47,7 +47,7 @@ function FacetFilters({ facets, st, update }: { facets: Facets | null; st: State
     <>
       {facets.types.length > 1 && (
         <fieldset className="filter-group">
-          <legend className="label">نوع محصول</legend>
+          <legend className="label">نوع کالا</legend>
           <div className="filter-options">
             {facets.types.map((x) => (
               <button key={x.key} type="button" className={`chip ${types.includes(x.key) ? 'active' : ''}`} aria-pressed={types.includes(x.key)}

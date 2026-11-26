@@ -26,7 +26,9 @@ type Site = FooterSite;
 
 function isAccountColumn(c: FooterCol): boolean {
   if ((c.title || '').trim() === 'حساب') return true;
-  return (c.links || []).some((l) => {
+  // Only a column made purely of login / account links is the account column (a «خدمات مشتریان»
+  // column that also links /account/orders stays a normal link column).
+  return (c.links || []).length > 0 && (c.links || []).every((l) => {
     const h = (l.href || '').split('?')[0].split('#')[0];
     return h === '/login' || h === '/register' || h === '/login-required' || h.startsWith('/account');
   });
@@ -148,7 +150,7 @@ function orderedColumns(cols: FooterCol[]): Array<{ kind: 'cms' | 'account' | 'c
   for (const c of cleaned) {
     if (isAccountColumn(c)) {
       out.push({ kind: 'account', col: c });
-      out.push({ kind: 'contact' });
+      if (!contactPlaced) out.push({ kind: 'contact' });
       contactPlaced = true;
     } else {
       out.push({ kind: 'cms', col: c });

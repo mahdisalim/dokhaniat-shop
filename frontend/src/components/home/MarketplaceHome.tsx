@@ -8,7 +8,8 @@ import { fetchSite, fetchSections, fetchJson } from '@/lib/server-catalog';
 import { sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { t } from '@/lib/i18n';
 
-/** Every block reads its copy from the content pack (site.yaml → /catalog/site); empty blocks are hidden. */
+/** Every block reads its copy from the content pack (site.yaml → /catalog/site); empty blocks are hidden.
+ *  Trust / Enamad badges live in the footer (site.trust_badges), so they are not repeated here. */
 type Item = { title: string; body?: string; icon?: string };
 type HomeCfg = {
   hero?: { badge?: string; title?: string; body?: string; cta_label?: string; cta_href?: string; cta2_label?: string; cta2_href?: string; image?: string };
@@ -71,7 +72,6 @@ export default async function MarketplaceHome() {
   const showcase = home.category_showcase || {};
   const brands = (home.brands?.items || []).filter((b) => b && b.name);
   const why = (home.why_us?.items || []).filter((x) => x && x.title);
-  const badges = (cfg?.site?.trust_badges || []).filter((x) => x && x.title);
   const vendor = home.vendor_cta;
   const guides = home.guides;
   const age = home.age_notice;
@@ -202,16 +202,6 @@ export default async function MarketplaceHome() {
         </section>
       )}
 
-      {badges.length > 0 && (
-        <section className="mk-badges" aria-label="اعتماد">
-          {badges.map((b) => (
-            <div key={b.title} className="mk-badge-item">
-              <span className="mk-why-icon" aria-hidden><SectionIcon name={b.icon} size={22} /></span>
-              <div><strong>{b.title}</strong>{b.body && <span>{b.body}</span>}</div>
-            </div>
-          ))}
-        </section>
-      )}
     </div>
   );
 }
