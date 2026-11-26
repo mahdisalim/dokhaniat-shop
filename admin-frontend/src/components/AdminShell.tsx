@@ -89,9 +89,9 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     <div className="admin-app">
       <header className="admin-topbar">
         <button type="button" className="admin-menu-btn" aria-label="منو" onClick={() => setDrawer(true)}>☰</button>
-        <Link className="brand" href="/">
+        <Link className="brand" href="/" aria-label={`پنل ادمین ${BRAND.name}`}>
           <img src="/images/logo.png?v=2" alt="" width={32} height={32} />
-          <span>پنل ادمین {BRAND.name}</span>
+          <span className="admin-brand-text">پنل ادمین {BRAND.name}</span>
         </Link>
         <div className="admin-top-actions">
           {auth ? (
@@ -110,7 +110,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
         <aside className={`admin-sidebar ${drawer ? 'open' : ''}`}>
           <div className="admin-sidebar-head">
             <strong>منو</strong>
-            <button type="button" className="btn ghost sm admin-drawer-close" onClick={() => setDrawer(false)}>✕</button>
+            <button type="button" className="btn ghost sm admin-drawer-close" aria-label="بستن منو" onClick={() => setDrawer(false)}>✕</button>
           </div>
           <nav className="admin-side-nav" onClick={() => setDrawer(false)}>
             {NAV.map((n) => (

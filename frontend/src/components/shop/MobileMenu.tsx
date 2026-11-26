@@ -12,6 +12,9 @@ import { BUILDER_HREF } from '@/lib/sections';
 import AccountLogoutButton from '@/components/account/AccountLogoutButton';
 import { initials } from '@/lib/account';
 import { t } from '@/lib/i18n';
+import { bev } from '@/lib/brand';
+import Portal from '@/components/ui/Portal';
+import { applyTheme, currentTheme, type Theme } from '@/lib/theme';
 
 type Sub = { id: number; slug: string; name_fa: string; icon?: string; is_default?: boolean };
 type Cat = { id: number; slug: string; name_fa: string; icon?: string | null; subcategories: Sub[] };
@@ -32,6 +35,15 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
   const pathname = usePathname();
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const [theme, setTheme] = useState<Theme>('light');
+
+  useEffect(() => {
+    setTheme(currentTheme());
+    const onTheme = () => setTheme(currentTheme());
+    window.addEventListener(bev('theme'), onTheme);
+    return () => window.removeEventListener(bev('theme'), onTheme);
+  }, []);
+  const close = () => { setOpen(false); btnRef.current?.focus(); };
 
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
@@ -72,12 +84,14 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
         <span className="icon-btn-glyph" aria-hidden>☰</span>
       </button>
       {open && (
-        <>
-          <div className="mm-backdrop" onClick={() => setOpen(false)} aria-hidden />
+        <Portal>
+          <div className="mm-backdrop" onClick={close} aria-hidden />
           <div id="mobile-menu" ref={panelRef} className="mm-panel" role="dialog" aria-modal="true" aria-label="منوی سایت">
             <div className="mm-head">
               <strong>منو</strong>
-              <button type="button" className="btn sm secondary" onClick={() => { setOpen(false); btnRef.current?.focus(); }}>بستن</button>
+              <button type="button" className="mm-close" onClick={close} aria-label="بستن منو">
+                <span aria-hidden>✕</span>
+              </button>
             </div>
             <div className="mm-account">
               {auth ? (
@@ -148,13 +162,23 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
                 );
               })}
             </ul>
+            <button
+              type="button"
+              className="mm-theme"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              onClick={() => applyTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              <span>حالت تیره</span>
+              <span className="mm-switch" aria-hidden><span /></span>
+            </button>
             {auth && (
               <div className="mm-logout-wrap">
                 <AccountLogoutButton onDone={() => setOpen(false)} />
               </div>
             )}
           </div>
-        </>
+        </Portal>
       )}
     </>
   );

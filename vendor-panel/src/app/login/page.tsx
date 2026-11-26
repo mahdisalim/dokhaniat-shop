@@ -28,7 +28,7 @@ export default function LoginPage() {
       <p className="muted" style={{ margin: 0 }}>با همان حساب کاربری فروشگاه وارد شوید.</p>
       <form className="stack" onSubmit={submit}>
         <div><label className="label" htmlFor="id">ایمیل یا موبایل</label>
-          <input id="id" className="input" dir="ltr" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required /></div>
+          <input id="id" className="input" dir="ltr" autoComplete="username" autoCapitalize="none" spellCheck={false} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required /></div>
         <div><label className="label" htmlFor="pw">رمز عبور</label>
           <input id="pw" className="input" dir="ltr" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
         <Msg kind="err" text={err} />

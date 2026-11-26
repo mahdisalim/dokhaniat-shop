@@ -53,7 +53,7 @@ button, input, select, textarea { font: inherit; }
   margin-inline: auto;
 }
 .main-pad {
-  padding-block: var(--space-6) calc(var(--bottom-nav-h) + var(--space-8));
+  padding-block: var(--space-6) calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--space-8));
 }
 @media (min-width: 900px) {
   .main-pad { padding-block: var(--space-8) var(--space-12); }
@@ -225,7 +225,7 @@ html[data-theme="dark"] .more-panel a { color: #f0e9e2; }
 /* Mobile bottom nav */
 .bottom-nav {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 50;
-  height: var(--bottom-nav-h);
+  height: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
   background: var(--header-bg); color: var(--header-text);
   border-top: 1px solid rgba(255,255,255,0.08);
   display: grid; grid-template-columns: repeat(5, 1fr);
@@ -268,7 +268,7 @@ html[data-theme="dark"] .more-panel a { color: #f0e9e2; }
 [data-theme="dark"] .price { color: var(--color-brand-300); }
 
 .sticky-cart-bar {
-  position: sticky; bottom: calc(var(--bottom-nav-h) + 0.75rem); z-index: 40;
+  position: sticky; bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 0.75rem); z-index: 40;
   margin-top: var(--space-4);
   background: var(--bg-elevated); border: 1px solid var(--color-border);
   border-radius: var(--radius-xl); box-shadow: var(--shadow-lg);
@@ -316,7 +316,7 @@ html[data-theme="dark"] .more-panel a { color: #f0e9e2; }
 
 .site-footer {
   background: var(--footer-bg); color: var(--footer-text);
-  padding: var(--space-10) 0 calc(var(--bottom-nav-h) + var(--space-8));
+  padding: var(--space-10) 0 calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--space-8));
   margin-top: var(--space-10);
 }
 @media (min-width: 900px) { .site-footer { padding-bottom: var(--space-10); } }
@@ -1007,7 +1007,7 @@ html[data-theme="dark"] .sticky-atc-bar,
   width: 100%;
 }
 .faq-page { max-width: 48rem; margin-inline: auto; }
-.faq-jump { gap: 0.4rem; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; padding-bottom: 2px; }
+.faq-jump { gap: 0.4rem; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; padding-bottom: 2px; }
 .faq-jump .chip { flex: 0 0 auto; }
 .faq-item {
   border: 1px solid var(--color-border);
@@ -1209,4 +1209,58 @@ html[data-theme="dark"] .sticky-atc-bar,
 }
 @media (min-width: 901px) {
   .fbt-row { overflow: visible; flex-wrap: wrap; }
+}
+
+/* Mobile header (t1182u): the logo stays put; the action buttons live in a swipeable row with a hidden
+   scrollbar, scroll-snap and a brown/gold fade at whichever edge has more buttons. Order puts the most
+   used actions (menu, search, cart, account) first, next to the logo (RTL start). */
+.header-actions-wrap { display: contents; }
+@media (max-width: 899px) {
+  .site-header .header-bar { gap: 0.5rem; }
+  .header-actions-wrap { display: block; position: relative; flex: 1 1 auto; min-width: 0; }
+  .header-actions {
+    display: flex; gap: 0.3rem; width: 100%;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    padding-block: 4px; /* room for the count badges */
+  }
+  .header-actions::-webkit-scrollbar { display: none; }
+  .header-actions > * { scroll-snap-align: start; flex-shrink: 0; }
+  .header-actions .icon-btn, .header-actions .search-trigger.icon-btn { width: 44px; height: 44px; min-width: 44px; padding: 0; }
+  .header-actions .mobile-menu-btn { order: 1; margin-inline-start: auto; }
+  .header-actions .search-trigger { order: 2; }
+  .header-actions .header-cart-btn { order: 3; }
+  .header-actions .header-account, .header-actions .header-account-login { order: 4; }
+  .header-actions .theme-toggle { order: 5; }
+  .header-actions .wishlist-link { order: 6; display: inline-grid !important; }
+  .header-actions .compare-link { order: 7; display: inline-grid !important; }
+  .header-actions .header-account-login { min-height: 44px; display: inline-flex; align-items: center; }
+  .header-actions .header-account-btn { width: 44px; height: 44px; min-height: 44px; }
+  /* Fade edges: header brown with a hairline of gold, only where more buttons are hidden. */
+  .header-actions-wrap::before, .header-actions-wrap::after {
+    content: ''; position: absolute; top: 0; bottom: 0; width: 30px; pointer-events: none; z-index: 2;
+    opacity: 0; transition: opacity var(--dur-fast) var(--ease);
+  }
+  .header-actions-wrap::after { inset-inline-end: 0; background: linear-gradient(to left, var(--header-bg) 15%, transparent); border-inline-end: 2px solid rgba(197, 153, 73, 0.55); border-radius: 2px; }
+  .header-actions-wrap::before { inset-inline-start: 0; background: linear-gradient(to right, var(--header-bg) 15%, transparent); border-inline-start: 2px solid rgba(197, 153, 73, 0.55); border-radius: 2px; }
+  html[dir="ltr"] .header-actions-wrap::after { background: linear-gradient(to right, var(--header-bg) 15%, transparent); }
+  html[dir="ltr"] .header-actions-wrap::before { background: linear-gradient(to left, var(--header-bg) 15%, transparent); }
+  .header-actions-wrap.more-end::after, .header-actions-wrap.more-start::before { opacity: 1; }
+  /* The account dropdown cannot live inside the scroller's clip: pin it under the header instead. */
+  .header-account-menu { position: fixed; top: calc(var(--header-h) + 6px); inset-inline-end: 0.75rem; inset-inline-start: auto; }
+}
+
+/* Mobile QA (t1179u): every tap target >= 44px on phones/tablets; readable bottom-nav labels. */
+@media (max-width: 899px) {
+  .site-header .brand { min-height: 44px; display: inline-flex; align-items: center; gap: 0.4rem; }
+  .bottom-nav a { font-size: 0.75rem; }
+  .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
+  .chip, .pill, .article-card-tag, .article-cat, .mk-more, .block-more, .mk-cat-all,
+  .mk-hero-cats a, .mk-cat-subs a, .guides-chips a { min-height: 44px; display: inline-flex; align-items: center; }
+  .product-card-title, .article-card-link { display: flex; align-items: center; min-height: 44px; }
+  .article-toc > summary { min-height: 44px; display: flex; align-items: center; }
+  .article-toc a { display: block; padding-block: 0.7rem; }
+  .auth-card form > a, .auth-card > a, form > a[href^="/forgot"], a[href^="/register"]:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  .qty-row .btn, .cart-qty .btn, .btn.ghost.sm { min-width: 44px; min-height: 44px; }
+  .input, select.input, textarea.input { font-size: 16px; } /* no iOS zoom-on-focus */
 }

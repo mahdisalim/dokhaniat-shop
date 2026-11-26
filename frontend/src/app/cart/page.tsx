@@ -142,9 +142,9 @@ function CartView() {
                   <td>
                     {i.unavailable ? toFaDigits(i.qty) : (
                       <div className="row" style={{ gap: 4 }}>
-                        <button type="button" className="btn ghost sm" onClick={() => setQty(i.product_id, i.qty - 1)} disabled={i.qty <= 1}>−</button>
-                        <span>{toFaDigits(i.qty)}</span>
-                        <button type="button" className="btn ghost sm" onClick={() => setQty(i.product_id, i.qty + 1)} disabled={max != null && i.qty >= max}>+</button>
+                        <button type="button" className="btn ghost sm" aria-label="کم کردن تعداد" onClick={() => setQty(i.product_id, i.qty - 1)} disabled={i.qty <= 1}>−</button>
+                        <span aria-live="polite">{toFaDigits(i.qty)}</span>
+                        <button type="button" className="btn ghost sm" aria-label="افزایش تعداد" onClick={() => setQty(i.product_id, i.qty + 1)} disabled={max != null && i.qty >= max}>+</button>
                       </div>
                     )}
                   </td>

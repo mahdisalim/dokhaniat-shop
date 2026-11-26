@@ -35,7 +35,7 @@ export default function RequestsPage() {
         <div><label className="label" htmlFor="rn">نام کالا</label><input id="rn" className="input" value={f.name_fa} onChange={set('name_fa')} required minLength={2} /></div>
         <div><label className="label" htmlFor="rb">برند</label><input id="rb" className="input" value={f.brand} onChange={set('brand')} /></div>
         <div><label className="label" htmlFor="rc">دسته پیشنهادی</label><input id="rc" className="input" value={f.category_hint} onChange={set('category_hint')} /></div>
-        <div><label className="label" htmlFor="rp">قیمت پیشنهادی (تومان)</label><input id="rp" className="input" type="number" min={1} value={f.suggested_price_toman} onChange={set('suggested_price_toman')} /></div>
+        <div><label className="label" htmlFor="rp">قیمت پیشنهادی (تومان)</label><input id="rp" className="input" type="number" inputMode="numeric" min={1} value={f.suggested_price_toman} onChange={set('suggested_price_toman')} /></div>
         <div className="full"><label className="label" htmlFor="ru">لینک مرجع</label><input id="ru" className="input" dir="ltr" value={f.reference_url} onChange={set('reference_url')} /></div>
         <div className="full"><label className="label" htmlFor="rd">توضیحات</label><textarea id="rd" className="input" rows={3} value={f.description_fa} onChange={set('description_fa')} /></div>
         <div className="full"><button className="btn">ارسال درخواست</button></div>

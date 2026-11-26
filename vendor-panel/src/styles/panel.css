@@ -62,3 +62,17 @@
   .vp-nav { order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; }
   .vp-nav a { white-space: nowrap; }
 }
+
+/* ---- phones: 44px targets, swipeable nav without a scrollbar line, fade at the scrolling end ---- */
+@media (max-width: 899px) {
+  .vp-header .btn.sm, .vp-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+  .vp-nav {
+    order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none;
+    scroll-snap-type: x proximity; overscroll-behavior-x: contain; padding-inline-end: 24px;
+    -webkit-mask-image: linear-gradient(to left, transparent 0, #000 24px); mask-image: linear-gradient(to left, transparent 0, #000 24px);
+  }
+  .vp-nav::-webkit-scrollbar { display: none; }
+  .vp-nav a { white-space: nowrap; scroll-snap-align: start; flex-shrink: 0; }
+  .vp-main .btn, .vp-main .btn.sm { min-height: 44px; }
+  .vp-main .input, .vp-main select, .vp-main textarea { font-size: 16px; min-height: 44px; }
+}

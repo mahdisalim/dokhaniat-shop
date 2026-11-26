@@ -57,7 +57,7 @@ export default function SignupPage() {
       {!pending ? (
         <form className="stack" onSubmit={start}>
           <div><label className="label" htmlFor="n">نام و نام خانوادگی</label>
-            <input id="n" className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required /></div>
+            <input id="n" className="input" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} required /></div>
           <div><label className="label" htmlFor="e">ایمیل</label>
             <input id="e" className="input" dir="ltr" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
           <div><label className="label" htmlFor="p">رمز عبور</label>
@@ -73,7 +73,7 @@ export default function SignupPage() {
         <form className="stack" onSubmit={verify}>
           <Msg kind="ok" text={`کد تأیید به ${email} ارسال شد.`} />
           <div><label className="label" htmlFor="c">کد تأیید</label>
-            <input id="c" className="input" dir="ltr" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} required /></div>
+            <input id="c" className="input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></div>
           <Msg kind="err" text={err} />
           <button className="btn block" disabled={busy}>{busy ? 'در حال بررسی…' : 'تأیید و ادامه'}</button>
           <div className="row" style={{ justifyContent: 'space-between' }}>

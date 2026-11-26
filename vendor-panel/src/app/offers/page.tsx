@@ -27,8 +27,8 @@ function OfferRow({ o, modes, onSaved }: { o: Offer; modes: string[]; onSaved: (
   return (
     <tr>
       <td data-label="کالا">{o.product?.name_fa}<div className="muted" dir="ltr" style={{ fontSize: 12 }}>{o.product?.sku}</div></td>
-      <td data-label="قیمت (تومان)"><input className="input" style={{ width: 130 }} type="number" min={1} value={price} onChange={(e) => setPrice(e.target.value)} aria-label="قیمت" /></td>
-      <td data-label="موجودی"><input className="input" style={{ width: 90 }} type="number" min={o.reserved} value={stock} onChange={(e) => setStock(e.target.value)} aria-label="موجودی" />
+      <td data-label="قیمت (تومان)"><input className="input" style={{ width: 130 }} type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)} aria-label="قیمت" /></td>
+      <td data-label="موجودی"><input className="input" style={{ width: 90 }} type="number" inputMode="numeric" min={o.reserved} value={stock} onChange={(e) => setStock(e.target.value)} aria-label="موجودی" />
         {o.reserved > 0 && <div className="muted" style={{ fontSize: 12 }}>رزرو: {faNum(o.reserved)}</div>}</td>
       <td data-label="تحویل"><div className="stack" style={{ gap: 2 }}>{modes.map((m) => (
         <label key={m} className="vp-check" style={{ fontSize: 13 }}>
@@ -91,8 +91,8 @@ export default function OffersPage() {
         ) : (
           <form className="vp-form" onSubmit={create}>
             <div className="full row" style={{ justifyContent: 'space-between' }}><b>{pick.name_fa}</b><button type="button" className="btn secondary sm" onClick={() => setPick(null)}>تغییر کالا</button></div>
-            <div><label className="label" htmlFor="np">قیمت شما (تومان)</label><input id="np" className="input" type="number" min={1} value={price} onChange={(e) => setPrice(e.target.value)} required /></div>
-            <div><label className="label" htmlFor="ns">موجودی شما</label><input id="ns" className="input" type="number" min={0} value={stock} onChange={(e) => setStock(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="np">قیمت شما (تومان)</label><input id="np" className="input" type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="ns">موجودی شما</label><input id="ns" className="input" type="number" inputMode="numeric" min={0} value={stock} onChange={(e) => setStock(e.target.value)} required /></div>
             <fieldset className="full" style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">روش‌های تحویل این پیشنهاد</legend>
               <div className="row">{profile.delivery_modes.map((m) => (
                 <label key={m} className="vp-check"><input type="checkbox" checked={fm.includes(m)} onChange={() => setFm(fm.includes(m) ? fm.filter((x) => x !== m) : [...fm, m])} />{MODE_FA[m]}</label>

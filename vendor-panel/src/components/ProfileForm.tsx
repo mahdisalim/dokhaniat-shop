@@ -26,8 +26,8 @@ export default function ProfileForm({ initial, slugLocked, busy, submitLabel, on
       <div><label className="label" htmlFor="slug">نشانی فروشگاه (لاتین)</label>
         <input id="slug" className="input" dir="ltr" value={v.slug} onChange={set('slug')} disabled={slugLocked} required pattern="[a-z0-9][a-z0-9-]*[a-z0-9]" title="حروف کوچک لاتین، عدد و خط تیره" /></div>
       <div><label className="label" htmlFor="cn">نام مسئول</label><input id="cn" className="input" value={v.contact_name} onChange={set('contact_name')} /></div>
-      <div><label className="label" htmlFor="ph">موبایل (برای اعلان سفارش)</label><input id="ph" className="input" dir="ltr" value={v.phone} onChange={set('phone')} /></div>
-      <div><label className="label" htmlFor="em">ایمیل (برای اعلان سفارش)</label><input id="em" className="input" dir="ltr" type="email" value={v.email} onChange={set('email')} /></div>
+      <div><label className="label" htmlFor="ph">موبایل (برای اعلان سفارش)</label><input id="ph" className="input" dir="ltr" type="tel" inputMode="tel" autoComplete="tel" value={v.phone} onChange={set('phone')} /></div>
+      <div><label className="label" htmlFor="em">ایمیل (برای اعلان سفارش)</label><input id="em" className="input" dir="ltr" type="email" autoComplete="email" value={v.email} onChange={set('email')} /></div>
       <div><label className="label" htmlFor="city">شهر</label><input id="city" className="input" value={v.city} onChange={set('city')} /></div>
       <div className="full"><label className="label" htmlFor="addr">نشانی</label><textarea id="addr" className="input" rows={2} value={v.address} onChange={set('address')} /></div>
       <div><label className="label" htmlFor="sm">نوع فروش</label>
