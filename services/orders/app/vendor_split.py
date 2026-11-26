@@ -38,8 +38,14 @@ def item_vendor(product: dict | None) -> tuple[int, int | None]:
     return settings.platform_vendor_id, None
 
 
-def split_order(db: Session, order: Order, default_mode: str = "platform_shipping") -> list[VendorOrder]:
-    """Group the order's items by vendor_id and create one VendorOrder per vendor. Idempotent."""
+def split_order(
+    db: Session, order: Order, default_mode: str = "platform_shipping",
+    *, modes: dict[int, str] | None = None, names: dict[int, str] | None = None,
+) -> list[VendorOrder]:
+    """Group the order's items by vendor_id and create one VendorOrder per vendor. Idempotent.
+
+    Phase 1: ``modes`` = chosen delivery mode per vendor, ``names`` = vendor display name snapshot.
+    New sub-orders start in the vendor lifecycle state ``new``."""
     db.flush()
     items = db.query(OrderItem).filter(OrderItem.order_id == order.id).order_by(OrderItem.id).all()
     groups: "OrderedDict[int, list[OrderItem]]" = OrderedDict()
@@ -54,7 +60,12 @@ def split_order(db: Session, order: Order, default_mode: str = "platform_shippin
     for vid, its in groups.items():
         vo = existing.get(vid)
         if vo is None:
-            vo = VendorOrder(order_id=order.id, vendor_id=vid, status=order.status or "pending", fulfillment_mode=mode)
+            vmode = (modes or {}).get(vid) or mode
+            vo = VendorOrder(
+                order_id=order.id, vendor_id=vid, status="new",
+                fulfillment_mode=vmode if vmode in FULFILLMENT_MODES else mode,
+                vendor_name_fa=(names or {}).get(vid, ""), version=0, status_note="",
+            )
             db.add(vo)
             db.flush()
         vo.subtotal_toman = sum(int(i.unit_price_toman or 0) * int(i.qty or 0) for i in its)
@@ -71,7 +82,9 @@ def vendor_orders_out(order: Order) -> list[dict]:
         {
             "id": vo.id,
             "vendor_id": vo.vendor_id,
+            "vendor_name_fa": vo.vendor_name_fa or "",
             "status": vo.status,
+            "status_fa": vo.status_fa,
             "fulfillment_mode": vo.fulfillment_mode,
             "responsibility_transfer": RESPONSIBILITY_TRANSFER.get(vo.fulfillment_mode, ""),
             "subtotal_toman": int(vo.subtotal_toman or 0),

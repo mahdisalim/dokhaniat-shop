@@ -245,6 +245,12 @@ def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     offer = default_offer(db, p.id) if db is not None else None
     data["vendor_id"] = offer.vendor_id if offer else settings.platform_vendor_id
     data["offer_id"] = offer.id if offer else None
+    # Phase 1: a cart line without an explicit offer is sold by the platform vendor at the product price.
+    if db is not None:
+        from app.models import Offer as _Offer
+        plat = db.query(_Offer).filter(_Offer.product_id == p.id, _Offer.vendor_id == settings.platform_vendor_id).first()
+        data["platform_offer_id"] = plat.id if plat else None
+        data["platform_vendor_name_fa"] = settings.platform_vendor_name_fa
     return data
 
 

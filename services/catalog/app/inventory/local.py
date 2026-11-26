@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
-from app.models import Product, InventoryLedger, InventoryOrderState, InventoryQuoteState
+from app.models import Offer, Product, InventoryLedger, InventoryOrderState, InventoryQuoteState
 
 REASON_RESERVE = "reserve"
 REASON_COMMIT = "commit"
@@ -27,23 +27,49 @@ MANUAL_REASONS = {REASON_MANUAL, REASON_IMPORT, REASON_INITIAL}
 
 
 def _items_norm(items: Sequence[dict]) -> list[dict]:
-    out = []
-    seen = set()
+    """Merge duplicate lines. A line is keyed by (product_id, offer_id); offer_id is optional
+    (Phase 1: lines sold by a non-platform vendor reserve on that vendor's offer)."""
+    out: list[dict] = []
     for raw in items or []:
         pid = int(raw["product_id"])
         qty = int(raw.get("qty") or 0)
+        oid = raw.get("offer_id")
+        oid = int(oid) if oid not in (None, "", 0) else None
         if qty <= 0:
             raise HTTPException(400, "تعداد رزرو باید بزرگ‌تر از صفر باشد")
-        if pid in seen:
-            # merge duplicate product lines
-            for it in out:
-                if it["product_id"] == pid:
-                    it["qty"] += qty
-                    break
+        hit = next((it for it in out if it["product_id"] == pid and it.get("offer_id") == oid), None)
+        if hit:
+            hit["qty"] += qty
         else:
-            seen.add(pid)
-            out.append({"product_id": pid, "qty": qty})
+            row = {"product_id": pid, "qty": qty}
+            if oid:
+                row["offer_id"] = oid
+            out.append(row)
     return out
+
+
+def _split(db: Session, items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(product-level lines, offer-level lines). Mirroring (platform) offers stay on the product."""
+    oids = sorted({int(i["offer_id"]) for i in items if i.get("offer_id")})
+    offers = {o.id: o for o in db.query(Offer).filter(Offer.id.in_(oids)).all()} if oids else {}
+    prod, off = [], []
+    for it in items:
+        o = offers.get(int(it.get("offer_id") or 0))
+        if o is not None and not o.mirrors_product and o.product_id == it["product_id"]:
+            off.append(it)
+        else:
+            prod.append(it)
+    return prod, off
+
+
+def _lock_offers(db: Session, ids: list[int]) -> dict[int, Offer]:
+    ids = sorted(set(ids))
+    found = db.query(Offer).filter(Offer.id.in_(ids)).with_for_update().all()
+    by_id = {o.id: o for o in found}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise HTTPException(400, f"پیشنهاد فروشنده موجود نیست: {missing}")
+    return by_id
 
 
 def _get_state(db: Session, order_id: int) -> InventoryOrderState | None:
@@ -113,13 +139,18 @@ class LocalDbInventory:
             return {"ok": True, "state": row.state, "idempotent": True}
         if row and row.state in ("released", "restocked"):
             raise HTTPException(409, "برای این سفارش قبلاً رزرو آزاد یا موجودی برگشت داده شده است")
+        p_items, o_items = _split(db, items)
         products = _lock_products(db, [i["product_id"] for i in items])
+        offers = _lock_offers(db, [i["offer_id"] for i in o_items]) if o_items else {}
         for it in items:
             p = products[it["product_id"]]
             if not p.is_active:
                 raise HTTPException(400, f"محصول {p.id} در دسترس نیست")
+        for it in o_items:
+            if not offers[it["offer_id"]].is_active:
+                raise HTTPException(400, f"پیشنهاد {it['offer_id']} فعال نیست")
         short = []
-        for it in items:
+        for it in p_items:
             p = products[it["product_id"]]
             qty = it["qty"]
             # Conditional update is the atomic guard (FOR UPDATE is the Postgres assist).
@@ -133,6 +164,21 @@ class LocalDbInventory:
                 break
             db.refresh(p)
             _ledger(db, p.id, 0, qty, REASON_RESERVE, int(order_id), None, "")
+        if not short:
+            for it in o_items:
+                o = offers[it["offer_id"]]
+                qty = it["qty"]
+                result = db.execute(
+                    sql_update(Offer)
+                    .where(Offer.id == o.id, (Offer.stock - Offer.reserved) >= qty)
+                    .values(reserved=Offer.reserved + qty)
+                )
+                if result.rowcount != 1:
+                    short.append({"product_id": o.product_id, "offer_id": o.id,
+                                  "available": max(0, int(o.stock or 0) - int(o.reserved or 0)), "qty": qty})
+                    break
+                db.refresh(o)
+                _ledger(db, o.product_id, 0, 0, REASON_RESERVE, int(order_id), None, f"offer:{o.id} reserved+{qty}")
         if short:
             db.rollback()
             raise HTTPException(status_code=409, detail={
@@ -144,22 +190,33 @@ class LocalDbInventory:
         db.commit()
         return {"ok": True, "state": "reserved", "idempotent": False}
 
+    def _apply(self, db: Session, order_id: int, items: list[dict], *, d_on: int, d_res: int, reason: str, check_reserved: bool = False) -> None:
+        """Apply sign * qty to on-hand / reserved for every line, product- or offer-level."""
+        p_items, o_items = _split(db, items)
+        products = _lock_products(db, [i["product_id"] for i in p_items]) if p_items else {}
+        offers = _lock_offers(db, [i["offer_id"] for i in o_items]) if o_items else {}
+        for it in p_items:
+            p, qty = products[it["product_id"]], it["qty"]
+            if check_reserved and int(p.reserved or 0) < qty:
+                raise HTTPException(409, f"رزرو محصول {p.id} با سفارش همخوانی ندارد")
+            p.stock = int(p.stock or 0) + d_on * qty
+            p.reserved = max(0, int(p.reserved or 0) + d_res * qty)
+            _ledger(db, p.id, d_on * qty, d_res * qty, reason, int(order_id), None, "")
+        for it in o_items:
+            o, qty = offers[it["offer_id"]], it["qty"]
+            if check_reserved and int(o.reserved or 0) < qty:
+                raise HTTPException(409, f"رزرو پیشنهاد {o.id} با سفارش همخوانی ندارد")
+            o.stock = int(o.stock or 0) + d_on * qty
+            o.reserved = max(0, int(o.reserved or 0) + d_res * qty)
+            _ledger(db, o.product_id, 0, 0, reason, int(order_id), None, f"offer:{o.id} on_hand{d_on * qty:+d} reserved{d_res * qty:+d}")
+
     def commit(self, db: Session, order_id: int) -> dict:
         row = _get_state(db, order_id)
         if row and row.state == "committed":
             return {"ok": True, "state": "committed", "idempotent": True}
         if not row or row.state != "reserved":
             raise HTTPException(409, "رزروی برای تأیید این سفارش وجود ندارد")
-        items = _state_items(row)
-        products = _lock_products(db, [i["product_id"] for i in items])
-        for it in items:
-            p = products[it["product_id"]]
-            qty = it["qty"]
-            if int(p.reserved or 0) < qty:
-                raise HTTPException(409, f"رزرو محصول {p.id} با سفارش همخوانی ندارد")
-            p.reserved = int(p.reserved or 0) - qty
-            p.stock = int(p.stock or 0) - qty
-            _ledger(db, p.id, -qty, -qty, REASON_COMMIT, int(order_id), None, "")
+        self._apply(db, order_id, _state_items(row), d_on=-1, d_res=-1, reason=REASON_COMMIT, check_reserved=True)
         _set_state(db, order_id, "committed")
         db.commit()
         return {"ok": True, "state": "committed", "idempotent": False}
@@ -176,13 +233,7 @@ class LocalDbInventory:
             return {"ok": True, "state": "restocked", "idempotent": True}
         if row.state == "committed":
             raise HTTPException(409, "پس از پذیرش باید موجودی با restock برگردد، نه release")
-        items = _state_items(row)
-        products = _lock_products(db, [i["product_id"] for i in items])
-        for it in items:
-            p = products[it["product_id"]]
-            qty = it["qty"]
-            p.reserved = max(0, int(p.reserved or 0) - qty)
-            _ledger(db, p.id, 0, -qty, REASON_RELEASE, int(order_id), None, "")
+        self._apply(db, order_id, _state_items(row), d_on=0, d_res=-1, reason=REASON_RELEASE)
         _set_state(db, order_id, "released")
         db.commit()
         return {"ok": True, "state": "released", "idempotent": False}
@@ -198,13 +249,7 @@ class LocalDbInventory:
             if not row or row.state in ("none", "released"):
                 return {"ok": True, "state": (row.state if row else "released"), "idempotent": True}
             raise HTTPException(409, "برگشت موجودی فقط پس از پذیرش رزرو ممکن است")
-        items = _state_items(row)
-        products = _lock_products(db, [i["product_id"] for i in items])
-        for it in items:
-            p = products[it["product_id"]]
-            qty = it["qty"]
-            p.stock = int(p.stock or 0) + qty
-            _ledger(db, p.id, qty, 0, REASON_RESTOCK, int(order_id), None, "")
+        self._apply(db, order_id, _state_items(row), d_on=1, d_res=0, reason=REASON_RESTOCK)
         _set_state(db, order_id, "restocked")
         db.commit()
         return {"ok": True, "state": "restocked", "idempotent": False}

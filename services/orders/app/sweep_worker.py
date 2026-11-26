@@ -34,6 +34,23 @@ def sweep_once() -> int:
         db.close()
 
 
+def deliver_once() -> int:
+    """Phase 1: retry pending vendor-ecosystem events from the outbox."""
+    if not (settings.vendor_events_url or "").strip():
+        return 0
+    from app.db import SessionLocal
+    from app.vendor_orders import deliver_pending
+
+    db = SessionLocal()
+    try:
+        return deliver_pending(db)
+    except Exception:
+        log.exception("outbox delivery failed")
+        return -1
+    finally:
+        db.close()
+
+
 def _beat() -> None:
     try:
         HEARTBEAT.write_text(str(int(time.time())))
@@ -50,6 +67,7 @@ def main() -> None:
     next_run = 0.0
     while not _stop.is_set():
         _beat()
+        deliver_once()
         if time.monotonic() >= next_run:
             n = sweep_once()
             if n:

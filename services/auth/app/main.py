@@ -123,6 +123,27 @@ def internal_user_contact(user_id: int, db: Session = Depends(get_db)):
     }
 
 
+class RoleIn(BaseModel):
+    role: str
+
+
+@app.post("/internal/users/{user_id}/role")
+def internal_set_role(user_id: int, body: RoleIn, db: Session = Depends(get_db)):
+    """Vendor ecosystem (Phase 1): grant / remove the seller role. Only customer <-> vendor; staff
+    roles can never be set or removed here. Sessions are kept (the next /refresh carries the role)."""
+    role = (body.role or "").strip().lower()
+    if role not in ("customer", "vendor"):
+        raise HTTPException(status_code=422, detail="نقش نامعتبر است")
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Not found")
+    if normalize_role(user.role) not in ("customer", "vendor"):
+        raise HTTPException(status_code=409, detail="نقش این کاربر از این مسیر قابل تغییر نیست")
+    user.role = role
+    db.commit()
+    return {"user_id": user.id, "role": user.role}
+
+
 @app.get("/internal/verify")
 def internal_verify(user: User = Depends(get_current_user)):
     """Used by other services to validate a bearer token."""

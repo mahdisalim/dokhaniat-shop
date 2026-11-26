@@ -753,3 +753,17 @@ def test_marketplace_roles_patch_and_normalize():
     vh = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert login.json()["role"] == "vendor"
     assert client.get("/admin/users", headers=vh).status_code == 403
+
+
+def test_internal_role_grant_customer_vendor_only():
+    from tests.conftest import INTERNAL_HEADERS
+    db = TestingSession()
+    u = User(email="seller-role@example.com", password_hash=hash_password("x12345678"), role="customer")
+    a = User(email="boss-role@example.com", password_hash=hash_password("x12345678"), role="super_admin")
+    db.add_all([u, a]); db.commit(); uid, aid = u.id, a.id; db.close()
+    assert client.post(f"/internal/users/{uid}/role", json={"role": "vendor"}).status_code == 403
+    r = client.post(f"/internal/users/{uid}/role", json={"role": "vendor"}, headers=INTERNAL_HEADERS)
+    assert r.status_code == 200 and r.json()["role"] == "vendor"
+    assert client.post(f"/internal/users/{uid}/role", json={"role": "super_admin"}, headers=INTERNAL_HEADERS).status_code == 422
+    assert client.post(f"/internal/users/{aid}/role", json={"role": "vendor"}, headers=INTERNAL_HEADERS).status_code == 409
+    assert client.post(f"/internal/users/{uid}/role", json={"role": "customer"}, headers=INTERNAL_HEADERS).json()["role"] == "customer"

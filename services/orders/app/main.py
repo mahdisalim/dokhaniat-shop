@@ -68,6 +68,10 @@ app.include_router(quotes_router)
 app.include_router(tickets_router)
 from app.notify_admin import router as notify_admin_router  # noqa: E402
 app.include_router(notify_admin_router)
+from app.vendor_orders import internal_router as vendor_orders_internal, admin_router as _vo_admin, emit as emit_suborder, emit_for_order, kick_delivery  # noqa: E402
+from app.offers import line_product  # noqa: E402
+app.include_router(vendor_orders_internal)
+app.include_router(_vo_admin(require_admin))
 
 def _user_id(payload: dict) -> int:
     return int(payload["sub"])
@@ -86,10 +90,12 @@ def _cart_out(cart: Cart, changes=None) -> dict:
     return cart_payload(cart, changes)
 
 def _reconcile_cart(db: Session, cart: Cart, *, commit: bool = True) -> tuple[Cart, list]:
-    changes = reconcile_items(list(cart.items or []))
+    keep = list(cart.items or [])  # strong refs: transient per-line facts (_available, vendor) survive the re-query
+    changes = reconcile_items(keep)
     if commit:
         db.commit()
         cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.id == cart.id).first()
+        cart._keep = keep
     return cart, changes
 
 @app.get("/health")
@@ -111,19 +117,27 @@ def ack_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_pay
 
 @app.post("/cart/items", response_model=CartOut)
 def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
-    product = fetch_product(body.product_id)
+    product = line_product(body.product_id, body.offer_id)
     if not product:
         raise HTTPException(400, detail={"message_fa": "محصول پیدا نشد", "code": "product_not_found"})
+    if product.get("offer_missing"):
+        raise HTTPException(400, detail={"message_fa": "این پیشنهاد فروشنده در دسترس نیست", "code": "offer_not_found"})
     from app.cart_reconcile import reject_if_call_for_price
     reject_if_call_for_price(product)
     avail = available_of(product)
     cart = _get_or_create_cart(db, _user_id(payload))
     existing = next((i for i in cart.items if i.product_id == body.product_id), None)
-    new_qty = (existing.qty if existing else 0) + body.qty
+    # Phase 1: one line per product; choosing another seller replaces the line's offer.
+    same_offer = existing is not None and (existing.offer_id or None) == (body.offer_id or None)
+    new_qty = (existing.qty if same_offer else 0) + body.qty
     if avail < new_qty:
         raise stock_error(avail)
     price = int(product["price_toman"])
     if existing:
+        if not same_offer:
+            existing.offer_id = body.offer_id or None
+            existing.seen_price_toman = price
+            existing.notice_json = ""
         existing.qty = new_qty
         existing.unit_price_toman = price
         existing.name_fa = product["name_fa"]
@@ -140,6 +154,7 @@ def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict =
             unit_price_toman=price,
             qty=body.qty,
             seen_price_toman=price,
+            offer_id=body.offer_id or None,
         ))
     db.commit()
     cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
@@ -151,7 +166,7 @@ def update_cart_item(product_id: int, body: CartQtyIn, db: Session = Depends(get
     existing = next((i for i in cart.items if i.product_id == product_id), None)
     if not existing:
         raise HTTPException(404, detail={"message_fa": "این کالا در سبد نیست", "code": "not_in_cart"})
-    product = fetch_product(product_id)
+    product = line_product(product_id, existing.offer_id)
     from app.cart_reconcile import reject_if_call_for_price
     reject_if_call_for_price(product)
     avail = available_of(product)
@@ -202,12 +217,21 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
     # re-check each line against live stock
     line_vendor: dict[int, tuple[int, int | None]] = {}
+    vendor_names: dict[int, str] = {}
+    vendor_modes: dict[int, list[str]] = {}
     for i in cart.items:
-        product = fetch_product(i.product_id)
+        product = line_product(i.product_id, getattr(i, "offer_id", None))
         avail = available_of(product)
         if avail < int(i.qty or 0):
             raise stock_error(avail)
         line_vendor[i.product_id] = item_vendor(product)
+        vid = line_vendor[i.product_id][0]
+        if product and product.get("vendor_name_fa"):
+            vendor_names[vid] = product["vendor_name_fa"]
+        modes = (product or {}).get("fulfillment_modes") or ["platform_shipping"]
+        vendor_modes[vid] = [m for m in vendor_modes.get(vid, modes) if m in modes] or modes
+    wanted = {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()}
+    chosen_modes = {vid: (wanted[vid] if wanted.get(vid) in ms else ms[0]) for vid, ms in vendor_modes.items()}
     items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
     code_id = None
     code_amt = 0
@@ -246,7 +270,8 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
         ))
-    split_order(db, order)
+    for vo in split_order(db, order, modes=chosen_modes, names=vendor_names):
+        emit_suborder(db, vo)
     for i in list(cart.items):
         db.delete(i)
     db.add(OrderStatusHistory(
@@ -256,6 +281,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     redeem_code(db, code_id=code_id, user_id=uid, order_id=order.id, quote_id=None)
     # Admin "new order" alert fires from mark_paid, not here (#13).
     db.commit()
+    kick_delivery()
     order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order.id).first()
     return order
 
@@ -488,7 +514,10 @@ def mark_paid(order_id: int, db: Session = Depends(get_db)):
         order.tracking_code = f"IS-{order.id:06d}"
     # #13: the admin bell rings only once the order is actually paid.
     notify_new_order(db, order)
+    # Phase 1: vendors see the sub-order as paid (and may accept it); the vendor service notifies them.
+    emit_for_order(db, order.id)
     db.commit()
+    kick_delivery()
     db.refresh(order)
     return order
 

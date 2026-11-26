@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class CartItemIn(BaseModel):
     product_id: int
     qty: int = Field(ge=1, le=100)
+    offer_id: int | None = None
 
 class CartQtyIn(BaseModel):
     qty: int = Field(ge=1, le=100)
@@ -20,6 +21,9 @@ class CartItemOut(BaseModel):
     old_price_toman: int | None = None
     price_locked: bool = False
     available: int | None = None
+    offer_id: int | None = None
+    vendor_id: int | None = None
+    vendor_name_fa: str = ""
     class Config:
         from_attributes = True
 
@@ -43,6 +47,8 @@ class CheckoutIn(BaseModel):
     discount_code: str | None = None
     # #23: official (company) invoice details; only used when enabled in admin settings
     buyer: dict | None = None
+    # Phase 1: chosen delivery mode per vendor id (platform_shipping | vendor_shipping | in_person_pickup)
+    vendor_modes: dict[str, str] | None = None
 
 class OrderItemOut(BaseModel):
     product_id: int
@@ -52,6 +58,7 @@ class OrderItemOut(BaseModel):
     qty: int
     vendor_id: int | None = None
     vendor_order_id: int | None = None
+    offer_id: int | None = None
     class Config:
         from_attributes = True
 
@@ -59,7 +66,9 @@ class VendorOrderOut(BaseModel):
     """Marketplace Phase 0: per-vendor sub-order summary."""
     id: int
     vendor_id: int
+    vendor_name_fa: str = ""
     status: str
+    status_fa: str = ""
     fulfillment_mode: str
     subtotal_toman: int = 0
     shipping_toman: int = 0
