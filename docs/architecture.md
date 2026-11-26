@@ -195,6 +195,22 @@ Rules: gold ≈10% (CTAs, prices); body text is dark brown on cream, never gold 
 `*/src/styles/themes/tobacco-lounge.css`, selected by `<html data-brand-theme>` from
 `NEXT_PUBLIC_BRAND_THEME` (`BRAND_THEME` in `.env`).
 
+Theme gotcha: the theme's light block (`html[data-brand-theme=…]`) out-ranks the generic
+`[data-theme=dark]` tokens, so every token the light block sets (surface, accent, ink, muted…) must be
+set again in the theme's dark block, or dark mode shows cream patches with pale text.
+
+**Mobile rules (Phase 1 mobile QA).** Checked at 320/360/390/412/768 in light and dark:
+- No page-level horizontal overflow; wide data tables scroll inside their card.
+- Tap targets ≥ 44px on screens < 900px; inputs use 16px text (no iOS zoom) and the right keyboard
+  (`type=tel|email|search`, `inputMode=numeric`, `autoComplete=one-time-code`).
+- Overlays (mobile menu, search) render through `components/ui/Portal` into `<body>`: the sticky
+  header uses `backdrop-filter`, which makes it the containing block for `position: fixed` children.
+- The mobile header keeps the logo fixed and puts the actions in a swipeable row (hidden scrollbar,
+  scroll-snap, brown/gold edge fade, most-used first). The bottom nav and page padding include
+  `env(safe-area-inset-bottom)`.
+- Smoke/QA data never stays public: the VM smoke script (kept with the deploy scripts, not in the repo, because it carries host names) deactivates its test product/offer and suspends its
+  test vendor when it finishes (`--keep` to inspect, `--cleanup-only` to re-run the cleanup).
+
 ## 8. Configuration reference (white-label + multi-host)
 
 See `.env.example`. Groups: branding (`BRAND_*`, `PLATFORM_VENDOR_*`), runtime object names
