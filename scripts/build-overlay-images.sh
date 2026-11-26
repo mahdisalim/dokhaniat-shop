@@ -7,6 +7,8 @@
 #     the standalone output is copied into a fresh container of that image and committed.
 # Usage: BASE_IMAGE_PREFIX=<prefix of loaded images> scripts/build-overlay-images.sh [service...]
 # Reads IMAGE_PREFIX / IMAGE_TAG / BRAND_* / PUBLIC_BASE_URL / ADMIN_BASE_URL from .env.
+# (The base frontend image sets NODE_ENV=production, so devDependencies such as typescript are
+# installed explicitly with --include=dev; otherwise tsconfig path aliases are not resolved.)
 # Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,13 +24,16 @@ SERVICES=("$@")
 py_service() {
   local svc=$1 c="ovl-$1-$$" src="services/$1"
   docker rm -f "$c" >/dev/null 2>&1 || true
-  docker run --name "$c" -u root --entrypoint sh "$BASE-$svc:$BASE_TAG" -c 'rm -rf /app/app /app/alembic /app/content' >/dev/null
+  docker run -d --name "$c" -u root --entrypoint sh "$BASE-$svc:$BASE_TAG" -c 'sleep 600' >/dev/null
+  docker exec "$c" rm -rf /app/app /app/alembic /app/content
   docker cp "$src/app" "$c:/app/app"
   docker cp "$src/alembic" "$c:/app/alembic"
   docker cp "$src/alembic.ini" "$c:/app/alembic.ini"
-  [ -d "$src/content" ] && docker cp "$src/content" "$c:/app/content"
+  if [ -d "$src/content" ]; then docker cp "$src/content" "$c:/app/content"; fi
   docker cp "$src/entrypoint.sh" "$c:/entrypoint.sh"
-  docker commit -q --change 'USER app' --change 'WORKDIR /app' --change 'ENTRYPOINT ["/entrypoint.sh"]' \
+  docker exec "$c" sh -c 'chown -R app:app /app/app /app/alembic /app/alembic.ini; [ -d /app/content ] && chown -R app:app /app/content; chmod 755 /entrypoint.sh; find /app -name __pycache__ -prune -exec rm -rf {} +; true'
+  docker stop -t 1 "$c" >/dev/null
+  docker commit --change 'USER app' --change 'WORKDIR /app' --change 'ENTRYPOINT ["/entrypoint.sh"]' \
     --change 'CMD ["serve"]' "$c" "$PREFIX-$svc:$TAG" >/dev/null
   docker rm "$c" >/dev/null
   echo "built $PREFIX-$svc:$TAG (overlay on $BASE-$svc:$BASE_TAG)"
@@ -37,23 +42,27 @@ py_service() {
 fe_service() {
   local app=$1 c="ovl-$1-$$" base="$BASE-$1:$BASE_TAG" public_url
   if [ "$app" = "admin-frontend" ]; then public_url="$(envval ADMIN_BASE_URL)"; else public_url="$(envval PUBLIC_BASE_URL)"; fi
-  rm -rf "$app/.next" "$app/node_modules"
+  # earlier failed runs may leave root-owned build output behind: clean it as root
+  docker run --rm -u root -v "$ROOT/$app:/w" --entrypoint sh "$base" -c 'rm -rf /w/.next /w/node_modules'
   docker run --rm -u root --network host -v "$ROOT/$app:/w" -w /w --entrypoint sh \
     -e NEXT_TELEMETRY_DISABLED=1 -e NEXT_PUBLIC_API_BASE="$(envval NEXT_PUBLIC_API_BASE)" \
     -e PUBLIC_BASE_URL="$public_url" -e NEXT_PUBLIC_SHOP_URL="$(envval PUBLIC_BASE_URL)" \
     -e NEXT_PUBLIC_BRAND_NAME="$(envval BRAND_NAME_FA)" -e NEXT_PUBLIC_BRAND_TAGLINE="$(envval BRAND_TAGLINE_FA)" \
     -e NEXT_PUBLIC_BRAND_THEME="$(envval BRAND_THEME)" -e NEXT_PUBLIC_BRAND_KEY="$(envval BRAND_KEY)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \
-    "$base" -c "npm ci --no-audit --no-fund --loglevel=error && npm run build && chown -R $(id -u):$(id -g) /w" 
+    "$base" -c "npm ci --include=dev --no-audit --no-fund --loglevel=error && npm run build; rc=\$?; chown -R $(id -u):$(id -g) /w; exit \$rc"
   docker rm -f "$c" >/dev/null 2>&1 || true
-  docker run --name "$c" -u root --entrypoint sh "$base" -c 'rm -rf /app/* /app/.next' >/dev/null
+  docker run -d --name "$c" -u root --entrypoint sh "$base" -c 'sleep 600' >/dev/null
+  docker exec "$c" sh -c 'rm -rf /app/* /app/.next'
   docker cp "$app/public" "$c:/app/public"
   docker cp "$app/.next/standalone/." "$c:/app/"
   docker cp "$app/.next/static" "$c:/app/.next/static"
-  docker commit -q --change 'USER node' --change 'WORKDIR /app' --change 'ENTRYPOINT ["docker-entrypoint.sh"]' \
+  docker exec "$c" chown -R node:node /app
+  docker stop -t 1 "$c" >/dev/null
+  docker commit --change 'USER node' --change 'WORKDIR /app' --change 'ENTRYPOINT ["docker-entrypoint.sh"]' \
     --change 'CMD ["node", "server.js"]' "$c" "$PREFIX-$app:$TAG" >/dev/null
   docker rm "$c" >/dev/null
-  rm -rf "$app/node_modules"
+  docker run --rm -u root -v "$ROOT/$app:/w" --entrypoint sh "$base" -c 'rm -rf /w/node_modules'
   echo "built $PREFIX-$app:$TAG (next build inside $base)"
 }
 
