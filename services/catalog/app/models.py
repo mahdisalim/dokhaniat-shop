@@ -404,8 +404,9 @@ class Vendor(Base):
     kind: Mapped[str] = mapped_column(String(16), default="third_party")  # platform | third_party
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | active | suspended
     owner_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    # Allowed fulfillment modes, JSON list of:
-    # platform_shipping | vendor_shipping | in_person_pickup | wholesale
+    # Allowed fulfillment (delivery) modes, JSON list of:
+    # platform_shipping | vendor_shipping | in_person_pickup
+    # (wholesale is a sales channel, not a delivery mode: see Offer.sale_mode / min_order_qty)
     fulfillment_modes_json: Mapped[str] = mapped_column(Text, default='["platform_shipping"]')
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
     contact_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -430,7 +431,9 @@ class Offer(Base):
     stock: Mapped[int] = mapped_column(Integer, default=0)
     reserved: Mapped[int] = mapped_column(Integer, default=0)
     mirrors_product: Mapped[bool] = mapped_column(Boolean, default=False)
-    sale_mode: Mapped[str] = mapped_column(String(16), default="retail")  # retail | wholesale | both
+    # Sales channel / pricing model (not delivery): retail | wholesale | both. Quantity price tiers
+    # (offer_price_tiers) and B2B-only visibility are Phase 2 — docs/architecture.md §6b.
+    sale_mode: Mapped[str] = mapped_column(String(16), default="retail")
     min_order_qty: Mapped[int] = mapped_column(Integer, default=1)
     # Subset of the vendor's modes; empty list = inherit vendor.fulfillment_modes_json
     fulfillment_modes_json: Mapped[str] = mapped_column(Text, default="[]")

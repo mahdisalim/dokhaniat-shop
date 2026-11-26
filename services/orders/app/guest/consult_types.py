@@ -183,6 +183,9 @@ TYPES["vendor_lead"] = {
         {"title_fa": "محصولات و ارسال", "fields": [
             {"key": "categories_note", "kind": "text", "label_fa": "چه محصولاتی عرضه می‌کنید؟", "required": True, "max_len": 300,
              "placeholder_fa": "مثلاً تنباکوی قلیان، ذغال و لوازم قلیان"},
+            # Sales channel (pricing model) — separate from delivery modes below.
+            {"key": "sales_channel", "kind": "select", "label_fa": "به چه کسانی می‌فروشید؟", "required": False,
+             "options": _opt(("retail", "مشتری تکی (خرده)"), ("wholesale", "فروشگاه و کافه (عمده)"), ("both", "هر دو"))},
             {"key": "fulfillment", "kind": "multi", "label_fa": "روش‌های تحویل", "required": False,
              "options": _opt(("platform", "ارسال از انبار بازارچه"), ("own_shipping", "ارسال توسط خودم"),
                              ("pickup", "تحویل حضوری از فروشگاه"))},

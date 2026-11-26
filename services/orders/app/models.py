@@ -103,7 +103,7 @@ class VendorOrder(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     vendor_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
-    # platform_shipping | vendor_shipping | in_person_pickup | wholesale
+    # platform_shipping | vendor_shipping | in_person_pickup (wholesale is pricing, not delivery)
     fulfillment_mode: Mapped[str] = mapped_column(String(32), default="platform_shipping")
     subtotal_toman: Mapped[int] = mapped_column(BigInteger, default=0)
     shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0)
