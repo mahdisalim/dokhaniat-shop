@@ -1252,15 +1252,19 @@ html[data-theme="dark"] .sticky-atc-bar,
 
 /* Mobile QA (t1179u): every tap target >= 44px on phones/tablets; readable bottom-nav labels. */
 @media (max-width: 899px) {
-  .site-header .brand { min-height: 44px; display: inline-flex; align-items: center; gap: 0.4rem; }
-  .bottom-nav a { font-size: 0.75rem; }
-  .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
-  .chip, .pill, .article-card-tag, .article-cat, .mk-more, .block-more, .mk-cat-all,
-  .mk-hero-cats a, .mk-cat-subs a, .guides-chips a { min-height: 44px; display: inline-flex; align-items: center; }
-  .product-card-title, .article-card-link { display: flex; align-items: center; min-height: 44px; }
-  .article-toc > summary { min-height: 44px; display: flex; align-items: center; }
-  .article-toc a { display: block; padding-block: 0.7rem; }
-  .auth-card form > a, .auth-card > a, form > a[href^="/forgot"], a[href^="/register"]:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
-  .qty-row .btn, .cart-qty .btn, .btn.ghost.sm { min-width: 44px; min-height: 44px; }
-  .input, select.input, textarea.input { font-size: 16px; } /* no iOS zoom-on-focus */
+  html .site-header .brand { min-height: 44px; display: inline-flex; align-items: center; gap: 0.4rem; }
+  html .bottom-nav a { font-size: 0.75rem; }
+  html .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
+  html .chip, html .pill, html .article-card-tag, html .article-cat, html .mk-more, html .block-more, html .mk-cat-all, html .mk-hero-cats a, html .mk-cat-subs a, html .guides-chips a { min-height: 44px; display: inline-flex; align-items: center; }
+  html .product-card-title, html .article-card-link { display: flex; align-items: center; min-height: 44px; }
+  html .article-toc > summary { min-height: 44px; display: flex; align-items: center; }
+  html .article-toc a { display: block; padding-block: 0.7rem; }
+  html .auth-card form > a, html .auth-card > a, html form > a[href^="/forgot"], html a[href^="/register"]:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+  html .qty-row .btn, html .cart-qty .btn, html .btn.ghost.sm { min-width: 44px; min-height: 44px; }
+  html .input, html select.input, html textarea.input { font-size: 16px; } /* no iOS zoom-on-focus */
+}
+@media (max-width: 899px) {
+  html .breadcrumb a { min-width: 44px; justify-content: center; }
+  html .chip, html .pill, html .article-card-tag, html .mk-hero-cats a, html .mk-cat-subs a { min-width: 44px; justify-content: center; }
+  html .buybox a, html .account-order-row a, html .order-items a, html a.block-more { display: inline-flex; align-items: center; min-height: 44px; }
 }

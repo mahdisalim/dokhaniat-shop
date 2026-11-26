@@ -264,3 +264,8 @@ html[data-theme="dark"] .seo-snippet, html[data-theme="dark"] .blog-frame-wrap {
   .admin-brand-text { display: none; }
   .admin-topbar { gap: .5rem; padding: 0 .75rem; }
 }
+@media (max-width: 900px) {
+  .admin-topbar .brand { min-width: 44px; min-height: 44px; justify-content: center; }
+  .admin-main a.muted { display: inline-flex; align-items: center; min-height: 44px; }
+  .admin-main .row { flex-wrap: wrap; }
+}

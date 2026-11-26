@@ -76,3 +76,8 @@
   .vp-main .btn, .vp-main .btn.sm { min-height: 44px; }
   .vp-main .input, .vp-main select, .vp-main textarea { font-size: 16px; min-height: 44px; }
 }
+@media (max-width: 899px) {
+  .vp-check { min-height: 44px; }
+  .vp-check input[type="checkbox"] { width: 20px; height: 20px; }
+  .vp-rtable td a, .vp-main a.muted { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
