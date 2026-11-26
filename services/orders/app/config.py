@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     payments_service_url: str = "http://payments:8000"
     auth_service_url: str = "http://auth:8000"
     public_base_url: str = "http://shop.isense.lan"
+    # Marketplace: vendor used when catalog does not say otherwise (platform warehouse).
+    platform_vendor_id: int = 1
     # #30: in compose the sweep runs in the orders-worker service, so the API sets this to 0.
     quote_sweep_in_api: bool = True
     quote_sweep_interval_sec: int = 60

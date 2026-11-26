@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import User
+from app.roles import is_super_admin
 
 MSG_BAD_TOKEN = "نشست شما نامعتبر است؛ لطفاً دوباره وارد شوید"
 MSG_NO_AUTH = "برای ادامه وارد حساب خود شوید"
@@ -108,6 +109,6 @@ def get_current_user(
     return user
 
 def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != "admin":
+    if not is_super_admin(user.role):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MSG_ADMIN_ONLY)
     return user

@@ -192,6 +192,10 @@ def main() -> None:
     data = _load_yaml()
     db = SessionLocal()
     try:
+        # Marketplace Phase 0: Vendor #1 (platform warehouse) + a mirroring offer per product.
+        from app.marketplace import ensure_platform_offers
+        ensure_platform_offers(db)
+        db.commit()
         if data:
             site_blob = {
                 "site": data.get("site") or {},

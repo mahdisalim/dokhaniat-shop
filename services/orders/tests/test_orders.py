@@ -512,3 +512,26 @@ def test_guest_cart_messages_are_persian():
     assert r.status_code == 400 and "سبد مهمان" in r.json()["detail"]
     r = client.get("/guest/cart", headers={"X-Guest-Token": "no-such-token"})
     assert r.status_code == 404 and "پیدا نشد" in r.json()["detail"]
+
+
+def test_marketplace_checkout_creates_vendor_sub_order():
+    """Phase 0: every order is split into per-vendor sub-orders (platform vendor #1 today)."""
+    h = auth()
+    assert client.post("/cart/items", json={"product_id": 1, "qty": 3}, headers=h).status_code == 200
+    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["items"][0]["vendor_id"] == 1
+    assert len(body["vendor_orders"]) == 1
+    vo = body["vendor_orders"][0]
+    assert vo["vendor_id"] == 1 and vo["fulfillment_mode"] == "platform_shipping"
+    assert vo["subtotal_toman"] == 3000
+    assert body["items"][0]["vendor_order_id"] == vo["id"]
+
+
+def test_super_admin_role_and_legacy_admin_alias():
+    for role in ("super_admin", "admin"):
+        tok = jwt.encode({"sub": "1", "role": role, "type": "access"}, "test-secret", algorithm="HS256")
+        assert client.get("/admin/orders", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+    tok = jwt.encode({"sub": "9", "role": "vendor", "type": "access"}, "test-secret", algorithm="HS256")
+    assert client.get("/admin/orders", headers={"Authorization": f"Bearer {tok}"}).status_code == 403

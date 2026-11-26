@@ -1,3 +1,4 @@
+import os as _os
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
@@ -17,13 +18,14 @@ from app.security import (
     revoke_all_sessions,
 )
 from app.errors import install_error_handlers
+from app.roles import ALL_ROLES, SUPER_ADMIN_ROLES, is_super_admin, normalize_role
 from app import ratelimit
 import time
 
 # Fail fast: refuse to start without a strong OTP pepper (#5).
 otp_pepper()
 
-app = FastAPI(title="I-sense Auth Service", version="0.2.0", **docs_kwargs())
+app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Auth Service", version="0.2.0", **docs_kwargs())
 install_internal_guard(app)
 install_error_handlers(app)
 app.include_router(otp_router)
@@ -130,7 +132,10 @@ def internal_verify(user: User = Depends(get_current_user)):
 def _users_query(db: Session, q: str | None, role: str | None):
     query = db.query(User)
     if role:
-        query = query.filter(User.role == role)
+        if is_super_admin(role):
+            query = query.filter(User.role.in_(tuple(SUPER_ADMIN_ROLES)))
+        else:
+            query = query.filter(User.role == role)
     if q and q.strip():
         term = f"%{q.strip()}%"
         clauses = [User.full_name.ilike(term), User.email.ilike(term), User.phone.ilike(term)]
@@ -214,7 +219,7 @@ class AdminUserPatch(BaseModel):
 
 
 def _active_admin_count(db: Session) -> int:
-    return db.query(User).filter(User.role == "admin", User.is_active.is_(True)).count()
+    return db.query(User).filter(User.role.in_(tuple(SUPER_ADMIN_ROLES)), User.is_active.is_(True)).count()
 
 
 @app.patch("/admin/users/{user_id}", response_model=UserOut)
@@ -222,11 +227,11 @@ def admin_patch_user(user_id: int, body: AdminUserPatch, db: Session = Depends(g
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Not found")
-    new_role = body.role if body.role is not None else user.role
-    new_active = user.is_active if body.is_active is None else body.is_active
-    if new_role not in ("admin", "customer"):
+    if body.role is not None and body.role.strip().lower() not in (*ALL_ROLES, "admin"):
         raise HTTPException(status_code=422, detail="نقش نامعتبر است")
-    would_lose_admin = user.role == "admin" and user.is_active and (new_role != "admin" or new_active is False)
+    new_role = normalize_role(body.role) if body.role is not None else user.role
+    new_active = user.is_active if body.is_active is None else body.is_active
+    would_lose_admin = is_super_admin(user.role) and user.is_active and (not is_super_admin(new_role) or new_active is False)
     if would_lose_admin and _active_admin_count(db) <= 1:
         raise HTTPException(status_code=409, detail="نمی‌توان آخرین مدیر را از نقش مدیریت خارج یا غیرفعال کرد")
     changed = (new_role != user.role) or (new_active != user.is_active)

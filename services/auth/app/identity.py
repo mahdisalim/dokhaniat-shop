@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.roles import is_super_admin
 from app.db import get_db
 from app.models import User
 from app.otp import (
@@ -263,7 +264,7 @@ def _password_login(body: LoginIn, request: Request, db: Session, *, admin_only:
     if not verify_password(body.password, user.password_hash):
         ratelimit.count("login", "id", ident)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_msg_invalid())
-    if admin_only and user.role != "admin":
+    if admin_only and not is_super_admin(user.role):
         ratelimit.count("login", "id", ident)
         raise HTTPException(status_code=403, detail={"message": MSG_NOT_ADMIN, "message_fa": MSG_NOT_ADMIN, "code": "not_admin"})
     ratelimit.reset("login", "id", ident)

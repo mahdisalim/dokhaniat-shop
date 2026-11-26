@@ -102,6 +102,7 @@ class Product(Base):
     subcategory: Mapped[Subcategory | None] = relationship(back_populates="products")
     reviews: Mapped[list["Review"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     images: Mapped[list["ProductImage"]] = relationship(cascade="all, delete-orphan")
+    offers: Mapped[list["Offer"]] = relationship(back_populates="product", cascade="all, delete-orphan")
 
 class Review(Base):
     __tablename__ = "reviews"
@@ -383,3 +384,58 @@ class ArticleProduct(Base):
     __tablename__ = "article_products"
     article_id: Mapped[int] = mapped_column(ForeignKey("articles.id", ondelete="CASCADE"), primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+# ---------------------------------------------------------------------------
+# Marketplace core (Phase 0) - vertical-agnostic: no brand / product-domain words here.
+# Model B: a Product is the shared *reference* product (one page, one spec sheet);
+# each Vendor sells it through its own Offer (price, stock, sale and fulfillment modes).
+# ---------------------------------------------------------------------------
+
+class Vendor(Base):
+    """A seller. Vendor #1 (kind=platform) is the marketplace's own warehouse.
+
+    ``owner_user_id`` points at auth.users.id (other service, other DB: no FK by design).
+    """
+    __tablename__ = "vendors"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name_fa: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(16), default="third_party")  # platform | third_party
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | active | suspended
+    owner_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    # Allowed fulfillment modes, JSON list of:
+    # platform_shipping | vendor_shipping | in_person_pickup | wholesale
+    fulfillment_modes_json: Mapped[str] = mapped_column(Text, default='["platform_shipping"]')
+    returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
+    contact_json: Mapped[str] = mapped_column(Text, default="{}")
+    commission_percent: Mapped[float] = mapped_column(Float, default=0.0)  # settlement is Phase 3
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    offers: Mapped[list["Offer"]] = relationship(back_populates="vendor", cascade="all, delete-orphan")
+
+
+class Offer(Base):
+    """One vendor's offer for one reference product (Model B "buy box" candidate).
+
+    Phase 0: the platform vendor's offer has ``mirrors_product=True``: its effective price and
+    stock are read from the Product row so the existing inventory ledger keeps working unchanged.
+    Phase 1 moves stock/reservations onto offers for every vendor.
+    """
+    __tablename__ = "offers"
+    __table_args__ = (UniqueConstraint("product_id", "vendor_id", name="uq_offer_product_vendor"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id", ondelete="CASCADE"), index=True)
+    price_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    stock: Mapped[int] = mapped_column(Integer, default=0)
+    reserved: Mapped[int] = mapped_column(Integer, default=0)
+    mirrors_product: Mapped[bool] = mapped_column(Boolean, default=False)
+    sale_mode: Mapped[str] = mapped_column(String(16), default="retail")  # retail | wholesale | both
+    min_order_qty: Mapped[int] = mapped_column(Integer, default=1)
+    # Subset of the vendor's modes; empty list = inherit vendor.fulfillment_modes_json
+    fulfillment_modes_json: Mapped[str] = mapped_column(Text, default="[]")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    vendor: Mapped[Vendor] = relationship(back_populates="offers")
+    product: Mapped[Product] = relationship(back_populates="offers")

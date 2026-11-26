@@ -7,5 +7,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     media_root: str = "/data/media"
     auth_service_url: str = "http://auth:8000"
+    # Marketplace (Phase 0). Vendor #1 is the operator's own warehouse; its display name is
+    # branding, so it comes from config (white-label).
+    platform_vendor_id: int = 1
+    platform_vendor_slug: str = "platform"
+    platform_vendor_name_fa: str = "انبار مرکزی"
 
 settings = Settings()

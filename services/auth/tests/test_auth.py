@@ -721,3 +721,35 @@ def test_sms_provider_off_keeps_phone_disabled_even_with_key(monkeypatch):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "phone_signup_disabled"
     bad = client.post("/login", json={"identifier": "nobody-x@isense.ir", "password": "password123"})
     assert "پیامک" not in bad.json()["detail"]
+
+
+def test_marketplace_roles_patch_and_normalize():
+    """Phase 0 roles: super_admin | vendor | content_creator | customer; 'admin' maps to super_admin."""
+    email = f"{unique()}@example.com"
+    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "سوپر"})
+    ok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
+    uid = _promote(email)
+    db = TestingSession()
+    u = db.query(User).filter(User.id == uid).first()
+    u.role = "super_admin"
+    db.commit()
+    db.close()
+    h = {"Authorization": f"Bearer {ok.json()['access_token']}"}
+    email2 = f"{unique()}@example.com"
+    r2 = client.post("/register", json={"email": email2, "password": "password123", "full_name": "فروشنده"})
+    ok2 = client.post("/register/verify", json={"email": email2, "code": r2.json()["dev_code"]})
+    uid2 = ok2.json()["user_id"]
+    for role in ("vendor", "content_creator", "customer"):
+        res = client.patch(f"/admin/users/{uid2}", json={"role": role}, headers=h)
+        assert res.status_code == 200 and res.json()["role"] == role, res.text
+    res = client.patch(f"/admin/users/{uid2}", json={"role": "admin"}, headers=h)
+    assert res.status_code == 200 and res.json()["role"] == "super_admin"
+    assert client.patch(f"/admin/users/{uid2}", json={"role": "root"}, headers=h).status_code == 422
+    listed = client.get("/admin/users?role=super_admin&limit=100", headers=h).json()
+    assert any(x["id"] == uid for x in listed) and any(x["id"] == uid2 for x in listed)
+    # a vendor is not an admin
+    client.patch(f"/admin/users/{uid2}", json={"role": "vendor"}, headers=h)
+    login = client.post("/login", json={"email": email2, "password": "password123"})
+    vh = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert login.json()["role"] == "vendor"
+    assert client.get("/admin/users", headers=vh).status_code == 403
