@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
@@ -34,7 +35,7 @@ export default async function SectionPage({ params }: { params: { slug: string }
     <div className="stack sec-page">
       <Breadcrumb items={[{ label: 'محصولات و راهکارها', href: '/solutions' }, { label: storefrontName(s.name_fa) }]} />
       <SectionHero
-        eyebrow="آی‌سنس"
+        eyebrow={`${BRAND.name}`}
         icon={s.icon}
         title={s.name_fa}
         tagline={s.tagline_fa}

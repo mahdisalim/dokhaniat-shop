@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import { contactEntries, type SiteContact } from '@/lib/contact';
 
 type Site = {
@@ -14,7 +15,7 @@ export default function OrganizationJsonLd({ site, baseUrl }: { site?: Site | nu
   const ld: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: site.name || 'آی‌سنس',
+    name: site.name || `${BRAND.name}`,
     url: baseUrl,
   };
   if (site.logo) ld.logo = site.logo.startsWith('http') ? site.logo : new URL(site.logo, baseUrl).toString();

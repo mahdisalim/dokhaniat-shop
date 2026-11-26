@@ -1,4 +1,6 @@
 'use client';
+import { isSuperAdmin } from '@/lib/roles';
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -46,7 +48,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     const a = loadAuth();
     setAuth(a);
     if (isLogin) { setChecked(true); return; }
-    if (!a || a.role !== 'admin') {
+    if (!a || !isSuperAdmin(a.role)) {
       if (a) saveAuth(null); // a non-admin session never stays on the admin host
       setChecked(false);
       const here = (pathname || '/') + (typeof window !== 'undefined' ? window.location.search : '');
@@ -81,7 +83,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
         <button type="button" className="admin-menu-btn" aria-label="منو" onClick={() => setDrawer(true)}>☰</button>
         <Link className="brand" href="/">
           <img src="/images/logo.png" alt="" width={32} height={32} />
-          <span>پنل ادمین آی‌سنس</span>
+          <span>پنل ادمین {BRAND.name}</span>
         </Link>
         <div className="admin-top-actions">
           {auth ? (

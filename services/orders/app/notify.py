@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import notif_client
 from app.models import AdminNotification, ShopSetting
 
-log = logging.getLogger("isense.notify")
+log = logging.getLogger("marketplace.notify")
 _subscribers: list[Callable[[dict], None]] = []
 
 

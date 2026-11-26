@@ -5,6 +5,7 @@ for server-side validation of POST /consultations. Labels are Persian (storefron
 """
 from __future__ import annotations
 
+from app.branding import BRAND_FA
 from typing import Any
 
 
@@ -154,7 +155,7 @@ TYPES: dict[str, dict[str, Any]] = {
     },
     "general": {
         "label_fa": "سایر / مشاورهٔ عمومی",
-        "intro_fa": "سؤال یا نیاز خود را بنویسید تا کارشناسان آی‌سنس با شما تماس بگیرند.",
+        "intro_fa": "سؤال یا نیاز خود را بنویسید تا کارشناسان " + BRAND_FA + " با شما تماس بگیرند.",
         "steps": [
             {"title_fa": "موضوع", "fields": [
                 {"key": "topic", "kind": "text", "label_fa": "موضوع درخواست", "required": True, "max_len": 120},

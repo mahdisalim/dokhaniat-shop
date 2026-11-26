@@ -1,4 +1,6 @@
 'use client';
+import { isSuperAdmin } from '@/lib/roles';
+import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
@@ -35,7 +37,7 @@ export default function LoginPage() {
         method: 'POST', auth: false,
         body: JSON.stringify({ email, password }),
       });
-      if (tokens.role !== 'admin') {
+      if (!isSuperAdmin(tokens.role)) {
         saveAuth(null);
         toast.push('این حساب دسترسی مدیریت ندارد', 'danger');
         return;
@@ -53,7 +55,7 @@ export default function LoginPage() {
   return (
     <form className="card stack fade-up" style={{ maxWidth: 420, margin: '0 auto' }} onSubmit={submit}>
       <h1 style={{ margin: 0 }}>{t.nav.login}</h1>
-      <p className="muted" style={{ margin: 0 }}>وارد حساب آی‌سنس شوید</p>
+      <p className="muted" style={{ margin: 0 }}>وارد حساب {BRAND.name} شوید</p>
       {expired ? <p className="badge danger" role="status" style={{ margin: 0 }}>نشست شما منقضی شده است. لطفاً دوباره وارد شوید.</p> : null}
       <label className="label" htmlFor="email">{t.auth.email}</label>
       <input id="email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

@@ -303,8 +303,8 @@ def test_images_zip_import_is_validated_p2(tmp_path, monkeypatch):
 
 
 def test_cors_same_origin_only_p3():
-    ok = client.options("/products", headers={"Origin": "http://shop.isense.lan", "Access-Control-Request-Method": "GET"})
-    assert ok.headers.get("access-control-allow-origin") == "http://shop.isense.lan"
+    ok = client.options("/products", headers={"Origin": "http://shop.local", "Access-Control-Request-Method": "GET"})
+    assert ok.headers.get("access-control-allow-origin") == "http://shop.local"
     assert "access-control-allow-credentials" not in ok.headers
     bad = client.get("/products", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in bad.headers

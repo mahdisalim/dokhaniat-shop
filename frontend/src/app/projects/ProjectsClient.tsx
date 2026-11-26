@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -52,7 +53,7 @@ function ProjectsInner({ initial }: { initial?: ProjectsInitial }) {
       </nav>
       <header className="stack" style={{ gap: '0.35rem' }}>
         <h1 style={{ margin: 0 }}>پروژه‌های اجراشده{current ? ` · ${storefrontName(current.name_fa)}` : ''}</h1>
-        <p className="muted" style={{ margin: 0 }}>نمونه‌کارهای واقعی آی‌سنس به تفکیک بخش.</p>
+        <p className="muted" style={{ margin: 0 }}>نمونه‌کارهای واقعی {BRAND.name} به تفکیک بخش.</p>
       </header>
       {cats.length > 0 && (
         <div className="filter-options" role="group" aria-label="فیلتر بخش">

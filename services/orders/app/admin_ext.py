@@ -1,5 +1,6 @@
 """Orders admin extensions: status history, invoice HTML, FBT, audit."""
 from __future__ import annotations
+from app.branding import BRAND_FA
 import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -204,7 +205,7 @@ def render_invoice_html(order) -> str:
     parties = ""
     if official:
         parties = "<div class='parties'>" + _party_html("فروشنده", seller) + _party_html("خریدار", buyer) + "</div>"
-    title = "صورتحساب فروش کالا و خدمات" if official else f"فاکتور آی‌سنس #{order.id}"
+    title = "صورتحساب فروش کالا و خدمات" if official else f"فاکتور {BRAND_FA} #{order.id}"
     return f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
 <title>فاکتور {order.id}</title>
 <style>

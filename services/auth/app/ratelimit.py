@@ -14,7 +14,7 @@ import time
 
 from fastapi import HTTPException, Request
 
-log = logging.getLogger("isense.ratelimit")
+log = logging.getLogger("marketplace.ratelimit")
 
 # rule -> scope -> (limit, window_seconds)
 DEFAULTS: dict[str, dict[str, tuple[int, int]]] = {
@@ -130,7 +130,7 @@ def _safe(fn, *a):
 
 import contextvars
 
-_ip_var: contextvars.ContextVar[str] = contextvars.ContextVar("isense_client_ip", default="")
+_ip_var: contextvars.ContextVar[str] = contextvars.ContextVar("client_ip", default="")
 
 
 def install_ip_context(app) -> None:

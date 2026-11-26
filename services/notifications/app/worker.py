@@ -13,7 +13,7 @@ from app.config import settings
 from app.db import SessionLocal
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-log = logging.getLogger("isense.notifications.worker")
+log = logging.getLogger("marketplace.notifications.worker")
 _stop = False
 
 

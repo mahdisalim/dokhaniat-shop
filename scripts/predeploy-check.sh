@@ -33,9 +33,13 @@ step "shell syntax"
 for f in "$ROOT"/scripts/*.sh "$ROOT"/ops/monitor/*.sh "$ROOT"/e2e/server/*.sh; do bash -n "$f" || { echo "syntax: $f"; fail=1; }; done
 if docker info >/dev/null 2>&1; then
   step "nginx -t (gateway)"
-  docker run --rm -v "$ROOT/gateway/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$ROOT/gateway/snippets:/etc/nginx/snippets:ro" \
-    --add-host frontend:127.0.0.1 --add-host admin-frontend:127.0.0.1 --add-host auth:127.0.0.1 --add-host catalog:127.0.0.1 \
-    --add-host orders:127.0.0.1 --add-host payments:127.0.0.1 nginx:1.28.3-alpine nginx -t -q || fail=1
+  # Render the templates exactly like the gateway container does, then test.
+  docker run --rm -v "$ROOT/gateway/templates:/etc/nginx/templates:ro" -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+    -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e GATEWAY_RESOLVER=127.0.0.11 \
+    -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
+    -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
+    -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+    nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q' || fail=1
 fi
 echo
 if [[ $fail == 0 ]]; then echo "PREDEPLOY OK"; else echo "PREDEPLOY FAILED"; fi

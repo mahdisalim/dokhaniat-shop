@@ -1,4 +1,5 @@
 "use client";
+import { BRAND, bev } from '@/lib/brand';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -222,7 +223,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
   useEffect(() => {
     if (mode !== "create" || !ready) return;
     try {
-      const raw = localStorage.getItem("isense-product-draft-v1");
+      const raw = localStorage.getItem(bev('product-draft-v1'));
       if (!raw) return;
       const d = JSON.parse(raw);
       if (d?.p) setP((prev) => ({ ...prev, ...d.p }));
@@ -235,7 +236,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
   useEffect(() => {
     if (mode !== "create") return;
     const t = setTimeout(() => {
-      try { localStorage.setItem("isense-product-draft-v1", JSON.stringify({ p, specs, extra, typed, content })); } catch { /* ignore */ }
+      try { localStorage.setItem(bev('product-draft-v1'), JSON.stringify({ p, specs, extra, typed, content })); } catch { /* ignore */ }
     }, 800);
     return () => clearTimeout(t);
   }, [mode, p, specs, extra, typed, content]);
@@ -336,7 +337,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
           await api(`/catalog/admin/products/${id}/subcategories`, { method: "PUT", body: JSON.stringify({ subcategory_ids: extras }) });
         }
         if (pending.length) await uploadPending(id, pending);
-        try { localStorage.removeItem("isense-product-draft-v1"); } catch { /* ignore */ }
+        try { localStorage.removeItem(bev('product-draft-v1')); } catch { /* ignore */ }
         toast.push("محصول ایجاد شد", "ok");
         pending.forEach((x) => URL.revokeObjectURL(x.url));
         setPending([]);
@@ -730,7 +731,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
           {(catName || subName) && <div className="muted" style={{ fontSize: 13 }}>{[catName, subName && subName !== catName ? subName : null].filter(Boolean).join(" / ")}</div>}
           <div className="muted" style={{ fontSize: 13 }}>{String(p.description_fa || "").slice(0, 160)}</div>
           {mode === "edit" && productId && (
-            <a className="btn sm ghost" href={`http://shop.isense.lan/product/${productId}`} target="_blank" rel="noreferrer">باز کردن در فروشگاه</a>
+            <a className="btn sm ghost" href={`${BRAND.shopUrl}/product/${productId}`} target="_blank" rel="noreferrer">باز کردن در فروشگاه</a>
           )}
         </aside>
       </div>

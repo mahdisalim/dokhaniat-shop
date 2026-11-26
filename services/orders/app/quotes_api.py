@@ -4,6 +4,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.roles import is_super_admin
+from app.vendor_split import split_order
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -582,7 +585,7 @@ def my_quotes(db: Session = Depends(get_db), payload: dict = Depends(get_auth_pa
 @router.get("/quotes/{quote_id}")
 def get_my_quote(quote_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     quote = get_quote(db, quote_id)
-    require_customer_visible(quote, _uid(payload), payload.get("role") == "admin")
+    require_customer_visible(quote, _uid(payload), is_super_admin(payload.get("role")))
     return _out(db, quote, admin=False)
 
 
@@ -693,6 +696,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
             unit_price_toman=int(ln.unit_price_toman or 0),
             qty=int(ln.qty or 1),
         ))
+    split_order(db, order)  # marketplace Phase 0: quote lines go to the platform vendor
     db.add(OrderStatusHistory(
         order_id=order.id, from_status="", to_status="pending",
         note=f"ثبت سفارش از پیش‌فاکتور {quote.quote_number}", actor_name="مشتری",

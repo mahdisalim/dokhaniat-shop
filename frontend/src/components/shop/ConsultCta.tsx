@@ -1,9 +1,10 @@
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 
 /** One consult call-to-action card used by product, article, kit and builder pages (existing card + btn tokens). */
 export default function ConsultCta({
   title = 'برای انتخاب دقیق مشاوره بگیرید',
-  text = 'کارشناسان آی‌سنس بر اساس فضاها و نیازهای شما تجهیزات و زیرساخت لازم را مشخص می‌کنند.',
+  text = `کارشناسان ${BRAND.name} بر اساس فضاها و نیازهای شما تجهیزات و زیرساخت لازم را مشخص می‌کنند.`,
   label = 'درخواست مشاوره',
   href = '/consult',
 }: { title?: string; text?: string; label?: string; href?: string }) {

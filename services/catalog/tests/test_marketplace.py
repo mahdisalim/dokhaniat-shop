@@ -1,0 +1,80 @@
+import os
+os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+os.environ.setdefault("JWT_SECRET", "test-secret")
+
+import jwt
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from conftest import INTERNAL_HEADERS
+from app.db import Base, get_db
+from app.main import app
+from app import models  # noqa
+from app.marketplace import ensure_platform_offers
+
+engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+Base.metadata.create_all(bind=engine)
+
+
+def override_db():
+    db = TestingSession()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def tok(role, sub="1"):
+    return {"Authorization": "Bearer " + jwt.encode({"sub": sub, "role": role, "type": "access"}, "test-secret", algorithm="HS256")}
+
+
+def _client():
+    app.dependency_overrides[get_db] = override_db
+    return TestClient(app)
+
+
+def test_platform_vendor_and_auto_offer():
+    client = _client()
+    db = TestingSession()
+    ensure_platform_offers(db)
+    db.commit()
+    db.close()
+    h = tok("super_admin")
+    r = client.post("/admin/products", json={"sku": "MP-1", "name_fa": "کالای مرجع", "price_toman": 5000, "stock": 4}, headers=h)
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    offers = client.get(f"/products/{pid}/offers").json()
+    assert len(offers) == 1
+    o = offers[0]
+    assert o["vendor"]["id"] == 1 and o["vendor"]["kind"] == "platform"
+    assert o["price_toman"] == 5000 and o["in_stock"] is True
+    assert "stock" not in o  # public payload hides exact counts
+    internal = client.get(f"/internal/products/{pid}", headers=INTERNAL_HEADERS).json()
+    assert internal["vendor_id"] == 1 and internal["offer_id"] == o["id"]
+
+
+def test_admin_vendor_crud_and_rbac():
+    client = _client()
+    assert client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف"}, headers=tok("customer")).status_code == 403
+    assert client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف"}, headers=tok("vendor")).status_code == 403
+    r = client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف", "owner_user_id": 42,
+                                            "fulfillment_modes": ["in_person_pickup", "wholesale"]}, headers=tok("admin"))
+    assert r.status_code == 200, r.text
+    vid = r.json()["id"]
+    assert r.json()["status"] == "pending"
+    assert client.post("/admin/vendors", json={"slug": "v-b", "name_fa": "ب", "fulfillment_modes": ["drone"]},
+                       headers=tok("super_admin")).status_code == 422
+    # pending vendors are not public
+    assert all(v["slug"] != "v-a" for v in client.get("/vendors").json())
+    assert client.patch(f"/admin/vendors/{vid}", json={"status": "active"}, headers=tok("super_admin")).status_code == 200
+    assert any(v["slug"] == "v-a" for v in client.get("/vendors").json())
+    # platform vendor cannot be suspended
+    assert client.patch("/admin/vendors/1", json={"status": "suspended"}, headers=tok("super_admin")).status_code == 409
+    # the vendor sees only its own shop
+    me = client.get("/vendor/me", headers=tok("vendor", sub="42"))
+    assert me.status_code == 200 and me.json()["vendor"]["slug"] == "v-a"
+    assert client.get("/vendor/me", headers=tok("customer", sub="42")).status_code == 403
+    assert client.get("/vendor/me", headers=tok("vendor", sub="43")).status_code == 404

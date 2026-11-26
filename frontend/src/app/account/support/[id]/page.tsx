@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -58,7 +59,7 @@ export default function TicketThreadPage() {
         {(tkt.messages || []).map((m) => (
           <li key={m.id} className="card stack" style={{ background: m.author_role === 'admin' ? 'rgba(11,107,203,.05)' : undefined }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong>{m.author_role === 'admin' ? 'پشتیبانی آی‌سنس' : 'شما'}</strong>
+              <strong>{m.author_role === 'admin' ? `پشتیبانی ${BRAND.name}` : 'شما'}</strong>
               {m.created_at && <span className="muted" style={{ fontSize: 12 }}>{formatJalali(m.created_at)}</span>}
             </div>
             <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{m.body}</p>

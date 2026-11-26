@@ -1,4 +1,5 @@
 'use client';
+import { bev } from '@/lib/brand';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -63,7 +64,7 @@ function LoginInner() {
         body: JSON.stringify({ identifier, password }),
       });
       saveAuth(tokens);
-      window.dispatchEvent(new Event('isense-auth'));
+      window.dispatchEvent(new Event(bev('auth')));
       await mergeGuest();
       toast.push('خوش آمدید', 'ok');
       router.push(nextPath);
@@ -88,7 +89,7 @@ function LoginInner() {
         body: JSON.stringify({ identifier: pending.identifier, code }),
       });
       saveAuth(tokens);
-      window.dispatchEvent(new Event('isense-auth'));
+      window.dispatchEvent(new Event(bev('auth')));
       await mergeGuest();
       toast.push('حساب تأیید شد', 'ok');
       router.push(nextPath);

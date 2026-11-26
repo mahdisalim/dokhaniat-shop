@@ -1,0 +1,27 @@
+# Example host reverse-proxy vhost (e.g. /srv/proxy/conf.d/<domain>.conf). Make one copy per
+# public domain (SHOP_DOMAIN and ADMIN_DOMAIN) and replace the placeholders:
+#   <DOMAIN>            shop or admin domain from .env
+#   <CONTAINER_PREFIX>  CONTAINER_PREFIX from .env (gateway container = <prefix>-gateway)
+# The proxy and the gateway share the external Docker network PROXY_NETWORK. On multi-host,
+# point proxy_pass at the gateway's URL instead.
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }  # once per proxy (http{} level)
+
+server {
+    listen 80;
+    server_name <DOMAIN>;
+
+    client_max_body_size 25M;
+
+    location / {
+        set $u_shop http://<CONTAINER_PREFIX>-gateway:80;
+        proxy_pass $u_shop;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}

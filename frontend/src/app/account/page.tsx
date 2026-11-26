@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api, validateSession, Me } from '@/lib/api';
@@ -35,7 +36,7 @@ export default function AccountOverviewPage() {
     <div className="stack fade-up">
       <header className="account-page-head">
         <h1 style={{ margin: 0 }}>سلام{me?.full_name ? ` ${me.full_name}` : ''}</h1>
-        <p className="muted" style={{ margin: 0 }}>پیشخوان حساب شما در فروشگاه آی‌سنس</p>
+        <p className="muted" style={{ margin: 0 }}>پیشخوان حساب شما در فروشگاه {BRAND.name}</p>
       </header>
       <div className="account-stats">
         <Link href="/account/orders" className="card account-stat">

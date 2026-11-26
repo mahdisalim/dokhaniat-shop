@@ -5,6 +5,7 @@ Products, requires links and kits are not seeded: they are added from admin.
 """
 from __future__ import annotations
 
+from app.branding import BRAND_FA
 import json
 
 from app.models import Article, BuilderConfig, Category, Product, ProductType, ProductTypeField
@@ -30,7 +31,7 @@ def _tip(html, tone="tip"):
     return {"type": "callout", "tone": tone, "html": html}
 
 
-def _cta(title="برای طراحی سیستم خودتان مشاوره بگیرید", text="فهرست اتاق‌ها و نیازهایتان را بفرستید تا کارشناسان آی‌سنس تجهیزات و زیرساخت لازم را دقیق مشخص کنند."):
+def _cta(title="برای طراحی سیستم خودتان مشاوره بگیرید", text="فهرست اتاق‌ها و نیازهایتان را بفرستید تا کارشناسان " + BRAND_FA + " تجهیزات و زیرساخت لازم را دقیق مشخص کنند."):
     return {"type": "cta", "title": title, "text": text, "label": "درخواست مشاوره"}
 
 
@@ -94,11 +95,11 @@ ARTICLES = [
                 "<b>مجتمع‌های مسکونی:</b> مدیریت مشاعات، موتورخانه، پارکینگ، ورودی‌ها و آیفون تصویری.",
                 "<b>بیمارستان‌ها، دانشگاه‌ها و مراکز خرید:</b> جایی که تأسیسات زیاد و حساس‌اند.",
             ),
-            _h("آی‌سنس و مدیریت هوشمند ساختمان"),
-            _p("آی‌سنس در زمینهٔ تجهیزات هوشمندسازی خانه، هتل و ساختمان فعالیت می‌کند. هر ساختمان نیازها و زیرساخت متفاوتی دارد؛ برای همین انتخاب تجهیزات و طراحی سیستم باید بر اساس نقشه، کاربری و تأسیسات همان ساختمان انجام شود."),
+            _h(BRAND_FA + " و مدیریت هوشمند ساختمان"),
+            _p(BRAND_FA + " در زمینهٔ تجهیزات هوشمندسازی خانه، هتل و ساختمان فعالیت می‌کند. هر ساختمان نیازها و زیرساخت متفاوتی دارد؛ برای همین انتخاب تجهیزات و طراحی سیستم باید بر اساس نقشه، کاربری و تأسیسات همان ساختمان انجام شود."),
             _tip("پیش از خرید تجهیزات، نیازهای ساختمان را با یک کارشناس بررسی کنید تا سیستم از ابتدا درست و قابل توسعه طراحی شود."),
             _cta("برای مدیریت هوشمند ساختمان خود مشاوره بگیرید",
-                 "نوع ساختمان و نیازهایتان را بفرستید تا کارشناسان آی‌سنس راهکار مناسب را با شما بررسی کنند."),
+                 "نوع ساختمان و نیازهایتان را بفرستید تا کارشناسان " + BRAND_FA + " راهکار مناسب را با شما بررسی کنند."),
         ],
     },
 ]
@@ -106,8 +107,12 @@ ARTICLES = [
 
 def _schema_path():
     from pathlib import Path
+    import os
     here = Path(__file__).resolve()
-    cands = [Path("/app/content/product-schema.yaml")] + [d / "content" / "product-schema.yaml" for d in list(here.parents)[1:4]]
+    # White-label: a vertical pack can point PRODUCT_SCHEMA_PATH at its own attribute schema
+    # (e.g. /app/content/verticals/tobacco/product-schema.yaml). Insert-missing only.
+    env_path = (os.environ.get("PRODUCT_SCHEMA_PATH") or "").strip()
+    cands = ([Path(env_path)] if env_path else []) + [Path("/app/content/product-schema.yaml")] + [d / "content" / "product-schema.yaml" for d in list(here.parents)[1:4]]
     for c in cands:
         if c.exists():
             return c
@@ -187,7 +192,7 @@ def run(db) -> dict:
         db.add(Article(slug=art["slug"], title_fa=art["title"], excerpt_fa=art["excerpt"], status="draft", sort_order=i,
                        blocks_json=json.dumps(blocks, ensure_ascii=False), body_fa=plain_text(blocks),
                        reading_minutes=reading_minutes(blocks), category_fa=art["category"],
-                       tags_json=json.dumps(art["tags"], ensure_ascii=False), author_fa="تیم آی‌سنس",
+                       tags_json=json.dumps(art["tags"], ensure_ascii=False), author_fa="تیم " + BRAND_FA,
                        meta_title_fa=art["title"], meta_description_fa=art["excerpt"][:300]))
         n += 1
     report["article_drafts"] = n

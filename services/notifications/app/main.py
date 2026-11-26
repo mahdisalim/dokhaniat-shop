@@ -3,6 +3,8 @@ under /internal/ and needs X-Internal-Token (INTERNAL_API_TOKEN). The gateway ha
 no /api/notifications location, so nothing here is reachable from outside."""
 from __future__ import annotations
 
+import os as _os
+
 import json
 import logging
 from datetime import datetime
@@ -19,7 +21,7 @@ from app.models import Message, StaffRecipient, Template
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
-app = FastAPI(title="I-sense Notifications Service", version="1.0.0", **docs_kwargs())
+app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Notifications Service", version="1.0.0", **docs_kwargs())
 install_internal_guard(app)
 
 

@@ -32,7 +32,7 @@ Templates are Persian with RTL HTML. They have built-in defaults and can be edit
 panel under «اعلان‌ها» (stored in the `templates` table). Staff recipients are kept in
 `staff_recipients`; the sales phones in Settings also get staff SMS.
 
-## Environment (`/srv/isense-shop/.env`)
+## Environment (`/srv/marketplace/.env`)
 | Variable | Purpose |
 |---|---|
 | `NOTIFICATIONS_DATABASE_URL` | Postgres URL. Same user and password as the other services, DB `notifications` (created by the migrate job). |

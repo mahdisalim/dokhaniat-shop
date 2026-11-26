@@ -16,7 +16,7 @@ import httpx
 
 from app.internal_auth import internal_headers
 
-log = logging.getLogger("isense.orders.notif")
+log = logging.getLogger("marketplace.orders.notif")
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notif")
 # Test hook: callables receiving each payload before it is sent.
 recorders: list[Callable[[dict], None]] = []
@@ -27,12 +27,12 @@ def base_url() -> str:
 
 
 def public_url(path: str) -> str:
-    base = (os.environ.get("PUBLIC_BASE_URL") or "http://shop.isense.lan").rstrip("/")
+    base = (os.environ.get("PUBLIC_BASE_URL") or "http://shop.local").rstrip("/")
     return f"{base}{path}"
 
 
 def admin_url(path: str) -> str:
-    base = (os.environ.get("ADMIN_BASE_URL") or "http://admin.shop.isense.lan").rstrip("/")
+    base = (os.environ.get("ADMIN_BASE_URL") or "http://admin.shop.local").rstrip("/")
     return f"{base}{path}"
 
 

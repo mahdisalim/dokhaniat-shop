@@ -1,4 +1,5 @@
 'use client';
+import { BRAND, bk } from '@/lib/brand';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -22,7 +23,7 @@ const TYPE_ICON: Record<string, string> = {
 };
 const PHONE_RE = /^(\+98|0098|98|0)?9\d{9}$/;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
-const DRAFT_KEY = 'isense_consult_draft';
+const DRAFT_KEY = bk('consult_draft');
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 type Contact = { contact_name: string; phone: string; email: string; note_fa: string; preferred_visit_jalali: string };
@@ -257,7 +258,7 @@ export default function ConsultClient() {
         <span className="consult-done-icon" aria-hidden="true"><SectionIcon name="shield" size={36} /></span>
         <h1 ref={headingRef} tabIndex={-1} style={{ margin: 0 }}>درخواست شما ثبت شد</h1>
         <p className="muted" style={{ margin: 0 }}>
-          شمارهٔ پیگیری: <strong dir="ltr">{toFaDigits(done.id)}</strong> — کارشناسان آی‌سنس برای {def?.label_fa} با شما تماس می‌گیرند.
+          شمارهٔ پیگیری: <strong dir="ltr">{toFaDigits(done.id)}</strong> — کارشناسان {BRAND.name} برای {def?.label_fa} با شما تماس می‌گیرند.
         </p>
         <div className="row" style={{ justifyContent: 'center' }}>
           <Link className="btn" href="/">بازگشت به صفحهٔ اصلی</Link>

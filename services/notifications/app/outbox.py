@@ -17,7 +17,7 @@ from app.config import settings
 from app.models import DeliveryAttempt, Message, StaffRecipient
 from app.providers import DeliveryError, OutMessage
 
-log = logging.getLogger("isense.notifications")
+log = logging.getLogger("marketplace.notifications")
 
 # Seconds to wait before attempt n+1 (index = attempts already made).
 BACKOFF = [30, 120, 600, 1800, 7200, 21600]

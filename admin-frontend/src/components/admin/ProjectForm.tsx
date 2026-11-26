@@ -1,4 +1,5 @@
 "use client";
+import { BRAND } from '@/lib/brand';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useEffect, useRef, useState } from "react";
 import { api, apiUpload, apiUploadForm } from "@/lib/api";
@@ -273,7 +274,7 @@ export default function ProjectForm({
         <div style={{ fontWeight: 700 }}>{form.title_fa || "عنوان پروژه"}</div>
         <div className="muted" style={{ fontSize: 13 }}>{form.summary_fa.slice(0, 160)}</div>
         {editing && form.is_published && (
-          <a className="btn sm ghost" href={`http://shop.isense.lan/projects/${form.slug}`} target="_blank" rel="noreferrer">باز کردن در فروشگاه</a>
+          <a className="btn sm ghost" href={`${BRAND.shopUrl}/projects/${form.slug}`} target="_blank" rel="noreferrer">باز کردن در فروشگاه</a>
         )}
       </aside>
       {confirmDel && (

@@ -5,8 +5,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${1:-http://127.0.0.1:8090}"
-HOST_HEADER="${SMOKE_HOST:-shop.isense.lan}"
-ADMIN_HOST="${SMOKE_ADMIN_HOST:-admin.shop.isense.lan}"
+HOST_HEADER="${SMOKE_HOST:-${SHOP_DOMAIN:-shop.local}}"
+ADMIN_HOST="${SMOKE_ADMIN_HOST:-${ADMIN_DOMAIN:-admin.shop.local}}"
 CURL=(curl -fsS -H "Host: $HOST_HEADER")
 ACURL=(curl -fsS -H "Host: $ADMIN_HOST")
 # curl that does not fail on 4xx (for negative assertions)

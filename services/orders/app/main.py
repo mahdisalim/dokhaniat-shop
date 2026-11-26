@@ -1,3 +1,6 @@
+import os as _os
+from app.roles import is_super_admin
+from app.vendor_split import item_vendor, split_order
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
@@ -54,7 +57,7 @@ async def lifespan(_app: FastAPI):
     _sweep_stop.set()
 
 
-app = FastAPI(title="I-sense Orders Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
+app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Orders Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
 install_internal_guard(app)
 from app import ratelimit as _rl
 _rl.install_ip_context(app)
@@ -177,7 +180,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     if body.quote_id:
         from app.quotes import get_quote, require_customer_visible
         quote = get_quote(db, int(body.quote_id))
-        require_customer_visible(quote, uid, payload.get("role") == "admin")
+        require_customer_visible(quote, uid, is_super_admin(payload.get("role")))
         # Optional extra customer code (if not already locked on the quote).
         if body.discount_code and not quote.discount_code_str:
             from app.quotes import apply_code_to_quote
@@ -198,11 +201,13 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     if any(getattr(i, "unavailable", False) for i in cart.items):
         raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
     # re-check each line against live stock
+    line_vendor: dict[int, tuple[int, int | None]] = {}
     for i in cart.items:
         product = fetch_product(i.product_id)
         avail = available_of(product)
         if avail < int(i.qty or 0):
             raise stock_error(avail)
+        line_vendor[i.product_id] = item_vendor(product)
     items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
     code_id = None
     code_amt = 0
@@ -238,7 +243,10 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             name_fa=i.name_fa,
             unit_price_toman=i.unit_price_toman,
             qty=i.qty,
+            vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
+            offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
         ))
+    split_order(db, order)
     for i in list(cart.items):
         db.delete(i)
     db.add(OrderStatusHistory(
@@ -265,7 +273,7 @@ def get_order(order_id: int, db: Session = Depends(get_db), payload: dict = Depe
     order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
     if not order:
         raise HTTPException(404)
-    if order.user_id != _user_id(payload) and payload.get("role") != "admin":
+    if order.user_id != _user_id(payload) and not is_super_admin(payload.get("role")):
         raise HTTPException(403)
     return order
 
@@ -273,7 +281,7 @@ def _owned_order(order_id: int, db: Session, payload: dict) -> Order:
     order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
     if not order:
         raise HTTPException(404)
-    if order.user_id != _user_id(payload) and payload.get("role") != "admin":
+    if order.user_id != _user_id(payload) and not is_super_admin(payload.get("role")):
         raise HTTPException(403)
     return order
 

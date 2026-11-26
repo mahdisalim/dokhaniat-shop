@@ -1,4 +1,5 @@
 'use client';
+import { bk, bev } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -63,7 +64,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         if (d?.site) setSite(normalizeHeaderSite(d.site));
       }).catch(() => {});
     }
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('isense_theme') : null;
+    const saved = typeof window !== 'undefined' ? localStorage.getItem(bk('theme')) : null;
     if (saved === 'dark' || saved === 'light') {
       setTheme(saved);
       document.documentElement.setAttribute('data-theme', saved);
@@ -73,17 +74,17 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   useEffect(() => {
     function syncCompare() {
       try {
-        const raw = localStorage.getItem('isense_compare') || '[]';
+        const raw = localStorage.getItem(bk('compare')) || '[]';
         const arr = JSON.parse(raw);
         setCompareCount(Array.isArray(arr) ? arr.length : 0);
       } catch { setCompareCount(0); }
     }
     syncCompare();
     window.addEventListener('storage', syncCompare);
-    window.addEventListener('isense-compare', syncCompare as EventListener);
+    window.addEventListener(bev('compare'), syncCompare as EventListener);
     return () => {
       window.removeEventListener('storage', syncCompare);
-      window.removeEventListener('isense-compare', syncCompare as EventListener);
+      window.removeEventListener(bev('compare'), syncCompare as EventListener);
     };
   }, [pathname]);
 
@@ -116,12 +117,12 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
     function onWish() {
       api<unknown[]>('/orders/wishlist').then((ws) => setWishCount(Array.isArray(ws) ? ws.length : 0)).catch(() => {});
     }
-    window.addEventListener('isense-cart', onCart as EventListener);
-    window.addEventListener('isense-wishlist', onWish as EventListener);
+    window.addEventListener(bev('cart'), onCart as EventListener);
+    window.addEventListener(bev('wishlist'), onWish as EventListener);
     return () => {
       cancelled = true;
-      window.removeEventListener('isense-cart', onCart as EventListener);
-      window.removeEventListener('isense-wishlist', onWish as EventListener);
+      window.removeEventListener(bev('cart'), onCart as EventListener);
+      window.removeEventListener(bev('wishlist'), onWish as EventListener);
     };
   }, [pathname, auth?.access_token]);
 
@@ -143,7 +144,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
     document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('isense_theme', next);
+    localStorage.setItem(bk('theme'), next);
   }
 
   const allNav = site.nav.length ? site.nav : [

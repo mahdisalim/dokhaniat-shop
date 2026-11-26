@@ -7,6 +7,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models import User
 from app.security import hash_password
+from app.roles import SUPER_ADMIN
 
 
 def _random_password(length: int = 20) -> str:
@@ -26,7 +27,7 @@ def main() -> None:
             email=settings.admin_email.lower(),
             password_hash=hash_password(password),
             full_name="مدیر فروشگاه",
-            role="admin",
+            role=SUPER_ADMIN,
             email_verified_at=datetime.now(timezone.utc),
         )
         db.add(user)

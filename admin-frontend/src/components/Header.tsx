@@ -1,4 +1,5 @@
 'use client';
+import { bk } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -23,7 +24,7 @@ export default function Header() {
     api<{ site: Site }>('/catalog/site', { auth: false }).then((d) => {
       if (d?.site) setSite({ name: d.site.name || t.brand, logo: d.site.logo || '/images/logo.png', nav: d.site.nav || [] });
     }).catch(() => {});
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('isense_theme') : null;
+    const saved = typeof window !== 'undefined' ? localStorage.getItem(bk('theme')) : null;
     if (saved === 'dark' || saved === 'light') {
       setTheme(saved);
       document.documentElement.setAttribute('data-theme', saved);
@@ -39,7 +40,7 @@ export default function Header() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
     document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('isense_theme', next);
+    localStorage.setItem(bk('theme'), next);
   }
 
   const nav = site.nav.length ? site.nav : [

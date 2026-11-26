@@ -1,0 +1,29 @@
+# Vertical pack: tobacco (dokhaniat). Product types + typed attribute fields for this vertical.
+# Same format as ../../product-schema.yaml. These are field DEFINITIONS (vocabulary for the admin
+# form and storefront filters), not product data. Activate with
+#   PRODUCT_SCHEMA_PATH=/app/content/verticals/tobacco/product-schema.yaml
+# Seeding is insert-missing only; admin «قالب مشخصات» owns the fields afterwards.
+groups: [مشخصات عمومی, مشخصات تنباکو, بسته‌بندی, مبدأ و برند]
+types:
+  - { key: cigarette, label: سیگار }
+  - { key: cigar, label: سیگار برگ }
+  - { key: pipe-tobacco, label: توتون پیپ }
+  - { key: rolling-tobacco, label: توتون سیگارپیچ }
+  - { key: hookah-tobacco, label: تنباکوی قلیان }
+  - { key: accessory, label: لوازم جانبی }
+fields:
+  - { types: [_common], key: brand, label: برند, kind: text, group: مبدأ و برند, filterable: true }
+  - { types: [_common], key: origin_country, label: کشور سازنده, kind: text, group: مبدأ و برند, filterable: true }
+  - { types: [_common], key: series, label: سری / مدل, kind: text, group: مشخصات عمومی }
+  - { types: [cigarette, cigar, pipe-tobacco, rolling-tobacco, hookah-tobacco], key: flavor, label: طعم, kind: text, group: مشخصات تنباکو, filterable: true }
+  - { types: [cigarette, cigar, pipe-tobacco, rolling-tobacco], key: strength, label: قدرت, kind: enum, group: مشخصات تنباکو, filterable: true, options: [ملایم, متوسط, قوی] }
+  - { types: [cigarette], key: nicotine_mg, label: نیکوتین, kind: number, unit: میلی‌گرم, group: مشخصات تنباکو }
+  - { types: [cigarette], key: tar_mg, label: قطران, kind: number, unit: میلی‌گرم, group: مشخصات تنباکو }
+  - { types: [cigarette], key: format, label: فرمت, kind: enum, group: مشخصات تنباکو, options: [معمولی, اسلیم, سوپراسلیم, کینگ‌سایز] }
+  - { types: [cigar], key: ring_gauge, label: قطر (Ring gauge), kind: number, group: مشخصات تنباکو }
+  - { types: [cigar], key: length_mm, label: طول, kind: number, unit: میلی‌متر, group: مشخصات تنباکو }
+  - { types: [cigar], key: wrapper, label: برگ رویه, kind: text, group: مشخصات تنباکو }
+  - { types: [cigarette, cigar], key: pack_count, label: تعداد در بسته, kind: number, unit: عدد, group: بسته‌بندی }
+  - { types: [pipe-tobacco, rolling-tobacco, hookah-tobacco], key: net_weight_g, label: وزن خالص, kind: number, unit: گرم, group: بسته‌بندی }
+  - { types: [_common], key: package_type, label: نوع بسته‌بندی, kind: enum, group: بسته‌بندی, options: [پاکت, جعبه, قوطی, کیسه, تکی] }
+  - { types: [accessory], key: accessory_kind, label: نوع لوازم, kind: text, group: مشخصات عمومی, filterable: true }

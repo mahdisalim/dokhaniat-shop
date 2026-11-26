@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import ShopClient, { type ShopCat } from './ShopClient';
 import type { ProductCardData } from '@/components/ui/ProductCard';
@@ -19,7 +20,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   }
   return {
     title,
-    description: 'خرید تجهیزات خانه و ساختمان هوشمند آی‌سنس: فیلتر بر اساس بخش، زیربخش و موجودی.',
+    description: `خرید تجهیزات خانه و ساختمان هوشمند ${BRAND.name}: فیلتر بر اساس بخش، زیربخش و موجودی.`,
     alternates: { canonical: slug ? `/shop?category_slug=${encodeURIComponent(slug)}` : '/shop' },
   };
 }

@@ -12,7 +12,7 @@ BASE="${BACKUP_DIR:-$ROOT_DIR/backups}"
 KEEP_DAILY="${KEEP_DAILY:-14}"
 KEEP_WEEKLY="${KEEP_WEEKLY:-8}"
 PGUSER_="$(grep -E '^POSTGRES_USER=' .env 2>/dev/null | cut -d= -f2- || true)"
-PGUSER_="${PGUSER_:-isense}"
+PGUSER_="${PGUSER_:-marketplace}"
 STAMP=$(TZ=Asia/Tehran date +%Y%m%d-%H%M%S)
 OUT="$BASE/daily/$STAMP"
 mkdir -p "$OUT" "$BASE/weekly"

@@ -1,4 +1,5 @@
 """Seed categories/products/site content from content/site.yaml (or baked copy)."""
+from app.branding import BRAND_FA
 import json
 import os
 from pathlib import Path
@@ -192,6 +193,10 @@ def main() -> None:
     data = _load_yaml()
     db = SessionLocal()
     try:
+        # Marketplace Phase 0: Vendor #1 (platform warehouse) + a mirroring offer per product.
+        from app.marketplace import ensure_platform_offers
+        ensure_platform_offers(db)
+        db.commit()
         if data:
             site_blob = {
                 "site": data.get("site") or {},
@@ -242,7 +247,7 @@ def main() -> None:
             db.add(Product(
                 subcategory_id=first_sub.id if first_sub else None,
                 sku="DEMO-001",
-                name_fa="محصول نمونه آی‌سنس",
+                name_fa="محصول نمونه " + BRAND_FA,
                 description_fa="محصول نمونه",
                 specs_json='{"گارانتی": "قابل تنظیم"}',
                 price_toman=100000,

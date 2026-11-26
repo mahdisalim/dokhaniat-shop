@@ -1,4 +1,5 @@
 'use client';
+import { bk } from '@/lib/brand';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -86,14 +87,14 @@ export default function ProductClient({
   useEffect(() => {
     if (p) {
       try {
-        const raw = localStorage.getItem('isense_recent_views') || localStorage.getItem('isense_recent') || '[]';
+        const raw = localStorage.getItem(bk('recent_views')) || localStorage.getItem(bk('recent')) || '[]';
         const parsed = JSON.parse(raw);
         const ids: number[] = Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object'
           ? parsed.map((x: any) => x.id)
           : parsed;
         const next = [{ id: p.id, ts: Date.now() }, ...ids.filter((x: number) => x !== p.id).map((x: number) => ({ id: x, ts: Date.now() }))].slice(0, 12);
-        localStorage.setItem('isense_recent_views', JSON.stringify(next));
-        localStorage.setItem('isense_recent', JSON.stringify(next.map((x) => x.id)));
+        localStorage.setItem(bk('recent_views'), JSON.stringify(next));
+        localStorage.setItem(bk('recent'), JSON.stringify(next.map((x) => x.id)));
       } catch {}
       api(`/catalog/products/${p.id}/view`, { method: 'POST', auth: false }).catch(() => {});
       return;
@@ -133,12 +134,12 @@ export default function ProductClient({
   }
 
   function addCompare() {
-    const raw = localStorage.getItem('isense_compare') || '[]';
+    const raw = localStorage.getItem(bk('compare')) || '[]';
     let arr: number[] = [];
     try { arr = JSON.parse(raw); } catch {}
     if (!arr.includes(Number(id))) arr.push(Number(id));
     arr = arr.slice(-4);
-    localStorage.setItem('isense_compare', JSON.stringify(arr));
+    localStorage.setItem(bk('compare'), JSON.stringify(arr));
     toast.push('به مقایسه اضافه شد', 'ok');
   }
 
@@ -348,7 +349,7 @@ function RecentlyViewed({ exclude }: { exclude: number }) {
   useEffect(() => {
     (async () => {
       try {
-        const raw = localStorage.getItem('isense_recent_views') || localStorage.getItem('isense_recent') || '[]';
+        const raw = localStorage.getItem(bk('recent_views')) || localStorage.getItem(bk('recent')) || '[]';
         const parsed = JSON.parse(raw);
         const ids: number[] = Array.isArray(parsed) && parsed[0] && typeof parsed[0] === 'object'
           ? parsed.map((x: any) => x.id)

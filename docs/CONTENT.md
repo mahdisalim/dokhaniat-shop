@@ -1,4 +1,4 @@
-# راهنمای تکمیل محتوا (آی‌سنس شاپ)
+# راهنمای تکمیل محتوا (فروشگاه شاپ)
 
 این سند توضیح می‌دهد چطور **فقط با عوض‌کردن نام‌ها و متن‌ها** سایت را نهایی کنید؛ بدون دست‌زدن به کد React/FastAPI.
 
@@ -20,7 +20,7 @@
 روی سرور:
 
 ```bash
-cd /srv/isense-shop
+cd /srv/marketplace
 nano content/site.yaml   # یا هر ویرایشگر دیگر
 ```
 
@@ -115,7 +115,7 @@ FORCE_CONTENT_SEED=1 docker compose run --rm -e FORCE_CONTENT_SEED=1 catalog pyt
 محتوای `site` / `home` / `support` در جدول `site_content` است. بعد از ویرایش YAML:
 
 ```bash
-cd /srv/isense-shop
+cd /srv/marketplace
 FORCE_CONTENT_SEED=1 docker compose run --rm \
   -e FORCE_CONTENT_SEED=1 \
   -e SITE_CONTENT_PATH=/content/site.yaml \

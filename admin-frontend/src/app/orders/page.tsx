@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
 import { apiPage, downloadCsv, qs as buildQs, todayStamp } from '@/lib/listing';
@@ -74,7 +75,7 @@ function OrdersPage() {
 
   async function exportCsv() {
     try {
-      await downloadCsv(`/orders/admin/orders/export.csv${buildQs(filters())}`, `isense-orders-${todayStamp()}.csv`);
+      await downloadCsv(`/orders/admin/orders/export.csv${buildQs(filters())}`, `${BRAND.key}-orders-${todayStamp()}.csv`);
     } catch (e: any) { toast.push(String(e.message || e), 'danger'); }
   }
 

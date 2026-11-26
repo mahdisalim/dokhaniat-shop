@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import { t } from '@/lib/i18n';
 import ProductCard, { ProductCardData } from '@/components/ui/ProductCard';
@@ -119,7 +120,7 @@ export default async function HomePage() {
       <section className="stack" aria-labelledby="pillars-h">
         <div className="section-head">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2 id="pillars-h">{storefrontText(sec('pillars')?.title || 'محورهای آی‌سنس')}</h2>
+            <h2 id="pillars-h">{storefrontText(sec('pillars')?.title || `محورهای ${BRAND.name}`)}</h2>
             <Link href="/solutions" className="block-more">همهٔ راهکارها ←</Link>
           </div>
           {sec('pillars')?.body && <p className="muted" style={{ margin: 0 }}>{storefrontText(sec('pillars')?.body)}</p>}
@@ -282,7 +283,7 @@ export default async function HomePage() {
       {!!features.length && (
         <Reveal as="section" className="stack">
           <div className="section-head">
-            <h2>{storefrontText(sec('features')?.title || 'چرا آی‌سنس؟')}</h2>
+            <h2>{storefrontText(sec('features')?.title || `چرا ${BRAND.name}؟`)}</h2>
             {sec('features')?.body && <p className="muted" style={{ margin: 0 }}>{storefrontText(sec('features')?.body)}</p>}
           </div>
           <div className="feature-strip">

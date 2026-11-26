@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumb from '@/components/sections/Breadcrumb';
@@ -10,7 +11,7 @@ import '@/styles/sections.css';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'محصولات و راهکارها',
-  description: 'ساختمان هوشمند، دستگیره هوشمند، هوشمندسازی صنعتی و نیروگاه خورشیدی آی‌سنس.',
+  description: `ساختمان هوشمند، دستگیره هوشمند، هوشمندسازی صنعتی و نیروگاه خورشیدی ${BRAND.name}.`,
 };
 
 export default async function SolutionsPage() {

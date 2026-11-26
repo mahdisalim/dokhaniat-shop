@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { fetchSite } from '@/lib/server-catalog';
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'سوالات متداول',
-  description: 'پاسخ پرسش‌های رایج دربارهٔ حساب کاربری، سفارش، پرداخت، ارسال و پشتیبانی آی‌سنس.',
+  description: `پاسخ پرسش‌های رایج دربارهٔ حساب کاربری، سفارش، پرداخت، ارسال و پشتیبانی ${BRAND.name}.`,
   alternates: { canonical: '/faq' },
 };
 

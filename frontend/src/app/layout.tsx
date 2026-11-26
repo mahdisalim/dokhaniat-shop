@@ -15,8 +15,9 @@ import { CartUIProvider } from '@/context/CartUIContext';
 import '@/styles/globals.css';
 import '@/styles/sections.css';
 import { t } from '@/lib/i18n';
+import { BRAND } from '@/lib/brand';
 
-const BASE_URL = process.env.PUBLIC_BASE_URL || 'http://shop.isense.lan';
+const BASE_URL = process.env.PUBLIC_BASE_URL || BRAND.shopUrl;
 
 // #19: title template, metadataBase, Open Graph / Twitter defaults.
 export const metadata: Metadata = {
@@ -42,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const siteData = await fetchSite<{ site?: Partial<HeaderSite> & FooterSite }>();
   const initialSite = siteData?.site ? normalizeHeaderSite(siteData.site) : null;
   return (
-    <html lang="fa" dir="rtl">
+    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme}>
       <head>
         <OrganizationJsonLd site={siteData?.site || null} baseUrl={BASE_URL} />
         <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />

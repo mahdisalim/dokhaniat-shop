@@ -1,4 +1,7 @@
-name: isense-shop
+# Single-host bundle for local / VM. Every brand- or host-specific value is an env var
+# (see .env.example); on a multi-host setup each service is deployed on its own and only the
+# *_SERVICE_URL / UPSTREAM_* / *_DATABASE_URL values change. Compose is optional there.
+name: ${COMPOSE_PROJECT_NAME:-marketplace}
 
 # No env_file here (#2): each service gets only the variables it uses, listed
 # under its own `environment:`. Frontends and the gateway get no secrets.
@@ -16,7 +19,7 @@ services:
   postgres:
     <<: *service-common
     image: postgres:16-alpine
-    container_name: shop-postgres
+    container_name: ${CONTAINER_PREFIX:-mkt}-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -37,7 +40,7 @@ services:
   redis:
     <<: *service-common
     image: redis:7-alpine
-    container_name: shop-redis
+    container_name: ${CONTAINER_PREFIX:-mkt}-redis
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -53,8 +56,8 @@ services:
     <<: *service-common
     build:
       context: ./services/auth
-    image: isense-shop-auth:latest
-    container_name: shop-auth
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-auth
     depends_on:
       auth-migrate:
         condition: service_completed_successfully
@@ -63,6 +66,8 @@ services:
       redis:
         condition: service_healthy
     environment: &auth-env
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
+      BRAND_NAME_FA: ${BRAND_NAME_FA:-}
       # Phone/SMS is off until Kavenegar is wired up (off also forces phone signup off).
       SMS_PROVIDER: ${SMS_PROVIDER:-off}
       # Local fallback when notifications is unreachable: real SMTP, never devlog (no codes in logs).
@@ -71,7 +76,7 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-noreply@isense.lan}
+      SMTP_FROM: ${SMTP_FROM:-noreply@example.com}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
       # Echo codes only for allowlisted QA identifiers, never for reset (B-1). Default off.
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
@@ -111,8 +116,8 @@ services:
     <<: *service-common
     build:
       context: ./services/catalog
-    image: isense-shop-catalog:latest
-    container_name: shop-catalog
+    image: ${IMAGE_PREFIX:-marketplace}-catalog:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-catalog
     depends_on:
       catalog-migrate:
         condition: service_completed_successfully
@@ -126,9 +131,16 @@ services:
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       MEDIA_ROOT: ${MEDIA_ROOT}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
-      SITE_CONTENT_PATH: /content/site.yaml
+      SITE_CONTENT_PATH: ${SITE_CONTENT_PATH:-/content/site.yaml}
+      PRODUCT_SCHEMA_PATH: ${PRODUCT_SCHEMA_PATH:-}
       BUILDER_RULES_PATH: ${BUILDER_RULES_PATH:-}
       FORCE_CONTENT_SEED: ${FORCE_CONTENT_SEED:-0}
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
+      BRAND_NAME_FA: ${BRAND_NAME_FA:-}
+      PLATFORM_VENDOR_ID: ${PLATFORM_VENDOR_ID:-1}
+      PLATFORM_VENDOR_SLUG: ${PLATFORM_VENDOR_SLUG:-platform}
+      PLATFORM_VENDOR_NAME_FA: ${PLATFORM_VENDOR_NAME_FA:-انبار مرکزی}
+      BRAND_TAGLINE_FA: ${BRAND_TAGLINE_FA:-}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
     volumes:
       - shop_media:/data/media
@@ -148,8 +160,8 @@ services:
     <<: *service-common
     build:
       context: ./services/orders
-    image: isense-shop-orders:latest
-    container_name: shop-orders
+    image: ${IMAGE_PREFIX:-marketplace}-orders:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-orders
     depends_on:
       orders-migrate:
         condition: service_completed_successfully
@@ -174,8 +186,11 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
       NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
-      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.isense.lan}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       QUOTE_SWEEP_IN_API: "0"
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
+      BRAND_NAME_FA: ${BRAND_NAME_FA:-}
+      PLATFORM_VENDOR_ID: ${PLATFORM_VENDOR_ID:-1}
     volumes:
       - shop_media:/data/media
     healthcheck:
@@ -193,8 +208,8 @@ services:
     <<: *service-common
     build:
       context: ./services/payments
-    image: isense-shop-payments:latest
-    container_name: shop-payments
+    image: ${IMAGE_PREFIX:-marketplace}-payments:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-payments
     depends_on:
       payments-migrate:
         condition: service_completed_successfully
@@ -228,19 +243,20 @@ services:
     <<: *service-common
     build:
       context: ./services/notifications
-    image: isense-shop-notifications:latest
-    container_name: shop-notifications
+    image: ${IMAGE_PREFIX:-marketplace}-notifications:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-notifications
     depends_on:
       notifications-migrate:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
     environment: &notifications-env
+      SHOP_NAME_FA: ${BRAND_NAME_FA:-فروشگاه}
       DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL:?NOTIFICATIONS_DATABASE_URL must be set in .env}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
-      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.isense.lan}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       # auto = SMTP once SMTP_USER + SMTP_PASSWORD are set, devlog until then.
       MAIL_PROVIDER: ${NOTIF_MAIL_PROVIDER:-auto}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
@@ -251,7 +267,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-آی‌سنس}
-      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-support.isense@gmail.com}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       # auto = Kavenegar once KAVENEGAR_API_KEY is set, devlog until then.
       SMS_PROVIDER: ${NOTIF_SMS_PROVIDER:-auto}
       KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
@@ -276,9 +292,9 @@ services:
 
   notifications-worker:
     <<: *service-common
-    image: isense-shop-notifications:latest
+    image: ${IMAGE_PREFIX:-marketplace}-notifications:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-notifications-worker
+    container_name: ${CONTAINER_PREFIX:-mkt}-notifications-worker
     command: ["python", "-m", "app.worker"]
     depends_on:
       notifications:
@@ -295,9 +311,9 @@ services:
 
   notifications-migrate:
     <<: *service-common
-    image: isense-shop-notifications:latest
+    image: ${IMAGE_PREFIX:-marketplace}-notifications:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-notifications-migrate
+    container_name: ${CONTAINER_PREFIX:-mkt}-notifications-migrate
     restart: "no"
     command: ["migrate"]
     depends_on:
@@ -310,9 +326,9 @@ services:
   # ---- #30: one-shot migrations (alembic upgrade head + seed), run before each API starts ----
   auth-migrate:
     <<: *service-common
-    image: isense-shop-auth:latest
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-auth-migrate
+    container_name: ${CONTAINER_PREFIX:-mkt}-auth-migrate
     restart: "no"
     command: ["migrate"]
     depends_on:
@@ -328,9 +344,9 @@ services:
 
   catalog-migrate:
     <<: *service-common
-    image: isense-shop-catalog:latest
+    image: ${IMAGE_PREFIX:-marketplace}-catalog:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-catalog-migrate
+    container_name: ${CONTAINER_PREFIX:-mkt}-catalog-migrate
     restart: "no"
     command: ["migrate"]
     depends_on:
@@ -344,9 +360,9 @@ services:
 
   orders-migrate:
     <<: *service-common
-    image: isense-shop-orders:latest
+    image: ${IMAGE_PREFIX:-marketplace}-orders:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-orders-migrate
+    container_name: ${CONTAINER_PREFIX:-mkt}-orders-migrate
     restart: "no"
     command: ["migrate"]
     depends_on:
@@ -358,9 +374,9 @@ services:
 
   payments-migrate:
     <<: *service-common
-    image: isense-shop-payments:latest
+    image: ${IMAGE_PREFIX:-marketplace}-payments:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-payments-migrate
+    container_name: ${CONTAINER_PREFIX:-mkt}-payments-migrate
     restart: "no"
     command: ["migrate"]
     depends_on:
@@ -373,9 +389,9 @@ services:
   # ---- #30: quote-hold sweep as its own worker (the API process no longer sweeps) ----
   orders-worker:
     <<: *service-common
-    image: isense-shop-orders:latest
+    image: ${IMAGE_PREFIX:-marketplace}-orders:${IMAGE_TAG:-latest}
     pull_policy: never
-    container_name: shop-orders-worker
+    container_name: ${CONTAINER_PREFIX:-mkt}-orders-worker
     command: ["python", "-m", "app.sweep_worker"]
     depends_on:
       orders:
@@ -398,7 +414,13 @@ services:
       args:
         NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
         PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
-    container_name: shop-frontend
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
+        NEXT_PUBLIC_BRAND_TAGLINE: ${BRAND_TAGLINE_FA:-}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
+        NEXT_PUBLIC_SHOP_URL: ${PUBLIC_BASE_URL:-}
+    image: ${IMAGE_PREFIX:-marketplace}-frontend:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-frontend
     depends_on:
       auth:
         condition: service_healthy
@@ -411,7 +433,7 @@ services:
     environment:
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
-      CATALOG_INTERNAL_URL: http://catalog:8000
+      CATALOG_INTERNAL_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
       # Docker sets HOSTNAME to the container id; Next binds to that and only one iface.
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
@@ -434,8 +456,14 @@ services:
       context: ./admin-frontend
       args:
         NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
-        PUBLIC_BASE_URL: http://admin.shop.isense.lan
-    container_name: shop-admin-frontend
+        PUBLIC_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
+        NEXT_PUBLIC_BRAND_TAGLINE: ${BRAND_TAGLINE_FA:-}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
+        NEXT_PUBLIC_SHOP_URL: ${PUBLIC_BASE_URL:-}
+    image: ${IMAGE_PREFIX:-marketplace}-admin-frontend:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-admin-frontend
     depends_on:
       auth:
         condition: service_healthy
@@ -447,7 +475,7 @@ services:
         condition: service_healthy
     environment:
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
-      PUBLIC_BASE_URL: http://admin.shop.isense.lan
+      PUBLIC_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
     healthcheck:
@@ -465,7 +493,18 @@ services:
   gateway:
     <<: *service-common
     image: nginx:1.28.3-alpine
-    container_name: shop-gateway
+    container_name: ${CONTAINER_PREFIX:-mkt}-gateway
+    environment:
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      SHOP_DOMAIN: ${SHOP_DOMAIN:-shop.local}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.shop.local}
+      GATEWAY_RESOLVER: ${GATEWAY_RESOLVER:-127.0.0.11}
+      UPSTREAM_FRONTEND: ${UPSTREAM_FRONTEND:-http://frontend:3000}
+      UPSTREAM_ADMIN_FRONTEND: ${UPSTREAM_ADMIN_FRONTEND:-http://admin-frontend:3000}
+      UPSTREAM_AUTH: ${UPSTREAM_AUTH:-http://auth:8000}
+      UPSTREAM_CATALOG: ${UPSTREAM_CATALOG:-http://catalog:8000}
+      UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
+      UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
     depends_on:
       - frontend
       - admin-frontend
@@ -474,8 +513,7 @@ services:
       - orders
       - payments
     volumes:
-      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./gateway/snippets:/etc/nginx/snippets:ro
+      - ./gateway/templates:/etc/nginx/templates:ro
       - shop_media:/data/media:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
@@ -487,18 +525,22 @@ services:
     cpus: 0.25
     # Bound to localhost only for direct smoke; primary access via proxy_net + host nginx
     ports:
-      - "127.0.0.1:8090:80"
+      - "${GATEWAY_BIND:-127.0.0.1:8090}:80"
     networks:
       - shop_net
       - proxy_net
 
+# Volume / network names are config so an existing install keeps its data when re-branded
+# (set PGDATA_VOLUME / MEDIA_VOLUME to the names you already have).
 volumes:
   shop_pgdata:
+    name: ${PGDATA_VOLUME:-marketplace_pgdata}
   shop_media:
+    name: ${MEDIA_VOLUME:-marketplace_media}
 
 networks:
   shop_net:
-    name: shop_net
+    name: ${INTERNAL_NETWORK:-marketplace_net}
   proxy_net:
     external: true
-    name: proxy_net
+    name: ${PROXY_NETWORK:-proxy_net}

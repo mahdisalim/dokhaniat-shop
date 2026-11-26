@@ -1,0 +1,21 @@
+# orders service
+
+Carts (user + guest), checkout, orders, **per-vendor sub-orders**, quotes, discount codes,
+consultations, support tickets. Own database (`ORDERS_DATABASE_URL`); talks to catalog
+(`CATALOG_SERVICE_URL`), payments and notifications only over HTTP.
+
+## Marketplace (Phase 0) — `app/vendor_split.py`
+
+* `vendor_orders`: one row per (order, vendor). The customer pays the parent order once; each
+  vendor will see only its own sub-order (vendor panel: Phase 1).
+* `order_items.vendor_id / offer_id / vendor_order_id` are filled from the catalog's buy-box
+  offer at checkout; `split_order()` runs at checkout and when a quote becomes an order.
+* `fulfillment_mode`: `platform_shipping | vendor_shipping | in_person_pickup | wholesale`;
+  `RESPONSIBILITY_TRANSFER` encodes where responsibility passes (see docs/architecture.md §6).
+* Migration `012_vendor_orders` backfills one platform sub-order for every existing order.
+
+Config: `DATABASE_URL`, `REDIS_URL`, `JWT_*`, `CATALOG_SERVICE_URL`, `PAYMENTS_SERVICE_URL`,
+`AUTH_SERVICE_URL`, `NOTIFICATIONS_SERVICE_URL`, `PUBLIC_BASE_URL`, `ADMIN_BASE_URL`,
+`INTERNAL_API_TOKEN`, `PLATFORM_VENDOR_ID`, `BRAND_NAME_FA`.
+The quote-hold sweep runs as the separate `orders-worker` (`python -m app.sweep_worker`).
+Tests: `pytest -q`.

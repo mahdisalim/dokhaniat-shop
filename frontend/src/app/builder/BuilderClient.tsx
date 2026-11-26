@@ -1,4 +1,5 @@
 'use client';
+import { BRAND } from '@/lib/brand';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, ensureAccessToken, loadAuth, SESSION_EXPIRED_FA } from '@/lib/api';
@@ -399,7 +400,7 @@ export default function BuilderClient({ initialMeta = null, embedded = false }: 
             <select className="input" value={existing} onChange={(e) => setExisting(e.target.value)}>
               <option value="none">ندارم</option>
               <option value="knx">KNX</option>
-              <option value="isense">آی‌سنس</option>
+              <option value="isense">{BRAND.name}</option>
               <option value="other">سایر</option>
             </select>
           </label>

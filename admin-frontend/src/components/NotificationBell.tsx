@@ -1,4 +1,5 @@
 'use client';
+import { bk } from '@/lib/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -12,7 +13,7 @@ type Note = {
 };
 type Payload = { items: Note[]; unread_count: number; pending_acceptance: number };
 
-const MUTE_KEY = 'isense_admin_notify_mute';
+const MUTE_KEY = bk('admin_notify_mute');
 const POLL_MS = 12000;
 
 function playBeep() {

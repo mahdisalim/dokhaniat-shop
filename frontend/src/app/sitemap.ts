@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import type { MetadataRoute } from 'next';
 import { fetchJson, fetchProjects, fetchSections } from '@/lib/server-catalog';
 import { productHref } from '@/lib/productHref';
@@ -10,7 +11,7 @@ type Proj = { slug: string };
 
 /** Built from the catalog: products, sections/subsections and projects (#21). */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = (process.env.PUBLIC_BASE_URL || 'http://shop.isense.lan').replace(/\/$/, '');
+  const base = (process.env.PUBLIC_BASE_URL || BRAND.shopUrl).replace(/\/$/, '');
   const now = new Date();
   const url = (path: string, priority: number, changeFrequency: 'daily' | 'weekly' | 'monthly' = 'weekly') =>
     ({ url: `${base}${path}`, lastModified: now, changeFrequency, priority });

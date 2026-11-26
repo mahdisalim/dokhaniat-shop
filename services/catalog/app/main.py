@@ -1,3 +1,5 @@
+from app.branding import BRAND_FA, BRAND_TAGLINE_FA
+import os as _os
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
@@ -32,7 +34,7 @@ from app.builder.api import router as builder_router
 from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
 
-app = FastAPI(title="I-sense Catalog Service", version="0.1.0", **docs_kwargs())
+app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Catalog Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 from app.plan import router as plan_router, enrich_public_product, apply_spec_filters, spec_filters_from_query
@@ -42,6 +44,8 @@ app.include_router(admin_ext_router)
 app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts
 app.include_router(stock_alerts_router)
+from app.marketplace import router as marketplace_router, default_offer
+app.include_router(marketplace_router)
 install_stock_alerts()
 
 @app.get("/health")
@@ -233,10 +237,14 @@ def inventory_adopt(payload: dict, db: Session = Depends(get_db)):
     return get_backend().adopt_legacy_reserve(db, int(payload["order_id"]), payload.get("items") or [])
 
 
-def _internal_product_dict(p: Product) -> dict:
+def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     data = ProductOut.model_validate(p).model_dump()
     data["is_active"] = bool(p.is_active)
     data["deleted_at"] = p.deleted_at.isoformat() if getattr(p, "deleted_at", None) else None
+    # Marketplace (Phase 0): which vendor/offer sells this line by default (buy box).
+    offer = default_offer(db, p.id) if db is not None else None
+    data["vendor_id"] = offer.vendor_id if offer else settings.platform_vendor_id
+    data["offer_id"] = offer.id if offer else None
     return data
 
 
@@ -245,7 +253,7 @@ def internal_get_product(product_id: int, db: Session = Depends(get_db)):
     p = db.query(Product).filter(Product.id == product_id).first()
     if not p:
         raise HTTPException(404, "Product not found")
-    return _internal_product_dict(p)
+    return _internal_product_dict(p, db)
 
 
 @app.get("/internal/products")
@@ -258,7 +266,7 @@ def internal_list_products(ids: str = "", db: Session = Depends(get_db)):
         return []
     rows = db.query(Product).filter(Product.id.in_(id_list)).all()
     by_id = {r.id: r for r in rows}
-    return [_internal_product_dict(by_id[i]) for i in id_list if i in by_id]
+    return [_internal_product_dict(by_id[i], db) for i in id_list if i in by_id]
 
 
 @app.post("/internal/inventory/quote-hold")
@@ -299,8 +307,8 @@ def put_display_settings(payload: dict, db: Session = Depends(get_db), _: dict =
 
 DEFAULT_SITE = {
   "site": {
-    "name": "آی‌سنس",
-    "tagline": "فروشگاه تجهیزات هوشمند آی‌سنس",
+    "name": BRAND_FA,
+    "tagline": BRAND_TAGLINE_FA,
     "logo": "/images/logo.png",
     "nav": [
       {"label": "خانه", "href": "/"},

@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import type { Article } from '@/lib/plan';
 import { faDate } from '@/lib/plan';
@@ -37,7 +38,7 @@ export default function ArticleView({ a, preview = false }: { a: Article; previe
         <div className="article-byline">
           <img src="/images/logo.png" alt="" width={36} height={36} />
           <div>
-            <strong>{a.author_fa || 'تیم آی‌سنس'}</strong>
+            <strong>{a.author_fa || `تیم ${BRAND.name}`}</strong>
             <span className="muted article-meta">
               {[a.published_at ? faDate(a.published_at) : '', a.reading_minutes ? `${toFaDigits(a.reading_minutes)} دقیقه مطالعه` : ''].filter(Boolean).join(' · ')}
             </span>

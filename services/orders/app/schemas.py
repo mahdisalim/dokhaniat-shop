@@ -50,6 +50,20 @@ class OrderItemOut(BaseModel):
     name_fa: str
     unit_price_toman: int
     qty: int
+    vendor_id: int | None = None
+    vendor_order_id: int | None = None
+    class Config:
+        from_attributes = True
+
+class VendorOrderOut(BaseModel):
+    """Marketplace Phase 0: per-vendor sub-order summary."""
+    id: int
+    vendor_id: int
+    status: str
+    fulfillment_mode: str
+    subtotal_toman: int = 0
+    shipping_toman: int = 0
+    tracking_code: str | None = None
     class Config:
         from_attributes = True
 
@@ -75,6 +89,7 @@ class OrderOut(BaseModel):
     buyer_type: str = "individual"
     buyer_json: str = ""
     items: list[OrderItemOut]
+    vendor_orders: list[VendorOrderOut] = []
     class Config:
         from_attributes = True
 

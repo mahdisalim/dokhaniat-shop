@@ -1,4 +1,5 @@
 'use client';
+import { BRAND, bev } from '@/lib/brand';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,7 +19,7 @@ type Form = {
   products: { id: number; name_fa: string }[]; blocks: Block[];
 };
 const EMPTY: Form = {
-  slug: '', title_fa: '', excerpt_fa: '', status: 'draft', publish_at: '', category_fa: '', tags: [], author_fa: 'تیم آی‌سنس',
+  slug: '', title_fa: '', excerpt_fa: '', status: 'draft', publish_at: '', category_fa: '', tags: [], author_fa: `تیم ${BRAND.name}`,
   cover_path: '', cover_srcset: '', meta_title_fa: '', meta_description_fa: '', products: [], blocks: [],
 };
 const STATUS_FA: Record<Status, string> = { draft: 'پیش‌نویس', scheduled: 'زمان‌بندی‌شده', published: 'منتشرشده' };
@@ -99,14 +100,14 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
   useEffect(() => {
     function onMsg(e: MessageEvent) {
       if (e.origin !== storeOrigin()) return;
-      if (e.data?.type === 'isense-preview-ready') setFrameReady(true);
+      if (e.data?.type === bev('preview-ready')) setFrameReady(true);
     }
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, []);
   useEffect(() => {
     if (!preview || !frameReady || !frame.current?.contentWindow) return;
-    frame.current.contentWindow.postMessage({ type: 'isense-article-preview', article: preview, view: pview }, storeOrigin());
+    frame.current.contentWindow.postMessage({ type: bev('article-preview'), article: preview, view: pview }, storeOrigin());
   }, [preview, frameReady, pview, device]);
 
   async function save(status?: Status) {

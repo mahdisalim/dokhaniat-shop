@@ -5,7 +5,7 @@ import logging
 
 from app.providers.base import OutMessage, Provider, Result
 
-log = logging.getLogger("isense.notifications.devlog")
+log = logging.getLogger("marketplace.notifications.devlog")
 
 
 class DevLogProvider(Provider):

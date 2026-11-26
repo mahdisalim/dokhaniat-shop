@@ -4,7 +4,7 @@ import os
 import logging
 from abc import ABC, abstractmethod
 
-log = logging.getLogger("isense.sms")
+log = logging.getLogger("marketplace.sms")
 
 
 class SmsProvider(ABC):

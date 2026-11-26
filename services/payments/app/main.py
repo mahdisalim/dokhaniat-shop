@@ -1,3 +1,5 @@
+import os as _os
+from app.roles import is_super_admin
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
@@ -15,7 +17,7 @@ from app.gateways import get_gateway
 from app.config import settings
 from app.internal_auth import internal_headers
 
-app = FastAPI(title="I-sense Payments Service", version="0.1.0", **docs_kwargs())
+app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Payments Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 
@@ -55,7 +57,7 @@ async def pay(body: StartPaymentIn, request: Request, db: Session = Depends(get_
         if r.status_code != 200:
             raise HTTPException(400, "Order not found")
         order = r.json()
-    if order["user_id"] != int(payload["sub"]) and payload.get("role") != "admin":
+    if order["user_id"] != int(payload["sub"]) and not is_super_admin(payload.get("role")):
         raise HTTPException(403)
     # Fulfillment status is "pending" after checkout (legacy: pending_payment).
     # Payment is tracked on paid_at; paid orders still await acceptance.

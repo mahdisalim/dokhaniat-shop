@@ -1,3 +1,4 @@
+import { bk } from '@/lib/brand';
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
 export type TokenBundle = {
@@ -8,7 +9,7 @@ export type TokenBundle = {
   full_name: string;
 };
 
-const TOKEN_KEY = 'isense_auth';
+const TOKEN_KEY = bk('auth');
 export const SESSION_EXPIRED_FA = 'نشست شما منقضی شده است. لطفاً دوباره وارد شوید.';
 
 /** Read JWT exp without verifying the signature. Unreadable tokens count as expired. */

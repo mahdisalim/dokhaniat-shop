@@ -1,5 +1,6 @@
 """OTP request/verify for SMS and email channels."""
 from __future__ import annotations
+from app.branding import BRAND_FA
 import hashlib
 import hmac
 import os
@@ -258,13 +259,13 @@ def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: i
         return
     # Fallback: legacy in-process provider (devlog unless configured).
     if purpose == PURPOSE_RESET:
-        label = "بازیابی رمز آی‌سنس"
+        label = "بازیابی رمز " + BRAND_FA
     elif purpose == PURPOSE_ADD:
-        label = "تأیید شناسه آی‌سنس"
+        label = "تأیید شناسه " + BRAND_FA
     elif purpose == PURPOSE_SIGNUP:
-        label = "تأیید ثبت‌نام آی‌سنس"
+        label = "تأیید ثبت‌نام " + BRAND_FA
     else:
-        label = "ورود آی‌سنس"
+        label = "ورود " + BRAND_FA
     body = f"کد {label}: {code}"
     if channel == "email":
         get_mail_provider().send(target, label, body)

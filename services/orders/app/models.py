@@ -71,6 +71,7 @@ class Order(Base):
     buyer_type: Mapped[str] = mapped_column(String(16), default="individual", server_default="individual")
     buyer_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+    vendor_orders: Mapped[list["VendorOrder"]] = relationship(back_populates="order", cascade="all, delete-orphan", order_by="VendorOrder.id")
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -81,7 +82,38 @@ class OrderItem(Base):
     name_fa: Mapped[str] = mapped_column(String(255))
     unit_price_toman: Mapped[int] = mapped_column(BigInteger)
     qty: Mapped[int] = mapped_column(Integer)
+    # Marketplace (Phase 0). vendor_id/offer_id live in the catalog service (no cross-DB FK).
+    vendor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vendor_order_id: Mapped[int | None] = mapped_column(ForeignKey("vendor_orders.id", ondelete="SET NULL"), nullable=True, index=True)
     order: Mapped[Order] = relationship(back_populates="items")
+
+
+class VendorOrder(Base):
+    """Per-vendor sub-order of a customer Order (one payment, N sub-orders).
+
+    The customer pays once for the parent Order; each vendor sees and fulfils only its own
+    VendorOrder. fulfillment_mode decides where responsibility transfers and how returns go
+    (docs/architecture.md, "Fulfillment and returns matrix"). Phase 1 adds the vendor panel and
+    per-sub-order lifecycle; Phase 3 adds commission settlement.
+    """
+    __tablename__ = "vendor_orders"
+    __table_args__ = (UniqueConstraint("order_id", "vendor_id", name="uq_vendor_order"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending")
+    # platform_shipping | vendor_shipping | in_person_pickup | wholesale
+    fulfillment_mode: Mapped[str] = mapped_column(String(32), default="platform_shipping")
+    subtotal_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    commission_toman: Mapped[int] = mapped_column(BigInteger, default=0)  # computed in Phase 3
+    tracking_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    responsibility_transferred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    order: Mapped[Order] = relationship(back_populates="vendor_orders")
+    items: Mapped[list[OrderItem]] = relationship(foreign_keys=[OrderItem.vendor_order_id], viewonly=True)
 
 
 class GuestCart(Base):
