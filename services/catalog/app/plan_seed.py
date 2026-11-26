@@ -107,8 +107,12 @@ ARTICLES = [
 
 def _schema_path():
     from pathlib import Path
+    import os
     here = Path(__file__).resolve()
-    cands = [Path("/app/content/product-schema.yaml")] + [d / "content" / "product-schema.yaml" for d in list(here.parents)[1:4]]
+    # White-label: a vertical pack can point PRODUCT_SCHEMA_PATH at its own attribute schema
+    # (e.g. /app/content/verticals/tobacco/product-schema.yaml). Insert-missing only.
+    env_path = (os.environ.get("PRODUCT_SCHEMA_PATH") or "").strip()
+    cands = ([Path(env_path)] if env_path else []) + [Path("/app/content/product-schema.yaml")] + [d / "content" / "product-schema.yaml" for d in list(here.parents)[1:4]]
     for c in cands:
         if c.exists():
             return c

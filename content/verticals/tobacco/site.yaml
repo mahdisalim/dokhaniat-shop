@@ -1,0 +1,61 @@
+# Vertical pack: tobacco (dokhaniat). Site identity + category tree only (no products).
+# Activate on a fresh install with SITE_CONTENT_PATH=/content/verticals/tobacco/site.yaml.
+# On an install that already has a catalogue this is NOT applied automatically; with
+# FORCE_CONTENT_SEED=1 it would replace (and prune) categories, so back up first.
+# Contact values are placeholders to be filled from the admin panel.
+site:
+  name: "دخانیات"
+  name_en: "Dokhaniat"
+  tagline: "بازارچهٔ چندفروشندهٔ دخانیات"
+  logo: "/images/logo.png"
+  seo:
+    title: "دخانیات | بازارچهٔ چندفروشنده"
+    description: "خرید از فروشندگان مختلف در یک‌جا؛ مقایسهٔ قیمت فروشنده‌ها روی هر کالا."
+    keywords: "دخانیات, سیگار, سیگار برگ, توتون, تنباکو"
+  contact:
+    phone: ""
+    whatsapp: ""
+    consult_url: "/support"
+    consult_label: "تماس با پشتیبانی"
+    email: ""
+    address: ""
+    hours: ""
+  social: []
+  footer:
+    columns:
+      - title: "فروشگاه"
+        links:
+          - { label: "همه کالاها", href: "/shop" }
+          - { label: "سبد خرید", href: "/cart" }
+      - title: "پشتیبانی"
+        links:
+          - { label: "سوالات متداول", href: "/faq" }
+          - { label: "تماس با ما", href: "/support#contact" }
+          - { label: "ثبت تیکت", href: "/support/tickets/new" }
+categories:
+  - slug: cigarette
+    name_fa: "سیگار"
+    icon: box
+    consult_type: general
+    subcategories: []
+  - slug: cigar
+    name_fa: "سیگار برگ"
+    icon: box
+    consult_type: general
+    subcategories: []
+  - slug: pipe-tobacco
+    name_fa: "توتون پیپ و سیگارپیچ"
+    icon: box
+    consult_type: general
+    subcategories: []
+  - slug: hookah
+    name_fa: "تنباکو و قلیان"
+    icon: box
+    consult_type: general
+    subcategories: []
+  - slug: accessories
+    name_fa: "لوازم جانبی"
+    icon: box
+    consult_type: general
+    subcategories: []
+products: []

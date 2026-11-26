@@ -8,8 +8,8 @@
 - Retention: the newest 14 daily and 8 weekly folders. Pre-deploy dumps
   (`backups/before-*.sql.gz`) are separate and not pruned.
 - On success the script touches `backups/LAST_OK`. The monitor marks the backup stale after 26 h.
-- Schedule: the `i-sense` user's crontab runs it daily at 14:00 Tehran (10:30 UTC):
-  `30 10 * * * /srv/isense-shop/scripts/backup.sh >> /srv/isense-shop/backups/backup.log 2>&1`
+- Schedule: the `shop` user's crontab runs it daily at 14:00 Tehran (10:30 UTC):
+  `30 10 * * * /srv/marketplace/scripts/backup.sh >> /srv/marketplace/backups/backup.log 2>&1`
 - Restore: `scripts/restore.sh backups/daily/<stamp>`. This **replaces** the live databases.
   For a monthly drill, restore one dump into a throwaway container instead:
   `docker run -d --name pg-drill -e POSTGRES_PASSWORD=x postgres:16-alpine`, then
@@ -19,19 +19,19 @@
 ### Offsite copy (option, not enabled)
 The backups still sit on the same disk as the shop. Simple options, in order of effort:
 1. **Office desktop pull.** A Windows scheduled task on the office PC runs
-   `scp -r isense-server:/srv/isense-shop/backups/daily C:\Backups\isense-shop\` once a day.
+   `scp -r <server>:/srv/marketplace/backups/daily C:\Backups\marketplace\` once a day.
    It needs only the SSH access that already exists. Copies arrive only when the PC is on.
 2. **Archive server.** rsync `backups/daily` to the archive host over SSH with a key
    that can only write to its own folder.
 3. **Encrypted cloud copy** (after the cloud move): `restic` or `rclone crypt` to object storage.
 
 ## Monitoring (#16): Uptime Kuma, view only, no external alerts
-- URL: **http://monitor.isense.lan**. It opens the read-only status page `/status/shop`.
+- URL: **http://monitor.shop.local**. It opens the read-only status page `/status/shop`.
   The admin login is at `/dashboard`. The password lives only in
-  `Desktop\I-sense Shop\MONITOR-LOGIN.txt` on the office PC.
+  `Desktop\the shop Shop\MONITOR-LOGIN.txt` on the office PC.
 - Its own compose project (`monitor`): `~/monitor/compose.yaml` on the server
   (`/srv` is root-owned, so it can move to `/srv/monitor` later with one `sudo mkdir/chown`).
-  Proxy vhost: `/srv/proxy/conf.d/monitor.isense.lan.conf`. The AdGuard `*.isense.lan`
+  Proxy vhost: `/srv/proxy/conf.d/monitor.shop.local.conf`. The AdGuard `*.shop.local`
   wildcard already resolves the name to 192.168.1.7, so no DNS change was needed.
 - Monitors (60 s):
   - The shop and admin frontends over the real LAN path (proxy-nginx, then the gateway).

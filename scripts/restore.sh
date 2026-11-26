@@ -17,15 +17,15 @@ for db in auth catalog orders payments notifications; do
   elif [[ -f "$SRC/$db.sql" ]]; then CAT=(cat "$SRC/$db.sql");
   elif [[ "$db" == notifications ]]; then echo "No notifications dump in $SRC (older backup); skipping"; continue;
   else echo "Missing $SRC/$db.sql(.gz)" >&2; exit 1; fi
-  docker compose exec -T postgres psql -U "${POSTGRES_USER:-isense}" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$db' AND pid <> pg_backend_pid();" || true
-  docker compose exec -T postgres psql -U "${POSTGRES_USER:-isense}" -d postgres -c "DROP DATABASE IF EXISTS $db;"
-  docker compose exec -T postgres psql -U "${POSTGRES_USER:-isense}" -d postgres -c "CREATE DATABASE $db;"
-  "${CAT[@]}" | docker compose exec -T postgres psql -U "${POSTGRES_USER:-isense}" -d "$db"
+  docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$db' AND pid <> pg_backend_pid();" || true
+  docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d postgres -c "DROP DATABASE IF EXISTS $db;"
+  docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d postgres -c "CREATE DATABASE $db;"
+  "${CAT[@]}" | docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d "$db"
 done
 
 if [[ -f "$SRC/media.tar.gz" ]]; then
   echo "Restoring media"
-  docker run --rm -v isense-shop_shop_media:/data -v "$SRC":/in alpine \
+  docker run --rm -v "${MEDIA_VOLUME:-marketplace_media}":/data -v "$SRC":/in alpine \
     sh -c "rm -rf /data/*; tar xzf /in/media.tar.gz -C /data"
 fi
 

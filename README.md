@@ -1,78 +1,102 @@
-# فروشگاه آی‌سنس (isense-shop) — نسخه ۱
+# دخانیات — بازارچهٔ چندفروشنده (Dokhaniat multi-vendor marketplace)
 
-فروشگاه داخلی آی‌سنس به‌صورت میکروسرویس‌های قابل‌حمل روی سرور اداری (`i-sanse`). رابط کاربری فارسی RTL با فونت محلی Vazirmatn، تاریخ جلالی، و قیمت به تومان.
+بازارچهٔ آنلاین چندفروشنده به سبک دیجی‌کالا برای حوزهٔ دخانیات. هستهٔ سیستم **مستقل از حوزه
+(white-label)** است: نام برند، دامنه، تم، درخت دسته‌بندی و ویژگی‌های کالا همه از تنظیمات و
+بستهٔ محتوا می‌آیند؛ «دخانیات» فقط یک پیکربندی است و همین سیستم با عوض‌کردن تنظیمات + تم + محتوا
+برای حوزهٔ دیگری هم بالا می‌آید.
 
-## آدرس‌ها
+> معماری کامل، نقشهٔ فازها و قواعد میکروسرویس: [docs/architecture.md](docs/architecture.md)
 
-| مورد | مقدار |
-|------|--------|
-| دامنه LAN | `http://shop.isense.lan` |
-| پورت مستقیم (لوکال‌هاست سرور) | `127.0.0.1:8090` |
-| مسیر استقرار | `/srv/isense-shop` |
-| پنل مدیریت | `/admin` |
-| اعتبارنامه ادمین (فقط روی سرور) | `/srv/isense-shop/secrets/ADMIN_CREDENTIALS.txt` (حالت `600`) |
+## مدل کسب‌وکار (Model B)
 
-## معماری کوتاه
+- **کالای مرجع + پیشنهاد هر فروشنده:** هر کالا یک صفحهٔ مرجع دارد؛ هر فروشنده روی آن «پیشنهاد»
+  (قیمت، موجودی، نوع فروش تکی/عمده، روش تحویل) می‌گذارد. بهترین پیشنهاد در «باکس خرید» نمایش داده می‌شود.
+- **نقش‌ها:** مدیر کل (`super_admin`)، فروشنده (`vendor`)، تولیدکنندهٔ محتوا (`content_creator`)، مشتری (`customer`).
+- **انبار خودمان = فروشندهٔ شمارهٔ ۱** و مثل بقیهٔ فروشنده‌ها فقط زیرسفارش‌های خودش را می‌بیند.
+- **تقسیم سفارش:** مشتری یک‌بار پرداخت می‌کند؛ سفارش به زیرسفارش‌های هر فروشنده تقسیم می‌شود.
+- **روش تحویل با فروشنده است:** ارسال پلتفرم، ارسال خود فروشنده، فقط تحویل حضوری، یا عمده — نقطهٔ
+  انتقال مسئولیت و مسیر مرجوعی برای هر روش جداست (جدول در معماری).
 
-- **frontend**: Next.js 14 (standalone) — استورفرانت و ادمین
-- **auth / catalog / orders / payments**: FastAPI + Postgres جدا + Alembic
-- **gateway**: nginx داخل compose (`/api/<service>/…`)
-- **host proxy**: vhost در `/srv/proxy/conf.d/shop.isense.lan.conf` روی شبکه `proxy_net`
+## وضعیت
 
-جزئیات: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — مهاجرت: [docs/MIGRATION.md](docs/MIGRATION.md)
+| فاز | محتوا | وضعیت |
+|---|---|---|
+| ۰ | نقش‌ها، فروشنده/پیشنهاد (Model B)، فروشندهٔ شمارهٔ ۱، طرح زیرسفارش، تم Tobacco Lounge، پیکربندی white-label و چندسروری | انجام‌شده |
+| ۱ | ثبت‌نام و تأیید فروشنده، پنل فروشنده، باکس خرید، موجودی روی پیشنهاد، چرخهٔ زیرسفارش | بعدی |
+| ۲–۴ | پلکان قیمت و مناطق ارسال؛ درگاه واقعی و تسویه و انطباق قانونی؛ ویترین فروشنده و محتوا و تحلیل نظرات | برنامه |
 
-## پیش‌نیازها روی سرور
+## معماری در یک نگاه
 
-- Docker + Compose plugin
-- شبکه خارجی `proxy_net` (همان شبکه پروکسی موجود)
-- پورت آزاد `8090` روی لوکال‌هاست
+میکروسرویس واقعی؛ هر سرویس دیتابیس خودش را دارد و هیچ سرویسی فرض نمی‌کند با بقیه روی یک شبکه یا
+یک ماشین است. همهٔ آدرس‌ها از `.env` می‌آیند، پس می‌شود هر سرویس را روی یک سرور جدا (حتی در
+شبکه‌های جدا) بالا آورد.
 
-## استقرار سریع
+| سرویس | مسیر | نقش |
+|---|---|---|
+| auth | `services/auth` | کاربران، نقش‌ها، OTP، JWT |
+| catalog | `services/catalog` | کالای مرجع، دسته‌بندی، **فروشنده و پیشنهاد**، موجودی، محتوا |
+| orders | `services/orders` | سبد، سفارش، **زیرسفارش فروشنده**، پیش‌فاکتور، تیکت |
+| payments | `services/payments` | پرداخت (فعلاً درگاه آزمایشی) |
+| notifications | `services/notifications` | ایمیل/پیامک با قالب‌های برند‌پذیر |
+| frontend | `frontend` | ویترین فروشگاه (Next.js) |
+| admin-frontend | `admin-frontend` | پنل مدیر کل |
+| gateway | `gateway/templates` | nginx با دامنه‌ها و آدرس سرویس‌ها از تنظیمات |
+
+## تم پیش‌فرض: Tobacco Lounge
+
+قهوه‌ای تیره/ماهگونی + کرم + حدود ۱۰٪ طلای عتیقه برای دکمه‌ها و قیمت. روشن: پس‌زمینه `#F5F0E6`،
+سطح `#FFFBF3`، متن `#2C1810`، برند `#3D2817`، طلا `#C59949`. تاریک: پس‌زمینه `#1A120C`، سطح
+`#2C1E14`، متن `#F5F0E6`. فایل: `*/src/styles/themes/tobacco-lounge.css`؛ انتخاب با `BRAND_THEME`.
+
+## اجرا روی یک ماشین (لوکال یا VM)
 
 ```bash
-sudo mkdir -p /srv/isense-shop && sudo chown "$USER":"$USER" /srv/isense-shop
-git clone git@github.com:mahdisalim/isense-shop.git /srv/isense-shop
-cd /srv/isense-shop
-./scripts/deploy-generate-env.sh .env   # رمزها را چاپ نمی‌کند
-mkdir -p secrets && chmod 700 secrets
-docker network inspect proxy_net >/dev/null
+cp .env.example .env          # مقدارها را پر کنید؛ رمزها: openssl rand -hex 32
+docker network create proxy_net 2>/dev/null || true
 docker compose up -d --build
-./scripts/smoke.sh http://127.0.0.1:8090
 ```
 
-سپس فایل vhost را در پروکسی میزبان کپی کنید و nginx را reload کنید (نمونه در `deploy/shop.isense.lan.conf`). در AdGuard یک rewrite برای `shop.isense.lan` اضافه کنید اگر wildcard کافی نبود.
+- ویترین: `http://$SHOP_DOMAIN` و پنل مدیریت: `http://$ADMIN_DOMAIN` (از طریق reverse proxy میزبان یا
+  `GATEWAY_BIND`، پیش‌فرض `127.0.0.1:8090`).
+- رمز اولین مدیر کل هنگام اولین اجرا در `secrets/ADMIN_CREDENTIALS.txt` ساخته می‌شود (در گیت نیست).
+- مایگریشن‌ها در سرویس‌های یک‌بارهٔ `*-migrate` اجرا می‌شوند.
 
-## پشتیبان‌گیری و بازیابی
+### روی VM فعلی (VMware Ubuntu، `192.168.127.129`)
 
-```bash
-./scripts/backup.sh          # خروجی در ./backups/<timestamp>
-./scripts/restore.sh ./backups/<timestamp>
-```
+- استک در `~/dokhaniat-shop` با `docker compose` اجرا می‌شود و پشت `proxy-nginx` میزبان است.
+- ویندوز: `shop.isense.lan` و `admin.shop.isense.lan` در فایل hosts به VM اشاره می‌کنند (این دامنه‌ها
+  فقط مقدار `.env` روی همین VM هستند، نه بخشی از کد).
+- VM به Docker Hub دسترسی ندارد؛ برای همین `scripts/build-overlay-images.sh` ایمیج‌ها را روی
+  ایمیج‌های موجود و بدون رجیستری می‌سازد (کد پایتون جدید + بیلد Next.js داخل کانتینر).
+- قبل از هر مایگریشن داده: `scripts/backup.sh` (یا دامپ دستی هر دیتابیس).
+
+### چندسروری
+
+هر سرویس را جدا اجرا کنید و فقط این‌ها را تنظیم کنید: `*_DATABASE_URL`، `*_SERVICE_URL`،
+`REDIS_URL`، `UPSTREAM_*` و `GATEWAY_RESOLVER` برای gateway، به‌علاوهٔ `JWT_SECRET` و
+`INTERNAL_API_TOKEN` یکسان. جزئیات: بخش ۴ معماری.
+
+## تغییر برند یا حوزه (white-label)
+
+شش قدم، بدون تغییر کد — بخش ۹ [معماری](docs/architecture.md#9-re-branding--new-vertical-in-6-steps):
+`.env` (برند، دامنه‌ها، نام‌ها) → تم → بستهٔ محتوا (`content/verticals/<حوزه>/site.yaml`) → طرح ویژگی‌های
+کالا (`services/catalog/content/verticals/<حوزه>/product-schema.yaml`) → لوگو → بیلد دوباره.
+بستهٔ نمونهٔ دخانیات در `content/verticals/tobacco/` و `services/catalog/content/verticals/tobacco/` است.
 
 ## تست
 
 ```bash
-# روی هر سرویس
-cd services/auth && pip install -r requirements.txt && pytest -q
-# … catalog / orders / payments
-./scripts/smoke.sh http://127.0.0.1:8090
+cd services/<service> && pip install -r requirements-dev.txt && pytest -q
+cd frontend && npm ci && npx tsc --noEmit
 ```
 
-## امنیت
+## نکات امنیتی
 
-- `.env` و `secrets/` هرگز commit نمی‌شوند.
-- رمز ادمین فقط در فایل `600` روی دیسک سرور نوشته می‌شود؛ در لاگ چاپ نمی‌شود.
-- فقط درگاه آزمایشی (`fake`) در v1 فعال است.
-- ثبت‌نام با ایمیل یا شماره و تأیید کد است. تا اتصال ارائه‌دهنده واقعی پیامک/ایمیل، `OTP_DEV_ECHO=1` می‌ماند؛ پس از آن باید `0` شود.
-- سوالات متداول در `/faq`؛ مسیرهای قدیمی راهنما و دانلود به همان صفحه هدایت می‌شوند.
+- `.env` و `secrets/*` هرگز کامیت نمی‌شوند؛ رمزها پیش‌فرض ندارند.
+- مسیرهای `/internal/*` فقط با `X-Internal-Token` و هرگز از gateway عمومی در دسترس نیستند.
+- پرداخت فعلاً فقط درگاه آزمایشی است (درگاه واقعی: فاز ۳).
 
-## لایسنس
+## یادداشت قانونی
 
-Proprietary — آی‌سنس. استفاده داخلی.
-
-## محتوا و نام‌گذاری
-
-برای عوض‌کردن نام دسته/محصول/متن‌ها و لوگو بدون تغییر کد، ببینید: [docs/CONTENT.md](docs/CONTENT.md) و فایل `content/site.yaml`.
-
-ساختار فروشگاه چهار بخش دارد: ساختمان هوشمند، دستگیره هوشمند، هوشمندسازی صنعتی و نیروگاه خورشیدی. متن و تصویر و ترتیب بخش‌ها از پنل ادمین («بخش‌ها و زیربخش‌ها») قابل ویرایش است؛ اسلاگ‌ها و ستون‌های ورود محصول در [docs/CONTENT-IMPORT.md](docs/CONTENT-IMPORT.md). پس از ارتقای این نسخه روی سرور یک‌بار `FORCE_CONTENT_SEED=1` لازم است ([docs/MIGRATION.md](docs/MIGRATION.md)).
-
+فروش آنلاین دخانیات تابع مقررات سخت‌گیرانه است (مجوز، درگاه پرداخت، اینماد). لایهٔ انطباق قانونی
+در فاز ۳ برنامه‌ریزی شده و پیش از راه‌اندازی عمومی باید بررسی شود.

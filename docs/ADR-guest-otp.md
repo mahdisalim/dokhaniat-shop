@@ -1,7 +1,7 @@
 # تصمیم معماری: مهمان، نرمال‌سازی شماره، و احراز هویت شناسه
 
 ## guest_token
-- نام کوکی: `isense_guest` (HttpOnly، SameSite=Lax، Path=/؛ در HTTPS مقدار Secure)
+- نام کوکی: `<BRAND_KEY>_guest` (HttpOnly، SameSite=Lax، Path=/؛ در HTTPS مقدار Secure)
 - هدر جایگزین: `X-Guest-Token` (همان UUID)
 - مقدار: رشته UUID4، اعتبار ۷ روز، در نوشتن سبد تمدید می‌شود
 - سقف ۲۰ خط و مجموعاً ۱۰۰ عدد کالا

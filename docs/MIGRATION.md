@@ -1,10 +1,10 @@
-# Migration guide — moving I-sense Shop to a new host
+# Migration guide — moving the shop Shop to a new host
 
 The stack is self-contained. To move:
 
 1. **Backup on old host**
    ```bash
-   cd /srv/isense-shop
+   cd /srv/marketplace
    ./scripts/backup.sh
    # copy backups/<stamp> and .env (securely) to the new host
    ```
@@ -12,7 +12,7 @@ The stack is self-contained. To move:
 2. **Prepare new host**
    - Docker + Compose
    - Create external network used by your edge proxy (or rename `proxy_net` in compose)
-   - Clone this repo to the deploy path (default `/srv/isense-shop`)
+   - Clone this repo to the deploy path (default `/srv/marketplace`)
    - Place `.env` (or regenerate with `scripts/deploy-generate-env.sh` and restore DB passwords to match the dump)
    - Copy `secrets/ADMIN_CREDENTIALS.txt` with mode `600` if you want the same admin password; otherwise delete it and set `ADMIN_PASSWORD` before first boot (seed skips if admin already exists in DB)
 
@@ -26,7 +26,7 @@ The stack is self-contained. To move:
 
 4. **Edge proxy / DNS**
    - Point the public or LAN hostname at the new host
-   - Install `deploy/shop.isense.lan.conf` (rename server_name) into the host proxy
+   - Install `deploy/shop.local.conf` (rename server_name) into the host proxy
    - Update `PUBLIC_BASE_URL` and rebuild frontend if the public URL changed:
      ```bash
      # edit .env PUBLIC_BASE_URL=…
