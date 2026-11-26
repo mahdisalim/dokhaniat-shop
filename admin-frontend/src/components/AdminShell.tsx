@@ -6,14 +6,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { loadAuth, saveAuth, revokeServerSession, TokenBundle } from '@/lib/api';
 import NotificationBell from '@/components/NotificationBell';
+import { FEATURES } from '@/lib/features';
 
-const NAV: { href: string; label: string }[] = [
+const ALL_NAV: { href: string; label: string }[] = [
   { href: '/', label: 'داشبورد' },
-  { href: '/products', label: 'محصولات' },
-  { href: '/categories', label: 'بخش‌ها و زیربخش‌ها' },
-  { href: '/product-types', label: 'انواع محصول و مشخصات' },
+  { href: '/products', label: 'کالاها' },
+  { href: '/categories', label: 'دسته‌ها و زیر‌دسته‌ها' },
+  { href: '/product-types', label: 'انواع کالا و فیلترها' },
   { href: '/orders', label: 'سفارش‌ها' },
-  { href: '/consultations', label: 'مشاوره‌ها' },
+  { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها' },
   { href: '/tickets', label: 'تیکت‌ها' },
   { href: '/quotes', label: 'پیش‌فاکتورها' },
   { href: '/discount-codes', label: 'کدهای تخفیف' },
@@ -33,6 +34,8 @@ const NAV: { href: string; label: string }[] = [
   { href: '/notifications', label: 'اعلان‌ها' },
   { href: '/settings', label: 'تنظیمات' },
 ];
+
+const NAV = ALL_NAV.filter((n) => (n.href !== '/projects' || FEATURES.projects) && (n.href !== '/builder-rules' || FEATURES.smartPlanner));
 
 export default function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();

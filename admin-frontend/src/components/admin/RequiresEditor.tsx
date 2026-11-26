@@ -34,7 +34,7 @@ export default function RequiresEditor({ productId }: { productId: number }) {
 
   return (
     <div className="stack">
-      <p className="muted" style={{ margin: 0, fontSize: 13 }}>تجهیزاتی که این محصول برای کار کردن لازم دارد (مثل ماژول رله یا درگاه RSIP). در صفحهٔ محصول در بلوک «نیاز است» و در سازندهٔ خانه هوشمند استفاده می‌شود.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>کالاهایی که این کالا برای استفاده لازم دارد (مثلاً کویل یا کارتریج برای یک پاد). در صفحهٔ محصول در بلوک «نیاز است» و در سازندهٔ خانه هوشمند استفاده می‌شود.</p>
       {items.map((it, i) => (
         <div key={it.product_id} className="cms-sub">
           <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>

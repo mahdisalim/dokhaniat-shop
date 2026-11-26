@@ -1,4 +1,5 @@
 'use client';
+import { FEATURES } from '@/lib/features';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { t } from '@/lib/i18n';
@@ -21,7 +22,9 @@ function IconGrid() {
 
 const items = [
   { href: '/', label: t.nav.home, Icon: IconHome, also: [] as string[] },
-  { href: '/solutions', label: 'راهکارها', Icon: IconGrid, also: ['/category'] },
+  FEATURES.projects
+    ? { href: '/solutions', label: 'راهکارها', Icon: IconGrid, also: ['/category'] }
+    : { href: '/become-vendor', label: 'همکاری', Icon: IconGrid, also: [] as string[] },
   { href: '/shop', label: t.nav.shop, Icon: IconShop },
   { href: '/cart', label: t.nav.cart, Icon: IconCart },
   { href: '/account', label: t.nav.account, Icon: IconUser },

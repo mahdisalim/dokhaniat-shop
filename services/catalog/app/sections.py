@@ -37,7 +37,7 @@ from app.security import require_admin
 
 router = APIRouter(tags=["sections"])
 
-CONSULT_TYPES = ("general", "smart_home", "bms", "hotel", "building", "smart_lock", "industrial", "solar")
+CONSULT_TYPES = ("general", "product_inquiry", "wholesale", "vendor_lead", "smart_home", "bms", "hotel", "building", "smart_lock", "industrial", "solar")
 PAGE_KINDS = ("products", "projects")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 

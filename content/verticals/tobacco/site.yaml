@@ -1,61 +1,325 @@
-# Vertical pack: tobacco (dokhaniat). Site identity + category tree only (no products).
-# Activate on a fresh install with SITE_CONTENT_PATH=/content/verticals/tobacco/site.yaml.
-# On an install that already has a catalogue this is NOT applied automatically; with
-# FORCE_CONTENT_SEED=1 it would replace (and prune) categories, so back up first.
-# Contact values are placeholders to be filled from the admin panel.
+# Vertical pack: tobacco (dokhaniat). All storefront copy, navigation, footer, homepage blocks,
+# static pages, FAQ and the category tree live here (white-label: no copy in code).
+# Activate with SITE_CONTENT_PATH=/content/verticals/tobacco/site.yaml.
+# On an install that already has a catalogue this is NOT applied automatically; FORCE_CONTENT_SEED=1
+# replaces the site content and prunes categories missing from this file (back up first).
+# Contact / social / brand values are placeholders: fill them from the admin panel («محتوای سایت»).
+# Images under /images/verticals/tobacco/ are AI-generated placeholders until real photography.
 site:
   name: "دخانیات"
   name_en: "Dokhaniat"
   tagline: "بازارچهٔ چندفروشندهٔ دخانیات"
-  logo: "/images/logo.png"
+  logo: "/images/verticals/tobacco/logo-mark.svg"
   seo:
-    title: "دخانیات | بازارچهٔ چندفروشنده"
-    description: "خرید از فروشندگان مختلف در یک‌جا؛ مقایسهٔ قیمت فروشنده‌ها روی هر کالا."
-    keywords: "دخانیات, سیگار, سیگار برگ, توتون, تنباکو"
+    title: "دخانیات | خرید سیگار، قلیان، تنباکو، پاد و لوازم جانبی از فروشندگان معتبر"
+    description: "بازارچهٔ آنلاین دخانیات: سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون و لوازم جانبی از چند فروشنده؛ مقایسهٔ قیمت فروشنده‌ها روی هر کالا، ارسال یا تحویل حضوری. فروش فقط به افراد بالای ۱۸ سال."
+    keywords: "دخانیات, خرید سیگار, سیگار برگ, قلیان, تنباکو, معسل, پاد, ویپ, جویس, پیپ, توتون, فندک"
+  age_notice: "فروش محصولات دخانی فقط به افراد بالای ۱۸ سال مجاز است. مصرف دخانیات برای سلامتی مضر است."
   contact:
     phone: ""
     whatsapp: ""
-    consult_url: "/support"
+    consult_url: "/support#contact"
     consult_label: "تماس با پشتیبانی"
     email: ""
     address: ""
-    hours: ""
+    hours: "شنبه تا پنج‌شنبه، ۱۰ تا ۲۱"
   social: []
+  about_short: "دخانیات بازارچه‌ای است که فروشگاه‌ها و عمده‌فروشان معتبر را کنار هم می‌آورد تا سیگار، قلیان، تنباکو، پاد و لوازم جانبی را با قیمت شفاف و امکان مقایسهٔ فروشنده‌ها بخرید."
+  newsletter:
+    title: "خبرنامه"
+    body: "از کالاهای تازه، تخفیف‌ها و راهنماهای خرید باخبر شوید."
+    placeholder: "ایمیل یا شماره موبایل"
+    button: "عضویت"
+    note: "عضویت در خبرنامه به‌زودی فعال می‌شود."
+  trust_badges:
+    - { title: "نماد اعتماد الکترونیکی", body: "جایگاه نماد؛ پس از دریافت فعال می‌شود.", icon: "badge" }
+    - { title: "ضمانت اصالت کالا", body: "کالای اصل از فروشندهٔ احرازشده", icon: "shield" }
+    - { title: "پرداخت امن", body: "پرداخت از درگاه بانکی معتبر", icon: "lock" }
   footer:
     columns:
-      - title: "فروشگاه"
+      - title: "دسته‌بندی‌ها"
         links:
-          - { label: "همه کالاها", href: "/shop" }
-          - { label: "سبد خرید", href: "/cart" }
-      - title: "پشتیبانی"
+          - { label: "سیگار", href: "/category/cigarette" }
+          - { label: "قلیان و تنباکو", href: "/category/hookah" }
+          - { label: "پاد و ویپ", href: "/category/vape" }
+          - { label: "پیپ و توتون", href: "/category/pipe-tobacco" }
+          - { label: "لوازم جانبی", href: "/category/accessories" }
+      - title: "پرطرفدارها"
+        links:
+          - { label: "سیگار برگ", href: "/category/cigarette/cigar" }
+          - { label: "تنباکو و معسل قلیان", href: "/category/hookah/hookah-tobacco" }
+          - { label: "پاد یکبار مصرف", href: "/category/vape/disposable-pod" }
+          - { label: "جویس و سالت نیکوتین", href: "/category/vape/e-liquid" }
+          - { label: "فندک", href: "/category/accessories/lighters" }
+      - title: "خدمات مشتریان"
         links:
           - { label: "سوالات متداول", href: "/faq" }
+          - { label: "روش‌های ارسال و تحویل", href: "/pages/shipping" }
+          - { label: "بازگشت کالا", href: "/pages/returns" }
+          - { label: "پیگیری سفارش", href: "/account/orders" }
           - { label: "تماس با ما", href: "/support#contact" }
-          - { label: "ثبت تیکت", href: "/support/tickets/new" }
+      - title: "همکاری با ما"
+        links:
+          - { label: "فروشنده شوید", href: "/become-vendor" }
+          - { label: "خرید عمده", href: "/consult?type=wholesale" }
+          - { label: "درباره ما", href: "/about" }
+          - { label: "قوانین و مقررات", href: "/pages/terms" }
+          - { label: "حریم خصوصی", href: "/pages/privacy" }
+      - title: "حساب"
+        links:
+          - { label: "ورود", href: "/login" }
+          - { label: "ثبت‌نام", href: "/register" }
+    copyright: "© دخانیات — همهٔ حقوق محفوظ است."
+  nav:
+    - { label: "خانه", href: "/" }
+    - { label: "فروشگاه", href: "/shop" }
+    - { label: "همکاری با ما", href: "/become-vendor" }
+    - { label: "راهنمای خرید", href: "/guides" }
+    - { label: "پشتیبانی", href: "/support" }
+    - { label: "سوالات متداول", href: "/faq" }
+    - { label: "حساب کاربری", href: "/account" }
+  pages:
+    - slug: about
+      title: "درباره دخانیات"
+      body:
+        - "دخانیات یک بازارچهٔ آنلاین چندفروشنده است: فروشگاه‌ها، عمده‌فروشان و نمایندگی‌های رسمی محصولاتشان را در یک‌جا عرضه می‌کنند و شما قیمت و شرایط فروشنده‌ها را روی هر کالا کنار هم می‌بینید."
+        - "انبار مرکزی خود بازارچه هم یکی از فروشنده‌هاست؛ کالاهای آن مستقیم از انبار ارسال می‌شود. سفارش‌هایی که از چند فروشنده خرید می‌کنید، به‌صورت جداگانه برای هر فروشنده آماده و ارسال می‌شوند."
+        - "تمرکز ما بر کالای اصل، قیمت شفاف و پشتیبانی پاسخ‌گوست. فروش محصولات دخانی فقط به افراد بالای ۱۸ سال انجام می‌شود."
+    - slug: shipping
+      title: "روش‌های ارسال و تحویل"
+      body:
+        - "هر فروشنده روش‌های تحویل خودش را دارد و در صفحهٔ کالا کنار نام فروشنده نمایش داده می‌شود:"
+        - "• ارسال از انبار بازارچه: کالا در انبار مرکزی بسته‌بندی و ارسال می‌شود."
+        - "• ارسال توسط فروشنده: فروشنده خودش کالا را بسته‌بندی و ارسال می‌کند."
+        - "• تحویل حضوری: کالا را از فروشگاه فروشنده تحویل می‌گیرید."
+        - "هزینه و زمان ارسال در مرحلهٔ تسویه اعلام می‌شود. برای سفارش‌های عمده، از فرم «خرید عمده» استفاده کنید."
+    - slug: returns
+      title: "بازگشت کالا"
+      body:
+        - "محصولات دخانیِ باز شده یا مصرف‌شده به دلایل بهداشتی قابل بازگشت نیستند، مگر اینکه کالا معیوب، تقلبی یا متفاوت با سفارش باشد."
+        - "لوازم جانبی و دستگاه‌ها (مثل پاد سیستم، فندک و قلیان) طبق شرایطی که فروشنده در صفحهٔ کالا اعلام کرده بررسی می‌شوند."
+        - "برای ثبت درخواست، از بخش سفارش‌های حساب کاربری یا صفحهٔ پشتیبانی اقدام کنید و پیش از هماهنگی کالا را ارسال نکنید."
+    - slug: terms
+      title: "قوانین و مقررات"
+      body:
+        - "خرید از این بازارچه فقط برای افراد بالای ۱۸ سال مجاز است و ممکن است هنگام تحویل، احراز سن انجام شود."
+        - "قیمت، موجودی و شرایط هر کالا را فروشندهٔ همان کالا تعیین می‌کند و در صفحهٔ کالا و سفارش درج می‌شود."
+        - "متن کامل قوانین پس از نهایی شدن در همین صفحه منتشر می‌شود."
+    - slug: privacy
+      title: "حریم خصوصی"
+      body:
+        - "اطلاعات تماس و نشانی شما فقط برای ثبت، ارسال و پیگیری سفارش استفاده می‌شود و در اختیار فروشندهٔ همان سفارش قرار می‌گیرد."
+        - "متن کامل سیاست حریم خصوصی پس از نهایی شدن در همین صفحه منتشر می‌شود."
+  vendor_page:
+    title: "همکاری با ما؛ فروشنده شوید"
+    lead: "فروشگاه، عمده‌فروشی یا نمایندگی دارید؟ محصولاتتان را در دخانیات به خریداران سراسر کشور عرضه کنید."
+    image: "/images/verticals/tobacco/vendor-cta.webp"
+    benefits:
+      - { title: "ویترین آنلاین بدون هزینهٔ راه‌اندازی", body: "کالاهایتان کنار بقیهٔ فروشنده‌ها و با نام فروشگاه خودتان نمایش داده می‌شود.", icon: "store" }
+      - { title: "روش تحویل دلخواه", body: "از انبار بازارچه، با پیک و پست خودتان یا تحویل حضوری از فروشگاه.", icon: "truck" }
+      - { title: "مشتریان عمده و خرده", body: "هم سفارش تکی و هم سفارش عمدهٔ فروشگاه‌ها و کافه‌ها را دریافت کنید.", icon: "people" }
+    steps:
+      - "فرم همکاری را پر کنید"
+      - "کارشناسان ما برای بررسی مدارک و مجوزها تماس می‌گیرند"
+      - "پس از تأیید، پنل فروشنده برایتان فعال می‌شود"
+    note: "پنل کامل فروشندگان در مرحلهٔ بعدی راه‌اندازی می‌شود؛ تا آن زمان درخواست شما ثبت و پیگیری می‌شود."
+    cta_label: "ثبت درخواست همکاری"
+    cta_href: "/consult?type=vendor_lead"
+
+home:
+  hero:
+    badge: "بازارچهٔ چندفروشندهٔ دخانیات"
+    title: "هر طعمی که دنبالش هستید، از فروشنده‌ای که به او اعتماد دارید"
+    body: "سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون؛ قیمت فروشنده‌ها را روی هر کالا مقایسه کنید و با ارسال یا تحویل حضوری بخرید."
+    cta_label: "مشاهدهٔ فروشگاه"
+    cta_href: "/shop"
+    cta2_label: "فروشنده شوید"
+    cta2_href: "/become-vendor"
+    image: "/images/verticals/tobacco/hero.webp"
+  category_showcase:
+    title: "دسته‌بندی‌ها"
+    body: "از سیگار و قلیان تا پاد و لوازم جانبی؛ زیر‌دسته‌ها را مستقیم انتخاب کنید."
+    images:
+      cigarette: "/images/verticals/tobacco/cat-cigarette.webp"
+      hookah: "/images/verticals/tobacco/cat-hookah.webp"
+      vape: "/images/verticals/tobacco/cat-vape.webp"
+      pipe-tobacco: "/images/verticals/tobacco/cat-pipe.webp"
+      accessories: "/images/verticals/tobacco/cat-accessories.webp"
+  brands:
+    title: "برندهای محبوب"
+    items: []   # e.g. - { name: "...", logo: "/images/...", href: "/shop?q=..." } (empty -> strip hidden)
+  products:
+    new_title: "تازه‌ها"
+    new_body: "جدیدترین کالاهایی که فروشنده‌ها اضافه کرده‌اند."
+    best_title: "پرفروش‌ها"
+    best_body: "کالاهایی که خریداران بیشتر انتخاب کرده‌اند."
+    empty: "کالاها به‌زودی توسط فروشنده‌ها اضافه می‌شوند."
+  why_us:
+    title: "چرا از دخانیات بخرید؟"
+    items:
+      - { title: "کالای اصل از فروشندهٔ احرازشده", body: "فروشنده‌ها پیش از فعالیت بررسی می‌شوند و نام فروشنده روی هر کالا پیداست.", icon: "badge" }
+      - { title: "مقایسهٔ قیمت فروشنده‌ها", body: "یک کالا، چند فروشنده؛ قیمت و موجودی هرکدام را کنار هم ببینید.", icon: "store" }
+      - { title: "ارسال یا تحویل حضوری", body: "ارسال از انبار بازارچه، ارسال توسط فروشنده یا تحویل از فروشگاه.", icon: "truck" }
+      - { title: "خرید عمده برای فروشگاه و کافه", body: "برای سفارش تعداد بالا، استعلام عمده بگیرید.", icon: "box" }
+  vendor_cta:
+    title: "فروشگاه یا عمده‌فروشی دارید؟"
+    body: "محصولاتتان را در دخانیات عرضه کنید؛ ویترین آنلاین، مشتریان سراسر کشور و روش تحویل دلخواه."
+    cta_label: "همکاری با ما"
+    cta_href: "/become-vendor"
+    image: "/images/verticals/tobacco/vendor-cta.webp"
+  guides:
+    title: "راهنمای خرید و نگهداری"
+    body: "نکته‌های کاربردی برای انتخاب و نگهداری درست."
+    more_label: "همهٔ راهنماها"
+    more_href: "/guides"
+    fallback_image: "/images/verticals/tobacco/guide-cigar.webp"
+  age_notice:
+    title: "فروش فقط به افراد بالای ۱۸ سال"
+    body: "مصرف دخانیات برای سلامتی مضر است. ممکن است هنگام تحویل سفارش، احراز سن انجام شود."
+  empty_image: "/images/verticals/tobacco/empty.webp"
+  # legacy blocks kept empty so the old (feature-flagged) homepage stays quiet if re-enabled
+  how_it_works: { title: "", steps: [] }
+  features: []
+  trust: []
+  sections:
+    - id: enamad
+      title: "نماد اعتماد"
+      body: "جایگاه نماد اعتماد الکترونیکی؛ پس از دریافت فعال می‌شود."
+
+support:
+  pages:
+    - slug: contact
+      title: "تماس با ما"
+      body: "برای پیگیری سفارش، بازگشت کالا یا سؤال دربارهٔ فروشنده‌ها با پشتیبانی دخانیات در ارتباط باشید. پاسخ پرسش‌های رایج در صفحهٔ سوالات متداول آمده است."
+
+faq:
+  title: "سوالات متداول"
+  intro: "پاسخ پرسش‌های رایج دربارهٔ خرید از فروشنده‌ها، ارسال، بازگشت کالا و حساب کاربری."
+  groups:
+    - id: marketplace
+      title: "خرید از بازارچه"
+      items:
+        - q: "دخانیات فروشگاه است یا بازارچه؟"
+          a: "بازارچه است: چند فروشنده کالاهایشان را عرضه می‌کنند و انبار مرکزی خود بازارچه هم یکی از فروشنده‌هاست. نام فروشنده روی هر کالا و در سفارش نمایش داده می‌شود."
+        - q: "اگر یک کالا را چند فروشنده داشته باشند چه می‌شود؟"
+          a: "در صفحهٔ کالا قیمت، موجودی و روش تحویل هر فروشنده را کنار هم می‌بینید و از هرکدام که خواستید خرید می‌کنید."
+        - q: "از چند فروشنده با هم خرید کنم، سفارشم چطور ارسال می‌شود؟"
+          a: "سفارش یکجا ثبت می‌شود ولی برای هر فروشنده یک بستهٔ جداگانه آماده و ارسال می‌شود؛ وضعیت هر بسته را در حساب کاربری می‌بینید."
+        - q: "از کجا مطمئن شوم کالا اصل است؟"
+          a: "فروشنده‌ها پیش از فعالیت بررسی می‌شوند. اگر کالای دریافتی تقلبی یا متفاوت با سفارش بود، از بخش پشتیبانی پیگیری کنید."
+    - id: age
+      title: "محدودیت سنی"
+      items:
+        - q: "چه کسانی می‌توانند خرید کنند؟"
+          a: "فروش محصولات دخانی فقط به افراد بالای ۱۸ سال مجاز است و ممکن است هنگام تحویل، احراز سن انجام شود."
+    - id: order
+      title: "سفارش و پرداخت"
+      items:
+        - q: "چطور سفارش ثبت کنم؟"
+          a: "کالا را به سبد اضافه کنید و برای تسویه وارد حساب خود شوید. وضعیت سفارش و کد پیگیری را در بخش سفارش‌های حساب کاربری می‌بینید."
+        - q: "چه روش‌های پرداختی فعال است؟"
+          a: "روش‌های فعال در صفحهٔ پرداخت نمایش داده می‌شوند."
+        - q: "خرید عمده دارم؛ چه کنم؟"
+          a: "از فرم «خرید عمده» محصول و تعداد تقریبی را بفرستید تا استعلام از فروشنده‌ها برایتان ارسال شود."
+    - id: shipping
+      title: "ارسال و تحویل"
+      items:
+        - q: "روش‌های تحویل چیست؟"
+          a: "بسته به فروشنده: ارسال از انبار بازارچه، ارسال توسط خود فروشنده یا تحویل حضوری از فروشگاه. روش‌های هر فروشنده در صفحهٔ کالا آمده است."
+        - q: "هزینه و زمان ارسال چقدر است؟"
+          a: "بسته به فروشنده و مقصد متفاوت است و در مرحلهٔ تسویه اعلام می‌شود."
+    - id: returns
+      title: "بازگشت کالا"
+      items:
+        - q: "کالای دخانی را می‌توانم برگردانم؟"
+          a: "محصول باز شده یا مصرف‌شده به دلایل بهداشتی قابل بازگشت نیست، مگر اینکه معیوب، تقلبی یا متفاوت با سفارش باشد."
+        - q: "دستگاه پاد یا فندکم مشکل دارد."
+          a: "از بخش سفارش‌ها یا پشتیبانی درخواست ثبت کنید تا طبق شرایط فروشنده بررسی شود."
+    - id: account
+      title: "حساب کاربری"
+      items:
+        - q: "چطور ثبت‌نام کنم؟"
+          a: "در صفحهٔ ثبت‌نام ایمیل یا شماره موبایل را وارد کنید، رمز بگذارید و کد تأیید را وارد کنید."
+        - q: "رمز عبور را فراموش کرده‌ام."
+          a: "از لینک «رمز عبور را فراموش کرده‌ام» در صفحهٔ ورود، کد بازیابی دریافت کنید و رمز جدید بگذارید."
+    - id: vendors
+      title: "فروشندگان"
+      items:
+        - q: "چطور فروشنده شوم؟"
+          a: "از صفحهٔ «همکاری با ما» فرم درخواست را پر کنید تا کارشناسان برای بررسی مدارک با شما تماس بگیرند."
+
 categories:
   - slug: cigarette
     name_fa: "سیگار"
-    icon: box
-    consult_type: general
-    subcategories: []
-  - slug: cigar
-    name_fa: "سیگار برگ"
-    icon: box
-    consult_type: general
-    subcategories: []
-  - slug: pipe-tobacco
-    name_fa: "توتون پیپ و سیگارپیچ"
-    icon: box
-    consult_type: general
-    subcategories: []
+    icon: cigarette
+    tagline_fa: "سیگار معمولی، اسلیم، طعم‌دار، سیگار برگ و سیگاریلو"
+    description_fa: "انواع سیگار در فرمت‌های معمولی، کینگ‌سایز، اسلیم و سوپراسلیم، سیگارهای طعم‌دار و کپسولی، و سیگار برگ و سیگاریلو از فروشنده‌های مختلف."
+    image: "/images/verticals/tobacco/cat-cigarette.webp"
+    consult_type: product_inquiry
+    subcategories:
+      - { slug: regular-cigarette, name_fa: "سیگار معمولی", icon: cigarette, tagline_fa: "فرمت استاندارد" }
+      - { slug: king-size, name_fa: "سیگار کینگ‌سایز", icon: cigarette, tagline_fa: "بلندتر از فرمت معمولی" }
+      - { slug: slim-cigarette, name_fa: "سیگار اسلیم", icon: cigarette, tagline_fa: "باریک و سبک" }
+      - { slug: super-slim, name_fa: "سوپراسلیم و نانو", icon: cigarette, tagline_fa: "باریک‌ترین فرمت‌ها" }
+      - { slug: flavored-capsule, name_fa: "طعم‌دار و کپسولی", icon: sparkle, tagline_fa: "کپسول طعم و سیگار طعم‌دار" }
+      - { slug: cigar, name_fa: "سیگار برگ", icon: cigar, tagline_fa: "دست‌پیچ و ماشینی" }
+      - { slug: cigarillo, name_fa: "سیگاریلو", icon: cigar, tagline_fa: "سیگار برگ کوچک" }
   - slug: hookah
-    name_fa: "تنباکو و قلیان"
-    icon: box
-    consult_type: general
-    subcategories: []
+    name_fa: "قلیان و تنباکو"
+    icon: hookah
+    tagline_fa: "قلیان کامل، سر و شلنگ، تنباکو و معسل، ذغال و لوازم"
+    description_fa: "هرچه برای یک قلیان خوب لازم دارید: قلیان کامل و قطعات، سر قلیان و کوزه، شلنگ، تنباکو و معسل، ذغال و فویل."
+    image: "/images/verticals/tobacco/cat-hookah.webp"
+    consult_type: product_inquiry
+    subcategories:
+      - { slug: complete-hookah, name_fa: "قلیان کامل", icon: hookah, tagline_fa: "سنتی و مدرن" }
+      - { slug: hookah-bowl, name_fa: "سر قلیان", icon: hookah, tagline_fa: "سفالی، سیلیکونی و فانل" }
+      - { slug: hookah-base, name_fa: "کوزه و بدنه", icon: hookah, tagline_fa: "کوزهٔ شیشه‌ای و قطعات بدنه" }
+      - { slug: hookah-hose, name_fa: "شلنگ و سری", icon: hookah, tagline_fa: "شلنگ قابل شستشو و سری" }
+      - { slug: hookah-tobacco, name_fa: "تنباکو و معسل", icon: leaf, tagline_fa: "طعم‌های میوه‌ای، خنک و ترکیبی" }
+      - { slug: hookah-charcoal, name_fa: "ذغال قلیان", icon: coal, tagline_fa: "نارگیل، فشرده و خودسوز" }
+      - { slug: hookah-foil, name_fa: "فویل و لوازم مصرفی", icon: box, tagline_fa: "فویل، توری و انبر" }
+      - { slug: hookah-parts, name_fa: "قطعات و لوازم جانبی قلیان", icon: module, tagline_fa: "مارپیچ، واشر، کلاهک و ..." }
+  - slug: vape
+    name_fa: "پاد و ویپ"
+    icon: vape
+    tagline_fa: "پاد یکبار مصرف و قابل شارژ، ویپ، جویس، کارتریج و کویل"
+    description_fa: "سیگار الکترونیکی در همهٔ مدل‌ها: پاد یکبار مصرف، پاد سیستم قابل شارژ، ویپ و ماد، جویس و سالت نیکوتین، کارتریج و کویل، باتری و شارژر."
+    image: "/images/verticals/tobacco/cat-vape.webp"
+    consult_type: product_inquiry
+    subcategories:
+      - { slug: disposable-pod, name_fa: "پاد یکبار مصرف", icon: vape, tagline_fa: "آماده و بدون نیاز به شارژ مجدد یا با شارژ" }
+      - { slug: pod-system, name_fa: "پاد سیستم قابل شارژ", icon: vape, tagline_fa: "کارتریج قابل تعویض" }
+      - { slug: vape-mod, name_fa: "ویپ و ماد", icon: battery, tagline_fa: "دستگاه‌های پرقدرت" }
+      - { slug: e-liquid, name_fa: "جویس و سالت نیکوتین", icon: bottle, tagline_fa: "فری‌بیس و سالت" }
+      - { slug: cartridge-coil, name_fa: "کارتریج و کویل", icon: module, tagline_fa: "قطعات مصرفی دستگاه" }
+      - { slug: battery-charger, name_fa: "باتری و شارژر", icon: battery, tagline_fa: "باتری، شارژر و کابل" }
+  - slug: pipe-tobacco
+    name_fa: "پیپ و توتون"
+    icon: pipe
+    tagline_fa: "پیپ، توتون پیپ، توتون سیگارپیچ، کاغذ و فیلتر"
+    description_fa: "برای علاقه‌مندان پیپ و سیگارپیچ: پیپ‌های چوبی، توتون پیپ و سیگارپیچ، کاغذ سیگار، فیلتر و پوکه، و لوازم نگهداری پیپ."
+    image: "/images/verticals/tobacco/cat-pipe.webp"
+    consult_type: product_inquiry
+    subcategories:
+      - { slug: pipe, name_fa: "پیپ", icon: pipe, tagline_fa: "بریار، گلابی، کورن کاب و ..." }
+      - { slug: pipe-tobacco-blend, name_fa: "توتون پیپ", icon: leaf, tagline_fa: "طبیعی و معطر" }
+      - { slug: rolling-tobacco, name_fa: "توتون سیگارپیچ", icon: leaf, tagline_fa: "برای پیچیدن دستی" }
+      - { slug: rolling-paper, name_fa: "کاغذ سیگار (پیپر)", icon: paper, tagline_fa: "سایزهای مختلف" }
+      - { slug: filter-tube, name_fa: "فیلتر و پوکه", icon: cigarette, tagline_fa: "فیلتر، پوکه و توک" }
+      - { slug: pipe-accessories, name_fa: "لوازم پیپ", icon: module, tagline_fa: "تمیزکننده، کوبنده و جاپیپی" }
   - slug: accessories
     name_fa: "لوازم جانبی"
-    icon: box
-    consult_type: general
-    subcategories: []
-products: []
+    icon: lighter
+    tagline_fa: "فندک، جاسیگاری، کیف و جعبه، سیگارپیچ و هیومیدور"
+    description_fa: "لوازم جانبی دخانیات: فندک، جاسیگاری، کیف و جعبهٔ سیگار، چوب سیگار، دستگاه سیگارپیچ و پرکن، هیومیدور و لوازم سیگار برگ و گیفت ست."
+    image: "/images/verticals/tobacco/cat-accessories.webp"
+    consult_type: product_inquiry
+    subcategories:
+      - { slug: lighters, name_fa: "فندک", icon: lighter, tagline_fa: "بنزینی، گازی، جت و برقی" }
+      - { slug: ashtrays, name_fa: "جاسیگاری", icon: ashtray, tagline_fa: "شیشه‌ای، فلزی و جیبی" }
+      - { slug: cases, name_fa: "کیف و جعبهٔ سیگار", icon: box, tagline_fa: "چرمی، فلزی و فندک‌دار" }
+      - { slug: holders, name_fa: "چوب سیگار", icon: cigarette, tagline_fa: "باریک و ضخیم" }
+      - { slug: rolling-machines, name_fa: "دستگاه سیگارپیچ و پرکن", icon: module, tagline_fa: "دستی و برقی" }
+      - { slug: humidors, name_fa: "هیومیدور و لوازم سیگار برگ", icon: cigar, tagline_fa: "هیومیدور، کاتر و رطوبت‌ساز" }
+      - { slug: gift-sets, name_fa: "گیفت ست", icon: gift, tagline_fa: "مجموعه‌های هدیه" }

@@ -171,8 +171,9 @@ core columns).
    `PGDATA_VOLUME`, `MEDIA_VOLUME`, `INTERNAL_NETWORK` (keep old volume names to keep data).
 3. **Theme**: copy `styles/themes/tobacco-lounge.css` to `<id>.css` in both frontends, change the
    tokens and the `data-brand-theme` id, import it in `styles/globals.css`, set `BRAND_THEME=<id>`.
-4. **Content pack**: create `content/verticals/<vertical>/site.yaml` (site identity, footer,
-   category tree) and point `SITE_CONTENT_PATH` at it.
+4. **Content pack**: create `content/verticals/<vertical>/site.yaml` (site identity, all storefront
+   copy, footer, pages, category tree) and point `SITE_CONTENT_PATH` at it; optional blog seed via
+   `ARTICLES_PATH`; pick public request forms with `CONSULT_TYPES` and features with `FEATURE_*`.
 5. **Attribute schema**: create `services/catalog/content/verticals/<vertical>/product-schema.yaml`
    (product types + typed fields) and point `PRODUCT_SCHEMA_PATH` at it.
 6. **Logo & images**: replace `public/images/logo.png` (or set `NEXT_PUBLIC_BRAND_LOGO`), rebuild
@@ -192,6 +193,49 @@ No Python/TypeScript change is needed for a new vertical.
 - [x] Gateway templated (domains, upstream URLs, resolver); compose names from `.env`
 - [x] Tests: roles, vendors/offers, sub-order split
 - [x] `.env.example` updated; no secrets committed
+
+## 10b. Phase 0.5 — the storefront becomes a real tobacco marketplace
+
+**Content pack (all copy is data).** `content/verticals/tobacco/site.yaml` (`SITE_CONTENT_PATH`) holds
+every storefront string: hero, homepage blocks (category showcase, brands, new/bestseller rails,
+why-us, vendor CTA, guides teaser, 18+ notice, trust/Enamad badges), header nav, footer columns,
+newsletter (UI only), social/contact, static pages (`/about`, `/pages/<slug>`), the vendor page
+(`/become-vendor`), support page, FAQ groups, SEO, and the **category tree** (5 categories, 34
+subcategories). The blog seed lives in `services/catalog/content/verticals/tobacco/articles.yaml`
+(`ARTICLES_PATH`). `FORCE_CONTENT_SEED=1` on a catalog migrate re-applies the pack.
+
+**Filters per category.** `product-schema.yaml` binds each product type to a category
+(`category: <slug>`). `/catalog/products/facets?category_slug=…` returns the common fields
+(brand first, origin country) plus the fields of that category's types — **even with zero
+products** (enum/bool options with count 0, number fields as min–max ranges, `spec.<key>=min..max`).
+
+**Feature flags (build time, `.env` → `NEXT_PUBLIC_FEATURE_*`).**
+
+| Flag | Default | Hides when false |
+|---|---|---|
+| `FEATURE_SMART_PLANNER` | `false` | package builder (`/builder`, `/demo`, `/downloads`), «خانهٔ هوشمند من» links, builder embeds on subcategory pages, legacy home, admin «قوانین سازنده» |
+| `FEATURE_PROJECTS` | `false` | `/projects`, `/solutions`, project blocks, admin «پروژه‌ها» |
+| `FEATURE_CONSULT` | `true` | `/consult` (also used for vendor leads, wholesale and product inquiries) |
+| `FEATURE_CONSULT_FAB` | `false` | floating consult button |
+
+Disabled routes redirect to `/shop` (`frontend/src/middleware.ts`). Orders reads `CONSULT_TYPES`
+(comma list) to choose which request forms are public; dokhaniat uses
+`product_inquiry,wholesale,vendor_lead,general`.
+
+**Smart-home code kept for reuse.** Nothing was deleted: `components/home/LegacyHome.tsx`, the
+builder (`app/builder`, `components/builder`, catalog `plan.py` / `builder_rules`), projects and
+the smart-mirror widget all compile and come back by flipping the flags. Ideas for this vertical:
+- *Humidor / storage planner* — reuse the builder rules engine: room size + cigar count → humidor
+  size, humidifier and hygrometer bundle.
+- *Hookah setup quiz* — the builder's step UI picks bowl, hose, charcoal and tobacco by taste.
+- *Starter-kit bundles* — the package/quote flow turns a picked pod + liquid + coils into one
+  pre-invoice (wholesale buyers).
+- *Projects* → showcase of lounges/cafés supplied by vendors (B2B references).
+
+**Images.** `frontend/public/images/verticals/tobacco/` — AI-generated WebP placeholders (no
+logos/faces/text, < 120 KB each), `logo-mark.svg` (gold on brown, `BRAND_LOGO`), `pattern.svg`
+(footer/hero texture). Paths are referenced from the content pack, so a new vertical brings its
+own folder. All hard-coded blues were recoloured to the theme hue.
 
 ## 11. Phase 1 — next
 

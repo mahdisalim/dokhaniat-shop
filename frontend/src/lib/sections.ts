@@ -29,15 +29,11 @@ export type Subsection = SubSummary & {
   products: ProductCardData[]; projects: ProjectSummary[];
 };
 
-export const SECTION_IMAGES: Record<string, string> = {
-  'smart-building': '/images/sections/smart-building.svg',
-  'smart-lock': '/images/sections/smart-lock.svg',
-  industrial: '/images/sections/industrial.svg',
-  solar: '/images/sections/solar.svg',
-};
+/** Section images come from the content pack (category.image); this is only the neutral fallback. */
+export const SECTION_FALLBACK_IMAGE = '/images/placeholders/section.svg';
 
-export function sectionImage(slug: string, path?: string | null) {
-  return (path && path.trim()) || SECTION_IMAGES[slug] || '/images/sections/smart-building.svg';
+export function sectionImage(_slug: string, path?: string | null) {
+  return (path && path.trim()) || SECTION_FALLBACK_IMAGE;
 }
 
 export function consultHref(type: string, from?: string) {
@@ -91,10 +87,25 @@ export const CONSULT_COPY: Record<string, { title: string; body: string; label: 
     body: 'نوع سامانه، محل نصب و میزان مصرف را وارد کنید تا امکان‌سنجی و پیشنهاد اولیه برای شما آماده شود.',
     label: 'درخواست امکان‌سنجی',
   },
+  product_inquiry: {
+    title: 'دنبال کالای خاصی هستید؟',
+    body: 'نام کالا یا برند را بنویسید تا موجودی و قیمت را از فروشنده‌ها استعلام کنیم.',
+    label: 'استعلام کالا',
+  },
+  wholesale: {
+    title: 'خرید عمده برای فروشگاه یا کافه',
+    body: 'محصول و تعداد تقریبی را بفرستید تا استعلام عمده از فروشنده‌ها برایتان ارسال شود.',
+    label: 'استعلام خرید عمده',
+  },
+  vendor_lead: {
+    title: 'فروشنده شوید',
+    body: `فروشگاه یا عمده‌فروشی دارید؟ محصولاتتان را در ${BRAND.name} عرضه کنید.`,
+    label: 'ثبت درخواست همکاری',
+  },
   general: {
     title: 'سؤالی دارید؟',
-    body: `درخواست خود را ثبت کنید تا کارشناسان ${BRAND.name} با شما تماس بگیرند.`,
-    label: 'درخواست مشاوره',
+    body: `درخواست خود را ثبت کنید تا همکاران ${BRAND.name} با شما تماس بگیرند.`,
+    label: 'ثبت درخواست',
   },
 };
 

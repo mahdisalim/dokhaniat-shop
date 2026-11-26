@@ -20,7 +20,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   }
   return {
     title,
-    description: `خرید تجهیزات خانه و ساختمان هوشمند ${BRAND.name}: فیلتر بر اساس بخش، زیربخش و موجودی.`,
+    description: `خرید از فروشندگان ${BRAND.name}: فیلتر بر اساس دسته، زیر‌دسته، برند، مشخصات و موجودی.`,
     alternates: { canonical: slug ? `/shop?category_slug=${encodeURIComponent(slug)}` : '/shop' },
   };
 }

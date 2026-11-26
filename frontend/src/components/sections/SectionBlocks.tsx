@@ -110,7 +110,7 @@ export function ProductsBlock({
     <section className="stack" aria-labelledby="prod-h">
       <div className="block-head">
         <h2 id="prod-h" className="block-title">{title}</h2>
-        {moreHref && products.length > 0 && <Link href={moreHref} className="block-more">مشاهده و فیلتر در فروشگاه ←</Link>}
+        {moreHref && <Link href={moreHref} className="block-more">مشاهده و فیلتر در فروشگاه ←</Link>}
       </div>
       {products.length > 0 ? (
         <div className="grid grid-3 product-grid">
@@ -118,14 +118,17 @@ export function ProductsBlock({
         </div>
       ) : (
         <div className="sec-empty card">
-          <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name="module" size={32} /></div>
+          <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name="box" size={32} /></div>
           <div className="stack" style={{ gap: '0.35rem' }}>
-            <strong>{emptyTitle || 'محصولات این بخش به‌زودی اضافه می‌شوند'}</strong>
+            <strong>{emptyTitle || 'کالاهای این بخش به‌زودی اضافه می‌شوند'}</strong>
             <p className="muted" style={{ margin: 0 }}>
-              {emptyBody || 'فهرست محصولات در حال تکمیل است. برای اطلاع از تجهیزات و قیمت، درخواست مشاوره یا استعلام ثبت کنید.'}
+              {emptyBody || 'فروشنده‌ها در حال افزودن کالا هستند. اگر دنبال کالای خاصی هستید، استعلام بگیرید.'}
             </p>
           </div>
-          <Link href={consultHref} className="btn">درخواست مشاوره و استعلام</Link>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            <Link href={consultHref} className="btn">استعلام کالا</Link>
+            <Link href="/become-vendor" className="btn secondary">فروشنده شوید</Link>
+          </div>
         </div>
       )}
     </section>
@@ -222,7 +225,7 @@ export function KitsBlock({ kits, consultHref }: { kits: KitData[]; consultHref:
                     </li>
                   ))}
                 </ul>
-                <div className="row"><Link href={consultHref} className="btn sm secondary">مشاوره برای این ترکیب</Link></div>
+                <div className="row"><Link href={consultHref} className="btn sm secondary">استعلام این ترکیب</Link></div>
               </li>
             ))}
           </ul>
@@ -230,11 +233,11 @@ export function KitsBlock({ kits, consultHref }: { kits: KitData[]; consultHref:
       ))}
       {infra.length > 0 && (
         <p className="muted infra-line">
-          بعضی از این تجهیزات به زیرساخت سیستم نیاز دارند:{' '}
+          بعضی از این کالاها به کالای مکمل نیاز دارند:{' '}
           {infra.map((r, i) => (
             <span key={r.id}>{i ? '، ' : ''}<Link href={productHref(r)}>{storefrontName(r.name_fa)}</Link></span>
           ))}
-          {' '}— نیاز دقیق در مشاوره مشخص می‌شود.
+          {' '}— در صورت نیاز استعلام بگیرید.
         </p>
       )}
     </>

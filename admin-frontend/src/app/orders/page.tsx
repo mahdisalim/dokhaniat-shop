@@ -186,7 +186,7 @@ function OrdersPage() {
       {view === 'kanban' && (
         <div className="row" style={{ alignItems: 'flex-start', gap: 12, overflowX: 'auto' }}>
           {COLS.map((col) => (
-            <div key={col.key} className="card stack" style={{ minWidth: 220, flex: '1 1 200px', background: 'var(--surface-2, #f8fafc)' }}>
+            <div key={col.key} className="card stack" style={{ minWidth: 220, flex: '1 1 200px', background: 'var(--surface-2, #fcfaf8)' }}>
               <strong>{col.label} <span className="muted">({byStatus[col.key]?.length || 0})</span></strong>
               {(byStatus[col.key] || []).map((o) => (
                 <div key={o.id} className="card stack" style={{ padding: 10 }}>

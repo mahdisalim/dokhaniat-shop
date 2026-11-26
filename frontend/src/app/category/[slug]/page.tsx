@@ -8,6 +8,7 @@ import SectionIcon from '@/components/sections/SectionIcon';
 import { fetchSection } from '@/lib/server-catalog';
 import { BUILDER_HREF, consultCopy, consultHref, sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { storefrontName } from '@/lib/display';
+import { FEATURES } from '@/lib/features';
 import '@/styles/sections.css';
 
 export const dynamic = 'force-dynamic';
@@ -22,18 +23,19 @@ export default async function SectionPage({ params }: { params: { slug: string }
   const s = await fetchSection<Section>(params.slug);
   if (!s) notFound();
   const subs = visibleSubs(s.subcategories);
-  const builderSub = subs.find((x) => x.show_builder);
+  const builderSub = FEATURES.smartPlanner ? subs.find((x) => x.show_builder) : undefined;
   const copy = consultCopy(s.consult_type);
   const cHref = consultHref(s.consult_type, s.slug);
   const actions = [
     ...(builderSub ? [{ label: 'طراحی خانهٔ هوشمند من', href: `/category/${s.slug}/${builderSub.slug}#builder` }] : []),
-    { label: copy.label, href: cHref, variant: builderSub ? ('ghost' as const) : undefined },
+    ...(FEATURES.smartPlanner ? [] : [{ label: 'مشاهدهٔ کالاها و فیلترها', href: `/shop?category_slug=${s.slug}` }]),
+    { label: copy.label, href: cHref, variant: 'ghost' as const },
   ];
   const products = s.products || [];
 
   return (
     <div className="stack sec-page">
-      <Breadcrumb items={[{ label: 'محصولات و راهکارها', href: '/solutions' }, { label: storefrontName(s.name_fa) }]} />
+      <Breadcrumb items={[FEATURES.projects ? { label: 'محصولات و راهکارها', href: '/solutions' } : { label: 'فروشگاه', href: '/shop' }, { label: storefrontName(s.name_fa) }]} />
       <SectionHero
         eyebrow={`${BRAND.name}`}
         icon={s.icon}
@@ -61,12 +63,12 @@ export default async function SectionPage({ params }: { params: { slug: string }
 
       <ProductsBlock
         products={products}
-        title={s.has_subsections ? 'محصولات این بخش' : `انواع ${storefrontName(s.name_fa)}`}
+        title={s.has_subsections ? 'کالاهای این بخش' : `انواع ${storefrontName(s.name_fa)}`}
         moreHref={`/shop?category_slug=${s.slug}`}
         consultHref={cHref}
       />
 
-      <ProjectsBlock projects={s.projects || []} moreHref={`/projects?section=${s.slug}`} />
+      {FEATURES.projects && <ProjectsBlock projects={s.projects || []} moreHref={`/projects?section=${s.slug}`} />}
 
       <ConsultBand title={copy.title} body={copy.body} href={cHref} label={copy.label} />
     </div>

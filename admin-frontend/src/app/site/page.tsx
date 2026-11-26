@@ -198,7 +198,7 @@ export default function SitePage() {
             <label className="label">مقدمه</label>
             <textarea className="input" rows={2} value={faq.intro || ''} onChange={(e) => patch((p) => { p.faq = { ...(p.faq || {}), intro: e.target.value, groups: p.faq?.groups || [] }; })} />
             {(faq.groups || []).map((g, gi) => (
-              <div key={g.id || gi} className="card stack" style={{ background: 'var(--color-bg, #f8fafc)' }}>
+              <div key={g.id || gi} className="card stack" style={{ background: 'var(--color-bg, #fcfaf8)' }}>
                 <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
                   <input className="input" value={g.title} onChange={(e) => patch((p) => { const groups = [...(p.faq?.groups || [])]; groups[gi] = { ...groups[gi], title: e.target.value }; p.faq = { ...(p.faq || {}), groups }; })} />
                   <button type="button" className="btn sm secondary" onClick={() => patch((p) => { p.faq = { ...(p.faq || {}), groups: (p.faq?.groups || []).filter((_, j) => j !== gi) }; })}>حذف گروه</button>

@@ -7,6 +7,7 @@ import { formatToman } from '@/lib/i18n';
 import { storefrontName, storefrontText } from '@/lib/display';
 import SectionIcon from '@/components/sections/SectionIcon';
 import { BUILDER_HREF, consultCopy, consultHref } from '@/lib/sections';
+import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
 
 type Featured = { id: number; name_fa: string; price_toman: number; price_on_request?: boolean; image_path?: string | null };
@@ -85,11 +86,11 @@ export default function MegaMenu() {
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
       >
-        محصولات و راهکارها
+        {FEATURES.projects ? 'محصولات و راهکارها' : 'دسته‌بندی کالاها'}
         <span aria-hidden style={{ marginInlineStart: 6 }}>{open ? '▴' : '▾'}</span>
       </button>
       {open && (
-        <div id={panelId} className="mega-panel" role="dialog" aria-label="منوی محصولات و راهکارها">
+        <div id={panelId} className="mega-panel" role="dialog" aria-label="منوی دسته‌بندی کالاها">
           {loading && (
             <div className="mega-inner mega-loading">
               <div className="skeleton" style={{ height: 260, width: '100%' }} />
@@ -119,7 +120,7 @@ export default function MegaMenu() {
                     );
                   })}
                 </ul>
-                <Link href="/solutions" className="mega-all" onClick={close}>همهٔ بخش‌ها ←</Link>
+                <Link href={FEATURES.projects ? '/solutions' : '/shop'} className="mega-all" onClick={close}>{FEATURES.projects ? 'همهٔ بخش‌ها ←' : 'همهٔ کالاها ←'}</Link>
               </nav>
 
               <div className="mega-detail" aria-live="polite">
@@ -131,7 +132,7 @@ export default function MegaMenu() {
                         {current.tagline_fa && <p className="mega-detail-tagline">{storefrontText(current.tagline_fa)}</p>}
                       </div>
                       <Link href={`/category/${current.slug}`} className="mega-view-all" onClick={close}>
-                        معرفی بخش
+                        {FEATURES.projects ? 'معرفی بخش' : 'مشاهدهٔ همه'}
                       </Link>
                     </div>
 
@@ -170,12 +171,15 @@ export default function MegaMenu() {
                         ))}
                       </div>
                       <div className="mega-ctas">
-                        {subs.some((s) => s.show_builder) && (
+                        {FEATURES.smartPlanner && subs.some((s) => s.show_builder) && (
                           <Link href={BUILDER_HREF} className="btn sm" onClick={close}>خانهٔ هوشمند من</Link>
                         )}
-                        <Link href={consultHref(current.consult_type || 'general', current.slug)} className="btn sm secondary" onClick={close}>
-                          {copy.label}
-                        </Link>
+                        <Link href={`/shop?category_slug=${current.slug}`} className="btn sm" onClick={close}>فیلتر و خرید</Link>
+                        {FEATURES.consult && (
+                          <Link href={consultHref(current.consult_type || 'general', current.slug)} className="btn sm secondary" onClick={close}>
+                            {copy.label}
+                          </Link>
+                        )}
                       </div>
                     </div>
                   </>

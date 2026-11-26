@@ -1,29 +1,74 @@
-# Vertical pack: tobacco (dokhaniat). Product types + typed attribute fields for this vertical.
-# Same format as ../../product-schema.yaml. These are field DEFINITIONS (vocabulary for the admin
-# form and storefront filters), not product data. Activate with
-#   PRODUCT_SCHEMA_PATH=/app/content/verticals/tobacco/product-schema.yaml
+# Vertical pack: tobacco (dokhaniat). Category attribute schema = product types bound to a category
+# ("category: <slug>") + typed fields. These are field DEFINITIONS (filter/form vocabulary), not product
+# data. Option lists are generic vocabulary; brand / origin values come from the products themselves.
+# Activate with PRODUCT_SCHEMA_PATH=/app/content/verticals/tobacco/product-schema.yaml
 # Seeding is insert-missing only; admin «قالب مشخصات» owns the fields afterwards.
-groups: [مشخصات عمومی, مشخصات تنباکو, بسته‌بندی, مبدأ و برند]
+groups: [برند و مبدأ, مشخصات اصلی, طعم و قدرت, باتری و شارژ, ابعاد و بسته‌بندی]
 types:
-  - { key: cigarette, label: سیگار }
-  - { key: cigar, label: سیگار برگ }
-  - { key: pipe-tobacco, label: توتون پیپ }
-  - { key: rolling-tobacco, label: توتون سیگارپیچ }
-  - { key: hookah-tobacco, label: تنباکوی قلیان }
-  - { key: accessory, label: لوازم جانبی }
+  # سیگار
+  - { key: cigarette, label: سیگار, category: cigarette }
+  - { key: cigar, label: سیگار برگ, category: cigarette }
+  - { key: cigarillo, label: سیگاریلو, category: cigarette }
+  # قلیان
+  - { key: hookah, label: قلیان و قطعات, category: hookah }
+  - { key: hookah-tobacco, label: تنباکو و معسل قلیان, category: hookah }
+  - { key: charcoal, label: ذغال قلیان, category: hookah }
+  # ویپ و پاد
+  - { key: disposable-pod, label: پاد یکبار مصرف, category: vape }
+  - { key: pod-system, label: پاد سیستم قابل شارژ, category: vape }
+  - { key: vape-mod, label: ویپ و ماد, category: vape }
+  - { key: e-liquid, label: جویس و سالت نیکوتین, category: vape }
+  - { key: coil-cartridge, label: کارتریج و کویل, category: vape }
+  # پیپ و توتون
+  - { key: pipe, label: پیپ, category: pipe-tobacco }
+  - { key: pipe-tobacco, label: توتون پیپ, category: pipe-tobacco }
+  - { key: rolling-tobacco, label: توتون سیگارپیچ, category: pipe-tobacco }
+  - { key: rolling-paper, label: کاغذ و فیلتر, category: pipe-tobacco }
+  # لوازم جانبی
+  - { key: lighter, label: فندک, category: accessories }
+  - { key: accessory, label: لوازم جانبی, category: accessories }
 fields:
-  - { types: [_common], key: brand, label: برند, kind: text, group: مبدأ و برند, filterable: true }
-  - { types: [_common], key: origin_country, label: کشور سازنده, kind: text, group: مبدأ و برند, filterable: true }
-  - { types: [_common], key: series, label: سری / مدل, kind: text, group: مشخصات عمومی }
-  - { types: [cigarette, cigar, pipe-tobacco, rolling-tobacco, hookah-tobacco], key: flavor, label: طعم, kind: text, group: مشخصات تنباکو, filterable: true }
-  - { types: [cigarette, cigar, pipe-tobacco, rolling-tobacco], key: strength, label: قدرت, kind: enum, group: مشخصات تنباکو, filterable: true, options: [ملایم, متوسط, قوی] }
-  - { types: [cigarette], key: nicotine_mg, label: نیکوتین, kind: number, unit: میلی‌گرم, group: مشخصات تنباکو }
-  - { types: [cigarette], key: tar_mg, label: قطران, kind: number, unit: میلی‌گرم, group: مشخصات تنباکو }
-  - { types: [cigarette], key: format, label: فرمت, kind: enum, group: مشخصات تنباکو, options: [معمولی, اسلیم, سوپراسلیم, کینگ‌سایز] }
-  - { types: [cigar], key: ring_gauge, label: قطر (Ring gauge), kind: number, group: مشخصات تنباکو }
-  - { types: [cigar], key: length_mm, label: طول, kind: number, unit: میلی‌متر, group: مشخصات تنباکو }
-  - { types: [cigar], key: wrapper, label: برگ رویه, kind: text, group: مشخصات تنباکو }
-  - { types: [cigarette, cigar], key: pack_count, label: تعداد در بسته, kind: number, unit: عدد, group: بسته‌بندی }
-  - { types: [pipe-tobacco, rolling-tobacco, hookah-tobacco], key: net_weight_g, label: وزن خالص, kind: number, unit: گرم, group: بسته‌بندی }
-  - { types: [_common], key: package_type, label: نوع بسته‌بندی, kind: enum, group: بسته‌بندی, options: [پاکت, جعبه, قوطی, کیسه, تکی] }
-  - { types: [accessory], key: accessory_kind, label: نوع لوازم, kind: text, group: مشخصات عمومی, filterable: true }
+  # ---- common (every product): brand first, then origin
+  - { types: [_common], key: brand, label: برند, kind: text, group: برند و مبدأ, filterable: true }
+  - { types: [_common], key: origin_country, label: کشور سازنده, kind: text, group: برند و مبدأ, filterable: true }
+  - { types: [_common], key: series, label: سری / مدل, kind: text, group: مشخصات اصلی }
+  # ---- cigarette / cigar / cigarillo
+  - { types: [cigarette], key: format, label: فرمت, kind: enum, group: مشخصات اصلی, filterable: true, options: [معمولی, کینگ‌سایز, اسلیم, سوپراسلیم, نانو] }
+  - { types: [cigarette, cigarillo], key: capsule, label: کپسول طعم, kind: bool, group: طعم و قدرت, filterable: true }
+  - { types: [cigarette, cigar, cigarillo, hookah-tobacco, pipe-tobacco, rolling-tobacco, e-liquid, disposable-pod], key: flavor, label: طعم, kind: enum, group: طعم و قدرت, filterable: true,
+      options: [ساده / تنباکویی, منتول / خنک, میوه‌ای, شیرین / دسری, ادویه‌ای, قهوه / شکلات, ترکیبی] }
+  - { types: [cigarette, cigar, cigarillo, pipe-tobacco, rolling-tobacco], key: strength, label: قدرت, kind: enum, group: طعم و قدرت, filterable: true, options: [ملایم, متوسط, قوی] }
+  - { types: [cigarette, e-liquid, disposable-pod], key: nicotine_mg, label: نیکوتین, kind: number, unit: میلی‌گرم, group: طعم و قدرت, filterable: true }
+  - { types: [cigarette], key: tar_mg, label: قطران, kind: number, unit: میلی‌گرم, group: طعم و قدرت }
+  - { types: [cigar], key: ring_gauge, label: قطر (رینگ گیج), kind: number, group: ابعاد و بسته‌بندی, filterable: true }
+  - { types: [cigar, cigarillo], key: length_mm, label: طول, kind: number, unit: میلی‌متر, group: ابعاد و بسته‌بندی, filterable: true }
+  - { types: [cigar], key: wrapper, label: برگ رویه, kind: text, group: مشخصات اصلی }
+  - { types: [cigar], key: hand_made, label: دست‌پیچ, kind: bool, group: مشخصات اصلی, filterable: true }
+  - { types: [cigarette, cigar, cigarillo, charcoal, rolling-paper], key: pack_count, label: تعداد در بسته, kind: number, unit: عدد, group: ابعاد و بسته‌بندی, filterable: true }
+  # ---- hookah
+  - { types: [hookah], key: hookah_part, label: نوع, kind: enum, group: مشخصات اصلی, filterable: true, options: [قلیان کامل, سر قلیان, کوزه, شلنگ, مارپیچ و سری, لوازم و قطعات] }
+  - { types: [hookah], key: height_cm, label: ارتفاع, kind: number, unit: سانتی‌متر, group: ابعاد و بسته‌بندی, filterable: true }
+  - { types: [hookah], key: material, label: جنس, kind: enum, group: مشخصات اصلی, filterable: true, options: [استیل, برنج, آلومینیوم, شیشه, سفال, چوب, سیلیکون] }
+  - { types: [hookah-tobacco, pipe-tobacco, rolling-tobacco], key: net_weight_g, label: وزن خالص, kind: number, unit: گرم, group: ابعاد و بسته‌بندی, filterable: true }
+  - { types: [charcoal], key: charcoal_kind, label: نوع ذغال, kind: enum, group: مشخصات اصلی, filterable: true, options: [ذغال نارگیل, ذغال فشرده, ذغال خودسوز] }
+  - { types: [charcoal], key: weight_kg, label: وزن, kind: number, unit: کیلوگرم, group: ابعاد و بسته‌بندی }
+  # ---- vape / pod
+  - { types: [disposable-pod], key: puff_count, label: تعداد پاف, kind: number, unit: پاف, group: مشخصات اصلی, filterable: true }
+  - { types: [disposable-pod, pod-system, vape-mod], key: battery_mah, label: ظرفیت باتری, kind: number, unit: میلی‌آمپر ساعت, group: باتری و شارژ, filterable: true }
+  - { types: [disposable-pod, pod-system, vape-mod], key: rechargeable, label: قابل شارژ, kind: bool, group: باتری و شارژ, filterable: true }
+  - { types: [pod-system, vape-mod], key: max_watt, label: حداکثر توان, kind: number, unit: وات, group: باتری و شارژ, filterable: true }
+  - { types: [e-liquid], key: nicotine_type, label: نوع نیکوتین, kind: enum, group: طعم و قدرت, filterable: true, options: [سالت نیکوتین, فری‌بیس, بدون نیکوتین] }
+  - { types: [e-liquid], key: volume_ml, label: حجم, kind: number, unit: میلی‌لیتر, group: ابعاد و بسته‌بندی, filterable: true }
+  - { types: [coil-cartridge], key: resistance_ohm, label: مقاومت, kind: number, unit: اهم, group: مشخصات اصلی, filterable: true }
+  - { types: [coil-cartridge], key: compatible_with, label: سازگار با, kind: text, group: مشخصات اصلی, filterable: true }
+  # ---- pipe & rolling
+  - { types: [pipe], key: material, label: جنس, kind: enum, group: مشخصات اصلی, filterable: true, options: [چوب بریار, چوب گلابی, ذرت (کورن کاب), سفال, مرشام, سایر] }
+  - { types: [pipe], key: pipe_shape, label: شکل, kind: enum, group: مشخصات اصلی, filterable: true, options: [صاف (Straight), خمیده (Bent), نیمه‌خمیده] }
+  - { types: [pipe], key: filter_mm, label: فیلتر, kind: enum, group: مشخصات اصلی, filterable: true, options: [بدون فیلتر, ۶ میلی‌متر, ۹ میلی‌متر] }
+  - { types: [rolling-paper], key: paper_size, label: سایز کاغذ, kind: enum, group: ابعاد و بسته‌بندی, filterable: true, options: [معمولی, ۱¼, کینگ‌سایز, اسلیم] }
+  # ---- accessories
+  - { types: [lighter], key: lighter_kind, label: نوع فندک, kind: enum, group: مشخصات اصلی, filterable: true, options: [بنزینی, گازی, توربو / جت, برقی (USB), کبریت] }
+  - { types: [lighter], key: rechargeable, label: قابل شارژ, kind: bool, group: باتری و شارژ, filterable: true }
+  - { types: [accessory], key: accessory_kind, label: نوع لوازم, kind: enum, group: مشخصات اصلی, filterable: true,
+      options: [جاسیگاری, کیف و جعبه سیگار, چوب سیگار, هیومیدور و نگهداری, کاتر و لوازم سیگار برگ, دستگاه سیگارپیچ و پرکن, گیفت ست] }
+  - { types: [accessory, hookah, pipe], key: color, label: رنگ, kind: text, group: مشخصات اصلی }

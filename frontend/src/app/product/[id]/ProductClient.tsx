@@ -24,6 +24,7 @@ import type { MediaImage } from '@/lib/media';
 import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
 import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
+import { FEATURES } from '@/lib/features';
 
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
@@ -188,7 +189,7 @@ export default function ProductClient({
         .map((path) => ({ path: path as string, original_path: p.image_original_path || (path as string) }));
   if (!gallery.length) gallery.push({ path: '/images/placeholders/product-demo.png' });
   const img = gallery[0].original_path || gallery[0].path;
-  const isMirror = /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
+  const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);
 
   const ld = {

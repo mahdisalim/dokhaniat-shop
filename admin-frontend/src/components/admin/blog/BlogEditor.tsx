@@ -203,7 +203,7 @@ export default function BlogEditor({ articleId }: { articleId?: number }) {
               <div className="stack" style={{ gap: 4 }}>
                 <label className="label" htmlFor="a-cat">دسته</label>
                 <input id="a-cat" className="input" list="blog-cats" value={f.category_fa} onChange={(e) => set({ category_fa: e.target.value })} />
-                <datalist id="blog-cats">{['مبانی خانهٔ هوشمند', 'راهنمای خرید', 'هتل و ساختمان', 'خدمات'].map((c) => <option key={c} value={c} />)}</datalist>
+                <datalist id="blog-cats">{['راهنمای خرید', 'نگهداری', 'معرفی کالا', 'اخبار'].map((c) => <option key={c} value={c} />)}</datalist>
               </div>
               <div className="stack" style={{ gap: 4, gridColumn: '1 / -1' }}>
                 <label className="label" htmlFor="a-tags">برچسب‌ها</label>

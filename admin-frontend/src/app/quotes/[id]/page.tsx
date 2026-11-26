@@ -196,11 +196,11 @@ export default function QuoteBuilderPage() {
               <Link href="/consultations">بازگشت به مشاوره‌ها</Link>
             </>
           ) : <p className="muted">مشاوره #{q.consultation_id}</p>}
-          {q.change_request_note ? <div className="card" style={{ background: 'var(--surface-2, #f8fafc)' }}><strong>درخواست تغییر:</strong> {q.change_request_note}</div> : null}
+          {q.change_request_note ? <div className="card" style={{ background: 'var(--surface-2, #fcfaf8)' }}><strong>درخواست تغییر:</strong> {q.change_request_note}</div> : null}
           {q.renewal_requested_at ? <div className="badge">درخواست تمدید ثبت شده</div> : null}
         </aside>
         <div className="stack" style={{ flex: '2 1 420px' }}>
-          <div className="card stack" style={{ border: '1px solid var(--color-primary, #1d4ed8)', background: 'var(--surface-2, #f8fafc)' }}>
+          <div className="card stack" style={{ border: '1px solid var(--color-primary, #be8837)', background: 'var(--surface-2, #fcfaf8)' }}>
             <h2 style={{ margin: 0, fontSize: 16 }}>رزرو موجودی</h2>
             <p className="muted" style={{ margin: 0 }}>
               به‌صورت پیش‌فرض فقط قیمت اقلام قفل می‌شود و موجودی هنگام پرداخت رزرو می‌گردد. با فعال‌کردن این گزینه، تعداد درج‌شده در پیش‌فاکتور از موجودی قابل‌فروش کم می‌شود (تا پایان اعتبار).

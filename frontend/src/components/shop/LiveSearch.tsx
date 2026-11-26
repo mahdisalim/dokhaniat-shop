@@ -61,8 +61,8 @@ export default function LiveSearch() {
           ref={desktopInputRef}
           className="header-search-input"
           type="search"
-          placeholder="جستجو در محصولات و راهکارها…"
-          aria-label="جستجو در محصولات و راهکارها"
+          placeholder="جستجوی کالا، برند یا دسته…"
+          aria-label="جستجوی کالا"
           value={q}
           onChange={(e) => { setQ(e.target.value); if (!open) setOpen(true); }}
           onFocus={openSearch}
@@ -79,7 +79,7 @@ export default function LiveSearch() {
       </button>
 
       {open && (
-        <div className="search-modal" role="dialog" aria-modal="true" aria-label="جستجو در محصولات و راهکارها">
+        <div className="search-modal" role="dialog" aria-modal="true" aria-label="جستجوی کالا">
           <div className="search-panel card stack">
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>جستجو</strong>
@@ -90,7 +90,7 @@ export default function LiveSearch() {
               <input
                 ref={inputRef}
                 className="input"
-                placeholder="مثلاً کلید لمسی، BMS یا خورشیدی"
+                placeholder="جستجوی کالا، برند یا دسته…"
                 aria-label="عبارت جستجو"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -103,7 +103,7 @@ export default function LiveSearch() {
               </div>
             )}
             <div className="stack search-results" aria-live="polite">
-              {secs.length > 0 && <div className="search-group-title">بخش‌ها و راهکارها</div>}
+              {secs.length > 0 && <div className="search-group-title">دسته‌بندی‌ها</div>}
               {secs.map((s2) => (
                 <Link key={s2.href} href={s2.href} className="search-row search-row-sec" onClick={() => setOpen(false)}>
                   <span className="search-sec-icon" aria-hidden><SectionIcon name={s2.icon} size={20} /></span>
@@ -125,7 +125,7 @@ export default function LiveSearch() {
                 </Link>
               ))}
               {!loading && q && items.length === 0 && secs.length === 0 && (
-                <p className="muted">نتیجه‌ای پیدا نشد. عبارت دیگری امتحان کنید یا <Link href="/solutions" onClick={() => setOpen(false)}>همهٔ راهکارها</Link> را ببینید.</p>
+                <p className="muted">نتیجه‌ای پیدا نشد. عبارت دیگری امتحان کنید یا <Link href="/shop" onClick={() => setOpen(false)}>همهٔ کالاها</Link> را ببینید.</p>
               )}
               {!loading && q.trim() && items.length > 0 && (
                 <Link href={`/shop?q=${encodeURIComponent(q.trim())}`} className="search-all" onClick={() => setOpen(false)}>نمایش همهٔ نتایج در فروشگاه ←</Link>

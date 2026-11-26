@@ -1,5 +1,5 @@
 'use client';
-import { bk, bev } from '@/lib/brand';
+import { BRAND, bk, bev } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -10,6 +10,7 @@ import { loginRequiredPath } from '@/lib/loginRequired';
 import LiveSearch from '@/components/shop/LiveSearch';
 import MegaMenu from '@/components/shop/MegaMenu';
 import MobileMenu from '@/components/shop/MobileMenu';
+import { FEATURES } from '@/lib/features';
 import HeaderAccount from '@/components/account/HeaderAccount';
 import { useCartUI } from '@/context/CartUIContext';
 import { storefrontName } from '@/lib/display';
@@ -49,7 +50,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   const pathname = usePathname();
   const auth = useAuth();
   // #18: nav/brand come from the server layout, so the header does not reflow after load.
-  const [site, setSite] = useState<Site>(initialSite || { name: t.brand, logo: '/images/logo.png', nav: [] });
+  const [site, setSite] = useState<Site>(initialSite || { name: t.brand, logo: BRAND.logo, nav: [] });
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [moreOpen, setMoreOpen] = useState(false);
   const [compareCount, setCompareCount] = useState(0);
@@ -167,7 +168,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   }
 
   // Blog tab: always in the primary nav (desktop + mobile menu), even if the CMS nav does not list it.
-  const BLOG = { label: 'بلاگ', href: '/guides' };
+  const BLOG = { label: 'راهنما و بلاگ', href: '/guides' };
   if (!seen.has(BLOG.href)) {
     primary.push(BLOG);
     seen.add(BLOG.href);
@@ -175,8 +176,9 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
 
   const moreItems = [
     ...allNav.filter((n) => !seen.has(n.href)),
-    { label: 'محصولات و راهکارها', href: '/solutions' },
-    { label: 'درخواست مشاوره', href: '/consult' },
+    ...(FEATURES.projects ? [{ label: 'محصولات و راهکارها', href: '/solutions' }] : []),
+    ...(FEATURES.smartPlanner && FEATURES.consult ? [{ label: 'درخواست مشاوره', href: '/consult' }] : []),
+    { label: 'همکاری با ما', href: '/become-vendor' },
     { label: 'مقایسه', href: '/compare' },
     { label: t.nav.support, href: '/support' },
     { label: 'سوالات متداول', href: '/faq' },

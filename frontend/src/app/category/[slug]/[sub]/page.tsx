@@ -6,6 +6,7 @@ import { SectionHero, InfoColumns, ProductsBlock, ProjectsBlock, ConsultBand, Ki
 import SectionIcon from '@/components/sections/SectionIcon';
 import BuilderClient from '@/app/builder/BuilderClient';
 import { fetchBuilderMeta, fetchJson, fetchSubsection } from '@/lib/server-catalog';
+import { FEATURES } from '@/lib/features';
 import { consultCopy, consultHref, sectionImage, type Subsection } from '@/lib/sections';
 import { storefrontName } from '@/lib/display';
 import '@/styles/sections.css';
@@ -24,8 +25,10 @@ export async function generateMetadata({ params }: { params: { slug: string; sub
 }
 
 export default async function SubsectionPage({ params }: { params: { slug: string; sub: string } }) {
-  const s = await fetchSubsection<Subsection>(params.slug, params.sub);
-  if (!s) notFound();
+  const raw = await fetchSubsection<Subsection>(params.slug, params.sub);
+  if (!raw) notFound();
+  // package builder is a feature-flagged legacy tool
+  const s = { ...raw, show_builder: FEATURES.smartPlanner && raw.show_builder };
   const [meta, kits] = await Promise.all([
     s.show_builder ? fetchBuilderMeta() : Promise.resolve(null),
     fetchJson<KitData[]>(`/kits?context=${encodeURIComponent(s.slug)}`, 60).then((r) => r || []),
@@ -36,13 +39,13 @@ export default async function SubsectionPage({ params }: { params: { slug: strin
   const isProjects = s.page_kind === 'projects';
   const actions = s.show_builder
     ? [{ label: 'شروع طراحی پکیج', href: '#builder' }, { label: 'مشاوره با کارشناس', href: cHref, variant: 'ghost' as const }]
-    : [{ label: copy.label, href: cHref }];
+    : [{ label: 'مشاهدهٔ کالاها و فیلترها', href: `/shop?category_slug=${s.section.slug}&sub=${s.slug}` }, { label: copy.label, href: cHref, variant: 'ghost' as const }];
 
   return (
     <div className="stack sec-page">
       <Breadcrumb
         items={[
-          { label: 'محصولات و راهکارها', href: '/solutions' },
+          FEATURES.projects ? { label: 'محصولات و راهکارها', href: '/solutions' } : { label: 'فروشگاه', href: '/shop' },
           { label: storefrontName(s.section.name_fa), href: `/category/${s.section.slug}` },
           { label: storefrontName(s.name_fa) },
         ]}
@@ -91,11 +94,11 @@ export default async function SubsectionPage({ params }: { params: { slug: strin
         <>
           <ProductsBlock
             products={s.products}
-            title={s.show_builder ? 'محصولات قابل استفاده در خانه هوشمند' : 'محصولات این زیربخش'}
+            title={s.show_builder ? 'محصولات قابل استفاده در خانه هوشمند' : 'کالاهای این زیربخش'}
             moreHref={`/shop?category_slug=${s.section.slug}&sub=${s.slug}`}
             consultHref={cHref}
           />
-          <ProjectsBlock projects={s.projects} />
+          {FEATURES.projects && <ProjectsBlock projects={s.projects} />}
         </>
       )}
 

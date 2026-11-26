@@ -3,10 +3,10 @@ import Link from 'next/link';
 
 /** One consult call-to-action card used by product, article, kit and builder pages (existing card + btn tokens). */
 export default function ConsultCta({
-  title = 'برای انتخاب دقیق مشاوره بگیرید',
-  text = `کارشناسان ${BRAND.name} بر اساس فضاها و نیازهای شما تجهیزات و زیرساخت لازم را مشخص می‌کنند.`,
-  label = 'درخواست مشاوره',
-  href = '/consult',
+  title = 'سؤالی دربارهٔ این کالا دارید؟',
+  text = `همکاران ${BRAND.name} دربارهٔ موجودی، قیمت عمده و اصالت کالا راهنمایی‌تان می‌کنند.`,
+  label = 'استعلام کالا',
+  href = '/consult?type=product_inquiry',
 }: { title?: string; text?: string; label?: string; href?: string }) {
   return (
     <section className="card stack consult-cta" aria-label={title}>

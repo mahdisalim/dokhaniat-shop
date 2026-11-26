@@ -1,22 +1,22 @@
 :root {
   /* Brand */
-  --color-brand-50: #eef6ff;
-  --color-brand-100: #d9ebff;
-  --color-brand-200: #bcdcff;
-  --color-brand-300: #8ec6ff;
-  --color-brand-400: #59a6f5;
-  --color-brand-500: #0b6bcb;
-  --color-brand-600: #0958a8;
-  --color-brand-700: #07468c;
-  --color-brand-800: #0a3a6e;
-  --color-brand-900: #0c2f57;
+  --color-brand-50: #fbf7f2;
+  --color-brand-100: #f6eee2;
+  --color-brand-200: #f0e1cb;
+  --color-brand-300: #e6cda7;
+  --color-brand-400: #d7b177;
+  --color-brand-500: #a67730;
+  --color-brand-600: #896228;
+  --color-brand-700: #725221;
+  --color-brand-800: #5d431b;
+  --color-brand-900: #4d3716;
 
   --color-white: #ffffff;
-  --color-black: #0b1220;
-  --color-ink: #0f172a;
-  --color-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-surface: #f5f9fc;
+  --color-black: #20160b;
+  --color-ink: #2a1c0f;
+  --color-muted: #877868;
+  --color-border: #f0e9e2;
+  --color-surface: #fcf9f5;
   --color-danger: #dc2626;
   --color-danger-soft: #fef2f2;
   --color-ok: #059669;
@@ -33,8 +33,8 @@
   --header-bg: var(--color-black);
   --header-text: var(--color-white);
   --footer-bg: var(--color-black);
-  --footer-text: #cbd5e1;
-  --focus: #38bdf8;
+  --footer-text: #dfd6cd;
+  --focus: #d1a35f;
 
   /* Spacing scale */
   --space-1: 0.25rem;
@@ -55,10 +55,10 @@
   --radius-full: 999px;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 18px 50px rgba(11, 107, 203, 0.14);
-  --shadow-focus: 0 0 0 3px rgba(56, 189, 248, 0.45);
+  --shadow-sm: 0 1px 2px rgba(42, 28, 15, 0.06);
+  --shadow-md: 0 8px 24px rgba(42, 28, 15, 0.08);
+  --shadow-lg: 0 18px 50px rgba(166, 119, 48, 0.14);
+  --shadow-focus: 0 0 0 3px rgba(209, 163, 95, 0.45);
 
   /* Typography */
   --font: 'Vazirmatn', Tahoma, system-ui, sans-serif;
@@ -85,12 +85,12 @@
 }
 
 [data-theme="dark"] {
-  --bg: #070b14;
-  --bg-elevated: #111827;
-  --text: #f8fafc;
-  --text-muted: #94a3b8;
-  --color-border: #1f2937;
-  --primary-soft: #0b1f36;
+  --bg: #140e07;
+  --bg-elevated: #271c11;
+  --text: #fcfaf8;
+  --text-muted: #b4a698;
+  --color-border: #352b21;
+  --primary-soft: #32240f;
   --header-bg: #000000;
   --footer-bg: #000000;
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);

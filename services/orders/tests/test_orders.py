@@ -154,7 +154,8 @@ def _admin():
 def test_consultation_types_and_validation():
     types = client.get("/consultations/types").json()
     keys = [t["key"] for t in types]
-    assert keys == ["smart_home", "bms", "hotel", "building", "smart_lock", "industrial", "solar", "general"]
+    assert keys == ["product_inquiry", "wholesale", "vendor_lead", "smart_home", "bms", "hotel", "building",
+                    "smart_lock", "industrial", "solar", "general"]
     assert all(t["steps"] and t["label_fa"] for t in types)
     base = {"contact_name": "مهدی", "phone": "۰۹۱۲۱۲۳۴۵۶۷"}
     assert client.post("/consultations", json={**base, "project_type": "general", "details": {"topic": "x", "city": "y"}}).status_code == 401
@@ -535,3 +536,12 @@ def test_super_admin_role_and_legacy_admin_alias():
         assert client.get("/admin/orders", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
     tok = jwt.encode({"sub": "9", "role": "vendor", "type": "access"}, "test-secret", algorithm="HS256")
     assert client.get("/admin/orders", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+
+
+def test_consult_types_env_selects_marketplace_types(monkeypatch):
+    from app.guest.consult_types import public_types, validate_details
+    monkeypatch.setenv("CONSULT_TYPES", "vendor_lead,wholesale,bogus")
+    assert [t["key"] for t in public_types()] == ["vendor_lead", "wholesale", "general"]
+    clean, errs = validate_details("vendor_lead", {"business_name": "فروشگاه نمونه", "business_kind": "retail",
+                                                   "license": "yes", "categories_note": "تنباکو", "city": "تهران"})
+    assert not errs and clean["business_kind"] == "retail"
