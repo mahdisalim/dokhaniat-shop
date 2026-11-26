@@ -1,5 +1,5 @@
 /* Round 6 — sections / subsections / consult / menus.
-   Loaded globally from app/layout.tsx. Blue / white / black palette, RTL-first
+   Loaded globally from app/layout.tsx. Theme-token palette (Tobacco Lounge by default), RTL-first
    (logical properties), dark-mode aware, reduced-motion safe. */
 
 /* ---------- Shared ---------- */

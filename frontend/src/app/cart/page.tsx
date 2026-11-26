@@ -95,7 +95,7 @@ function CartView() {
       <div className="stack fade-up">
         <h1 style={{ margin: 0 }}>{t.cart.title}</h1>
         <EmptyState
-          image="/images/placeholders/empty-cart.png"
+          art="cart"
           title={t.cart.empty}
           body={guest
             ? 'برای افزودن محصول و ادامه خرید وارد حساب شوید.'

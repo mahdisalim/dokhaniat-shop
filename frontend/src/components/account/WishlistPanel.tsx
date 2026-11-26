@@ -50,7 +50,7 @@ export default function WishlistPanel() {
   if (!items.length) {
     return (
       <EmptyState
-        image="/images/placeholders/empty-orders.png"
+        art="wishlist"
         title="لیست علاقه‌مندی‌ها خالی است"
         body="محصولاتی که دوست دارید را با نماد ♡ ذخیره کنید."
         actionHref="/shop"

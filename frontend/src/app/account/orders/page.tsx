@@ -48,7 +48,7 @@ function OrdersInner() {
   if (!orders.length) {
     return (
       <EmptyState
-        image="/images/placeholders/empty-orders.png"
+        art="orders"
         title={t.account.no_orders}
         body="پس از خرید، وضعیت، کد پیگیری و گارانتی اینجا دیده می‌شود."
         actionHref="/shop"

@@ -242,7 +242,7 @@ button, input, select, textarea { font: inherit; }
   text-align: center; padding: var(--space-10) var(--space-4);
   display: flex; flex-direction: column; align-items: center; gap: var(--space-4);
 }
-.empty-state img { width: min(280px, 70vw); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); }
+.empty-state .empty-art { width: min(168px, 50vw); height: auto; }
 
 .site-footer {
   background: var(--footer-bg); color: var(--footer-text);
