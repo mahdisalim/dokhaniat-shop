@@ -11,7 +11,7 @@ COPY app ./app
 COPY alembic.ini .
 COPY alembic ./alembic
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod 755 /entrypoint.sh
+RUN chmod 755 /entrypoint.sh && mkdir -p /data/vendor-media && chown app:app /data/vendor-media
 USER app
 EXPOSE 8000
 ENTRYPOINT ["/entrypoint.sh"]

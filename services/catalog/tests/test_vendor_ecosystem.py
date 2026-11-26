@@ -126,3 +126,23 @@ def test_listing_reflects_vendor_offers():
     card = next(p for p in c.get("/products").json() if p["id"] == pid)
     assert card["stock_status"] == "out" and card["price_toman"] == 500000
     c.patch(f"/internal/vendors/{vid}", json={"status": "active"}, headers=H)
+
+
+def test_vendor_logo_is_public_and_survives_profile_sync(tmp_path, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "media_root", str(tmp_path))
+    c = _c()
+    vid = c.post("/internal/vendors", json={"slug": "logo-shop", "name_fa": "لوگو", "contact": {"city": "تهران"}}, headers=H).json()["id"]
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    assert c.put(f"/internal/vendors/{vid}/logo", files={"file": ("logo.png", png, "image/png")}).status_code == 403
+    r = c.put(f"/internal/vendors/{vid}/logo", files={"file": ("logo.png", png, "image/png")}, headers=H)
+    assert r.status_code == 200 and r.json()["logo_url"].startswith("/media/vendor-")
+    pub = c.get("/vendors/logo-shop").json()
+    assert pub["logo_url"] == r.json()["logo_url"] and pub["city"] == "تهران"
+    # profile sync (approve / edit) keeps the logo; the platform vendor cannot get one
+    c.post("/internal/vendors", json={"slug": "logo-shop", "name_fa": "لوگو ۲", "contact": {"city": "قم", "logo_url": "/evil"}}, headers=H)
+    pub = c.get("/vendors/logo-shop").json()
+    assert pub["logo_url"] == r.json()["logo_url"] and pub["city"] == "قم"
+    assert c.put("/internal/vendors/1/logo", files={"file": ("logo.png", png, "image/png")}, headers=H).status_code == 404
+    assert c.delete(f"/internal/vendors/{vid}/logo", headers=H).json()["logo_url"] is None
+    assert c.get("/vendors/logo-shop").json()["logo_url"] is None

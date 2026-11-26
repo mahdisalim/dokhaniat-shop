@@ -10,7 +10,9 @@
 # Vendor ecosystem images: `... build-overlay-images.sh vendor vendor-panel`.
 # (The base frontend image sets NODE_ENV=production, so devDependencies such as typescript are
 # installed explicitly with --include=dev; otherwise tsconfig path aliases are not resolved.)
-# Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`).
+# Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`),
+# except for extra pinned wheels dropped in vendor-wheels/<service>/ (offline: pip --no-index), e.g.
+# the vendor service's `cryptography` (KYC field encryption) on top of the orders base image.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -43,6 +45,13 @@ py_service() {
   docker cp "$src/alembic.ini" "$c:/app/alembic.ini"
   if [ -d "$src/content" ]; then docker cp "$src/content" "$c:/app/content"; fi
   docker cp "$src/entrypoint.sh" "$c:/entrypoint.sh"
+  if [ -d "vendor-wheels/$svc" ]; then
+    docker cp "vendor-wheels/$svc" "$c:/tmp/wheels"
+    docker cp "$src/requirements.txt" "$c:/tmp/requirements.txt"
+    docker exec "$c" sh -c 'pip install --no-cache-dir --no-index --find-links=/tmp/wheels -r /tmp/requirements.txt -q && rm -rf /tmp/wheels /tmp/requirements.txt'
+  fi
+  # private upload volume mount point (named volumes inherit this owner on first use)
+  if [ "$svc" = "vendor" ]; then docker exec "$c" sh -c 'mkdir -p /data/vendor-media && chown app:app /data/vendor-media'; fi
   docker exec "$c" sh -c 'chown -R app:app /app/app /app/alembic /app/alembic.ini; [ -d /app/content ] && chown -R app:app /app/content; chmod 755 /entrypoint.sh; find /app -name __pycache__ -prune -exec rm -rf {} +; true'
   docker stop -t 1 "$c" >/dev/null
   docker commit --change 'USER app' --change 'WORKDIR /app' --change 'ENTRYPOINT ["/entrypoint.sh"]' \

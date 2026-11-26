@@ -14,7 +14,9 @@ import json
 import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+import secrets
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -106,12 +108,18 @@ def _offer_modes(offer: Offer) -> list[str]:
     return _modes(offer.fulfillment_modes_json) or _modes(offer.vendor.fulfillment_modes_json if offer.vendor else None)
 
 
+def vendor_brief(v: Vendor) -> dict[str, Any]:
+    """Public vendor identity on an offer: name, city, logo only (no contact details)."""
+    full = vendor_out(v)
+    return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url")}
+
+
 def offer_public(offer: Offer) -> dict[str, Any]:
     eff = effective(offer)
     return {
         "id": offer.id,
         "product_id": offer.product_id,
-        "vendor": {"id": offer.vendor.id, "slug": offer.vendor.slug, "name_fa": offer.vendor.name_fa, "kind": offer.vendor.kind},
+        "vendor": vendor_brief(offer.vendor),
         "price_toman": eff["price_toman"],
         "in_stock": eff["stock"] - eff["reserved"] > 0,
         "sale_mode": offer.sale_mode,
@@ -190,6 +198,10 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
         contact = {}
     d["city"] = str(contact.get("city") or "")
     d["pickup_address"] = str(contact.get("pickup_address") or "")
+    # Phase 2a: public logo copied here by the vendor service (catalog media), so the storefront
+    # never depends on the vendor ecosystem being up.
+    logo = str(contact.get("logo_url") or "")
+    d["logo_url"] = logo if logo.startswith("/media/") else None
     if private:
         d.update({
             "status": v.status, "owner_user_id": v.owner_user_id,
@@ -366,6 +378,51 @@ class InternalVendorPatch(BaseModel):
     contact: dict | None = None
 
 
+def _contact(v: Vendor) -> dict:
+    try:
+        c = json.loads(v.contact_json or "{}")
+    except ValueError:
+        c = {}
+    return c if isinstance(c, dict) else {}
+
+
+def _keep_logo(v: Vendor, contact: dict) -> dict:
+    """The logo is managed by PUT/DELETE .../logo only; a profile sync must not drop it."""
+    contact = {k: val for k, val in contact.items() if k != "logo_url"}
+    old = _contact(v).get("logo_url") if v.contact_json else None
+    if old:
+        contact["logo_url"] = old
+    return contact
+
+
+@router.put("/internal/vendors/{vendor_id}/logo")
+async def internal_vendor_logo(vendor_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    from app.media import save_upload, unlink_media
+    v = db.get(Vendor, vendor_id)
+    if not v or v.kind == "platform":
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    url = await save_upload(file, f"vendor-{v.id}-{secrets.token_hex(6)}")
+    c = _contact(v)
+    unlink_media(c.get("logo_url"))
+    c["logo_url"] = url
+    v.contact_json = json.dumps(c, ensure_ascii=False)
+    db.commit()
+    return {"logo_url": url}
+
+
+@router.delete("/internal/vendors/{vendor_id}/logo")
+def internal_vendor_logo_delete(vendor_id: int, db: Session = Depends(get_db)):
+    from app.media import unlink_media
+    v = db.get(Vendor, vendor_id)
+    if not v or v.kind == "platform":
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    c = _contact(v)
+    unlink_media(c.pop("logo_url", None))
+    v.contact_json = json.dumps(c, ensure_ascii=False)
+    db.commit()
+    return {"logo_url": None}
+
+
 @router.post("/internal/vendors")
 def internal_upsert_vendor(body: InternalVendorIn, db: Session = Depends(get_db)):
     """Create or update the catalog vendor for an approved vendor-service application (by slug)."""
@@ -384,7 +441,7 @@ def internal_upsert_vendor(body: InternalVendorIn, db: Session = Depends(get_db)
     v.status = body.status
     v.fulfillment_modes_json = json.dumps(_clean_modes(body.fulfillment_modes))
     v.returns_policy_fa = body.returns_policy_fa
-    v.contact_json = json.dumps(body.contact or {}, ensure_ascii=False)
+    v.contact_json = json.dumps(_keep_logo(v, body.contact or {}), ensure_ascii=False)
     db.commit()
     db.refresh(v)
     return vendor_out(v, private=True)
@@ -403,7 +460,7 @@ def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session
     if "fulfillment_modes" in data:
         v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"]))
     if "contact" in data:
-        v.contact_json = json.dumps(data["contact"] or {}, ensure_ascii=False)
+        v.contact_json = json.dumps(_keep_logo(v, data["contact"] or {}), ensure_ascii=False)
     for k in ("name_fa", "returns_policy_fa"):
         if k in data and data[k] is not None:
             setattr(v, k, data[k])

@@ -47,6 +47,12 @@ EVENTS: dict[str, dict] = {
     "vendor_new_suborder": {"label": "سفارش جدید (فروشنده)", "audience": "vendor",
                             "vars": ["suborder_id", "order_id", "shop_name_vendor", "item_count", "subtotal",
                                      "fulfillment_fa", "panel_url"]},
+    "vendor_onboarding_status": {"label": "وضعیت ثبت‌نام / فروش (فروشنده)", "audience": "vendor",
+                                 "vars": ["shop_name_vendor", "status_fa", "reason", "panel_url"]},
+    "vendor_license_expiring": {"label": "یادآوری انقضای مجوز (فروشنده)", "audience": "vendor",
+                                "vars": ["shop_name_vendor", "license_fa", "expires_at", "days_left", "panel_url"]},
+    "vendor_license_expired": {"label": "انقضای مجوز (فروشنده)", "audience": "vendor",
+                               "vars": ["shop_name_vendor", "license_fa", "expires_at", "panel_url"]},
     "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
 }
 
@@ -124,6 +130,24 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                           "<p>تعداد اقلام: {item_count}<br>مبلغ: <b>{subtotal} تومان</b><br>نحوه تحویل: {fulfillment_fa}</p>"
                           "<p>لطفاً آن را در پنل فروشندگان بپذیرید.</p>{button:panel_url:باز کردن پنل فروشنده}"},
         "sms": {"subject": "", "text": "سفارش جدید #{suborder_id} در پنل فروشندگان {shop_name} — {subtotal} تومان", "html": ""},
+    },
+    "vendor_onboarding_status": {
+        "email": {"subject": "وضعیت فروشگاه {shop_name_vendor}: {status_fa}",
+                  "text": "وضعیت فروشگاه شما: {status_fa}\n{reason}\n{panel_url}",
+                  "html": "<p>وضعیت فروشگاه <b>{shop_name_vendor}</b>: <b>{status_fa}</b></p><p>{reason}</p>{button:panel_url:باز کردن پنل فروشنده}"},
+        "sms": {"subject": "", "text": "وضعیت فروشگاه {shop_name_vendor}: {status_fa}", "html": ""},
+    },
+    "vendor_license_expiring": {
+        "email": {"subject": "یادآوری: {license_fa} تا {days_left} روز دیگر منقضی می‌شود",
+                  "text": "{license_fa} فروشگاه {shop_name_vendor} در تاریخ {expires_at} منقضی می‌شود ({days_left} روز مانده). برای ادامهٔ فروش مجوز تمدیدشده را بارگذاری کنید.\n{panel_url}",
+                  "html": "<p><b>{license_fa}</b> فروشگاه <b>{shop_name_vendor}</b> در تاریخ {expires_at} منقضی می‌شود ({days_left} روز مانده).</p><p>برای ادامهٔ فروش، مجوز تمدیدشده را در پنل بارگذاری کنید.</p>{button:panel_url:بارگذاری مجوز}"},
+        "sms": {"subject": "", "text": "{license_fa} شما {days_left} روز دیگر منقضی می‌شود؛ مجوز تمدیدشده را در پنل بارگذاری کنید.", "html": ""},
+    },
+    "vendor_license_expired": {
+        "email": {"subject": "{license_fa} منقضی شد — فروش متوقف است",
+                  "text": "{license_fa} فروشگاه {shop_name_vendor} در تاریخ {expires_at} منقضی شد و فروش تا تأیید مجوز جدید متوقف است.\n{panel_url}",
+                  "html": "<p><b>{license_fa}</b> فروشگاه <b>{shop_name_vendor}</b> منقضی شد و فروش تا تأیید مجوز جدید متوقف است.</p>{button:panel_url:بارگذاری مجوز جدید}"},
+        "sms": {"subject": "", "text": "{license_fa} شما منقضی شد و فروش متوقف است؛ مجوز جدید را در پنل بارگذاری کنید.", "html": ""},
     },
     "staff_new_order": {
         "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",

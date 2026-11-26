@@ -27,6 +27,9 @@ export default function Dashboard() {
         <h1 style={{ margin: 0 }}>سلام، {profile.shop_name_fa}</h1>
         <span className={`vp-pill ${profile.status}`}>{profile.status_fa}</span>
       </div>
+      {profile.selling_blocked_reason && (
+        <div className="vp-banner bad" role="alert"><b>فروش متوقف است:</b> مجوز الزامی شما منقضی شده و پیشنهادهایتان در فروشگاه نمایش داده نمی‌شود. <Link href="/onboarding?step=licenses">ثبت مجوز تمدیدشده</Link></div>
+      )}
       <Msg kind="err" text={err} />
       {d && !d.core_reachable && <Msg kind="err" text="ارتباط با سرویس مرکزی برقرار نیست؛ برخی آمارها ناقص است." />}
       {d && (
