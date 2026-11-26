@@ -12,19 +12,23 @@ type VendorPage = {
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'همکاری با ما؛ فروشنده شوید', alternates: { canonical: '/become-vendor' } };
 
-/** Phase 0.5 placeholder for vendor onboarding: explanation + lead form (consult flow, type vendor_lead).
- *  The full vendor signup / panel is Phase 1. Copy comes from site.vendor_page in the content pack. */
+/** Vendor onboarding landing. The CTA opens the vendor panel signup (Phase 1) when
+ *  NEXT_PUBLIC_VENDOR_PANEL_URL is set, else the lead form. Copy comes from site.vendor_page. */
 export default async function BecomeVendorPage() {
   const data = await fetchSite<{ site?: { vendor_page?: VendorPage; contact?: { email?: string; phone?: string } } }>();
   const v = data?.site?.vendor_page || {};
-  const href = FEATURES.consult ? (v.cta_href || '/consult?type=vendor_lead') : '/support#contact';
+  // Phase 1: the vendor panel (separate app, NEXT_PUBLIC_VENDOR_PANEL_URL) owns signup; the lead form is the fallback.
+  const panel = (process.env.NEXT_PUBLIC_VENDOR_PANEL_URL || '').replace(/\/$/, '');
+  const href = panel ? `${panel}/signup` : FEATURES.consult ? (v.cta_href || '/consult?type=vendor_lead') : '/support#contact';
+  const cta = panel ? 'ثبت‌نام در پنل فروشندگان' : (v.cta_label || 'ثبت درخواست همکاری');
   return (
     <div className="stack mk-home">
       <section className="mk-vendor mk-vendor-page" style={v.image ? { ['--mk-vendor-img' as string]: `url(${v.image})` } : undefined}>
         <div className="mk-vendor-copy">
           <h1>{v.title || 'همکاری با ما'}</h1>
           {v.lead && <p>{v.lead}</p>}
-          <Link href={href} className="btn lg mk-gold">{v.cta_label || 'ثبت درخواست همکاری'}</Link>
+          <a href={href} className="btn lg mk-gold">{cta}</a>
+          {panel && <p style={{ marginTop: 12 }}>قبلاً ثبت‌نام کرده‌اید؟ <a href={`${panel}/login`} style={{ textDecoration: 'underline' }}>ورود به پنل فروشندگان</a></p>}
         </div>
       </section>
       {!!v.benefits?.length && (
@@ -47,7 +51,7 @@ export default async function BecomeVendorPage() {
           <ol>{v.steps.map((s) => <li key={s}>{s}</li>)}</ol>
           {v.note && <p className="muted" style={{ margin: 0 }}>{v.note}</p>}
           <div className="row">
-            <Link href={href} className="btn mk-gold">{v.cta_label || 'ثبت درخواست همکاری'}</Link>
+            <a href={href} className="btn mk-gold">{cta}</a>
             <Link href="/faq" className="btn secondary">سوالات متداول</Link>
           </div>
         </section>

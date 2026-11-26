@@ -11,7 +11,7 @@ import { useToast } from '@/context/ToastContext';
 
 type Notice = { code: string; message_fa: string; old_price_toman?: number; new_price_toman?: number; available?: number };
 type CartItem = {
-  product_id: number; name_fa: string; sku?: string; qty: number; unit_price_toman: number;
+  product_id: number; name_fa: string; sku?: string; qty: number; unit_price_toman: number; vendor_name_fa?: string;
   unavailable?: boolean; notices?: Notice[]; old_price_toman?: number | null; available?: number | null;
 };
 type Cart = {
@@ -133,6 +133,7 @@ function CartView() {
                 <tr key={i.product_id} style={i.unavailable ? { opacity: 0.85 } : undefined}>
                   <td>
                     <div>{i.name_fa}</div>
+                    {i.vendor_name_fa ? <div className="muted" style={{ fontSize: 'var(--text-sm)' }}>فروشنده: {i.vendor_name_fa}</div> : null}
                     {i.unavailable && <div className="badge stock out">ناموجود شد</div>}
                     {(i.notices || []).filter((n) => n.code !== 'unavailable').map((n) => (
                       <div key={n.code} className="muted" style={{ fontSize: 13 }}>{n.message_fa}</div>

@@ -150,6 +150,13 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
         "fulfillment_modes": _modes(v.fulfillment_modes_json),
         "returns_policy_fa": v.returns_policy_fa or "",
     }
+    # Phase 1: public city / pickup point (set by the vendor service on approval).
+    try:
+        contact = json.loads(v.contact_json or "{}")
+    except ValueError:
+        contact = {}
+    d["city"] = str(contact.get("city") or "")
+    d["pickup_address"] = str(contact.get("pickup_address") or "")
     if private:
         d.update({
             "status": v.status, "owner_user_id": v.owner_user_id,

@@ -402,7 +402,15 @@ account, `/become-vendor` → vendor panel signup. 10. `compose.vendor.yml`, ven
 vhost `VENDOR_DOMAIN`, hosts entry. 11. e2e smoke: vendor signup → approve → offer → customer order
 → vendor inbox → status → customer sees it.
 
-**Left for Phase 2:** wholesale tiers / MOQ / mix policy enforcement (§6b), per-vendor shipping
+**Implementation notes (Phase 1 as built).** A cart line without `offer_id` (listing "add to cart")
+is sold by the platform vendor at the product price; the product page buy box always sends the
+chosen `offer_id`. One line per product: choosing another seller replaces the line. The sub-order's
+delivery mode is the customer's choice per vendor (`CheckoutIn.vendor_modes`) when sent, otherwise
+the first mode of that vendor's offers. Suspending a vendor hides its offers (catalog vendor status)
+and returns the auth role to `customer`; open sub-orders stay visible to admin. Sub-orders of the
+platform vendor follow the parent order's admin lifecycle (no events are emitted for them).
+
+**Left for Phase 2:** checkout UI to pick the delivery mode per vendor (API is ready), wholesale tiers / MOQ / mix policy enforcement (§6b), per-vendor shipping
 fees and zones, partial cancel/refund with per-vendor stock release, parent status derived from
 sub-orders, real document upload & review, vendor team members, returns workflow. Phase 3:
 commission ledger, settlement, real gateway.

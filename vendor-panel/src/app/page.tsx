@@ -1,0 +1,52 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { faNum, toman, vapi } from '@/lib/api';
+import { useVendor } from '@/components/useVendor';
+import Msg from '@/components/Msg';
+import { Empty, Loading } from '@/components/States';
+
+type Dash = {
+  suborders: { open: number; awaiting_accept: number; by_status: Record<string, number> };
+  offers: { total: number; active: number; out_of_stock: number };
+  product_requests_pending: number; delivered_revenue_toman: number; core_reachable: boolean;
+};
+
+export default function Dashboard() {
+  const { profile, loading, error } = useVendor({ needApproved: true });
+  const [d, setD] = useState<Dash | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (profile?.status !== 'approved') return;
+    vapi<Dash>('/dashboard').then(setD).catch((e) => setErr((e as Error).message));
+  }, [profile]);
+  if (loading || !profile) return <><Msg kind="err" text={error} /><Loading /></>;
+  return (
+    <div className="stack">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h1 style={{ margin: 0 }}>سلام، {profile.shop_name_fa}</h1>
+        <span className={`vp-pill ${profile.status}`}>{profile.status_fa}</span>
+      </div>
+      <Msg kind="err" text={err} />
+      {d && !d.core_reachable && <Msg kind="err" text="ارتباط با سرویس مرکزی برقرار نیست؛ برخی آمارها ناقص است." />}
+      {d && (
+        <div className="vp-grid">
+          <Link href="/orders?status=new" className="card vp-stat"><b>{faNum(d.suborders.awaiting_accept)}</b>منتظر پذیرش</Link>
+          <Link href="/orders?status=open" className="card vp-stat"><b>{faNum(d.suborders.open)}</b>سفارش باز</Link>
+          <Link href="/offers" className="card vp-stat"><b>{faNum(d.offers.active)}</b>پیشنهاد فعال از {faNum(d.offers.total)}</Link>
+          <Link href="/offers" className="card vp-stat"><b>{faNum(d.offers.out_of_stock)}</b>ناموجود</Link>
+          <Link href="/requests" className="card vp-stat"><b>{faNum(d.product_requests_pending)}</b>درخواست کالا در انتظار</Link>
+          <div className="card vp-stat"><b style={{ fontSize: '1.2rem' }}>{toman(d.delivered_revenue_toman)}</b>فروش تحویل‌شده</div>
+        </div>
+      )}
+      <div className="card stack">
+        <h2 style={{ margin: 0, fontSize: '1.1rem' }}>شروع سریع</h2>
+        <div className="row">
+          <Link className="btn" href="/offers">افزودن پیشنهاد روی کالای موجود</Link>
+          <Link className="btn secondary" href="/requests">درخواست کالای جدید</Link>
+          <Link className="btn secondary" href="/orders">صندوق سفارش‌ها</Link>
+        </div>
+      </div>
+    </div>
+  );
+}

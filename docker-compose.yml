@@ -193,6 +193,8 @@ services:
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
       PLATFORM_VENDOR_ID: ${PLATFORM_VENDOR_ID:-1}
+      # Phase 1: suborder.upsert webhook of the vendor ecosystem (empty = events stay in the outbox).
+      VENDOR_EVENTS_URL: ${VENDOR_EVENTS_URL:-}
     volumes:
       - shop_media:/data/media
     healthcheck:
@@ -426,6 +428,7 @@ services:
         NEXT_PUBLIC_FEATURE_CONSULT: ${FEATURE_CONSULT:-true}
         NEXT_PUBLIC_FEATURE_CONSULT_FAB: ${FEATURE_CONSULT_FAB:-false}
         NEXT_PUBLIC_SHOP_URL: ${PUBLIC_BASE_URL:-}
+        NEXT_PUBLIC_VENDOR_PANEL_URL: ${VENDOR_PANEL_URL:-}
     image: ${IMAGE_PREFIX:-marketplace}-frontend:${IMAGE_TAG:-latest}
     container_name: ${CONTAINER_PREFIX:-mkt}-frontend
     depends_on:
@@ -518,6 +521,8 @@ services:
       UPSTREAM_CATALOG: ${UPSTREAM_CATALOG:-http://catalog:8000}
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
       UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
+      # Phase 1: vendor ecosystem (compose.vendor.yml); unreachable default = admin vendor pages show an error.
+      UPSTREAM_VENDOR: ${UPSTREAM_VENDOR:-http://127.0.0.1:9}
     depends_on:
       - frontend
       - admin-frontend

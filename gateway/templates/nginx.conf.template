@@ -170,6 +170,15 @@ http {
 
     include /etc/nginx/snippets/api-common.conf;
 
+    # Phase 1: super-admin pages of the vendor ecosystem (separate deploy unit, UPSTREAM_VENDOR).
+    # Only /admin/* of the vendor service is exposed on the admin host.
+    location /api/vendor/admin/ {
+      set $u_vendor ${UPSTREAM_VENDOR};
+      rewrite ^/api/vendor/(.*)$ /$1 break;
+      proxy_pass $u_vendor;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+
     location / {
       set $u_admin ${UPSTREAM_ADMIN_FRONTEND};
       proxy_pass $u_admin;
