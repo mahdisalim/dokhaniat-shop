@@ -312,10 +312,10 @@ export default function ProductClient({
           {reviews.length === 0 && <p className="muted">هنوز نظری نیست.</p>}
           <div className="card stack">
             <strong>ثبت نظر</strong>
-            <select className="input" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+            <select className="input" aria-label="امتیاز شما" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
               {[5,4,3,2,1].map((n) => <option key={n} value={n}>{n} ستاره</option>)}
             </select>
-            <textarea className="input" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="نظر شما…" />
+            <textarea className="input" aria-label="متن نظر" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="نظر شما…" />
             <button type="button" className="btn" onClick={sendReview}>ارسال</button>
           </div>
         </div>
