@@ -411,7 +411,9 @@ and returns the auth role to `customer`; open sub-orders stay visible to admin. 
 platform vendor follow the parent order's admin lifecycle (no events are emitted for them).
 Stock follows the same split: a vendor sub-order moves only its own lines (accept → `commit`, reject /
 cancel before acceptance → `release`, cancel after acceptance → `restock`), while the parent order's
-admin transitions move only platform lines. An admin cancel / reject of the whole order cascades to
+admin transitions move only platform lines. Public product listings and cards show what the buy box sells:
+the best sellable offer's price, stock status summed over sellers, `seller_count`; `in_stock=true` also
+matches products that only a vendor stocks (price sorting still uses the reference price — Phase 2). An admin cancel / reject of the whole order cascades to
 the vendor sub-orders that are still open (new / accepted / preparing); shipped ones are left alone.
 
 **Left for Phase 2:** checkout UI to pick the delivery mode per vendor (API is ready), wholesale tiers / MOQ / mix policy enforcement (§6b), per-vendor shipping
