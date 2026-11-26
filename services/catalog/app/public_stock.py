@@ -123,13 +123,23 @@ def to_public_product(p, threshold: int, images: list[dict] | None = None) -> di
 
 
 def to_public_products(rows, db: Session) -> list[dict]:
+    from app.marketplace import offer_summary
     threshold = get_public_low_stock_threshold(db)
     by_id = product_image_map(db, [p.id for p in rows])
+    offers = offer_summary(db, [p.id for p in rows])
     out = []
     for p in rows:
         images = by_id.get(p.id)
         if not images:
             fallback = _image_entry(getattr(p, "image_path", None))
             images = [fallback] if fallback else []
-        out.append(to_public_product(p, threshold, images))
+        d = to_public_product(p, threshold, images)
+        s = offers.get(p.id)
+        if s:
+            # Phase 1: cards and listings show what the buy box sells (any seller), not only Vendor #1
+            if s["price_toman"] > 0 and not d.get("price_on_request"):
+                d["price_toman"] = s["price_toman"]
+            d.update(public_stock_fields(s["available"], threshold))
+            d["seller_count"] = s["seller_count"]
+        out.append(d)
     return out

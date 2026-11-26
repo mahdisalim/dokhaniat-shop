@@ -105,3 +105,24 @@ def test_offer_level_inventory_reserve_commit_restock():
     assert c.post("/internal/inventory/reserve", json={"order_id": 503, "items": [{"product_id": pid, "offer_id": plat["id"], "qty": 4}]}, headers=H).status_code == 200
     db = S(); p = db.get(Product, pid); assert p.reserved == 4; db.close()
     assert c.post("/internal/inventory/release", json={"order_id": 503, "items": []}, headers=H).status_code == 200
+
+
+def test_listing_reflects_vendor_offers():
+    """A product the platform doesn't stock is still listed in stock at the best seller's price."""
+    c = _c()
+    pid = _product(c, sku="VE-LIST", price=500000, stock=0)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["stock_status"] == "out" and card["price_toman"] == 500000
+    assert pid not in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
+    vid = c.post("/internal/vendors", json={"slug": "shop-list", "name_fa": "فروشگاه فهرست", "owner_user_id": 8,
+                                            "fulfillment_modes": ["vendor_shipping"]}, headers=H).json()["id"]
+    c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 450000, "stock": 2,
+                                                    "fulfillment_modes": ["vendor_shipping"]}, headers=H)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["price_toman"] == 450000 and card["stock_status"] == "low" and card["seller_count"] == 2
+    assert pid in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
+    assert c.get(f"/products/{pid}").json()["stock_status"] == "low"
+    c.patch(f"/internal/vendors/{vid}", json={"status": "suspended"}, headers=H)
+    card = next(p for p in c.get("/products").json() if p["id"] == pid)
+    assert card["stock_status"] == "out" and card["price_toman"] == 500000
+    c.patch(f"/internal/vendors/{vid}", json={"status": "active"}, headers=H)

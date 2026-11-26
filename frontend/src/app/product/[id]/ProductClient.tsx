@@ -258,7 +258,7 @@ export default function ProductClient({
             <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
             <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
           </div>
-          {purchaseMode(p) === 'oos' && <NotifyMe productId={Number(id)} />}
+          {purchaseMode(p) === 'oos' && !offer?.in_stock && <NotifyMe productId={Number(id)} />}
         </div>
       </div>
 

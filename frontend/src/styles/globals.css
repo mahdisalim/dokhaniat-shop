@@ -531,7 +531,7 @@ body { overflow-x: clip; text-size-adjust: 100%; }
   min-width: 100%;
 }
 .gallery-track img {
-  width: 100%; aspect-ratio: 4/3; object-fit: contain; background: #fff;
+  width: 100%; aspect-ratio: 4/3; object-fit: contain; background: var(--bg-elevated, #fff);
 }
 .gallery-dots {
   position: absolute; inset-inline: 0; bottom: 0.75rem;

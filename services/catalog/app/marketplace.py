@@ -129,6 +129,39 @@ def offer_internal(offer: Offer) -> dict[str, Any]:
     return d
 
 
+def offer_summary(db: Session, product_ids: list[int]) -> dict[int, dict[str, int]]:
+    """Listing overlay (Phase 1): per product, the buy-box price (cheapest in-stock sellable offer,
+    else cheapest), total available units across sellers and the number of sellers."""
+    ids = [int(i) for i in product_ids if i is not None]
+    if not ids:
+        return {}
+    rows = (
+        db.query(Offer).join(Vendor)
+        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active")
+        .all()
+    )
+    by: dict[int, list[Offer]] = {}
+    for o in rows:
+        by.setdefault(o.product_id, []).append(o)
+    out: dict[int, dict[str, int]] = {}
+    for pid, offers in by.items():
+        effs = [effective(o) for o in offers]
+        avail = [max(0, e["stock"] - e["reserved"]) for e in effs]
+        priced = [(a <= 0, e["price_toman"]) for e, a in zip(effs, avail) if e["price_toman"] > 0]
+        best = min(priced)[1] if priced else 0
+        out[pid] = {"price_toman": best, "available": sum(avail), "seller_count": len(offers)}
+    return out
+
+
+def sellable_in_stock_clause():
+    """SQL filter: some active vendor's own (non-mirroring) active offer has free stock."""
+    from sqlalchemy import exists, and_
+    return exists().where(and_(
+        Offer.product_id == Product.id, Offer.is_active.is_(True), Offer.mirrors_product.is_(False),
+        (Offer.stock - Offer.reserved) > 0, Vendor.id == Offer.vendor_id, Vendor.status == "active",
+    ))
+
+
 def _sellable(db: Session, product_id: int) -> list[Offer]:
     rows = (
         db.query(Offer).join(Vendor)

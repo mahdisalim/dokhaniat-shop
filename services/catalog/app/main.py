@@ -142,7 +142,8 @@ def list_products(
         like = f"%{q.strip()}%"
         query = query.filter((Product.name_fa.ilike(like)) | (Product.sku.ilike(like)) | (Product.description_fa.ilike(like)))
     if in_stock:
-        query = query.filter((Product.stock - Product.reserved) > 0)
+        from app.marketplace import sellable_in_stock_clause
+        query = query.filter(((Product.stock - Product.reserved) > 0) | sellable_in_stock_clause())
     order = {
         "newest": [Product.id.desc()],
         "price_asc": [Product.price_toman.asc(), Product.id.desc()],
