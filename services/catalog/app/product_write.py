@@ -9,7 +9,7 @@ from app.models import Product
 PRODUCT_COLUMNS = {
     "subcategory_id", "sku", "name_fa", "description_fa", "guide_fa", "specs_json",
     "price_toman", "price_on_request", "stock", "is_active", "image_path", "gallery_json", "is_demo",
-    "slug", "meta_title_fa", "meta_description_fa", "low_stock_threshold",
+    "slug", "meta_title_fa", "meta_description_fa", "low_stock_threshold", "weight_grams",
     "builder_enabled", "builder_needs_json", "builder_rooms_json", "builder_qty_rule",
     "builder_prereq_skus_json", "builder_supports_wired", "builder_supports_wireless",
     "builder_tier", "builder_alt_skus_json", "builder_why_template_fa",
