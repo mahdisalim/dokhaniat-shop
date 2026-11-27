@@ -1,6 +1,6 @@
 'use client';
 import { formatToman } from '@/lib/i18n';
-import { etaText, feeText, type DeliveryOptions } from '@/lib/delivery';
+import { etaText, feeText, gramsText, optKey, type DeliveryOptions } from '@/lib/delivery';
 
 /** Phase 2b checkout step 2: one card per seller, a delivery mode per seller (price, ETA, seller terms,
  *  pickup point) and — when any seller ships through the store — one store parcel with its method. */
@@ -13,9 +13,9 @@ export default function DeliveryStep({ data, modes, onMode, shipping, onShipping
   const many = data.groups.length > 1;
   return (
     <div className="stack dlv">
-      {many ? <p className="muted" style={{ margin: 0 }}>سبد شما از {data.groups.length.toLocaleString('fa-IR')} فروشنده است؛ روش تحویل هر بخش را جداگانه انتخاب کنید.</p> : null}
+      {many ? <p className="muted" style={{ margin: 0 }}>سبد شما از {data.groups.length.toLocaleString('fa-IR')} فروشنده است؛ روش ارسال هر بخش را جداگانه انتخاب کنید (هر فروشنده یک هزینهٔ ارسال).</p> : null}
       {data.groups.map((g) => {
-        const chosen = modes[String(g.vendor_id)] || g.chosen;
+        const chosen = modes[String(g.vendor_id)] || g.chosen || '';
         return (
           <fieldset key={g.vendor_id} className="dlv-group">
             <legend className="dlv-seller">
@@ -26,18 +26,21 @@ export default function DeliveryStep({ data, modes, onMode, shipping, onShipping
               <div className="dlv-unavailable" role="alert">برای این فروشنده روش تحویلی به نشانی انتخاب‌شده در دسترس نیست. نشانی دیگری انتخاب کنید یا این کالاها را از سبد حذف کنید.</div>
             ) : null}
             {g.options.map((o) => {
-              const id = `dlv-${g.vendor_id}-${o.mode}`;
-              const on = chosen === o.mode;
+              const k = optKey(o);
+              const id = `dlv-${g.vendor_id}-${k.replace(/[^a-z0-9_-]/gi, '-')}`;
+              const on = g.options.some((x) => optKey(x) === chosen) ? chosen === k : g.chosen === k;
               const eta = etaText(o.eta_days_min, o.eta_days_max);
               const hasMore = !!(o.description_fa || o.terms_fa || o.pickup);
               return (
-                <div key={o.mode} className={`dlv-opt ${on ? 'active' : ''} ${o.available ? '' : 'off'}`}>
+                <div key={k} className={`dlv-opt ${on ? 'active' : ''} ${o.available ? '' : 'off'}`}>
                   <label htmlFor={id} className="dlv-head">
-                    <input id={id} type="radio" name={`dlv-${g.vendor_id}`} value={o.mode} checked={on} disabled={!o.available}
-                      onChange={() => onMode(g.vendor_id, o.mode)} />
+                    <input id={id} type="radio" name={`dlv-${g.vendor_id}`} value={k} checked={on} disabled={!o.available}
+                      onChange={() => onMode(g.vendor_id, k)} />
                     <span className="dlv-label">
                       <strong>{o.label_fa}</strong>
                       {o.available ? (eta ? <span className="muted">{eta}</span> : null) : <span className="dlv-reason">{o.reason_fa}</span>}
+                      {o.available && o.pricing === 'weight' && o.weight_grams ? <span className="muted">بر اساس وزن بسته: {gramsText(o.weight_grams)}</span> : null}
+                      {o.available && o.coverage === 'vendor_city' && o.origin_city ? <span className="muted">فقط داخل {o.origin_city}</span> : null}
                     </span>
                     {o.available ? <span className="dlv-fee">{feeText(o)}</span> : null}
                   </label>

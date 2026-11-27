@@ -2,15 +2,20 @@
 import { formatToman } from '@/lib/i18n';
 
 export type Pickup = { address: string; hours_fa?: string; map_url?: string; city?: string };
+export type WeightBand = { max_grams: number | null; fee_toman: number };
 export type DeliveryOption = {
+  /** Phase 2b.1: vendor_direct comes as one option per seller shipping method, key = `vendor_direct:<id>` */
+  key?: string; method_id?: string; method_name_fa?: string; pricing?: 'flat' | 'weight'; coverage?: string;
+  origin_city?: string; weight_grams?: number | null; bands?: WeightBand[];
   mode: string; label_fa: string; available: boolean; reason_fa?: string; fee_toman: number | null;
   eta_days_min?: number | null; eta_days_max?: number | null; handling_days?: number | null;
   description_fa?: string; terms_fa?: string; pickup?: Pickup | null; platform?: boolean; free_over_toman?: number | null;
 };
 export type DeliveryGroup = {
   vendor_id: number; vendor_name_fa: string; items: { product_id: number; name_fa: string; qty: number }[];
-  subtotal_toman: number; options: DeliveryOption[]; chosen: string | null;
+  subtotal_toman: number; options: DeliveryOption[]; chosen: string | null; weight_grams?: number | null;
 };
+export const optKey = (o: DeliveryOption) => o.key || o.mode;
 export type ShipMethod = { code: string; label_fa: string; fee_toman: number; free_over_toman: number | null; note_fa?: string };
 export type DeliveryBreakdown = {
   items_total_toman: number; discount_toman: number; shipping_toman: number; platform_shipping_toman: number;
@@ -42,6 +47,18 @@ export function etaText(min?: number | null, max?: number | null): string {
   return d === 0 ? 'تحویل همان روز' : `تحویل حدود ${fa(d)} روز کاری`;
 }
 
+export const gramsText = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString('fa-IR', { maximumFractionDigits: 2 })} کیلوگرم` : `${fa(g)} گرم`);
+
+/** "تا ۱ کیلوگرم ۴۵٬۰۰۰ · ۱ تا ۳ کیلوگرم ۷۰٬۰۰۰ · بیشتر از ۳ کیلوگرم ۱۲۰٬۰۰۰" */
+export function bandsText(bands: WeightBand[] = []): string {
+  let prev = 0;
+  return bands.map((b) => {
+    const r = b.max_grams == null ? (prev ? `بیشتر از ${gramsText(prev)}` : 'هر وزنی') : prev ? `${gramsText(prev)} تا ${gramsText(b.max_grams)}` : `تا ${gramsText(b.max_grams)}`;
+    prev = b.max_grams ?? prev;
+    return `${r}: ${b.fee_toman ? formatToman(b.fee_toman) + ' تومان' : 'رایگان'}`;
+  }).join(' · ');
+}
+
 export function feeText(o: DeliveryOption): string {
   if (o.platform) return 'با هزینهٔ ارسال یکجای سفارش';
   if (o.mode === 'in_person_pickup') return 'رایگان';
@@ -52,7 +69,9 @@ export function feeText(o: DeliveryOption): string {
 export type Fulfilment = {
   mode: string; mode_fa: string; status: string; status_fa: string;
   timeline: { status: string; label_fa: string }[];
-  delivery?: { label_fa?: string; description_fa?: string; terms_fa?: string; pickup?: Pickup | null; eta_days_min?: number | null; eta_days_max?: number | null; fee_toman?: number | null };
+  delivery?: { label_fa?: string; description_fa?: string; terms_fa?: string; pickup?: Pickup | null; eta_days_min?: number | null; eta_days_max?: number | null; fee_toman?: number | null;
+    method_name_fa?: string; weight_grams?: number | null };
+  shipping_method?: { id: string; name_fa: string } | null;
   shipment?: { id: number; status: string; status_fa?: string; carrier_fa?: string; tracking_code?: string | null; tracking_url?: string | null } | null;
   tracking_code?: string | null; carrier_fa?: string; tracking_url?: string | null;
   eta_days_min?: number | null; eta_days_max?: number | null; delivered_at?: string | null;
