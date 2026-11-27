@@ -63,6 +63,8 @@ class Order(Base):
     # Phase 3a: payment deadline for unpaid orders + the customer's 18+ confirmation (when required)
     payment_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     age_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Phase 3b: last change that can move money (paid, sub-order status, refund) → ledger feed cursor
+    settlement_touched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     quote_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     consultation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     discount_code_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

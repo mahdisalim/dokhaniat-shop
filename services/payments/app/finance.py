@@ -1,0 +1,307 @@
+"""Phase 3b: seller balances, payout batches (CSV for the bank), refunds — admin + internal API."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import datetime, timezone
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app import ledger as L
+from app.config import settings
+from app.db import get_db
+from app.internal_auth import internal_headers
+from app.models import LedgerEntry, Payment, Payout, PayoutItem
+from app.security import require_admin
+
+router = APIRouter()
+BUCKETS = ("pending", "payable", "in_payout", "paid")
+GROUP = {"sale": "sales", "commission": "commission", "service_fee": "service_fees", "shipping": "shipping",
+         "refund_debit": "refunds", "commission_reversal": "refunds", "refund_cost": "refunds", "adjustment": "adjustments"}
+
+
+def _err(code: int, key: str, fa: str):
+    raise HTTPException(code, detail={"code": key, "message_fa": fa})
+
+
+def _who(a: dict) -> str:
+    return str(a.get("name") or a.get("email") or a.get("sub") or "admin")[:128]
+
+
+def _iso(d):
+    if d is None:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()
+
+
+def entry_out(e: LedgerEntry) -> dict:
+    return {"id": e.id, "order_id": e.order_id, "vendor_order_id": e.vendor_order_id, "return_id": e.return_id, "party": e.party,
+            "vendor_id": e.vendor_id, "kind": e.kind, "kind_fa": L.KIND_FA.get(e.kind, e.kind), "amount_toman": int(e.amount_toman),
+            "status": e.status, "payable_at": _iso(e.payable_at), "payout_id": e.payout_id, "reference": e.reference,
+            "note_fa": e.note_fa, "created_at": _iso(e.created_at)}
+
+
+def balances(db: Session, vendor_id: int | None = None) -> dict[int, dict]:
+    q = db.query(LedgerEntry.vendor_id, LedgerEntry.status, func.sum(LedgerEntry.amount_toman)).filter(LedgerEntry.party == "vendor")
+    if vendor_id is not None:
+        q = q.filter(LedgerEntry.vendor_id == vendor_id)
+    out: dict[int, dict] = {}
+    for vid, st, s in q.group_by(LedgerEntry.vendor_id, LedgerEntry.status).all():
+        if st in BUCKETS:
+            out.setdefault(int(vid), {b: 0 for b in BUCKETS})[st] = int(s or 0)
+    return out
+
+
+def breakdown(rows: list[LedgerEntry]) -> dict:
+    b = {"sales": 0, "commission": 0, "service_fees": 0, "shipping": 0, "refunds": 0, "adjustments": 0}
+    for e in rows:
+        b[GROUP.get(e.kind, "adjustments")] += int(e.amount_toman)
+    return b
+
+
+# ---------------------------------------------------------------- seller view (vendor service proxies this)
+@router.get("/internal/vendors/{vendor_id}/finance")
+def vendor_finance(vendor_id: int, limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
+    b = balances(db, vendor_id).get(vendor_id, {k: 0 for k in BUCKETS})
+    rows = (db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.vendor_id == vendor_id, LedgerEntry.status != "void")
+            .order_by(LedgerEntry.id.desc()).limit(limit).all())
+    items = db.query(PayoutItem).filter(PayoutItem.vendor_id == vendor_id, PayoutItem.status != "cancelled").order_by(PayoutItem.id.desc()).limit(30).all()
+    allrows = db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.vendor_id == vendor_id, LedgerEntry.status != "void").all()
+    return {"vendor_id": vendor_id, "balances": b, "totals": breakdown(allrows), "entries": [entry_out(e) for e in rows],
+            "payouts": [{"id": i.payout_id, "amount_toman": int(i.amount_toman), "status": i.status, "bank_reference": i.bank_reference,
+                         "paid_at": _iso(i.paid_at), "created_at": _iso(i.created_at), "breakdown": json.loads(i.breakdown_json or "{}")} for i in items],
+            "rules": {"payable_after_days": settings.payable_after_days, "min_payout_toman": settings.min_payout_toman,
+                      "note_fa": f"مبلغ هر سفارش {settings.payable_after_days} روز پس از تحویل (پایان مهلت مرجوعی) قابل تسویه می‌شود. کمیسیون فقط روی مبلغ کالاست؛ کارمزد خدمات مبلغی ثابت به ازای هر سفارش است."}}
+
+
+# ---------------------------------------------------------------- admin: overview, entries, order allocation
+@router.get("/admin/finance/summary")
+def admin_summary(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    b = balances(db)
+    names = dict(db.query(PayoutItem.vendor_id, PayoutItem.vendor_name_fa).all())
+    plat = int(db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0)).filter(LedgerEntry.party == "platform").scalar() or 0)
+    due = db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0), func.count(LedgerEntry.id)).filter(
+        LedgerEntry.party == "customer", LedgerEntry.status == "refund_due").one()
+    return {"vendors": [{"vendor_id": k, "vendor_name_fa": names.get(k, ""), **v} for k, v in sorted(b.items())],
+            "platform_total_toman": plat, "refunds_due_toman": int(due[0] or 0), "refunds_due_count": int(due[1] or 0),
+            "rules": {"payable_after_days": settings.payable_after_days, "min_payout_toman": settings.min_payout_toman}}
+
+
+@router.get("/admin/finance/entries")
+def admin_entries(vendor_id: int | None = None, order_id: int | None = None, party: str | None = None, status: str | None = None,
+                  limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    q = db.query(LedgerEntry)
+    if vendor_id is not None:
+        q = q.filter(LedgerEntry.vendor_id == vendor_id)
+    if order_id is not None:
+        q = q.filter(LedgerEntry.order_id == order_id)
+    if party:
+        q = q.filter(LedgerEntry.party == party)
+    if status:
+        q = q.filter(LedgerEntry.status == status)
+    return {"entries": [entry_out(e) for e in q.order_by(LedgerEntry.id.desc()).limit(limit).all()]}
+
+
+@router.get("/admin/finance/orders/{order_id}")
+def admin_order_allocation(order_id: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    rows = db.query(LedgerEntry).filter(LedgerEntry.order_id == order_id).order_by(LedgerEntry.id).all()
+    paid = db.query(Payment.verified_amount_toman, Payment.amount_toman).filter(Payment.order_id == order_id, Payment.status == "paid").first()
+    b = L.order_balance(db, order_id)
+    amount = int((paid[0] or paid[1]) if paid else 0)
+    return {"order_id": order_id, "entries": [entry_out(e) for e in rows], "balance": b, "paid_toman": amount,
+            "balanced": bool(rows) and b["total"] == amount}
+
+
+@router.post("/admin/finance/sync")
+def admin_sync(order_id: int | None = None, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    try:
+        if order_id:
+            o = L.fetch_order(order_id)
+            if not o:
+                _err(404, "not_paid", "این سفارش پرداخت‌نشده یا پیدا نشد.")
+            n = L.sync_order(db, o)
+            db.flush()
+            ok = L.check_balanced(db, o)
+            db.commit()
+            return {"orders": 1, "rows": n, "balanced": ok}
+        return {"orders": L.poll_once(db)}
+    except httpx.HTTPError:
+        _err(502, "orders_unavailable", "ارتباط با سرویس سفارش برقرار نشد.")
+
+
+# ---------------------------------------------------------------- payouts
+class PayoutIn(BaseModel):
+    note: str = Field("", max_length=255)
+    vendor_ids: list[int] | None = None
+
+
+class PaidIn(BaseModel):
+    bank_reference: str = Field(..., min_length=3, max_length=128)
+
+
+def payout_out(db: Session, p: Payout, with_items: bool = True) -> dict:
+    d = {"id": p.id, "status": p.status, "total_toman": int(p.total_toman), "items_count": p.items_count, "created_by": p.created_by,
+         "note": p.note, "exported_at": _iso(p.exported_at), "created_at": _iso(p.created_at)}
+    if with_items:
+        d["items"] = [{"id": i.id, "vendor_id": i.vendor_id, "vendor_name_fa": i.vendor_name_fa, "amount_toman": int(i.amount_toman),
+                       "status": i.status, "bank_reference": i.bank_reference, "paid_at": _iso(i.paid_at),
+                       "breakdown": json.loads(i.breakdown_json or "{}")} for i in db.query(PayoutItem).filter(PayoutItem.payout_id == p.id).order_by(PayoutItem.id)]
+    return d
+
+
+def vendor_accounts(ids: list[int]) -> dict[int, dict]:
+    """IBAN + holder + shop name from the vendor stack (decrypted there; never stored here)."""
+    if not settings.vendor_service_url or not ids:
+        return {}
+    try:
+        with httpx.Client(timeout=10.0, headers=internal_headers()) as client:
+            r = client.get(f"{settings.vendor_service_url.rstrip('/')}/internal/payout-accounts", params={"catalog_vendor_ids": ",".join(map(str, ids))})
+        if r.status_code != 200:
+            return {}
+        return {int(k): v for k, v in (r.json().get("accounts") or {}).items()}
+    except httpx.HTTPError:
+        return {}
+
+
+@router.get("/admin/payouts")
+def admin_payouts(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    rows = db.query(Payout).order_by(Payout.id.desc()).limit(50).all()
+    return {"payouts": [payout_out(db, p, with_items=False) for p in rows]}
+
+
+@router.get("/admin/payouts/{pid}")
+def admin_payout(pid: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    p = db.get(Payout, pid) or _err(404, "not_found", "دستهٔ واریز پیدا نشد.")
+    return payout_out(db, p)
+
+
+@router.post("/admin/payouts")
+def admin_create_payout(body: PayoutIn, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    """Every seller with a payable balance > 0 and ≥ MIN_PAYOUT_TOMAN; their payable rows move into the batch."""
+    q = db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.status == "payable").with_for_update()
+    if body.vendor_ids:
+        q = q.filter(LedgerEntry.vendor_id.in_(body.vendor_ids))
+    by_v: dict[int, list[LedgerEntry]] = {}
+    for e in q.all():
+        by_v.setdefault(int(e.vendor_id), []).append(e)
+    def _ok(rows):
+        amt = sum(int(e.amount_toman) for e in rows)
+        return amt > 0 and amt >= int(settings.min_payout_toman)
+    chosen = {v: rows for v, rows in by_v.items() if _ok(rows)}
+    if not chosen:
+        _err(409, "nothing_payable", "فروشنده‌ای با موجودی قابل تسویه نیست.")
+    accts = vendor_accounts(list(chosen))
+    p = Payout(created_by=_who(admin), note=body.note.strip())
+    db.add(p)
+    db.flush()
+    total = 0
+    for vid, rows in sorted(chosen.items()):
+        amt = sum(int(e.amount_toman) for e in rows)
+        db.add(PayoutItem(payout_id=p.id, vendor_id=vid, vendor_name_fa=str((accts.get(vid) or {}).get("shop_name_fa") or "")[:255],
+                          amount_toman=amt, breakdown_json=json.dumps(breakdown(rows), ensure_ascii=False)))
+        for e in rows:
+            e.status, e.payout_id = "in_payout", p.id
+        total += amt
+    p.total_toman, p.items_count = total, len(chosen)
+    db.commit()
+    return payout_out(db, p)
+
+
+def _csv_cell(v) -> str:
+    s = str(v if v is not None else "")
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+@router.get("/admin/payouts/{pid}/csv")
+def admin_payout_csv(pid: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    p = db.get(Payout, pid) or _err(404, "not_found", "دستهٔ واریز پیدا نشد.")
+    items = db.query(PayoutItem).filter(PayoutItem.payout_id == pid, PayoutItem.status != "cancelled").order_by(PayoutItem.id).all()
+    accts = vendor_accounts([i.vendor_id for i in items])
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["ردیف", "شناسه فروشنده", "فروشگاه", "صاحب حساب", "شبا", "مبلغ (تومان)", "مبلغ (ریال)", "فروش کالا", "کمیسیون",
+                "کارمزد ثابت خدمات", "هزینهٔ ارسال", "مرجوعی", "اصلاحیه", "شمارهٔ پیگیری بانک"])
+    for n, i in enumerate(items, 1):
+        a, b = accts.get(i.vendor_id) or {}, json.loads(i.breakdown_json or "{}")
+        w.writerow([n, i.vendor_id, _csv_cell(i.vendor_name_fa or a.get("shop_name_fa", "")), _csv_cell(a.get("holder_name", "")), _csv_cell(a.get("iban", "")),
+                    int(i.amount_toman), int(i.amount_toman) * 10, b.get("sales", 0), b.get("commission", 0), b.get("service_fees", 0),
+                    b.get("shipping", 0), b.get("refunds", 0), b.get("adjustments", 0), _csv_cell(i.bank_reference)])
+    p.exported_at = datetime.now(timezone.utc)
+    db.commit()
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="payout-{pid}.csv"', "Cache-Control": "no-store"})
+
+
+@router.post("/admin/payouts/{pid}/items/{item_id}/paid")
+def admin_item_paid(pid: int, item_id: int, body: PaidIn, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    i = db.query(PayoutItem).filter(PayoutItem.id == item_id, PayoutItem.payout_id == pid).with_for_update().first() or _err(404, "not_found", "ردیف واریز پیدا نشد.")
+    if i.status != "pending":
+        _err(409, "not_pending", "این ردیف قبلاً ثبت یا لغو شده است.")
+    now = datetime.now(timezone.utc)
+    i.status, i.bank_reference, i.paid_at = "paid", body.bank_reference.strip(), now
+    for e in db.query(LedgerEntry).filter(LedgerEntry.payout_id == pid, LedgerEntry.vendor_id == i.vendor_id, LedgerEntry.status == "in_payout"):
+        e.status, e.reference = "paid", i.bank_reference
+    db.flush()
+    p = db.get(Payout, pid)
+    if not db.query(PayoutItem.id).filter(PayoutItem.payout_id == pid, PayoutItem.status == "pending").first():
+        p.status = "paid"
+    db.commit()
+    return payout_out(db, p)
+
+
+@router.post("/admin/payouts/{pid}/cancel")
+def admin_payout_cancel(pid: int, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    p = db.get(Payout, pid) or _err(404, "not_found", "دستهٔ واریز پیدا نشد.")
+    if p.status != "draft":
+        _err(409, "not_draft", "فقط دستهٔ پرداخت‌نشده لغو می‌شود.")
+    pending = db.query(PayoutItem).filter(PayoutItem.payout_id == pid, PayoutItem.status == "pending").all()
+    for i in pending:
+        i.status = "cancelled"
+        for e in db.query(LedgerEntry).filter(LedgerEntry.payout_id == pid, LedgerEntry.vendor_id == i.vendor_id, LedgerEntry.status == "in_payout"):
+            e.status, e.payout_id = "payable", None
+    paid_any = db.query(PayoutItem.id).filter(PayoutItem.payout_id == pid, PayoutItem.status == "paid").first()
+    p.status = "paid" if paid_any else "cancelled"
+    db.commit()
+    return payout_out(db, p)
+
+
+# ---------------------------------------------------------------- customer refunds (cancel after payment / late or duplicate payments)
+class RefundDoneIn(BaseModel):
+    reference: str = Field(..., min_length=3, max_length=128)
+
+
+@router.get("/admin/refunds")
+def admin_refunds(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    due = db.query(LedgerEntry).filter(LedgerEntry.party == "customer").order_by(LedgerEntry.status.desc(), LedgerEntry.id.desc()).limit(200).all()
+    pays = db.query(Payment).filter(Payment.status.in_(("paid_needs_refund", "refunded"))).order_by(Payment.id.desc()).limit(100).all()
+    return {"ledger": [entry_out(e) for e in due],
+            "payments": [{"id": p.id, "order_id": p.order_id, "amount_toman": int(p.verified_amount_toman or p.amount_toman), "status": p.status,
+                          "note": p.note, "created_at": _iso(p.created_at)} for p in pays]}
+
+
+@router.post("/admin/refunds/entries/{eid}/done")
+def admin_refund_entry_done(eid: int, body: RefundDoneIn, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    e = db.query(LedgerEntry).filter(LedgerEntry.id == eid, LedgerEntry.party == "customer").with_for_update().first() or _err(404, "not_found", "ردیف پیدا نشد.")
+    if e.return_id:
+        _err(409, "via_returns", "بازپرداخت مرجوعی از صفحهٔ مرجوعی‌ها ثبت می‌شود.")
+    if e.status != "refund_due":
+        _err(409, "not_due", "این بازپرداخت قبلاً ثبت شده است.")
+    e.status, e.reference = "refunded", body.reference.strip()
+    db.commit()
+    return entry_out(e)
+
+
+@router.post("/admin/refunds/payments/{pid}/done")
+def admin_refund_payment_done(pid: int, body: RefundDoneIn, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    p = db.query(Payment).filter(Payment.id == pid).with_for_update().first() or _err(404, "not_found", "پرداخت پیدا نشد.")
+    if p.status != "paid_needs_refund":
+        _err(409, "not_due", "این پرداخت در انتظار بازپرداخت نیست.")
+    p.status, p.note = "refunded", f"بازپرداخت شد · {body.reference.strip()}"[:255]
+    db.commit()
+    return {"id": p.id, "status": p.status}

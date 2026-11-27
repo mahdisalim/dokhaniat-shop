@@ -6,3 +6,4 @@ os.environ.setdefault("REDIS_URL", "memory://")
 
 INTERNAL_HEADERS = {"X-Internal-Token": os.environ["INTERNAL_API_TOKEN"]}
 os.environ.setdefault("RECON_AUTO", "false")
+os.environ.setdefault("LEDGER_AUTO", "false")

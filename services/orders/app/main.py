@@ -89,6 +89,8 @@ from app.returns import router as returns_router, internal_router as returns_int
 app.include_router(_hub_router(require_admin))
 app.include_router(returns_router)
 app.include_router(returns_internal)
+from app.settlement import router as settlement_router  # noqa: E402  (Phase 3b ledger feed; registers the flush hook)
+app.include_router(settlement_router)
 app.include_router(_returns_admin(require_admin))
 
 def _user_id(payload: dict) -> int:

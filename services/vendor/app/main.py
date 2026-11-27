@@ -638,7 +638,9 @@ from app.onboarding import doc_out, router as onboarding_router  # noqa: E402
 from app.notify_api import router as notify_router  # noqa: E402
 
 from app.delivery_api import router as delivery_router  # noqa: E402
+from app.finance_api import router as finance_router  # noqa: E402  (Phase 3b)
 
 app.include_router(onboarding_router)
 app.include_router(notify_router)
 app.include_router(delivery_router)
+app.include_router(finance_router)

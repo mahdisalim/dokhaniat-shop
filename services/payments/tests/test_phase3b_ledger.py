@@ -1,0 +1,171 @@
+"""Phase 3b money invariants: Σ vendor + Σ platform + Σ customer refunds = paid, for every scenario,
+plus payable timing, idempotent rebuilds, adjustments after payout, payout batches + CSV, refunds."""
+import json
+from datetime import datetime, timedelta, timezone
+
+import jwt
+import pytest
+
+import test_payments as base
+from test_payments import client
+from app import ledger as L
+from app.config import settings
+from app.models import LedgerEntry, Payout, PayoutItem
+
+ADM = {"Authorization": "Bearer " + jwt.encode({"sub": "1", "role": "super_admin", "type": "access", "name": "مدیر"}, "test-secret", algorithm="HS256")}
+NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
+_seq = iter(range(5000, 99999))
+
+
+def _db():
+    return next(base.app.dependency_overrides[base.get_db]())
+
+
+def vo(vid, items, *, c=0, f=0, ship=0, mode="vendor_direct", status="delivered", delivered=None, own=False):
+    return {"id": next(_seq), "vendor_id": vid, "status": status, "fulfillment_mode": mode, "own": own,
+            "vendor_delivers": mode in ("vendor_direct", "in_person_pickup"), "items_toman": items, "commission_toman": c,
+            "service_fee_toman": f, "shipping_toman": ship, "delivered_at": delivered.isoformat() if delivered else None}
+
+
+def order(vos, *, discount=0, vat=0, store_ship=0, returns=None):
+    total = sum(v["items_toman"] + v["shipping_toman"] for v in vos) - discount + vat + store_ship
+    return {"order_id": next(_seq), "total_toman": total, "discount_toman": discount, "vat_toman": vat, "shipping_toman": store_ship,
+            "vendor_orders": vos, "returns": returns or []}
+
+
+def alloc(rows):
+    b = {"vendor": 0, "platform": 0, "customer": 0}
+    for r in rows.values():
+        b[r["party"]] += r["amount"]
+    return b
+
+
+def check(o):
+    b = alloc(L.desired(o))
+    assert b["vendor"] + b["platform"] + b["customer"] == o["total_toman"], (b, o["total_toman"])
+    return b
+
+
+def test_phase3b_invariants_across_scenarios():
+    d = NOW - timedelta(days=10)
+    # 1. two sellers + platform own line, discount, VAT, store shipping, fixed fee on the fulfilment seller
+    a = vo(21, 100_000, c=8_500, ship=20_000, delivered=d)
+    b = vo(22, 50_000, c=6_000, f=7_000, ship=15_000, mode="platform_fulfilment", delivered=d)
+    p = vo(1, 30_000, ship=10_000, mode="platform_warehouse", own=True)
+    o = order([a, b, p], discount=12_000, vat=9_000, store_ship=5_000)
+    bal = check(o)
+    # seller A: items − commission + own shipping ; seller B: items − commission − fixed fee (platform ships)
+    assert bal["vendor"] == (100_000 - 8_500 + 20_000) + (50_000 - 6_000 - 7_000)
+    assert bal["platform"] == 8_500 + 6_000 + 7_000 + 15_000 + 30_000 + 10_000 + (9_000 - 12_000 + 5_000)
+    assert bal["customer"] == 0
+    # 2. one seller sub-order cancelled after payment → refund incl. its share of the order-level amount
+    a2 = vo(21, 60_000, c=3_000, ship=10_000, status="cancelled")
+    b2 = vo(22, 40_000, c=2_000, ship=0, delivered=d)
+    o2 = order([a2, b2], discount=10_000, vat=0)
+    bal = check(o2)
+    assert bal["customer"] == 60_000 + 10_000 + (-10_000 * 60_000) // 100_000
+    assert bal["vendor"] == 40_000 - 2_000
+    # 3. return: seller fault, refund = items only → seller debited, commission given back
+    a3 = vo(21, 200_000, c=20_000, ship=30_000, delivered=d)
+    r = {"id": next(_seq), "vendor_order_id": a3["id"], "vendor_id": 21, "status": "refunded", "resolution": "refund", "at_fault": "vendor",
+         "cost_bearer": "vendor", "refund_toman": 100_000, "refund_status": "refunded", "refund_reference": "BANK-1",
+         "items": [{"order_item_id": 1, "qty": 1, "unit_price_toman": 100_000, "commission_rate_bp": 1000}]}
+    o3 = order([a3], returns=[r])
+    bal = check(o3)
+    assert bal["customer"] == 100_000 and bal["vendor"] == 200_000 - 20_000 + 30_000 - 100_000 + 10_000
+    # 4. refund above item value (shipping refunded too): extra charged to cost_bearer
+    r4 = dict(r, id=next(_seq), refund_toman=130_000, cost_bearer="platform")
+    o4 = order([vo(21, 200_000, c=20_000, ship=30_000, delivered=d)], returns=[dict(r4, vendor_order_id=None)])
+    o4["returns"][0]["vendor_order_id"] = o4["vendor_orders"][0]["id"]
+    bal = check(o4)
+    assert bal["customer"] == 130_000
+    # 5. platform at fault → platform bears the whole refund, seller untouched
+    a5 = vo(21, 80_000, c=8_000, mode="platform_fulfilment", f=5_000, delivered=d)
+    r5 = dict(r, id=next(_seq), vendor_order_id=a5["id"], at_fault="platform", refund_toman=80_000)
+    bal = check(order([a5], returns=[r5]))
+    assert bal["vendor"] == 80_000 - 8_000 - 5_000
+    # 6. replacement or rejected return → no money moves
+    r6 = dict(r, id=next(_seq), vendor_order_id=a5["id"], resolution="replace")
+    check(order([vo(21, 10_000, c=1_000, delivered=d)], returns=[r6]))
+    # 7. everything cancelled → whole payment refunded
+    bal = check(order([vo(21, 10_000, c=500, ship=2_000, status="rejected"), vo(22, 5_000, status="cancelled")], vat=1_500))
+    assert bal["customer"] == 18_500 and bal["vendor"] == 0
+
+
+def test_phase3b_sync_idempotent_payable_and_adjustment_after_payout(monkeypatch):
+    db = _db()
+    a = vo(31, 100_000, c=10_000, ship=20_000, delivered=NOW - timedelta(days=3))
+    o = order([a])
+    assert L.sync_order(db, o, now=NOW) > 0
+    db.commit()
+    assert L.sync_order(db, o, now=NOW) == 0                      # idempotent
+    rows = db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"], LedgerEntry.party == "vendor").all()
+    assert {r.status for r in rows} == {"pending"}                # delivered 3 days ago < 7-day window
+    assert L.order_balance(db, o["order_id"])["total"] == o["total_toman"]
+    assert L.promote(db, now=NOW + timedelta(days=5)) == len(rows)
+    db.commit()
+    # open return holds the money again (payable_at cleared) until it is decided
+    o["returns"] = [{"id": 9001, "vendor_order_id": a["id"], "vendor_id": 31, "status": "requested", "resolution": "", "at_fault": "",
+                     "cost_bearer": "", "refund_toman": 0, "refund_status": "none", "items": []}]
+    L.sync_order(db, o, now=NOW + timedelta(days=5)); db.commit()
+    assert {r.status for r in db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"], LedgerEntry.party == "vendor")} == {"pending"}
+    o["returns"][0].update(status="rejected")
+    L.sync_order(db, o, now=NOW + timedelta(days=5)); db.commit()
+    assert {r.status for r in db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"], LedgerEntry.party == "vendor")} == {"payable"}
+    # payout batch → CSV → bank reference
+    monkeypatch.setattr("app.finance.vendor_accounts", lambda ids: {31: {"shop_name_fa": "=فروشگاه تست", "holder_name": "علی", "iban": "IR000000000000000000000031"}})
+    p = client.post("/admin/payouts", json={"note": "هفتگی", "vendor_ids": [31]}, headers=ADM)
+    assert p.status_code == 200, p.text
+    p = p.json(); item = p["items"][0]
+    assert item["amount_toman"] == 110_000 and item["breakdown"] == {"sales": 100_000, "commission": -10_000, "service_fees": 0, "shipping": 20_000, "refunds": 0, "adjustments": 0}
+    assert client.post("/admin/payouts", json={"vendor_ids": [31]}, headers=ADM).status_code == 409   # nothing left
+    csv = client.get(f"/admin/payouts/{p['id']}/csv", headers=ADM)
+    assert csv.status_code == 200 and csv.text.startswith("\ufeff") and "IR000000000000000000000031" in csv.text and "'=فروشگاه تست" in csv.text
+    assert client.post(f"/admin/payouts/{p['id']}/items/{item['id']}/paid", json={"bank_reference": "x"}, headers=ADM).status_code == 422
+    r = client.post(f"/admin/payouts/{p['id']}/items/{item['id']}/paid", json={"bank_reference": "PAYA-123"}, headers=ADM).json()
+    assert r["status"] == "paid" and r["items"][0]["bank_reference"] == "PAYA-123"
+    db.expire_all()
+    assert {e.status for e in db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"], LedgerEntry.party == "vendor")} == {"paid"}
+    # a return refunded after payout → new payable debit rows (balance may go negative, carried to next batch)
+    o["returns"][0].update(status="refunded", resolution="refund", at_fault="customer", cost_bearer="vendor", refund_toman=50_000,
+                           refund_status="refunded", refund_reference="R-1",
+                           items=[{"order_item_id": 1, "qty": 1, "unit_price_toman": 50_000, "commission_rate_bp": 1000}])
+    L.sync_order(db, o, now=NOW + timedelta(days=9)); db.commit()
+    assert L.order_balance(db, o["order_id"])["total"] == o["total_toman"]
+    fin = client.get("/internal/vendors/31/finance", headers=base.IH if hasattr(base, "IH") else {"X-Internal-Token": "test-internal-token"}).json()
+    assert fin["balances"]["paid"] == 110_000 and fin["balances"]["payable"] == -50_000 + 5_000
+    assert fin["totals"]["refunds"] == -45_000 and "روز" in fin["rules"]["note_fa"]
+    # sub-order cancelled after its rows were paid → adjustments, never edits of paid rows
+    a["status"] = "cancelled"
+    L.sync_order(db, o, now=NOW + timedelta(days=10)); db.commit()
+    adj = db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"], LedgerEntry.kind == "adjustment").all()
+    assert adj and all(e.status == "payable" for e in adj)
+    assert L.order_balance(db, o["order_id"])["total"] == o["total_toman"]
+    db.close()
+
+
+def test_phase3b_admin_views_cancel_batch_and_refunds(monkeypatch):
+    db = _db()
+    o = order([vo(41, 70_000, c=7_000, f=3_000, mode="platform_fulfilment", delivered=NOW - timedelta(days=30)),
+               vo(42, 20_000, status="cancelled")])
+    L.sync_order(db, o, now=datetime.now(timezone.utc)); db.commit()
+    s = client.get("/admin/finance/summary", headers=ADM).json()
+    assert any(v["vendor_id"] == 41 and v["payable"] == 60_000 for v in s["vendors"]) and s["refunds_due_count"] >= 1
+    assert client.get("/admin/finance/summary").status_code in (401, 403)
+    monkeypatch.setattr("app.finance.vendor_accounts", lambda ids: {})
+    p = client.post("/admin/payouts", json={"vendor_ids": [41]}, headers=ADM).json()
+    c = client.post(f"/admin/payouts/{p['id']}/cancel", headers=ADM).json()
+    assert c["status"] == "cancelled"
+    db.expire_all()
+    assert {e.status for e in db.query(LedgerEntry).filter(LedgerEntry.vendor_id == 41, LedgerEntry.party == "vendor")} == {"payable"}
+    rf = client.get("/admin/refunds", headers=ADM).json()
+    due = next(e for e in rf["ledger"] if e["order_id"] == o["order_id"])
+    assert due["amount_toman"] == 20_000 and due["status"] == "refund_due"
+    assert client.post(f"/admin/refunds/entries/{due['id']}/done", json={"reference": "SATNA-9"}, headers=ADM).json()["status"] == "refunded"
+    assert client.post(f"/admin/refunds/entries/{due['id']}/done", json={"reference": "SATNA-9"}, headers=ADM).status_code == 409
+    # re-sync keeps the refund marked done
+    L.sync_order(db, o); db.commit(); db.expire_all()
+    assert db.get(LedgerEntry, due["id"]).status == "refunded"
+    al = client.get(f"/admin/finance/orders/{o['order_id']}", headers=ADM).json()
+    assert al["balance"]["total"] == o["total_toman"]
+    db.close()
