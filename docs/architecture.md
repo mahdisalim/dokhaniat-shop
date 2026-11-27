@@ -884,3 +884,28 @@ and accepts bodies up to 10 MB (document limit 8 MB).
 Not in 2a (deferred): payout-account internal API for settlement (Phase 3), multiple warehouses /
 pickup points UI, province/city master list, legal texts (⚖ needs legal review).
 
+### 13.9 Step 2a.1 — phone-first sellers (owner t1195u/t1196u)
+
+- **Signup / login:** sellers register only with a mobile number + SMS code. Auth exposes
+  `/vendor/signup-config`, `/vendor/register`, `/vendor/register/resend`, `/vendor/register/verify`,
+  `/vendor/otp/request`, `/vendor/otp/verify` (`services/auth/app/vendor_signup.py`) on their own switch
+  `VENDOR_PHONE_SIGNUP_MODE` (`auto` follows `PHONE_SIGNUP_MODE`). They reuse the shared OTP code paths
+  (hashing, cooldown, rate limits, delivery) unchanged; an `email` in the body is refused
+  (`vendor_phone_only`). The vendor gateway exposes only these plus `login|refresh|logout|me`; the
+  customer `/register*`, `/otp/*` and `/signup-config` are no longer reachable on the seller host, and
+  the shop/admin gateway returns 404 for `/api/auth/vendor/*`. Customer signup is unchanged. Password
+  login keeps working for older email-based vendor accounts.
+- **Demo mode:** without an SMS provider, `VENDOR_PHONE_SIGNUP_MODE=on` + `OTP_DEV_ECHO=1` with a
+  `+989*` allowlist shows the code on screen (`demo_codes: true`). A real SMS provider is required in
+  production; echo turns itself off for a channel once it really delivers.
+- **Notification email (optional):** `vendor_profiles.notify_email` + verification code (HMAC with a
+  key derived from `VENDOR_DATA_KEY`, 15 min, 5 attempts, 60 s resend) sent via the
+  `vendor_email_verify` template. `VENDOR_EMAIL_ENABLED` (default **false**) gates every vendor email;
+  while off the email can be saved, verification answers `503 email_unavailable` and the panel says so.
+- **Preferences:** per group `new_order`, `review`, `licence` (`notify_prefs_json`) choose whether that
+  type also goes by email; in-app + SMS (store mobile) are always on.
+- **In-app inbox:** every vendor notification is stored in `vendor_notifications` (deduped by the
+  notification key) — `GET /me/notifications`, `POST /me/notifications/read`; header bell with unread
+  count; `/notifications` and `/settings` pages in the vendor panel. Migration `003_vendor_notifications`
+  is additive.
+

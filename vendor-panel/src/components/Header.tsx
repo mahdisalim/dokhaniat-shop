@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BRAND, bk } from '@/lib/brand';
-import { clearAuth, getAuth } from '@/lib/api';
+import { clearAuth, getAuth, vapi } from '@/lib/api';
+import { UNREAD_EVENT, type Inbox } from '@/lib/notify';
 
 const NAV = [
   ['/', 'داشبورد'],
@@ -11,6 +12,7 @@ const NAV = [
   ['/offers', 'پیشنهادهای من'],
   ['/requests', 'درخواست کالای جدید'],
   ['/onboarding', 'فروشگاه و مدارک'],
+  ['/settings', 'تنظیمات اعلان‌ها'],
 ] as const;
 
 export default function Header() {
@@ -18,7 +20,16 @@ export default function Header() {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
   const [dark, setDark] = useState(false);
+  const [unread, setUnread] = useState(0);
   useEffect(() => { setAuthed(!!getAuth()); }, [path]);
+  useEffect(() => {
+    if (!authed) return;
+    let live = true;
+    const load = () => vapi<Inbox>('/me/notifications?limit=1').then((r) => { if (live) setUnread(r.unread); }).catch(() => { /* no profile yet */ });
+    load();
+    window.addEventListener(UNREAD_EVENT, load);
+    return () => { live = false; window.removeEventListener(UNREAD_EVENT, load); };
+  }, [authed, path]);
   useEffect(() => { setDark(document.documentElement.getAttribute('data-theme') === 'dark'); }, []);
   function toggleTheme() {
     const next = dark ? 'light' : 'dark';
@@ -43,6 +54,12 @@ export default function Header() {
               ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
               : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>}
           </button>
+          {authed && (
+            <Link href="/notifications" className="btn ghost sm vp-bell" aria-label={unread ? `اعلان‌ها، ${unread.toLocaleString('fa-IR')} خوانده‌نشده` : 'اعلان‌ها'}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+              {unread > 0 && <span className="vp-bell-badge" aria-hidden="true">{unread > 9 ? '۹+' : unread.toLocaleString('fa-IR')}</span>}
+            </Link>
+          )}
           <a className="btn ghost sm" href={BRAND.shopUrl}>فروشگاه</a>
           {authed ? (
             <button className="btn ghost sm" onClick={() => { clearAuth(); setAuthed(false); router.push('/login'); }}>خروج</button>

@@ -59,6 +59,15 @@ class VendorProfile(Base):
     review_round: Mapped[int] = mapped_column(Integer, default=0)
     selling_blocked_reason: Mapped[str] = mapped_column(String(32), default="")  # "" | license_expired
     catalog_status: Mapped[str] = mapped_column(String(16), default="")  # last status pushed to catalog
+    # ---- notification contact (Step 2a.1). Sellers sign up by phone; an email is optional, added later in the
+    # panel and verified by a code. Email notifications go out only when VENDOR_EMAIL_ENABLED is on.
+    notify_email: Mapped[str] = mapped_column(String(255), default="")
+    notify_email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notify_email_code_hash: Mapped[str] = mapped_column(String(128), default="")
+    notify_email_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notify_email_code_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notify_email_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    notify_prefs_json: Mapped[str] = mapped_column(Text, default="{}")  # {"group": {"email": bool}}
 
 
 class VendorLocation(Base):
@@ -196,3 +205,20 @@ class ProcessedEvent(Base):
     event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     event_type: Mapped[str] = mapped_column(String(64), default="")
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorNotification(Base):
+    """In-app notification inbox of a vendor (always written, whatever the SMS / email state)."""
+    __tablename__ = "vendor_notifications"
+    __table_args__ = (UniqueConstraint("profile_id", "dedupe_key", name="uq_vendor_notification_key"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("vendor_profiles.id", ondelete="CASCADE"), index=True)
+    event: Mapped[str] = mapped_column(String(64))
+    group: Mapped[str] = mapped_column(String(32), default="")
+    title_fa: Mapped[str] = mapped_column(String(255), default="")
+    body_fa: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(255), default="")
+    dedupe_key: Mapped[str] = mapped_column(String(160))
+    channels: Mapped[str] = mapped_column(String(64), default="in_app")  # e.g. "in_app,sms,email"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -183,3 +183,22 @@ html:not([data-theme="dark"]) { --color-danger: #b91c1c; }
 html[data-theme="dark"] .vp-tabs button.on,
 html[data-theme="dark"] .vp-flow li.current { color: #1a120c; }
 html[data-theme="dark"] .vp-reason { color: #fca5a5; }
+/* demo/QA OTP notice (no SMS provider) */
+.vp-demo-code { background: var(--color-accent-soft, #fff7ed); color: var(--color-accent-text, #9a3412); border: 1px dashed currentColor; border-radius: var(--radius-sm, 8px); padding: .6rem .8rem; font-size: var(--text-sm, .9rem); line-height: 1.8; }
+.vp-demo-code-val { font-weight: 800; letter-spacing: .15em; font-size: 1.05rem; }
+/* notification settings + inbox */
+.vp-banner.warn { background: var(--color-accent-soft, #fff7ed); border-color: var(--color-accent, #c2410c); color: var(--color-accent-text, #9a3412); }
+.vp-prefs { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.vp-pref { align-items: flex-start; min-height: 44px; padding: .5rem 0; cursor: pointer; }
+.vp-pref input[type="checkbox"] { width: 22px; height: 22px; margin-top: .15rem; flex: none; accent-color: var(--primary); }
+.vp-pref span { display: grid; gap: .15rem; }
+.vp-inbox { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.vp-inbox li { background: var(--bg-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-md, 12px); padding: .8rem 1rem; display: grid; gap: .35rem; }
+.vp-inbox li.unread { border-inline-start: 4px solid var(--cta); }
+.vp-inbox li p { margin: 0; line-height: 1.8; }
+.vp-inbox-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+.vp-bell { position: relative; min-width: 44px; justify-content: center; }
+.vp-bell svg { width: 20px; height: 20px; }
+.vp-bell-badge { position: absolute; top: 4px; inset-inline-end: 4px; min-width: 18px; height: 18px; border-radius: 999px; background: var(--color-danger, #b91c1c); color: #fff; font-size: 11px; line-height: 18px; text-align: center; padding: 0 4px; font-weight: 700; }
+html[data-theme="dark"] .vp-banner.warn { color: #f2c29a; }
+html[data-theme="dark"] .vp-demo-code { color: #f2c29a; }

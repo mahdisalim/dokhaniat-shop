@@ -336,11 +336,16 @@ class OtpVerifyIn(BaseModel):
 @router.post("/otp/request")
 def otp_request(body: OtpRequestIn, request: Request, db: Session = Depends(get_db)):
     """SMS OTP login. Never auto-creates accounts. Response is generic."""
+    return otp_request_core(body, request, db)
+
+
+def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled: bool | None = None) -> dict:
+    """`enabled` lets the vendor routes use their own phone switch; None = phone_signup_enabled()."""
     purpose = body.purpose or PURPOSE_LOGIN
     if purpose != PURPOSE_LOGIN:
         # login OTP only on this public endpoint; other purposes have dedicated routes
         raise HTTPException(400, "این مسیر فقط برای ورود با پیامک است")
-    if not phone_signup_enabled():
+    if not (phone_signup_enabled() if enabled is None else enabled):
         msg = "ورود با پیامک به‌زودی فعال می‌شود؛ لطفاً با ایمیل و رمز عبور وارد شوید"
         raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
     try:
@@ -373,10 +378,14 @@ def otp_request(body: OtpRequestIn, request: Request, db: Session = Depends(get_
 @router.post("/otp/verify")
 def otp_verify(body: OtpVerifyIn, request: Request, db: Session = Depends(get_db)):
     """Verify SMS login OTP. Does not create a user."""
+    return otp_verify_core(body, request, db)
+
+
+def otp_verify_core(body: OtpVerifyIn, request: Request, db: Session, enabled: bool | None = None) -> dict:
     purpose = body.purpose or PURPOSE_LOGIN
     if purpose != PURPOSE_LOGIN:
         raise HTTPException(400, "این مسیر فقط برای ورود با پیامک است")
-    if not phone_signup_enabled():
+    if not (phone_signup_enabled() if enabled is None else enabled):
         msg = "ورود با پیامک به‌زودی فعال می‌شود؛ لطفاً با ایمیل و رمز عبور وارد شوید"
         raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
     try:

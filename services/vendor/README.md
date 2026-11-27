@@ -11,6 +11,8 @@ APIs over HTTP (`X-Internal-Token`) and receives `suborder.upsert` events from o
 | `POST /applications` (start a draft), `GET/PATCH /me` | logged-in user (core JWT) |
 | `GET /me/onboarding`, `PUT /me/onboarding/{identity,store,finance,operations}`, `POST /me/onboarding/submit` | applicant |
 | `POST /me/logo`, `POST/PUT/DELETE /me/licenses[/{id}]`, `GET/POST/DELETE /me/documents[/{id}]`, `GET /me/documents/{id}/file` | applicant (multipart uploads, private files) |
+| `GET /me/notification-settings`, `PUT /me/notification-settings/prefs`, `PUT/DELETE /me/notification-email`, `POST /me/notification-email/{resend,verify}` | applicant / vendor (optional email; sending gated by `VENDOR_EMAIL_ENABLED`) |
+| `GET /me/notifications`, `POST /me/notifications/read` | applicant / vendor (in-app inbox) |
 | `GET /logos/{name}` | public (logo only) |
 | `GET /products/search`, `GET/POST /offers`, `PATCH /offers/{id}` (→ catalog) | approved vendor that may sell (`403 license_expired` when blocked) |
 | `GET/POST /product-requests` | approved vendor |
@@ -28,12 +30,14 @@ The catalog vendor is `active` only while the profile is approved and no require
 `vendor-worker` (`python -m app.worker`) resyncs sub-orders every `RESYNC_INTERVAL_SEC` and runs the
 licence sweep (reminders, auto-block / unblock, catalog reconcile) every `LICENSE_SWEEP_INTERVAL_SEC`.
 Notifications: `vendor_new_suborder`, `vendor_onboarding_status`, `vendor_license_expiring`,
-`vendor_license_expired` (email + SMS through the notifications service).
+`vendor_license_expired` — always stored in the in-app inbox and sent by SMS to the store mobile; by
+email only when `VENDOR_EMAIL_ENABLED` is on, the vendor verified a notification email and opted in for
+that group (`new_order`, `review`, `licence`). `vendor_email_verify` carries the email code.
 
 Config: `DATABASE_URL`, `JWT_SECRET` / `JWT_ALGORITHM` (same as core), `INTERNAL_API_TOKEN` (same as
 core), `CATALOG_SERVICE_URL`, `ORDERS_SERVICE_URL`, `AUTH_SERVICE_URL`, `NOTIFICATIONS_SERVICE_URL`,
 `VENDOR_PANEL_URL`, `CORS_ORIGINS`, and for 2a: `VENDOR_DATA_KEY` (required, ≥16 chars; encrypts
 national IDs and IBANs — back it up), `VENDOR_MEDIA_DIR`, `VENDOR_DOC_MAX_MB` (8), `VENDOR_LOGO_MAX_MB`
 (2), `LICENSE_TYPES_JSON` (⚖ which licences are required needs legal review), `LICENSE_REMINDER_DAYS`
-(`30,7,1`), `LICENSE_SWEEP_INTERVAL_SEC` (3600). The image needs `cryptography` (overlay builds install
+(`30,7,1`), `LICENSE_SWEEP_INTERVAL_SEC` (3600), `VENDOR_EMAIL_ENABLED` (false). The image needs `cryptography` (overlay builds install
 it from `vendor-wheels/vendor/`). Tests: `pytest -q`.

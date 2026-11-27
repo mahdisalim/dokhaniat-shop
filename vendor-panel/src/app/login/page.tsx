@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 import Msg from '@/components/Msg';
 import Tabs from '@/components/Tabs';
+import DemoCode from '@/components/DemoCode';
 import { asciiDigits, useSignupConfig } from '@/components/useSignupConfig';
 
 type Method = 'password' | 'otp';
@@ -18,6 +19,7 @@ export default function LoginPage() {
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
+  const [demo, setDemo] = useState('');
   const [left, setLeft] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -31,11 +33,12 @@ export default function LoginPage() {
       if (method === 'password') {
         await done(await api<TokenBundle>('/auth/login', { method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier), password }) }));
       } else if (!sent) {
-        const r = await api<{ dev_code?: string }>('/auth/otp/request', { method: 'POST', auth: false, body: JSON.stringify({ phone: asciiDigits(phone) }) });
+        const r = await api<{ dev_code?: string }>('/auth/vendor/otp/request', { method: 'POST', auth: false, body: JSON.stringify({ phone: asciiDigits(phone) }) });
         setSent(true); setLeft(60);
+        setDemo(r.dev_code || '');
         if (r.dev_code) setCode(r.dev_code);
       } else {
-        await done(await api<TokenBundle>('/auth/otp/verify', { method: 'POST', auth: false, body: JSON.stringify({ phone: asciiDigits(phone), code: asciiDigits(code) }) }));
+        await done(await api<TokenBundle>('/auth/vendor/otp/verify', { method: 'POST', auth: false, body: JSON.stringify({ phone: asciiDigits(phone), code: asciiDigits(code) }) }));
       }
     } catch (ex) {
       setErr((ex as Error).message);
@@ -45,14 +48,15 @@ export default function LoginPage() {
   return (
     <div className="card stack vp-auth">
       <h1 style={{ margin: 0 }}>ورود فروشندگان</h1>
-      <p className="muted" style={{ margin: 0 }}>با همان حساب کاربری فروشگاه وارد شوید.</p>
+      <p className="muted" style={{ margin: 0 }}>با شماره موبایل حساب فروشندگی وارد شوید.</p>
       <Tabs<Method> label="روش ورود" value={method} onChange={(m) => { setMethod(m); setErr(''); }}
-        options={[{ key: 'password', label: 'رمز عبور' }, { key: 'otp', label: 'کد پیامکی', disabled: cfg !== null && !otpOk, hint: 'ورود با پیامک به‌زودی فعال می‌شود' }]} />
+        options={[{ key: 'password', label: 'رمز عبور' }, { key: 'otp', label: 'کد پیامکی', disabled: cfg !== null && !otpOk, hint: cfg?.message_fa || 'ورود با پیامک موقتاً در دسترس نیست' }]} />
       <form className="stack" onSubmit={submit}>
         {method === 'password' ? (
           <>
-            <div><label className="label" htmlFor="id">ایمیل یا موبایل</label>
-              <input id="id" className="input" dir="ltr" autoComplete="username" autoCapitalize="none" spellCheck={false} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="id">شماره موبایل</label>
+              <input id="id" className="input" dir="ltr" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="09xxxxxxxxx" aria-describedby="id-hint" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
+              <small id="id-hint" className="muted">حساب‌های قدیمی می‌توانند ایمیل حساب را وارد کنند.</small></div>
             <div><label className="label" htmlFor="pw">رمز عبور</label>
               <input id="pw" className="input" dir="ltr" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
           </>
@@ -60,6 +64,7 @@ export default function LoginPage() {
           <>
             <div><label className="label" htmlFor="ph">شماره موبایل</label>
               <input id="ph" className="input" dir="ltr" type="tel" inputMode="tel" autoComplete="tel" placeholder="09xxxxxxxxx" value={phone} disabled={sent} onChange={(e) => setPhone(e.target.value)} required /></div>
+            {sent && <DemoCode code={demo} />}
             {sent && (
               <div><label className="label" htmlFor="code">کد ورود</label>
                 <input id="code" className="input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
@@ -71,7 +76,7 @@ export default function LoginPage() {
         <button className="btn block" disabled={busy}>{busy ? 'لطفاً صبر کنید…' : method === 'otp' && !sent ? 'دریافت کد' : 'ورود'}</button>
         {method === 'otp' && sent && (
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <button type="button" className="btn secondary sm" disabled={left > 0 || busy} onClick={() => { setSent(false); setCode(''); }}>{left > 0 ? `ارسال دوباره (${left.toLocaleString('fa-IR')})` : 'ارسال دوباره / تغییر شماره'}</button>
+            <button type="button" className="btn secondary sm" disabled={left > 0 || busy} onClick={() => { setSent(false); setCode(''); setDemo(''); }}>{left > 0 ? `ارسال دوباره (${left.toLocaleString('fa-IR')})` : 'ارسال دوباره / تغییر شماره'}</button>
           </div>
         )}
       </form>

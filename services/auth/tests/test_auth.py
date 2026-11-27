@@ -767,3 +767,46 @@ def test_internal_role_grant_customer_vendor_only():
     assert client.post(f"/internal/users/{uid}/role", json={"role": "super_admin"}, headers=INTERNAL_HEADERS).status_code == 422
     assert client.post(f"/internal/users/{aid}/role", json={"role": "vendor"}, headers=INTERNAL_HEADERS).status_code == 409
     assert client.post(f"/internal/users/{uid}/role", json={"role": "customer"}, headers=INTERNAL_HEADERS).json()["role"] == "customer"
+
+
+def test_vendor_signup_is_phone_only_and_independent_of_customer_switch(monkeypatch):
+    """Sellers: phone + SMS code only, on VENDOR_PHONE_SIGNUP_MODE. Customers keep their own switch."""
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "off")          # customer phone signup off (as on the VM)
+    monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "on")
+    phone = "0913" + f"{abs(hash(unique('v'))) % 10**7:07d}"
+    cfg = client.get("/vendor/signup-config").json()
+    assert cfg["phone_signup_enabled"] is True and cfg["email_signup_enabled"] is False
+    assert client.get("/signup-config").json()["phone_signup_enabled"] is False  # customers unchanged
+    # customer route still refuses phone; vendor route refuses email
+    assert client.post("/register", json={"phone": phone, "password": "password123"}).status_code == 422
+    bad = client.post("/vendor/register", json={"phone": phone, "email": "a@example.com", "password": "password123"})
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "vendor_phone_only"
+    r = client.post("/vendor/register", json={"phone": phone, "password": "password123", "full_name": "فروشنده"})
+    assert r.status_code == 200, r.text
+    assert r.json()["channel"] == "sms"
+    assert client.post("/vendor/register/resend", json={"phone": phone}).status_code == 200
+    code = client.post("/vendor/register/resend", json={"phone": phone}).json()["dev_code"]
+    v = client.post("/vendor/register/verify", json={"phone": phone, "code": code})
+    assert v.status_code == 200, v.text
+    assert v.json()["role"] == "customer"  # becomes vendor only after admin approval
+    # SMS login on the vendor route while the customer /otp route stays off
+    assert client.post("/otp/request", json={"phone": phone}).status_code == 422
+    o = client.post("/vendor/otp/request", json={"phone": phone})
+    assert o.status_code == 200 and o.json().get("dev_code")
+    t = client.post("/vendor/otp/verify", json={"phone": phone, "code": o.json()["dev_code"]})
+    assert t.status_code == 200 and t.json()["access_token"]
+    assert client.post("/login", json={"identifier": phone, "password": "password123"}).status_code == 200
+
+
+def test_vendor_signup_switch_off_and_auto(monkeypatch):
+    monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "off")
+    phone = "0914" + f"{abs(hash(unique('w'))) % 10**7:07d}"
+    r = client.post("/vendor/register", json={"phone": phone, "password": "password123"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "vendor_phone_signup_disabled"
+    assert client.post("/vendor/otp/request", json={"phone": phone}).status_code == 422
+    assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is False
+    monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "auto")   # follows the customer switch
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "off")
+    assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is False
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "on")
+    assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is True
