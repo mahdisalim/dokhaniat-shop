@@ -26,28 +26,10 @@ from app.models import EventOutbox, Order, OrderItem, OrderStatusHistory, Vendor
 
 log = logging.getLogger("orders.vendor_orders")
 
-STATUS_FA = {
-    "pending": "جدید",
-    "new": "جدید",
-    "accepted": "پذیرفته شد",
-    "preparing": "در حال آماده‌سازی",
-    "shipped": "ارسال شد",
-    "ready_for_pickup": "آماده تحویل حضوری",
-    "delivered": "تحویل شد",
-    "rejected": "رد شد",
-    "cancelled": "لغو شد",
-}
-TRANSITIONS = {
-    "new": {"accepted", "rejected", "cancelled"},
-    "accepted": {"preparing", "shipped", "ready_for_pickup", "cancelled"},
-    "preparing": {"shipped", "ready_for_pickup", "cancelled"},
-    "shipped": {"delivered"},
-    "ready_for_pickup": {"delivered"},
-    "delivered": set(),
-    "rejected": set(),
-    "cancelled": set(),
-}
-TERMINAL = {"delivered", "rejected", "cancelled"}
+from app import fulfilment as F  # noqa: E402
+
+STATUS_FA = F.STATUS_FA
+TERMINAL = F.TERMINAL
 
 
 def _norm(status: str | None) -> str:
@@ -74,10 +56,12 @@ def snapshot(vo: VendorOrder) -> dict:
         "payment_status": "paid" if (order and order.paid_at) else "unpaid",
         "order_status": order.status if order else "",
         "fulfillment_mode": vo.fulfillment_mode,
+        "fulfillment_mode_fa": F.MODE_FA.get(vo.fulfillment_mode, vo.fulfillment_mode),
         "subtotal_toman": int(vo.subtotal_toman or 0),
         "shipping_toman": int(vo.shipping_toman or 0),
         "tracking_code": vo.tracking_code,
         "status_note": vo.status_note or "",
+        **fulfilment_view(vo),
         "ship_to": {
             "address": (order.shipping_address if order else "") or "",
             "method": (order.shipping_method if order else "") or "",
@@ -106,6 +90,60 @@ def emit(db: Session, vo: VendorOrder) -> None:
 def emit_for_order(db: Session, order_id: int) -> None:
     for vo in db.query(VendorOrder).filter(VendorOrder.order_id == order_id).all():
         emit(db, vo)
+
+
+def _iso(dt):
+    return _aware(dt).isoformat() if dt else None
+
+
+def _json(raw: str | None) -> dict:
+    try:
+        d = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def fulfilment_view(vo: VendorOrder) -> dict:
+    """Phase 2b fields shared by the vendor snapshot, the customer order page and the admin hub."""
+    from app.models import CollectionItem, Shipment
+    from sqlalchemy.orm import object_session
+    db = object_session(vo)
+    shipment = None
+    if vo.shipment_id and db is not None:
+        sh = db.get(Shipment, vo.shipment_id)
+        if sh is not None:
+            shipment = {"id": sh.id, "status": sh.status, "carrier": sh.carrier, "carrier_fa": F.carrier_label(sh.carrier),
+                        "tracking_code": sh.tracking_code, "tracking_url": F.tracking_url(sh.carrier, sh.tracking_code),
+                        "shipped_at": _iso(sh.shipped_at), "delivered_at": _iso(sh.delivered_at)}
+    collection = None
+    if vo.fulfillment_mode == "platform_fulfilment" and db is not None:
+        ci = (db.query(CollectionItem).filter(CollectionItem.vendor_order_id == vo.id)
+              .order_by(CollectionItem.id.desc()).first())
+        if ci is not None:
+            from app.models import Collection
+            c = db.get(Collection, ci.collection_id)
+            if c is not None:
+                collection = {"id": c.id, "status": c.status, "scheduled_for": _iso(c.scheduled_for), "courier": c.courier,
+                              "result": ci.result, "note": ci.note}
+    mode = vo.fulfillment_mode
+    timeline = F.TIMELINE.get(mode, F.TIMELINE["vendor_direct"])
+    return {
+        "delivery": _json(vo.delivery_json),
+        "eta_days_min": vo.eta_days_min, "eta_days_max": vo.eta_days_max,
+        "sla": F.sla_of(vo),
+        "handover_due_at": _iso(vo.handover_due_at),
+        "accepted_at": _iso(vo.accepted_at), "collected_at": _iso(vo.collected_at), "at_hub_at": _iso(vo.at_hub_at),
+        "delivered_at": _iso(vo.delivered_at or vo.responsibility_transferred_at),
+        "liability_leg": vo.liability_leg or "",
+        "carrier": vo.carrier or "", "carrier_fa": F.carrier_label(vo.carrier or ""),
+        "tracking_url": F.tracking_url(vo.carrier or "", vo.tracking_code or ""),
+        "handover": _json(vo.handover_json),
+        "shipment": shipment,
+        "collection": collection,
+        "timeline": [{"status": t, "label_fa": F.STATUS_FA.get(t, t)} for t in timeline],
+        "platform_mode": mode in F.PLATFORM_MODES,
+    }
 
 
 # ---- delivery ---------------------------------------------------------------------------------
@@ -171,48 +209,70 @@ def kick_delivery() -> None:
 
 
 # ---- lifecycle --------------------------------------------------------------------------------
+class HandoverIn(BaseModel):
+    """In-person pickup handover: the customer checked the item; visible defects are recorded here."""
+    checked: bool = False
+    visible_defect_note: str = Field(default="", max_length=1000)
+
+
 class VendorStatusIn(BaseModel):
     vendor_id: int
     status: str
     tracking_code: str | None = Field(default=None, max_length=64)
+    carrier: str | None = Field(default=None, max_length=64)
     note: str = Field(default="", max_length=500)
     actor: str = Field(default="", max_length=128)
+    handover: HandoverIn | None = None
 
 
-def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn) -> VendorOrder:
+def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind: str = "vendor") -> VendorOrder:
+    """actor_kind: vendor (vendor panel via internal API) | ops (admin hub) | shipment (parcel)."""
     cur = _norm(vo.status)
     target = (body.status or "").strip()
     tracking = (body.tracking_code or "").strip() or None
-    if target == cur and tracking and cur in {"shipped", "accepted", "preparing"}:
-        vo.tracking_code = tracking  # tracking code edit only
+    carrier = (body.carrier or "").strip()
+    mode = vo.fulfillment_mode
+    if target == cur and (tracking or carrier) and cur in {"shipped", "accepted", "preparing"} and mode == "vendor_direct":
+        if tracking:
+            vo.tracking_code = tracking  # tracking code edit only
+        if carrier:
+            vo.carrier = carrier
     else:
-        if target not in TRANSITIONS.get(cur, set()):
-            raise HTTPException(409, detail={"code": "bad_transition", "message_fa": f"تغییر وضعیت از «{STATUS_FA.get(cur, cur)}» به «{STATUS_FA.get(target, target)}» مجاز نیست"})
+        why = F.check(mode, cur, target, actor_kind, int(vo.vendor_id))
+        if why:
+            raise HTTPException(409, detail={"code": "bad_transition", "message_fa": why})
         order = vo.order
         if target == "accepted" and not (order and order.paid_at):
             raise HTTPException(409, detail={"code": "not_paid", "message_fa": "سفارش هنوز پرداخت نشده است"})
-        if target == "ready_for_pickup" and vo.fulfillment_mode != "in_person_pickup":
-            raise HTTPException(409, detail={"code": "not_pickup", "message_fa": "این زیرسفارش تحویل حضوری نیست"})
-        if target == "shipped" and vo.fulfillment_mode == "in_person_pickup":
-            raise HTTPException(409, detail={"code": "pickup_only", "message_fa": "زیرسفارش تحویل حضوری ارسال نمی‌شود"})
-        if target == "shipped" and vo.fulfillment_mode == "vendor_shipping" and not (tracking or vo.tracking_code):
+        if target == "shipped" and mode == "vendor_direct" and not (tracking or vo.tracking_code):
             raise HTTPException(422, detail={"code": "tracking_required", "message_fa": "کد رهگیری مرسوله را وارد کنید"})
+        if target in ("hub_rejected", "handover_failed") and not (body.note or "").strip():
+            raise HTTPException(422, detail={"code": "reason_required", "message_fa": "دلیل را بنویسید"})
+        if target == "delivered" and mode == "in_person_pickup":
+            if body.handover is None or not body.handover.checked:
+                raise HTTPException(422, detail={"code": "handover_check_required",
+                                                 "message_fa": "پیش از ثبت تحویل، بررسی کالا توسط مشتری را تأیید کنید"})
+            vo.handover_json = json.dumps({"checked": True, "visible_defect_note": body.handover.visible_defect_note.strip(),
+                                           "at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False)
         if order is not None and order.paid_at:
             # stock was reserved at payment; the sub-order now moves its own lines
             from app.inventory_client import sync_suborder_inventory
             sync_suborder_inventory(vo, target, cur)
         if tracking:
             vo.tracking_code = tracking
+        if carrier:
+            vo.carrier = carrier
+        F.apply_timestamps(vo, target)
         vo.status = target
-        if target == "delivered":
-            vo.responsibility_transferred_at = datetime.now(timezone.utc)
+        vo.liability_leg = F.liability_after(mode, target, vo.liability_leg or "")
         if body.note:
             vo.status_note = body.note
-        db.add(VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=target, note=body.note or "", actor=body.actor or ""))
+        db.add(VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=target, note=body.note or "",
+                                  actor=body.actor or "", liability_leg=vo.liability_leg))
         db.add(OrderStatusHistory(
             order_id=vo.order_id, from_status="", to_status=order.status if order else "",
             note=f"زیرسفارش {vo.vendor_name_fa or vo.vendor_id}: {STATUS_FA.get(target, target)}",
-            actor_name=body.actor or "فروشنده",
+            actor_name=body.actor or ("فروشنده" if actor_kind == "vendor" else "فروشگاه"),
         ))
     emit(db, vo)
     return vo
@@ -281,6 +341,7 @@ def admin_router(require_admin) -> APIRouter:
     def admin_history(vo_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
         rows = db.query(VendorOrderHistory).filter(VendorOrderHistory.vendor_order_id == vo_id).order_by(VendorOrderHistory.id).all()
         return [{"from_status": h.from_status, "to_status": h.to_status, "note": h.note, "actor": h.actor,
+                 "liability_leg": getattr(h, "liability_leg", "") or "",
                  "created_at": h.created_at.isoformat() if h.created_at else None} for h in rows]
 
     return r

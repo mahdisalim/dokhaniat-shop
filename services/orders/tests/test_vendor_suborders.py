@@ -12,6 +12,30 @@ import app.offers as offers_mod
 
 client = base.client
 
+import pytest  # noqa: E402
+import app.delivery_checkout as dc_mod  # noqa: E402
+
+
+def fake_quote(city, groups):
+    """Catalog /internal/shipping/quote stand-in: vendor_direct 50 toman, pickup free."""
+    out = {}
+    for g in groups:
+        opts = []
+        for m in g["modes"]:
+            if m == "vendor_direct":
+                opts.append({"mode": m, "label_fa": "ارسال توسط فروشنده", "available": True, "fee_toman": 50,
+                             "eta_days_min": 1, "eta_days_max": 3, "terms_fa": "شرایط آزمایشی", "platform": False})
+            elif m == "in_person_pickup":
+                opts.append({"mode": m, "label_fa": "تحویل حضوری", "available": True, "fee_toman": 0,
+                             "pickup": {"address": "نشانی آزمایشی"}, "platform": False})
+        out[int(g["vendor_id"])] = opts
+    return out
+
+
+@pytest.fixture(autouse=True)
+def _quote(monkeypatch):
+    monkeypatch.setattr(dc_mod, "fetch_quote", fake_quote)
+
 OFFER = {
     "id": 50, "product_id": 1, "vendor_id": 9, "price_toman": 800, "available": 5, "is_active": True,
     "vendor_status": "active", "mirrors_product": False, "fulfillment_modes": ["vendor_shipping", "in_person_pickup"],
@@ -66,8 +90,10 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
     assert st({"vendor_id": 9, "status": "shipped"}).status_code == 409  # pickup order
     assert st({"vendor_id": 9, "status": "ready_for_pickup"}).status_code == 200
     assert st({"vendor_id": 9, "status": "accepted"}).status_code == 409
-    r = st({"vendor_id": 9, "status": "delivered"})
+    assert st({"vendor_id": 9, "status": "delivered"}).status_code == 422  # handover check required
+    r = st({"vendor_id": 9, "status": "delivered", "handover": {"checked": True, "visible_defect_note": ""}})
     assert r.json()["status"] == "delivered" and r.json()["version"] >= 4
+    assert r.json()["handover"]["checked"] is True and r.json()["liability_leg"] == "customer"
 
     # customer sees per-sub-order status
     mine = client.get("/orders/mine", headers=h).json()
@@ -94,7 +120,8 @@ def test_vendor_shipping_requires_tracking(monkeypatch):
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=h).status_code == 200
     order = client.post("/checkout", json={"shipping_address": "شیراز"}, headers=h).json()
     vid = order["vendor_orders"][0]["id"]
-    assert order["vendor_orders"][0]["fulfillment_mode"] == "vendor_shipping"
+    assert order["vendor_orders"][0]["fulfillment_mode"] == "vendor_direct"
+    assert order["vendor_orders"][0]["shipping_toman"] == 50 and order["shipping_toman"] == 50
     client.post(f"/internal/mark-paid/{order['id']}", headers=INTERNAL_HEADERS)
     st = lambda body: client.post(f"/internal/vendor-orders/{vid}/status", json=body, headers=INTERNAL_HEADERS)
     assert st({"vendor_id": 9, "status": "accepted"}).status_code == 200

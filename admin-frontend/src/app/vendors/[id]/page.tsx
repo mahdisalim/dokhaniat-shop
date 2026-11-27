@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import FulfilmentToggle from '@/components/vendors/FulfilmentToggle';
 import ActionDialog from '@/components/admin/ActionDialog';
 import PrivateThumb from '@/components/vendors/PrivateThumb';
 import {
@@ -263,6 +264,8 @@ export default function AdminVendorDetail() {
           <Field k="توضیح ارسال" v={ob.operations.shipping_note_fa} />
         </dl>
       </section>
+
+      {p.catalog_vendor_id ? <FulfilmentToggle catalogVendorId={p.catalog_vendor_id} /> : null}
 
       {d && p.catalog_vendor_id && (
         <>

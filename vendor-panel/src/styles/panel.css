@@ -202,3 +202,18 @@ html[data-theme="dark"] .vp-reason { color: #fca5a5; }
 .vp-bell-badge { position: absolute; top: 4px; inset-inline-end: 4px; min-width: 18px; height: 18px; border-radius: 999px; background: var(--color-danger, #b91c1c); color: #fff; font-size: 11px; line-height: 18px; text-align: center; padding: 0 4px; font-weight: 700; }
 html[data-theme="dark"] .vp-banner.warn { color: #f2c29a; }
 html[data-theme="dark"] .vp-demo-code { color: #f2c29a; }
+
+/* Phase 2b: SLA chip, delivery terms editor, returns inbox */
+.vp-sla { display: inline-flex; align-self: flex-start; align-items: center; min-height: 32px; padding: .25rem .75rem; border-radius: 999px; background: var(--primary-soft); font-size: var(--text-sm); }
+.vp-sla.late { background: var(--color-danger-soft); color: var(--color-danger); font-weight: 700; }
+.vp-pill.awaiting_collection, .vp-pill.ready_for_pickup, .vp-pill.requested, .vp-pill.escalated { background: var(--color-accent-soft); color: var(--color-accent-text); }
+.vp-pill.hub_rejected, .vp-pill.handover_failed { background: var(--color-danger-soft); color: var(--color-danger); }
+.vp-pill.refunded, .vp-pill.replaced, .vp-pill.at_hub { background: var(--color-ok-soft); color: var(--color-ok); }
+.vp-mode { border: 1px solid var(--color-border); border-radius: var(--radius-md, 12px); padding: var(--space-3); display: grid; gap: var(--space-3); }
+.vp-mode.on { border-color: var(--color-gold, var(--cta)); }
+.vp-mode-head { display: flex; align-items: flex-start; gap: .6rem; min-height: 44px; cursor: pointer; }
+.vp-mode-head input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.vp-mode-head small { display: block; font-weight: 400; }
+.vp-back { display: inline-flex; align-items: center; min-height: 44px; }
+.vp-ret { border-top: 1px solid var(--color-border); padding-top: var(--space-3); display: grid; gap: var(--space-2); }
+html[data-theme="dark"] .chip:hover, html[data-theme="dark"] .chip.active { color: #1a120c; }

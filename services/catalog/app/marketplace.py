@@ -29,7 +29,8 @@ from app.roles import VENDOR
 
 # Delivery modes only (who moves the goods). Wholesale is a sales channel / pricing model, kept on
 # offers as sale_mode + min_order_qty; quantity price tiers come in Phase 2 (docs/architecture.md §6b).
-FULFILLMENT_MODES = ("platform_shipping", "vendor_shipping", "in_person_pickup")
+# Phase 2b: four modes (app.delivery). Phase 0/1 names are mapped on input (norm_mode).
+from app.delivery import MODES as FULFILLMENT_MODES, clean_modes, public_delivery, read_modes  # noqa: E402
 SALE_MODES = ("retail", "wholesale", "both")
 VENDOR_STATUSES = ("pending", "active", "suspended")
 
@@ -37,22 +38,12 @@ router = APIRouter()
 
 
 # ---------------------------------------------------------------- helpers
-def _modes(raw: str | None) -> list[str]:
-    try:
-        val = json.loads(raw or "[]")
-    except (TypeError, ValueError):
-        return []
-    return [m for m in val if m in FULFILLMENT_MODES] if isinstance(val, list) else []
+def _modes(raw: str | None, kind: str | None = None) -> list[str]:
+    return read_modes(raw, kind)
 
 
-def _clean_modes(modes: list[str] | None) -> list[str]:
-    out = []
-    for m in modes or []:
-        if m not in FULFILLMENT_MODES:
-            raise HTTPException(422, detail={"message_fa": f"روش تحویل نامعتبر: {m}", "code": "bad_fulfillment_mode"})
-        if m not in out:
-            out.append(m)
-    return out
+def _clean_modes(modes: list[str] | None, vendor: Vendor | None = None) -> list[str]:
+    return clean_modes(modes, vendor)
 
 
 def ensure_platform_vendor(db: Session) -> Vendor:
@@ -65,7 +56,7 @@ def ensure_platform_vendor(db: Session) -> Vendor:
             name_fa=settings.platform_vendor_name_fa,
             kind="platform",
             status="active",
-            fulfillment_modes_json=json.dumps(["platform_shipping", "in_person_pickup"]),
+            fulfillment_modes_json=json.dumps(["platform_warehouse"]),
         )
         db.add(v)
         db.flush()
@@ -105,7 +96,10 @@ def effective(offer: Offer, product: Product | None = None) -> dict[str, Any]:
 
 
 def _offer_modes(offer: Offer) -> list[str]:
-    return _modes(offer.fulfillment_modes_json) or _modes(offer.vendor.fulfillment_modes_json if offer.vendor else None)
+    kind = offer.vendor.kind if offer.vendor else None
+    vmodes = _modes(offer.vendor.fulfillment_modes_json, kind) if offer.vendor else []
+    own = [m for m in _modes(offer.fulfillment_modes_json, kind) if not vmodes or m in vmodes]
+    return own or vmodes
 
 
 def vendor_brief(v: Vendor) -> dict[str, Any]:
@@ -188,8 +182,9 @@ def default_offer(db: Session, product_id: int) -> Offer | None:
 def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
     d = {
         "id": v.id, "slug": v.slug, "name_fa": v.name_fa, "kind": v.kind,
-        "fulfillment_modes": _modes(v.fulfillment_modes_json),
+        "fulfillment_modes": _modes(v.fulfillment_modes_json, v.kind),
         "returns_policy_fa": v.returns_policy_fa or "",
+        "delivery": public_delivery(v),
     }
     # Phase 1: public city / pickup point (set by the vendor service on approval).
     try:
@@ -207,6 +202,7 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
             "status": v.status, "owner_user_id": v.owner_user_id,
             "commission_percent": float(v.commission_percent or 0),
             "contact": json.loads(v.contact_json or "{}"),
+            "platform_fulfilment_allowed": bool(v.platform_fulfilment_allowed),
             "created_at": v.created_at.isoformat() if v.created_at else None,
         })
     return d
@@ -252,13 +248,14 @@ class VendorIn(BaseModel):
     name_fa: str = Field(min_length=1, max_length=255)
     owner_user_id: int | None = None
     status: str = "pending"
-    fulfillment_modes: list[str] = Field(default_factory=lambda: ["vendor_shipping"])
+    fulfillment_modes: list[str] = Field(default_factory=lambda: ["vendor_direct"])
     returns_policy_fa: str = ""
     commission_percent: float = 0.0
     contact: dict = Field(default_factory=dict)
 
 
 class VendorPatch(BaseModel):
+    platform_fulfilment_allowed: bool | None = None
     name_fa: str | None = None
     owner_user_id: int | None = None
     status: str | None = None
@@ -308,8 +305,12 @@ def admin_patch_vendor(vendor_id: int, body: VendorPatch, db: Session = Depends(
         if v.kind == "platform" and data["status"] != "active":
             raise HTTPException(409, detail={"message_fa": "فروشندهٔ پلتفرم را نمی‌توان غیرفعال کرد", "code": "platform_vendor"})
         v.status = data["status"]
+    if data.get("platform_fulfilment_allowed") is not None and v.kind != "platform":
+        v.platform_fulfilment_allowed = bool(data["platform_fulfilment_allowed"])
+        if not v.platform_fulfilment_allowed:
+            drop_mode(db, v, "platform_fulfilment")
     if "fulfillment_modes" in data:
-        v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"]))
+        v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"], v))
     if "contact" in data:
         v.contact_json = json.dumps(data["contact"] or {}, ensure_ascii=False)
     for k in ("name_fa", "owner_user_id", "returns_policy_fa", "commission_percent"):
@@ -356,7 +357,7 @@ def _product_brief(p: Product | None) -> dict[str, Any]:
 def offer_vendor_view(o: Offer) -> dict[str, Any]:
     d = offer_internal(o)
     d["product"] = _product_brief(o.product)
-    d["fulfillment_modes_own"] = _modes(o.fulfillment_modes_json)
+    d["fulfillment_modes_own"] = _modes(o.fulfillment_modes_json, o.vendor.kind if o.vendor else None)
     return d
 
 
@@ -365,9 +366,10 @@ class InternalVendorIn(BaseModel):
     name_fa: str = Field(min_length=1, max_length=255)
     owner_user_id: int | None = None
     status: str = "active"
-    fulfillment_modes: list[str] = Field(default_factory=lambda: ["vendor_shipping"])
+    fulfillment_modes: list[str] = Field(default_factory=lambda: ["vendor_direct"])
     returns_policy_fa: str = ""
     contact: dict = Field(default_factory=dict)
+    delivery: dict | None = None  # Phase 2b terms snapshot (app.delivery.clean_delivery)
 
 
 class InternalVendorPatch(BaseModel):
@@ -376,6 +378,7 @@ class InternalVendorPatch(BaseModel):
     fulfillment_modes: list[str] | None = None
     returns_policy_fa: str | None = None
     contact: dict | None = None
+    delivery: dict | None = None
 
 
 def _contact(v: Vendor) -> dict:
@@ -439,7 +442,10 @@ def internal_upsert_vendor(body: InternalVendorIn, db: Session = Depends(get_db)
     v.name_fa = body.name_fa
     v.owner_user_id = body.owner_user_id
     v.status = body.status
-    v.fulfillment_modes_json = json.dumps(_clean_modes(body.fulfillment_modes))
+    v.fulfillment_modes_json = json.dumps(_clean_modes(body.fulfillment_modes, v))
+    if body.delivery is not None:
+        from app.delivery import clean_delivery
+        v.delivery_json = json.dumps(clean_delivery(body.delivery), ensure_ascii=False)
     v.returns_policy_fa = body.returns_policy_fa
     v.contact_json = json.dumps(_keep_logo(v, body.contact or {}), ensure_ascii=False)
     db.commit()
@@ -458,7 +464,10 @@ def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session
             raise HTTPException(422, detail={"message_fa": "وضعیت نامعتبر", "code": "bad_status"})
         v.status = data["status"]
     if "fulfillment_modes" in data:
-        v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"]))
+        v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"], v))
+    if data.get("delivery") is not None:
+        from app.delivery import clean_delivery
+        v.delivery_json = json.dumps(clean_delivery(data["delivery"]), ensure_ascii=False)
     if "contact" in data:
         v.contact_json = json.dumps(_keep_logo(v, data["contact"] or {}), ensure_ascii=False)
     for k in ("name_fa", "returns_policy_fa"):
@@ -494,8 +503,8 @@ def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
 
 
 def _check_offer_modes(v: Vendor, modes: list[str]) -> list[str]:
-    modes = _clean_modes(modes)
-    allowed = _modes(v.fulfillment_modes_json)
+    modes = _clean_modes(modes, v)
+    allowed = _modes(v.fulfillment_modes_json, v.kind)
     bad = [m for m in modes if allowed and m not in allowed]
     if bad:
         raise HTTPException(422, detail={"message_fa": "این روش تحویل برای فروشگاه شما فعال نیست", "code": "mode_not_allowed"})
@@ -593,3 +602,79 @@ def admin_vendor_offers(vendor_id: int, db: Session = Depends(get_db), _: dict =
         raise HTTPException(404, "فروشنده پیدا نشد")
     rows = db.query(Offer).filter(Offer.vendor_id == vendor_id).order_by(Offer.id.desc()).all()
     return [offer_vendor_view(o) for o in rows]
+
+
+# ================================================================ Phase 2b: delivery terms + quote
+def drop_mode(db: Session, v: Vendor, mode: str) -> None:
+    """Remove a mode from a vendor and its offers (e.g. the platform withdrew fulfilment)."""
+    v.fulfillment_modes_json = json.dumps([m for m in _modes(v.fulfillment_modes_json, v.kind) if m != mode])
+    for o in db.query(Offer).filter(Offer.vendor_id == v.id).all():
+        own = _modes(o.fulfillment_modes_json, v.kind)
+        if mode in own:
+            o.fulfillment_modes_json = json.dumps([m for m in own if m != mode])
+
+
+@router.get("/internal/vendors/{vendor_id}")
+def internal_get_vendor(vendor_id: int, db: Session = Depends(get_db)):
+    v = _vendor_or_404(db, vendor_id)
+    from app.delivery import read_delivery
+    d = vendor_out(v, private=True)
+    d["delivery_private"] = read_delivery(v.delivery_json)
+    return d
+
+
+class DeliveryIn(BaseModel):
+    fulfillment_modes: list[str] | None = None
+    delivery: dict = Field(default_factory=dict)
+
+
+@router.put("/internal/vendors/{vendor_id}/delivery")
+def internal_put_delivery(vendor_id: int, body: DeliveryIn, db: Session = Depends(get_db)):
+    """Vendor service pushes the delivery terms snapshot (+ enabled modes) after the vendor saves them."""
+    from app.delivery import clean_delivery, read_delivery
+    v = _vendor_or_404(db, vendor_id)
+    if body.fulfillment_modes is not None:
+        modes = _clean_modes(body.fulfillment_modes, v)
+        if not modes:
+            raise HTTPException(422, detail={"message_fa": "دست‌کم یک روش تحویل لازم است", "code": "no_modes"})
+        v.fulfillment_modes_json = json.dumps(modes)
+        for gone in [m for m in FULFILLMENT_MODES if m not in modes]:
+            for o in db.query(Offer).filter(Offer.vendor_id == v.id).all():
+                own = _modes(o.fulfillment_modes_json, v.kind)
+                if gone in own:
+                    o.fulfillment_modes_json = json.dumps([m for m in own if m != gone])
+    v.delivery_json = json.dumps(clean_delivery(body.delivery), ensure_ascii=False)
+    db.commit()
+    db.refresh(v)
+    d = vendor_out(v, private=True)
+    d["delivery_private"] = read_delivery(v.delivery_json)
+    return d
+
+
+class QuoteGroup(BaseModel):
+    vendor_id: int
+    subtotal_toman: int = Field(0, ge=0)
+    modes: list[str] = Field(default_factory=list)
+
+
+class QuoteIn(BaseModel):
+    city: str = Field("", max_length=128)
+    groups: list[QuoteGroup] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/internal/shipping/quote")
+def internal_shipping_quote(body: QuoteIn, db: Session = Depends(get_db)):
+    """Orders asks, per seller group, which modes are available for this city and at what vendor rate.
+    Platform-mode fees are store-wide (orders commerce settings) and come back as fee_toman=None."""
+    from app.delivery import quote_option
+    out = []
+    for g in body.groups:
+        v = db.get(Vendor, g.vendor_id)
+        if v is None:
+            out.append({"vendor_id": g.vendor_id, "options": []})
+            continue
+        vmodes = _modes(v.fulfillment_modes_json, v.kind)
+        wanted = [m for m in (read_modes(json.dumps(g.modes), v.kind) or vmodes) if m in vmodes]
+        out.append({"vendor_id": v.id, "vendor_name_fa": v.name_fa, "kind": v.kind,
+                    "options": [quote_option(v, m, int(g.subtotal_toman), body.city) for m in wanted]})
+    return {"groups": out}

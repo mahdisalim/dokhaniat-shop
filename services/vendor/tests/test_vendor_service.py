@@ -39,6 +39,7 @@ class FakeCore:
         self.offers = []
         self.notified = []
         self.logos = []
+        self.pf = False
 
     def __call__(self, method, base, path, *, json=None, params=None, files=None):
         self.calls.append((method, path, json))
@@ -68,12 +69,23 @@ class FakeCore:
             return 200, {**SNAP, "status": json["status"], "tracking_code": json.get("tracking_code"), "version": 3}
         if path == "/internal/vendor-orders":
             return 200, [SNAP]
+        if path == "/internal/vendors/9" and method == "GET":
+            return 200, {"id": 9, "platform_fulfilment_allowed": self.pf}
+        if path == "/internal/vendors/9/delivery" and method == "PUT":
+            return 200, {"id": 9, **json}
+        if path.startswith("/internal/returns/") and path.endswith("/decision"):
+            st = {"approve": "approved", "reject": "rejected", "received": "received", "complete": "refund_pending"}[json["action"]]
+            return 200, {**RET, "status": st, "status_fa": st, "version": RET["version"] + 1}
         return 404, {"detail": "unexpected"}
 
 
 SNAP = {"id": 700, "order_id": 70, "vendor_id": 9, "status": "new", "payment_status": "unpaid",
         "fulfillment_mode": "vendor_shipping", "subtotal_toman": 1600, "tracking_code": None, "version": 1,
         "items": [{"product_id": 1, "offer_id": 50, "name_fa": "تنباکو", "qty": 2, "unit_price_toman": 800}]}
+
+
+RET = {"id": 801, "order_id": 70, "vendor_order_id": 700, "vendor_id": 9, "status": "requested", "status_fa": "در انتظار بررسی",
+       "decider": "vendor", "reason": "damaged", "reason_fa": "آسیب‌دیده", "version": 1, "items": []}
 
 
 def tok(sub, role="customer"):
@@ -230,6 +242,44 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert client.post(f"/admin/vendors/{pid}/reactivate", headers=admin).json()["profile"]["status"] == "approved"
     detail = client.get(f"/admin/vendors/{pid}", headers=admin).json()
     assert detail["offers"] and detail["documents"]
+    # Phase 2b: delivery terms per mode (vendor-written), platform fulfilment only when the platform enabled it
+    d = client.get("/me/delivery", headers=u).json()
+    assert d["modes"] == ["vendor_direct", "in_person_pickup"] and d["platform_fulfilment_allowed"] is False
+    assert "هزینهٔ ارسال توسط خودم" in d["missing"]
+    body = {"modes": ["vendor_direct", "in_person_pickup"],
+            "vendor_direct": {"terms_fa": "ارسال با پیک در همان روز", "rate_toman": 50000, "eta_days_min": 1, "eta_days_max": 2,
+                              "coverage_cities": ["تهران"]},
+            "in_person_pickup": {"address": "تهران، خیابان نمونه", "hours_fa": "۱۰ تا ۱۸", "map_url": "http://x"}}
+    assert client.put("/me/delivery", json=body, headers=u).json()["detail"]["code"] == "bad_map_url"
+    body["in_person_pickup"]["map_url"] = ""
+    assert client.put("/me/delivery", json={**body, "vendor_direct": {**body["vendor_direct"], "rate_toman": None}},
+                      headers=u).json()["detail"]["code"] == "rate_required"
+    assert client.put("/me/delivery", json={**body, "modes": ["platform_fulfilment"]}, headers=u).json()["detail"]["code"] == \
+        "platform_fulfilment_not_allowed"
+    r = client.put("/me/delivery", json=body, headers=u)
+    assert r.status_code == 200 and r.json()["missing"] == [] and r.json()["vendor_direct"]["rate_toman"] == 50000
+    put = [c for c in fake.calls if c[:2] == ("PUT", "/internal/vendors/9/delivery")][-1][2]
+    assert put["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
+    assert put["delivery"]["vendor_direct"]["coverage_cities"] == ["تهران"] and put["delivery"]["in_person_pickup"]["hours_fa"]
+    fake.pf = True
+    r = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "platform_fulfilment"]}, headers=u)
+    assert r.status_code == 200 and r.json()["modes"] == ["vendor_direct", "platform_fulfilment"]
+    # returns inbox: projection from the orders outbox, decisions go back through orders
+    ev = {"event_id": "ev-ret-0001", "type": "return.upsert", "data": RET}
+    assert client.post("/internal/events", json=ev, headers=INTERNAL_HEADERS).json()["applied"] is True
+    lst = client.get("/returns?status=open", headers=u).json()
+    assert lst["awaiting"] == 1 and [a["action"] for a in lst["items"][0]["actions"]] == ["approve", "reject"]
+    assert client.get("/returns/801", headers=tok(32)).status_code in (403, 404)
+    r = client.post("/returns/801/decision", json={"action": "approve", "resolution": "refund", "at_fault": "vendor"}, headers=u)
+    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["actions"][0]["action"] == "received"
+    sent = [c for c in fake.calls if c[1] == "/internal/returns/801/decision"][-1][2]
+    assert sent["vendor_id"] == 9 and sent["at_fault"] == "vendor"
+    old = {**RET, "version": 1, "status": "requested"}  # stale replay is ignored
+    client.post("/internal/events", json={"event_id": "ev-ret-0002", "type": "return.upsert", "data": old}, headers=INTERNAL_HEADERS)
+    assert client.get("/returns/801", headers=u).json()["status"] == "approved"
+    inbox = client.get("/me/notifications", headers=u).json()
+    items = inbox.get("items", inbox) if isinstance(inbox, dict) else inbox
+    assert any(n["event"] == "vendor_return_update" for n in items)
 
 
 def test_core_down_is_502_and_reconcile(monkeypatch):
@@ -301,7 +351,7 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert client.post("/applications", json={"shop_name_fa": "فروشگاه اعلان", "slug": "notify-shop"}, headers=u).status_code == 200
     s = client.get("/me/notification-settings", headers=u).json()
     assert s["email"] == "" and s["email_sending_available"] is False and s["email_message_fa"]
-    assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence"}
+    assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence", "returns", "fulfilment"}
     assert client.put("/me/notification-email", json={"email": "not-an-email"}, headers=u).status_code == 422
     r = client.put("/me/notification-email", json={"email": "Seller@Example.test"}, headers=u)
     assert r.status_code == 200 and r.json()["email"] == "seller@example.test" and r.json()["email_verified"] is False
@@ -310,7 +360,7 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert client.post("/me/notification-email/verify", json={"code": "123456"}, headers=u).status_code == 503
     assert client.put("/me/notification-settings/prefs", json={"email": {"bogus": True}}, headers=u).status_code == 422
     r = client.put("/me/notification-settings/prefs", json={"email": {"review": True, "licence": True}}, headers=u)
-    assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True}
+    assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True, "returns": False, "fulfilment": False}
     # submit-type notification while email is off: in-app row + no email target
     from app import notify
     from app.models import VendorProfile

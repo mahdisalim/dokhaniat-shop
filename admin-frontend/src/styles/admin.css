@@ -335,3 +335,11 @@ html[data-theme="dark"] .seo-snippet, html[data-theme="dark"] .blog-frame-wrap {
 html:not([data-theme="dark"]) { --color-danger: #b91c1c; --color-ok: #047857; }
 html[data-theme="dark"] .rv-reason, html[data-theme="dark"] .rv-alert { color: #fca5a5; }
 html[data-theme="dark"] .rv-exp { color: #6ee7b7; }
+
+/* Phase 2b QA (axe, dark mode): readable chips/tabs and an AA-contrast bell badge */
+.chip { color: var(--text); }
+html[data-theme="dark"] .chip:hover, html[data-theme="dark"] .chip.active { color: #1a120c; }
+.admin-bell-badge { background: #b91c1c; }
+/* dark mode: status pills keep AA contrast (the soft tints are light) */
+html[data-theme="dark"] .rv-pill.approved { background: rgba(34, 197, 94, .16); color: #86efac; }
+html[data-theme="dark"] .rv-pill.rejected, html[data-theme="dark"] .rv-pill.suspended { background: rgba(239, 68, 68, .16); color: #fca5a5; }

@@ -14,6 +14,7 @@ const ALL_NAV: { href: string; label: string }[] = [
   { href: '/categories', label: 'دسته‌ها و زیر‌دسته‌ها' },
   { href: '/product-types', label: 'انواع کالا و فیلترها' },
   { href: '/orders', label: 'سفارش‌ها' },
+  { href: '/hub', label: 'مرکز ارسال و مرجوعی' },
   { href: '/vendors', label: 'فروشندگان' },
   { href: '/vendor-requests', label: 'درخواست کالای فروشندگان' },
   { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها' },

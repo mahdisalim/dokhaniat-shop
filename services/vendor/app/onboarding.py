@@ -143,7 +143,7 @@ def _missing(db: Session, p: VendorProfile) -> dict[str, list[str]]:
         m["operations"].append("روش تحویل")
     if "in_person_pickup" in modes and not p.pickup_address.strip():
         m["operations"].append("نشانی تحویل حضوری")
-    if "vendor_shipping" in modes and not _cities(p):
+    if "vendor_direct" in modes and not _cities(p):
         m["operations"].append("شهرهای تحت پوشش")
     return m
 
@@ -360,11 +360,16 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
     _require_editable(db, p, "operations")
     if body.sales_mode not in SALES_MODES:
         _err(422, "نوع فروش نامعتبر است", "bad_sales_mode")
-    modes = [m for m in dict.fromkeys(body.delivery_modes) if m in DELIVERY_MODES]
+    from app.models import LEGACY_MODES
+    modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in body.delivery_modes) if m in DELIVERY_MODES]
     if not modes or len(modes) != len(set(body.delivery_modes)):
         _err(422, "روش تحویل نامعتبر است", "bad_delivery_modes")
     if "in_person_pickup" in modes and not body.pickup_address.strip():
         _err(422, "برای تحویل حضوری نشانی محل تحویل را وارد کنید", "pickup_address_required")
+    if "platform_fulfilment" in modes:
+        from app.delivery_api import pf_allowed
+        if not pf_allowed(p):
+            _err(422, "ارسال یکجا توسط فروشگاه را پس از تأیید و فعال‌سازی فروشگاه می‌توانید انتخاب کنید", "platform_fulfilment_not_allowed")
     cities = [c.strip()[:64] for c in body.coverage_cities if c and c.strip()]
     p.sales_mode, p.delivery_modes_json = body.sales_mode, json.dumps(modes)
     p.pickup_address = body.pickup_address.strip() if "in_person_pickup" in modes else ""

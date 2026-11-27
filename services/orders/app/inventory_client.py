@@ -59,5 +59,5 @@ def sync_suborder_inventory(vo, dest: str, prev: str):
         inventory_call("commit", vo.order, items)
     elif dest in {"rejected", "cancelled"} and prev == "new":
         inventory_call("release", vo.order, items)
-    elif dest == "cancelled" and prev in {"accepted", "preparing"}:
+    elif dest == "cancelled" and prev in {"accepted", "preparing", "ready_for_pickup", "awaiting_collection", "handover_failed", "packed"}:
         inventory_call("restock", vo.order, items)

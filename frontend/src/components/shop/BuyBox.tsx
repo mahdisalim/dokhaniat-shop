@@ -3,13 +3,12 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
+import { MODE_FA } from '@/lib/delivery';
 
 export type PublicOffer = {
   id: number; product_id: number; price_toman: number; in_stock: boolean; sale_mode: string; min_order_qty: number;
   fulfillment_modes: string[]; vendor: { id: number; slug: string; name_fa: string; kind: string; city?: string; logo_url?: string | null };
 };
-
-const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال از انبار مرکزی', vendor_shipping: 'ارسال توسط فروشنده', in_person_pickup: 'تحویل حضوری' };
 
 /** Marketplace buy box: the best offer is selected by default (catalog order: in stock, cheapest,
  *  platform first); the customer can pick another seller. The parent adds `offer_id` to the cart. */

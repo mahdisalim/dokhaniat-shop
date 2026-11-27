@@ -3,12 +3,16 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
 import ProductCard, { type ProductCardData } from '@/components/ui/ProductCard';
+import { MODE_FA, etaText } from '@/lib/delivery';
+import { formatToman } from '@/lib/i18n';
+
+type ModeTerms = { label_fa?: string; description_fa?: string; terms_fa?: string; handling_days?: number | null; rate_toman?: number | null;
+  free_over_toman?: number | null; eta_days_min?: number | null; eta_days_max?: number | null; address?: string; hours_fa?: string; map_url?: string };
 
 type VendorPage = {
-  vendor: { id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null };
+  vendor: { id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null; delivery?: Record<string, ModeTerms> };
   products: (ProductCardData & { offer_id: number; in_stock: boolean })[];
 };
-const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال از انبار مرکزی', vendor_shipping: 'ارسال توسط فروشنده', in_person_pickup: 'تحویل حضوری' };
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +42,26 @@ export default async function VendorPublicPage({ params }: { params: { slug: str
         </div>
         {v.fulfillment_modes.includes('in_person_pickup') && v.pickup_address && <p className="muted" style={{ margin: 0 }}>محل تحویل حضوری: {v.pickup_address}</p>}
         {v.returns_policy_fa && <p className="muted" style={{ margin: 0 }}>{v.returns_policy_fa}</p>}
+        {v.delivery && Object.keys(v.delivery).length ? (
+          <details className="dlv-more">
+            <summary>روش‌ها و شرایط تحویل این فروشنده</summary>
+            <div className="stack" style={{ gap: 10 }}>
+              {Object.entries(v.delivery).map(([m, d]) => (
+                <div key={m} className="ret-card">
+                  <strong>{d.label_fa || MODE_FA[m] || m}</strong>
+                  {m === 'vendor_direct' && d.rate_toman != null ? (
+                    <div className="muted">هزینهٔ ارسال: {d.rate_toman ? `${formatToman(d.rate_toman)} تومان` : 'رایگان'}{d.free_over_toman != null && d.rate_toman ? ` — رایگان برای خرید بالای ${formatToman(d.free_over_toman)} تومان` : ''}</div>
+                  ) : null}
+                  {etaText(d.eta_days_min, d.eta_days_max) ? <div className="muted">{etaText(d.eta_days_min, d.eta_days_max)}</div> : null}
+                  {m === 'in_person_pickup' && d.hours_fa ? <div className="muted">ساعت تحویل: {d.hours_fa}</div> : null}
+                  {m === 'platform_fulfilment' ? <div className="muted">همراه بقیهٔ سفارش شما یکجا توسط فروشگاه ارسال می‌شود.</div> : null}
+                  {d.description_fa ? <p className="dlv-text">{d.description_fa}</p> : null}
+                  {d.terms_fa ? <p className="dlv-text">{d.terms_fa}</p> : null}
+                </div>
+              ))}
+            </div>
+          </details>
+        ) : null}
       </section>
       <h2 style={{ margin: 0 }}>کالاهای این فروشنده ({data.products.length.toLocaleString('fa-IR')})</h2>
       {data.products.length === 0 ? <p className="muted">این فروشنده هنوز کالای فعالی ندارد.</p> : (

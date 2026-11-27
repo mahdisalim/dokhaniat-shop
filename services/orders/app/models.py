@@ -72,6 +72,8 @@ class Order(Base):
     vat_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     buyer_type: Mapped[str] = mapped_column(String(16), default="individual", server_default="individual")
     buyer_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Phase 2b: platform parcel fee (one per shipment) — part of shipping_toman
+    platform_shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
     vendor_orders: Mapped[list["VendorOrder"]] = relationship(back_populates="order", cascade="all, delete-orphan", order_by="VendorOrder.id")
 
@@ -105,8 +107,8 @@ class VendorOrder(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     vendor_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
-    # platform_shipping | vendor_shipping | in_person_pickup (wholesale is pricing, not delivery)
-    fulfillment_mode: Mapped[str] = mapped_column(String(32), default="platform_shipping")
+    # Phase 2b: vendor_direct | in_person_pickup | platform_warehouse | platform_fulfilment (app.fulfilment)
+    fulfillment_mode: Mapped[str] = mapped_column(String(32), default="platform_warehouse")
     subtotal_toman: Mapped[int] = mapped_column(BigInteger, default=0)
     shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0)
     commission_toman: Mapped[int] = mapped_column(BigInteger, default=0)  # computed in Phase 3
@@ -118,6 +120,21 @@ class VendorOrder(Base):
     vendor_name_fa: Mapped[str] = mapped_column(String(255), default="", server_default="")
     status_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # ---- Phase 2b: delivery snapshot, SLA, fulfilment legs, consolidated shipment
+    delivery_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    eta_days_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    eta_days_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sla_kind: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    handover_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    at_hub_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    shipment_id: Mapped[int | None] = mapped_column(ForeignKey("shipments.id", ondelete="SET NULL"), nullable=True, index=True)
+    liability_leg: Mapped[str] = mapped_column(String(16), default="", server_default="")  # vendor | platform | customer
+    carrier: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    handover_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")  # pickup check / visible defects
     order: Mapped[Order] = relationship(back_populates="vendor_orders")
     items: Mapped[list[OrderItem]] = relationship(foreign_keys=[OrderItem.vendor_order_id], viewonly=True)
 
@@ -135,6 +152,100 @@ class VendorOrderHistory(Base):
     to_status: Mapped[str] = mapped_column(String(32))
     note: Mapped[str] = mapped_column(Text, default="")
     actor: Mapped[str] = mapped_column(String(128), default="")
+    liability_leg: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Shipment(Base):
+    """Phase 2b: one consolidated parcel for the platform-mode sub-orders of an order."""
+    __tablename__ = "shipments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="packed", index=True)  # packed | shipped | delivered | failed
+    address: Mapped[str] = mapped_column(Text, default="")
+    carrier: Mapped[str] = mapped_column(String(64), default="")
+    tracking_code: Mapped[str] = mapped_column(String(64), default="")
+    shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    partial: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Collection(Base):
+    """Phase 2b: inbound pickup of platform_fulfilment sub-orders from one vendor to the hub."""
+    __tablename__ = "collections"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    vendor_name_fa: Mapped[str] = mapped_column(String(255), default="")
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)  # planned | picked_up | received | partial | cancelled
+    courier: Mapped[str] = mapped_column(String(128), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    picked_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    items: Mapped[list["CollectionItem"]] = relationship(cascade="all, delete-orphan", order_by="CollectionItem.id")
+
+
+class CollectionItem(Base):
+    __tablename__ = "collection_items"
+    __table_args__ = (UniqueConstraint("collection_id", "vendor_order_id", name="uq_collection_item"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"), index=True)
+    vendor_order_id: Mapped[int] = mapped_column(ForeignKey("vendor_orders.id", ondelete="CASCADE"), index=True)
+    result: Mapped[str] = mapped_column(String(16), default="")  # "" | collected | handover_failed | at_hub | hub_rejected
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class ReturnRequest(Base):
+    """Phase 2b returns (policy ⚖ pending legal review; values in config). Owned by orders."""
+    __tablename__ = "return_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    vendor_order_id: Mapped[int] = mapped_column(ForeignKey("vendor_orders.id", ondelete="CASCADE"), index=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    shipment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="requested", index=True)
+    reason_code: Mapped[str] = mapped_column(String(32))
+    reason_text: Mapped[str] = mapped_column(Text, default="")
+    opened: Mapped[bool] = mapped_column(Boolean, default=True)
+    decider: Mapped[str] = mapped_column(String(16), default="vendor")  # vendor | platform
+    resolution: Mapped[str] = mapped_column(String(16), default="")  # refund | replace
+    return_tracking: Mapped[str] = mapped_column(String(64), default="")
+    at_fault: Mapped[str] = mapped_column(String(16), default="")  # customer | vendor | platform
+    cost_bearer: Mapped[str] = mapped_column(String(16), default="")
+    refund_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    refund_status: Mapped[str] = mapped_column(String(16), default="none")  # none | pending | refunded
+    refund_reference: Mapped[str] = mapped_column(String(128), default="")
+    decided_by: Mapped[str] = mapped_column(String(128), default="")
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    items: Mapped[list["ReturnItem"]] = relationship(cascade="all, delete-orphan", order_by="ReturnItem.id")
+
+
+class ReturnItem(Base):
+    __tablename__ = "return_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    return_id: Mapped[int] = mapped_column(ForeignKey("return_requests.id", ondelete="CASCADE"), index=True)
+    order_item_id: Mapped[int] = mapped_column(Integer, index=True)
+    name_fa: Mapped[str] = mapped_column(String(255), default="")
+    qty: Mapped[int] = mapped_column(Integer, default=1)
+    unit_price_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class ReturnHistory(Base):
+    __tablename__ = "return_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    return_id: Mapped[int] = mapped_column(ForeignKey("return_requests.id", ondelete="CASCADE"), index=True)
+    from_status: Mapped[str] = mapped_column(String(24), default="")
+    to_status: Mapped[str] = mapped_column(String(24))
+    actor: Mapped[str] = mapped_column(String(128), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

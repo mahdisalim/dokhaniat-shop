@@ -50,17 +50,17 @@ def test_internal_vendor_offer_flow_and_buy_box():
     pid = _product(c)
     assert c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "الف"}).status_code == 403
     r = c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "فروشگاه الف", "owner_user_id": 7,
-                                          "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
+                                          "fulfillment_modes": ["vendor_direct", "in_person_pickup"]}, headers=H)
     assert r.status_code == 200, r.text
     vid = r.json()["id"]
     # upsert is idempotent by slug
     assert c.post("/internal/vendors", json={"slug": "shop-a", "name_fa": "فروشگاه الف ۲", "owner_user_id": 7,
-                                             "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H).json()["id"] == vid
+                                             "fulfillment_modes": ["vendor_direct", "in_person_pickup"]}, headers=H).json()["id"] == vid
     bad = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 90000, "stock": 3,
                                                           "fulfillment_modes": ["platform_shipping"]}, headers=H)
     assert bad.status_code == 422
     r = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 90000, "stock": 3,
-                                                        "fulfillment_modes": ["vendor_shipping"], "sale_mode": "retail_only"}, headers=H)
+                                                        "fulfillment_modes": ["vendor_direct"], "sale_mode": "retail_only"}, headers=H)
     assert r.status_code == 200, r.text
     oid = r.json()["id"]
     assert r.json()["product"]["id"] == pid and r.json()["sale_mode"] == "retail"
@@ -85,7 +85,7 @@ def test_internal_vendor_offer_flow_and_buy_box():
 def test_offer_level_inventory_reserve_commit_restock():
     c = _c()
     pid = _product(c, sku="VE-2", stock=10)
-    vid = c.post("/internal/vendors", json={"slug": "shop-b", "name_fa": "ب", "fulfillment_modes": ["vendor_shipping"]}, headers=H).json()["id"]
+    vid = c.post("/internal/vendors", json={"slug": "shop-b", "name_fa": "ب", "fulfillment_modes": ["vendor_direct"]}, headers=H).json()["id"]
     oid = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 5000, "stock": 2}, headers=H).json()["id"]
     r = c.post("/internal/inventory/reserve", json={"order_id": 501, "items": [{"product_id": pid, "offer_id": oid, "qty": 3}]}, headers=H)
     assert r.status_code == 409
@@ -115,9 +115,9 @@ def test_listing_reflects_vendor_offers():
     assert card["stock_status"] == "out" and card["price_toman"] == 500000
     assert pid not in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
     vid = c.post("/internal/vendors", json={"slug": "shop-list", "name_fa": "فروشگاه فهرست", "owner_user_id": 8,
-                                            "fulfillment_modes": ["vendor_shipping"]}, headers=H).json()["id"]
+                                            "fulfillment_modes": ["vendor_direct"]}, headers=H).json()["id"]
     c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 450000, "stock": 2,
-                                                    "fulfillment_modes": ["vendor_shipping"]}, headers=H)
+                                                    "fulfillment_modes": ["vendor_direct"]}, headers=H)
     card = next(p for p in c.get("/products").json() if p["id"] == pid)
     assert card["price_toman"] == 450000 and card["stock_status"] == "low" and card["seller_count"] == 2
     assert pid in [p["id"] for p in c.get("/products", params={"in_stock": True}).json()]
@@ -146,3 +146,43 @@ def test_vendor_logo_is_public_and_survives_profile_sync(tmp_path, monkeypatch):
     assert c.put("/internal/vendors/1/logo", files={"file": ("logo.png", png, "image/png")}, headers=H).status_code == 404
     assert c.delete(f"/internal/vendors/{vid}/logo", headers=H).json()["logo_url"] is None
     assert c.get("/vendors/logo-shop").json()["logo_url"] is None
+
+
+def test_phase2b_delivery_modes_terms_and_quote():
+    c = _c()
+    pid = _product(c, sku="DLV-1")
+    # legacy names are mapped; platform_warehouse is the platform's own; fulfilment needs the platform's OK
+    r = c.post("/internal/vendors", json={"slug": "dlv-a", "name_fa": "تحویل الف", "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
+    assert r.status_code == 200 and r.json()["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
+    vid = r.json()["id"]
+    put = lambda body: c.put(f"/internal/vendors/{vid}/delivery", json=body, headers=H)
+    assert put({"fulfillment_modes": ["platform_warehouse"]}).json()["detail"]["code"] == "platform_warehouse_only"
+    assert put({"fulfillment_modes": ["platform_fulfilment"]}).json()["detail"]["code"] == "platform_fulfilment_not_allowed"
+    assert c.patch(f"/admin/vendors/{vid}", json={"platform_fulfilment_allowed": True}, headers=tok("super_admin")).json()["platform_fulfilment_allowed"] is True
+    assert put({"delivery": {"in_person_pickup": {"map_url": "http://x"}}}).json()["detail"]["code"] == "bad_map_url"
+    assert put({"delivery": {"vendor_direct": {"eta_days_min": 3, "eta_days_max": 1}}}).json()["detail"]["code"] == "bad_eta"
+    r = put({"fulfillment_modes": ["vendor_direct", "in_person_pickup", "platform_fulfilment"],
+             "delivery": {"vendor_direct": {"description_fa": "پیک شهری", "terms_fa": "تحویل ۹ تا ۱۸", "rate_toman": 40000,
+                                            "free_over_toman": 1000000, "eta_days_min": 1, "eta_days_max": 2, "coverage_cities": ["تهران", "كرج"]},
+                          "in_person_pickup": {"address": "تهران، خیابان آزمایشی", "hours_fa": "شنبه تا پنجشنبه ۱۰–۱۸"}}})
+    assert r.status_code == 200, r.text
+    pub = c.get("/vendors/dlv-a").json()  # vendor is active by default on upsert
+    assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل ۹ تا ۱۸" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
+    assert pub["delivery"]["platform_fulfilment"]["label_fa"]
+    q = c.post("/internal/shipping/quote", json={"city": "کرج", "groups": [{"vendor_id": vid, "subtotal_toman": 500000}]}, headers=H).json()
+    opts = {o["mode"]: o for o in q["groups"][0]["options"]}
+    assert opts["vendor_direct"]["available"] and opts["vendor_direct"]["fee_toman"] == 40000
+    assert opts["in_person_pickup"]["pickup"]["hours_fa"] and opts["in_person_pickup"]["fee_toman"] == 0
+    assert opts["platform_fulfilment"]["platform"] is True and opts["platform_fulfilment"]["fee_toman"] is None
+    q = c.post("/internal/shipping/quote", json={"city": "شیراز", "groups": [{"vendor_id": vid, "subtotal_toman": 2000000, "modes": ["vendor_direct"]}]}, headers=H).json()
+    assert q["groups"][0]["options"][0]["available"] is False
+    q = c.post("/internal/shipping/quote", json={"city": "تهران", "groups": [{"vendor_id": vid, "subtotal_toman": 2000000, "modes": ["vendor_direct"]}]}, headers=H).json()
+    assert q["groups"][0]["options"][0]["fee_toman"] == 0  # free over threshold
+    # offer may use fulfilment; withdrawing the permission strips it from vendor + offers
+    o = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 1000, "stock": 2, "fulfillment_modes": ["platform_fulfilment"]}, headers=H)
+    assert o.status_code == 200 and o.json()["fulfillment_modes"] == ["platform_fulfilment"]
+    c.patch(f"/admin/vendors/{vid}", json={"platform_fulfilment_allowed": False}, headers=tok("super_admin"))
+    v = c.get(f"/internal/vendors/{vid}", headers=H).json()
+    assert "platform_fulfilment" not in v["fulfillment_modes"]
+    offers = c.get(f"/internal/vendors/{vid}/offers", headers=H).json()
+    assert offers[0]["fulfillment_modes_own"] == [] and "platform_fulfilment" not in offers[0]["fulfillment_modes"]

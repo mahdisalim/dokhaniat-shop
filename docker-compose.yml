@@ -198,6 +198,16 @@ services:
       PLATFORM_VENDOR_ID: ${PLATFORM_VENDOR_ID:-1}
       # Phase 1: suborder.upsert webhook of the vendor ecosystem (empty = events stay in the outbox).
       VENDOR_EVENTS_URL: ${VENDOR_EVENTS_URL:-}
+      # Phase 2b delivery / returns (⚖ returns values pending legal review; PLATFORM_ETA_DAYS_MIN/MAX optional)
+      RETURN_WINDOW_DAYS: ${RETURN_WINDOW_DAYS:-7}
+      RETURN_REASONS_JSON: ${RETURN_REASONS_JSON:-}
+      RETURN_ALLOW_SEALED_CHANGE_OF_MIND: ${RETURN_ALLOW_SEALED_CHANGE_OF_MIND:-false}
+      SLA_ACCEPT_HOURS: ${SLA_ACCEPT_HOURS:-24}
+      SLA_SHIP_HOURS: ${SLA_SHIP_HOURS:-48}
+      SLA_HANDOVER_HOURS: ${SLA_HANDOVER_HOURS:-48}
+      HUB_PROCESSING_HOURS: ${HUB_PROCESSING_HOURS:-24}
+      CONSOLIDATION_MAX_WAIT_HOURS: ${CONSOLIDATION_MAX_WAIT_HOURS:-48}
+      CARRIERS_JSON: ${CARRIERS_JSON:-[]}
     volumes:
       - shop_media:/data/media
     healthcheck:

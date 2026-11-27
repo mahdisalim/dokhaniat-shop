@@ -8,7 +8,7 @@ import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
 
-const FILTERS = [['', 'همه'], ['open', 'باز'], ['new', 'جدید'], ['accepted', 'پذیرفته'], ['preparing', 'آماده‌سازی'], ['shipped', 'ارسال‌شده'], ['ready_for_pickup', 'آماده تحویل'], ['delivered', 'تحویل‌شده'], ['rejected', 'ردشده'], ['cancelled', 'لغوشده']];
+const FILTERS = [['', 'همه'], ['open', 'باز'], ['new', 'جدید'], ['accepted', 'پذیرفته'], ['preparing', 'آماده‌سازی'], ['shipped', 'ارسال‌شده'], ['ready_for_pickup', 'آماده تحویل'], ['awaiting_collection', 'در انتظار مأمور فروشگاه'], ['delivered', 'تحویل‌شده'], ['rejected', 'ردشده'], ['cancelled', 'لغوشده']];
 
 function Inbox() {
   const { profile } = useVendor({ needApproved: true });
@@ -44,7 +44,7 @@ function Inbox() {
                 <td data-label="مبلغ">{toman(s.subtotal_toman)}</td>
                 <td data-label="تحویل">{s.fulfillment_fa}</td>
                 <td data-label="پرداخت">{s.payment_status === 'paid' ? <span className="vp-pill approved">پرداخت‌شده</span> : <span className="vp-pill">در انتظار پرداخت</span>}</td>
-                <td data-label="وضعیت"><span className={`vp-pill ${s.status}`}>{s.status_fa}</span></td>
+                <td data-label="وضعیت"><span className={`vp-pill ${s.status}`}>{s.status_fa}</span>{s.sla?.breached ? <span className="vp-sla late" style={{ marginInlineStart: 6 }}>دیرکرد</span> : null}</td>
               </tr>))}</tbody>
           </table>
         )}

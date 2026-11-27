@@ -18,5 +18,18 @@ class Settings(BaseSettings):
     # Phase 1: vendor ecosystem webhook for suborder.upsert events (empty = keep in outbox only).
     vendor_events_url: str = ""
     vendor_events_inline: bool = True
+    # Phase 2b (docs/architecture.md §13.3). Operational defaults; override per deployment.
+    # Returns policy values are ⚖ pending legal review and live in config, not code.
+    return_window_days: int = 7
+    return_reasons_json: str = ""            # empty = app.returns.DEFAULT_REASONS
+    return_allow_sealed_change_of_mind: bool = False
+    sla_accept_hours: int = 24
+    sla_ship_hours: int = 48
+    sla_handover_hours: int = 48
+    hub_processing_hours: int = 24
+    consolidation_max_wait_hours: int = 48
+    platform_eta_days_min: int | None = None  # carrier ETA for the platform parcel (unset = not shown)
+    platform_eta_days_max: int | None = None
+    carriers_json: str = "[]"                # [{"code","label_fa","tracking_url":"https://…{code}"}]
 
 settings = Settings()

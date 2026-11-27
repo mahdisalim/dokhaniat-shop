@@ -135,10 +135,14 @@ export type Profile = {
 };
 export type VendorStatus = 'draft' | 'submitted' | 'needs_changes' | 'approved' | 'rejected' | 'suspended';
 
+/** Modes a vendor can offer (platform_warehouse belongs to the store itself). */
 export const MODE_FA: Record<string, string> = {
-  platform_shipping: 'ارسال توسط فروشگاه مرکزی',
-  vendor_shipping: 'ارسال توسط فروشنده',
+  vendor_direct: 'ارسال توسط خودم',
   in_person_pickup: 'تحویل حضوری',
+  platform_fulfilment: 'ارسال یکجا توسط فروشگاه',
+};
+export const ALL_MODE_FA: Record<string, string> = {
+  ...MODE_FA, platform_warehouse: 'ارسال از انبار فروشگاه', vendor_shipping: 'ارسال توسط خودم', platform_shipping: 'ارسال توسط فروشگاه',
 };
 export const STATUS_FA: Record<VendorStatus, string> = {
   draft: 'در حال تکمیل', submitted: 'در انتظار بررسی', needs_changes: 'نیاز به اصلاح',

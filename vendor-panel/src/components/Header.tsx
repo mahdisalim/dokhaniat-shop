@@ -9,7 +9,9 @@ import { UNREAD_EVENT, type Inbox } from '@/lib/notify';
 const NAV = [
   ['/', 'داشبورد'],
   ['/orders', 'سفارش‌ها'],
+  ['/returns', 'مرجوعی‌ها'],
   ['/offers', 'پیشنهادهای من'],
+  ['/delivery', 'روش‌های ارسال'],
   ['/requests', 'درخواست کالای جدید'],
   ['/onboarding', 'فروشگاه و مدارک'],
   ['/settings', 'تنظیمات اعلان‌ها'],
