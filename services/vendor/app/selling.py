@@ -40,14 +40,9 @@ def panel_url(path: str = "/onboarding") -> str:
 
 
 def notify_vendor(p: VendorProfile, event: str, data: dict, key: str) -> None:
-    to = []
-    if p.email:
-        to.append({"channel": "email", "address": p.email})
-    if p.phone:
-        to.append({"channel": "sms", "address": p.phone})
-    if to:
-        core.notify({"event": event, "idempotency_key": key, "to": to,
-                     "data": {"shop_name_vendor": p.shop_name_fa, **data}})
+    """In-app always; SMS to the store mobile; email only if enabled + verified + opted in (app.notify)."""
+    from app import notify
+    notify.dispatch(p, event, data, key)
 
 
 def license_label(key: str) -> str:

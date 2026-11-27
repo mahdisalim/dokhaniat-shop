@@ -53,6 +53,8 @@ EVENTS: dict[str, dict] = {
                                 "vars": ["shop_name_vendor", "license_fa", "expires_at", "days_left", "panel_url"]},
     "vendor_license_expired": {"label": "انقضای مجوز (فروشنده)", "audience": "vendor",
                                "vars": ["shop_name_vendor", "license_fa", "expires_at", "panel_url"]},
+    "vendor_email_verify": {"label": "کد تأیید ایمیل اعلان‌ها (فروشنده)", "audience": "vendor",
+                            "vars": ["code", "ttl_min", "shop_name_vendor"]},
     "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
 }
 
@@ -78,6 +80,7 @@ def _otp(subject: str, intro: str, sms_label: str) -> dict:
 DEFAULTS: dict[str, dict[str, dict]] = {
     "otp_signup": _otp("کد تأیید ثبت‌نام در {shop_name}", "برای تکمیل ثبت‌نام در فروشگاه {shop_name}، کد زیر را وارد کنید:", "کد تأیید ثبت‌نام {shop_name}"),
     "otp_login": _otp("کد ورود به {shop_name}", "کد ورود شما به فروشگاه {shop_name}:", "کد ورود {shop_name}"),
+    "vendor_email_verify": _otp("تأیید ایمیل اعلان‌های فروشگاه در {shop_name}", "برای دریافت اعلان‌های فروشگاه «{shop_name_vendor}» با ایمیل، کد زیر را در پنل فروشندگان وارد کنید:", "کد تأیید ایمیل {shop_name}"),
     "otp_add_identifier": _otp("تأیید شناسه جدید در {shop_name}", "برای تأیید این ایمیل/شماره در حساب {shop_name}، کد زیر را وارد کنید:", "کد تأیید شناسه {shop_name}"),
     "otp_reset": _otp("بازیابی رمز عبور {shop_name}", "برای تعیین رمز عبور جدید، کد زیر را وارد کنید:", "کد بازیابی رمز {shop_name}"),
     "order_placed": {

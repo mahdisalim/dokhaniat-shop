@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.identity import router as identity_router, to_user_out, tokens_for
+from app.vendor_signup import router as vendor_signup_router
 from app.models import User
 from app.otp import router as otp_router, otp_pepper
 from app.schemas import RefreshIn, TokenOut, UserOut
@@ -30,6 +31,7 @@ install_internal_guard(app)
 install_error_handlers(app)
 app.include_router(otp_router)
 app.include_router(identity_router)
+app.include_router(vendor_signup_router)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 
 @app.get("/health")

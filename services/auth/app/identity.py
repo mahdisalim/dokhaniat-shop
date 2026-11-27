@@ -111,12 +111,13 @@ def _phone_soon(msg: str):
     raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
 
 
-def _channel_target_from_register(body: RegisterIn) -> tuple[str, str, str | None]:
+def _channel_target_from_register(body: RegisterIn, phone_enabled: bool | None = None) -> tuple[str, str, str | None]:
     """Returns (channel, target, optional_phone). While SMS is not live, signup needs an email and a
-    phone is only kept as an optional, unverified contact."""
+    phone is only kept as an optional, unverified contact. `phone_enabled` lets the vendor signup routes
+    (vendor_signup.py) use their own switch; customer routes always use phone_signup_enabled()."""
     has_email = bool(body.email and str(body.email).strip())
     has_phone = bool(body.phone and str(body.phone).strip())
-    if not phone_signup_enabled():
+    if not (phone_signup_enabled() if phone_enabled is None else phone_enabled):
         if not has_email:
             _phone_soon(MSG_PHONE_SIGNUP_SOON)
         channel, target = parse_identifier(None, email=str(body.email))
@@ -142,7 +143,11 @@ def signup_config():
 
 @router.post("/register", response_model=RegisterPendingOut)
 def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
-    channel, target, extra_phone = _channel_target_from_register(body)
+    return register_core(body, request, db)
+
+
+def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
+    channel, target, extra_phone = _channel_target_from_register(body, phone_enabled)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
     existing = find_user_by_target(db, channel, target)
@@ -190,8 +195,12 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/register/resend", response_model=RegisterPendingOut)
 def register_resend(body: ResendIn, request: Request, db: Session = Depends(get_db)):
+    return register_resend_core(body, request, db)
+
+
+def register_resend_core(body: ResendIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
     channel, target = parse_identifier(body.identifier, body.email, body.phone)
-    if channel == "sms" and not phone_signup_enabled():
+    if channel == "sms" and not (phone_signup_enabled() if phone_enabled is None else phone_enabled):
         _phone_soon(MSG_PHONE_SIGNUP_SOON)
     user = find_user_by_target(db, channel, target)
     # Generic if missing or already verified — except already-verified gets a clear login hint

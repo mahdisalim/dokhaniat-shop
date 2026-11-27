@@ -87,6 +87,9 @@ services:
       SMSIR_API_KEY: ${SMSIR_API_KEY:-}
       # auto: phone signup/reset turns on by itself once KAVENEGAR_API_KEY is set (on|off force it).
       PHONE_SIGNUP_MODE: ${PHONE_SIGNUP_MODE:-auto}
+      # Sellers sign up / log in by phone only (vendor gateway /api/auth/vendor/*). auto = follow PHONE_SIGNUP_MODE;
+      # `on` without an SMS provider is for demo/QA only (pair with OTP_DEV_ECHO + a +989* allowlist).
+      VENDOR_PHONE_SIGNUP_MODE: ${VENDOR_PHONE_SIGNUP_MODE:-auto}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
       # OTP delivery goes through the notifications service; local devlog if it is down.
       NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}

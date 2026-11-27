@@ -25,6 +25,11 @@ location ~ ^/api/[^/]+/(docs|redoc|openapi\.json)(/|$) {
   return 404;
 }
 
+# Seller signup/SMS login lives only on the vendor gateway (customers keep their own signup).
+location ~ ^/api/auth/vendor(/|$) {
+  return 404;
+}
+
 # Credential/OTP endpoints: per-IP nginx rate limit on top of the app limits (#3).
 location ~ ^/api/auth/(login|otp/|register|password/) {
   limit_req zone=auth_rl burst=20 nodelay;

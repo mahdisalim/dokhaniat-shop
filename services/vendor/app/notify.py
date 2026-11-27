@@ -1,0 +1,92 @@
+"""Vendor notifications: in-app inbox (always), SMS to the store mobile (as before), and email only when
+VENDOR_EMAIL_ENABLED is on, the vendor verified an email, and the vendor opted in for that type."""
+from __future__ import annotations
+
+import json
+import logging
+
+from sqlalchemy.orm import Session, object_session
+
+from app import core
+from app.config import settings
+from app.models import VendorNotification, VendorProfile
+
+log = logging.getLogger("vendor.notify")
+
+# Preference groups shown to the vendor (one toggle per group for email; SMS + in-app stay on).
+GROUPS = {
+    "new_order": {"label_fa": "سفارش جدید", "hint_fa": "وقتی سفارش پرداخت‌شده‌ای برای فروشگاه شما ثبت شود.",
+                  "events": ["vendor_new_suborder"]},
+    "review": {"label_fa": "نتیجهٔ بررسی مدارک و وضعیت فروشگاه",
+               "hint_fa": "ارسال برای بررسی، نیاز به اصلاح، تأیید، رد، تعلیق یا توقف فروش.",
+               "events": ["vendor_onboarding_status"]},
+    "licence": {"label_fa": "یادآوری انقضای مجوزها", "hint_fa": "۳۰، ۷ و ۱ روز پیش از انقضا و روز انقضا.",
+                "events": ["vendor_license_expiring", "vendor_license_expired"]},
+}
+EVENT_GROUP = {e: g for g, v in GROUPS.items() for e in v["events"]}
+
+
+def email_sending_enabled() -> bool:
+    return bool(settings.vendor_email_enabled)
+
+
+def prefs(p: VendorProfile) -> dict[str, dict]:
+    try:
+        raw = json.loads(p.notify_prefs_json or "{}")
+    except ValueError:
+        raw = {}
+    return {g: {"email": bool((raw.get(g) or {}).get("email", False))} for g in GROUPS}
+
+
+def wants_email(p: VendorProfile, event: str) -> bool:
+    g = EVENT_GROUP.get(event)
+    return bool(g and prefs(p)[g]["email"])
+
+
+def _text(event: str, data: dict) -> tuple[str, str]:
+    if event == "vendor_new_suborder":
+        return (f"سفارش جدید #{data.get('suborder_id', '')}",
+                f"{data.get('item_count', '')} قلم، جمع {data.get('subtotal', '')} تومان. {data.get('fulfillment_fa', '')}".strip())
+    if event == "vendor_onboarding_status":
+        return f"وضعیت فروشگاه: {data.get('status_fa', '')}", str(data.get("reason") or "")
+    if event == "vendor_license_expiring":
+        return (f"{data.get('license_fa', 'مجوز')} به‌زودی منقضی می‌شود",
+                f"{data.get('days_left', '')} روز تا انقضا ({data.get('expires_at', '')}). مجوز تمدیدشده را بارگذاری کنید.")
+    if event == "vendor_license_expired":
+        return (f"{data.get('license_fa', 'مجوز')} منقضی شد",
+                "تا بارگذاری و تأیید مجوز معتبر، فروش متوقف است.")
+    return event, ""
+
+
+def _link(data: dict) -> str:
+    url = str(data.get("panel_url") or "")
+    base = settings.vendor_panel_url.rstrip("/")
+    return url[len(base):] if url.startswith(base) else (url if url.startswith("/") else "")
+
+
+def dispatch(p: VendorProfile, event: str, data: dict, key: str, db: Session | None = None) -> None:
+    """Never raises: a notification problem must not break the vendor flow."""
+    data = {"shop_name_vendor": p.shop_name_fa, **data}
+    channels = ["in_app"]
+    to = []
+    if p.phone:
+        to.append({"channel": "sms", "address": p.phone})
+        channels.append("sms")
+    if email_sending_enabled() and p.notify_email and p.notify_email_verified_at and wants_email(p, event):
+        to.append({"channel": "email", "address": p.notify_email})
+        channels.append("email")
+    db = db or object_session(p)
+    if db is not None:
+        try:
+            exists = db.query(VendorNotification.id).filter(VendorNotification.profile_id == p.id,
+                                                            VendorNotification.dedupe_key == key[:160]).first()
+            if not exists:
+                title, body = _text(event, data)
+                db.add(VendorNotification(profile_id=p.id, event=event, group=EVENT_GROUP.get(event, ""), title_fa=title[:255],
+                                          body_fa=body, link=_link(data)[:255], dedupe_key=key[:160], channels=",".join(channels)))
+                db.commit()
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("in-app notification not stored")
+    if to:
+        core.notify({"event": event, "idempotency_key": key, "to": to, "data": data})

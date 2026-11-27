@@ -379,26 +379,15 @@ def upsert_suborder(db: Session, snap: dict) -> SubOrder | None:
 
 
 def _notify_new(p: VendorProfile, snap: dict) -> None:
-    to = []
-    if p.email:
-        to.append({"channel": "email", "address": p.email})
-    if p.phone:
-        to.append({"channel": "sms", "address": p.phone})
-    if not to:
-        return
+    from app import notify
     items = snap.get("items") or []
-    core.notify({
-        "event": "vendor_new_suborder",
-        "idempotency_key": f"vendor_new_suborder:{snap.get('id')}",
-        "to": to,
-        "data": {
-            "suborder_id": snap.get("id"), "order_id": snap.get("order_id"), "shop_name_vendor": p.shop_name_fa,
-            "item_count": sum(int(i.get("qty") or 0) for i in items),
-            "subtotal": f"{int(snap.get('subtotal_toman') or 0):,}",
-            "fulfillment_fa": MODE_FA.get(snap.get("fulfillment_mode") or "", ""),
-            "panel_url": f"{settings.vendor_panel_url.rstrip('/')}/orders/{snap.get('id')}",
-        },
-    })
+    notify.dispatch(p, "vendor_new_suborder", {
+        "suborder_id": snap.get("id"), "order_id": snap.get("order_id"),
+        "item_count": sum(int(i.get("qty") or 0) for i in items),
+        "subtotal": f"{int(snap.get('subtotal_toman') or 0):,}",
+        "fulfillment_fa": MODE_FA.get(snap.get("fulfillment_mode") or "", ""),
+        "panel_url": f"{settings.vendor_panel_url.rstrip('/')}/orders/{snap.get('id')}",
+    }, key=f"vendor_new_suborder:{snap.get('id')}")
 
 
 def resync_vendor(db: Session, p: VendorProfile) -> int:
@@ -595,5 +584,7 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
 
 # Phase 2a onboarding / KYC routes (import last: the module reuses helpers defined above).
 from app.onboarding import doc_out, router as onboarding_router  # noqa: E402
+from app.notify_api import router as notify_router  # noqa: E402
 
 app.include_router(onboarding_router)
+app.include_router(notify_router)

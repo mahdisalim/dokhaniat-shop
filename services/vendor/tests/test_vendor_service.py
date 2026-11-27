@@ -288,3 +288,64 @@ def test_kyc_privacy_encryption_and_file_access(monkeypatch):
     # the editable rules: submitted is locked
     assert client.post("/me/onboarding/submit", headers=owner).status_code == 200
     assert client.put("/me/onboarding/finance", json={"holder_name": "x y"}, headers=owner).status_code == 409
+
+
+def test_notification_email_prefs_and_inbox(monkeypatch):
+    """Phone-first sellers: optional email (verified by code), per-type email prefs, in-app inbox.
+    With VENDOR_EMAIL_ENABLED off nothing is emailed and verification waits; SMS + in-app keep working."""
+    from app.config import settings
+    fake = FakeCore()
+    monkeypatch.setattr(core, "request", fake)
+    monkeypatch.setattr(settings, "vendor_email_enabled", False)
+    u = tok(61)
+    assert client.post("/applications", json={"shop_name_fa": "فروشگاه اعلان", "slug": "notify-shop"}, headers=u).status_code == 200
+    s = client.get("/me/notification-settings", headers=u).json()
+    assert s["email"] == "" and s["email_sending_available"] is False and s["email_message_fa"]
+    assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence"}
+    assert client.put("/me/notification-email", json={"email": "not-an-email"}, headers=u).status_code == 422
+    r = client.put("/me/notification-email", json={"email": "Seller@Example.test"}, headers=u)
+    assert r.status_code == 200 and r.json()["email"] == "seller@example.test" and r.json()["email_verified"] is False
+    assert r.json()["code_sent"] is False
+    assert client.post("/me/notification-email/resend", headers=u).json()["detail"]["code"] == "email_unavailable"
+    assert client.post("/me/notification-email/verify", json={"code": "123456"}, headers=u).status_code == 503
+    assert client.put("/me/notification-settings/prefs", json={"email": {"bogus": True}}, headers=u).status_code == 422
+    r = client.put("/me/notification-settings/prefs", json={"email": {"review": True, "licence": True}}, headers=u)
+    assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True}
+    # submit-type notification while email is off: in-app row + no email target
+    from app import notify
+    from app.models import VendorProfile
+    db = Session()
+    p = db.query(VendorProfile).filter(VendorProfile.user_id == 61).one()
+    p.phone = "+989120000061"
+    db.commit()
+    notify.dispatch(p, "vendor_onboarding_status", {"status_fa": "در انتظار بررسی", "reason": "",
+                                                     "panel_url": settings.vendor_panel_url + "/onboarding"}, key="t:1")
+    notify.dispatch(p, "vendor_onboarding_status", {"status_fa": "تکراری"}, key="t:1")  # deduped
+    db.close()
+    sent = [n for n in fake.notified if n["idempotency_key"] == "t:1"]
+    assert sent and all(t["channel"] == "sms" for n in sent for t in n["to"])
+    inbox = client.get("/me/notifications", headers=u).json()
+    assert inbox["unread"] == 1 and inbox["items"][0]["title_fa"].startswith("وضعیت فروشگاه")
+    assert inbox["items"][0]["link"] == "/onboarding" and inbox["items"][0]["channels"] == ["in_app", "sms"]
+    # turn email on: code is sent by email only, verify, then opted-in groups also go by email
+    monkeypatch.setattr(settings, "vendor_email_enabled", True)
+    monkeypatch.setattr(settings, "vendor_email_resend_sec", 0)
+    r = client.post("/me/notification-email/resend", headers=u)
+    assert r.status_code == 200 and r.json()["code_sent"] is True
+    mail = [n for n in fake.notified if n["event"] == "vendor_email_verify"][-1]
+    assert mail["to"] == [{"channel": "email", "address": "seller@example.test"}] and mail["sensitive"] is True
+    assert client.post("/me/notification-email/verify", json={"code": "000000" if mail["data"]["code"] != "000000" else "111111"},
+                       headers=u).json()["detail"]["code"] == "bad_code"
+    r = client.post("/me/notification-email/verify", json={"code": mail["data"]["code"]}, headers=u)
+    assert r.status_code == 200 and r.json()["email_verified"] is True
+    db = Session()
+    p = db.query(VendorProfile).filter(VendorProfile.user_id == 61).one()
+    notify.dispatch(p, "vendor_license_expiring", {"license_fa": "پروانه کسب", "days_left": "7", "expires_at": "2027-01-01"}, key="t:2")
+    notify.dispatch(p, "vendor_new_suborder", {"suborder_id": 5, "item_count": 1, "subtotal": "1,000"}, key="t:3")
+    db.close()
+    by_key = {n["idempotency_key"]: {t["channel"] for t in n["to"]} for n in fake.notified}
+    assert by_key["t:2"] == {"sms", "email"} and by_key["t:3"] == {"sms"}  # new_order not opted in
+    r = client.post("/me/notifications/read", json={"all": True}, headers=u)
+    assert r.json()["unread"] == 0 and r.json()["marked"] == 3
+    assert client.delete("/me/notification-email", headers=u).json()["email"] == ""
+    assert client.get("/me/notifications", headers=tok(62)).status_code == 404  # no application

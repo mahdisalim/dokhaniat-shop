@@ -34,6 +34,8 @@ x-vendor-env: &vendor-env
   LICENSE_TYPES_JSON: ${LICENSE_TYPES_JSON:-}
   LICENSE_REMINDER_DAYS: ${LICENSE_REMINDER_DAYS:-30,7,1}
   LICENSE_SWEEP_INTERVAL_SEC: ${LICENSE_SWEEP_INTERVAL_SEC:-3600}
+  # Vendor notification email: off until the email system is live (in-app + SMS keep working).
+  VENDOR_EMAIL_ENABLED: ${VENDOR_EMAIL_ENABLED:-false}
 
 services:
   vendor-postgres:
