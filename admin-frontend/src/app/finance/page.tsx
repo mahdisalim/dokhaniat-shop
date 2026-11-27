@@ -108,7 +108,7 @@ export default function FinancePage() {
         <section className="card stack" aria-labelledby="fin-a" aria-live="polite">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 id="fin-a" style={{ margin: 0, fontSize: '1.05rem' }}>تقسیم پول سفارش #{alloc.order_id.toLocaleString('fa-IR')}</h2>
-            <button type="button" className="btn ghost sm" onClick={() => setAlloc(null)}>بستن</button>
+            <button type="button" className="btn secondary sm" onClick={() => setAlloc(null)}>بستن</button>
           </div>
           <div>{alloc.balanced
             ? <span className="badge ok">تراز است: جمع سهم‌ها = مبلغ پرداختی ({signedToman(alloc.paid_toman)})</span>

@@ -87,7 +87,7 @@ export default function PayoutsPage() {
                 <td>#{p.id.toLocaleString('fa-IR')}</td><td>{p.created_at ? formatJalali(p.created_at) : '—'}</td>
                 <td>{p.items_count.toLocaleString('fa-IR')}</td><td>{signedToman(p.total_toman)}</td>
                 <td><span className={badgeOf(p.status)}>{STATUS_FA[p.status] || p.status}</span></td>
-                <td><button type="button" className="btn ghost sm" onClick={() => load(p.id).catch(err)}>جزئیات</button></td>
+                <td><button type="button" className="btn secondary sm" onClick={() => load(p.id).catch(err)}>جزئیات</button></td>
               </tr>))}</tbody>
           </table>
         </div>
