@@ -4,7 +4,7 @@ from app.vendor_split import item_vendor, split_order
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 import logging
 import threading
@@ -41,9 +41,10 @@ _sweep_stop = threading.Event()
 
 
 def _sweep_loop():
-    from app.sweep_worker import sweep_once
+    from app.sweep_worker import expire_once, sweep_once
     while not _sweep_stop.wait(300):
         sweep_once()
+        expire_once()
 
 
 @asynccontextmanager
@@ -308,6 +309,12 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
     # re-check each line against live stock
     line_vendor, groups = _cart_groups(cart)
+    # Phase 3a: 18+ confirmation (admin switch), restricted-category caps, commission rules snapshot
+    cfg = commerce.load(db)
+    if cfg.compliance.age_confirm_required and not body.age_confirmed:
+        raise HTTPException(422, detail={"code": "age_confirm_required", "message_fa": "برای ثبت سفارش، تأیید کنید که بالای ۱۸ سال سن دارید."})
+    from app import commission as CM
+    crules = CM.check(db, [(i.product_id, line_vendor.get(i.product_id, item_vendor(None))[0], i.qty) for i in cart.items])
     from app import delivery_checkout as DC
     dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()})
     DC.require_complete(dplan)
@@ -319,7 +326,6 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid)
         code_id = row.id
     # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
-    cfg = commerce.load(db)
     buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(body.buyer) if body.buyer else None)
     breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
                                  platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
@@ -336,6 +342,11 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         discount_code_id=code_id,
         discount_toman=code_amt,
     )
+    now = datetime.now(timezone.utc)
+    if settings.unpaid_order_ttl_minutes > 0:
+        order.payment_expires_at = now + timedelta(minutes=int(settings.unpaid_order_ttl_minutes))
+    if body.age_confirmed:
+        order.age_confirmed_at = now
     commerce.apply_to_order(order, breakdown, buyer)
     db.add(order)
     db.flush()
@@ -351,7 +362,9 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
         ))
     vendor_names = {vid: g["name"] for vid, g in groups.items() if g.get("name")}
-    for vo in split_order(db, order, modes=dplan["chosen"], names=vendor_names, fees=dplan["fees"], delivery=dplan["snapshots"]):
+    vos = split_order(db, order, modes=dplan["chosen"], names=vendor_names, fees=dplan["fees"], delivery=dplan["snapshots"])
+    CM.apply(db, order, crules, fees=cfg.platform_fees)
+    for vo in vos:
         emit_suborder(db, vo)
     for i in list(cart.items):
         db.delete(i)
@@ -581,6 +594,50 @@ def internal_admin_alert(body: AdminAlertIn, db: Session = Depends(get_db)):
     return {"ok": True, "id": row.id}
 
 
+@app.get("/internal/platform-fees")
+def internal_platform_fees(db: Session = Depends(get_db)):
+    """Phase 3a: fixed per-sub-order service fees the seller pays for platform delivery modes (vendor panel)."""
+    f = commerce.load(db).platform_fees
+    return {"basis": "fixed_per_suborder", "platform_warehouse_toman": f.platform_warehouse_toman,
+            "platform_fulfilment_toman": f.platform_fulfilment_toman,
+            "note_fa": "کارمزد خدمات پلتفرم مبلغی ثابت به ازای هر سفارش است، نه درصدی از فروش."}
+
+
+@app.get("/internal/orders/{order_id}/payable")
+def internal_order_payable(order_id: int, db: Session = Depends(get_db)):
+    """Phase 3a: what the payments service needs before starting / verifying a payment."""
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(404)
+    now = datetime.now(timezone.utc)
+    exp = order.payment_expires_at
+    if exp is not None and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    reason = ""
+    if order.paid_at:
+        reason = "paid"
+    elif normalize(order.status) not in {"pending", "pending_payment"}:
+        reason = "not_pending"
+    elif exp is not None and exp <= now:
+        reason = "expired"
+    return {"id": order.id, "user_id": order.user_id, "total_toman": int(order.total_toman or 0), "status": order.status,
+            "paid_at": order.paid_at.isoformat() if order.paid_at else None,
+            "payment_expires_at": exp.isoformat() if exp else None, "payable": reason == "", "reason": reason}
+
+
+@app.get("/internal/payments-recon")
+def internal_payments_recon(date_from: str, date_to: str, db: Session = Depends(get_db)):
+    """Phase 3a: orders marked paid in [date_from, date_to) (UTC ISO) for the daily reconciliation."""
+    try:
+        a = datetime.fromisoformat(date_from)
+        b = datetime.fromisoformat(date_to)
+    except ValueError:
+        raise HTTPException(422, "تاریخ نامعتبر است")
+    rows = db.query(Order).filter(Order.paid_at.isnot(None), Order.paid_at >= a, Order.paid_at < b).order_by(Order.id).limit(5000).all()
+    return {"orders": [{"id": o.id, "total_toman": int(o.total_toman or 0), "status": o.status,
+                        "paid_at": o.paid_at.isoformat()} for o in rows]}
+
+
 @app.post("/internal/mark-paid/{order_id}", response_model=OrderOut)
 def mark_paid(order_id: int, db: Session = Depends(get_db)):
     """Called by payments service after successful gateway callback."""
@@ -589,6 +646,10 @@ def mark_paid(order_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     if is_paid(order):
         return order
+    if normalize(order.status) not in {"pending", "pending_payment"}:
+        # Phase 3a: expired / cancelled before the money arrived → payments records it for a refund
+        raise HTTPException(409, detail={"code": "order_not_payable", "status": order.status,
+                                         "message_fa": "این سفارش دیگر قابل پرداخت نیست (لغو یا منقضی شده)."})
     # Hold stock as reserved (available drops; on-hand is committed at accept).
     # Reserved quotes transfer the existing hold so stock is not double-counted.
     transferred = False

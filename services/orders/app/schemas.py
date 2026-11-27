@@ -49,6 +49,8 @@ class CheckoutIn(BaseModel):
     buyer: dict | None = None
     # Phase 1: chosen delivery mode per vendor id (platform_shipping | vendor_shipping | in_person_pickup)
     vendor_modes: dict[str, str] | None = None
+    # Phase 3a: 18+ confirmation (required when the admin switch is on)
+    age_confirmed: bool = False
 
 class OrderItemOut(BaseModel):
     product_id: int
@@ -87,6 +89,7 @@ class OrderOut(BaseModel):
     shipping_method: str = "standard"
     created_at: datetime
     paid_at: datetime | None
+    payment_expires_at: datetime | None = None
     quote_id: int | None = None
     consultation_id: int | None = None
     discount_toman: int = 0

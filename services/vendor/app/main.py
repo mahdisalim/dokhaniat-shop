@@ -280,8 +280,30 @@ def product_search(q: str = Query("", max_length=100), p: VendorProfile = Depend
     out = []
     for r in (rows or [])[:30]:
         out.append({"id": r.get("id"), "sku": r.get("sku"), "name_fa": r.get("name_fa"), "slug": r.get("slug"),
-                    "image_path": r.get("image_path"), "price_toman": r.get("price_toman")})
+                    "image_path": r.get("image_path"), "price_toman": r.get("price_toman"),
+                    "subcategory_id": r.get("subcategory_id")})
     return out
+
+
+@app.get("/commission-rates")
+def commission_rates(p: VendorProfile = Depends(require_approved)):
+    """Phase 3a: what the seller pays — % per category (item price only, inherited values resolved)
+    plus the fixed per-sub-order service fee of the platform delivery modes."""
+    tree = core.catalog("GET", "/internal/commission-tree", params={"channel": "retail"}) or {}
+    code, fees = core.request("GET", settings.orders_service_url, "/internal/platform-fees")
+    cats = []
+    for c in tree.get("categories") or []:
+        cats.append({"id": c.get("id"), "name_fa": c.get("name_fa"), "effective_bp": int(c.get("effective_bp") or 0),
+                     "inherited": c.get("rate_bp") is None,
+                     "subcategories": [{"id": s.get("id"), "name_fa": s.get("name_fa"), "effective_bp": int(s.get("effective_bp") or 0),
+                                        "inherited": s.get("rate_bp") is None} for s in c.get("subcategories") or []]})
+    f = fees if code == 200 and isinstance(fees, dict) else {}
+    return {"channel": "retail", "default_bp": int(tree.get("default_bp") or 0), "categories": cats,
+            "note_fa": tree.get("note_fa") or "کمیسیون فقط روی مبلغ کالا محاسبه می‌شود، نه هزینهٔ ارسال.",
+            "service_fees": {"platform_warehouse_toman": int(f.get("platform_warehouse_toman") or 0),
+                             "platform_fulfilment_toman": int(f.get("platform_fulfilment_toman") or 0),
+                             "available": code == 200,
+                             "note_fa": f.get("note_fa") or "کارمزد خدمات پلتفرم مبلغی ثابت به ازای هر سفارش است، نه درصدی از فروش."}}
 
 
 class OfferIn(BaseModel):

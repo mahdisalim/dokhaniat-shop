@@ -43,6 +43,8 @@ def snapshot(vo: VendorOrder) -> dict:
         {
             "product_id": i.product_id, "offer_id": i.offer_id, "sku": i.sku, "name_fa": i.name_fa,
             "qty": int(i.qty or 0), "unit_price_toman": int(i.unit_price_toman or 0),
+            "commission_rate_bp": int(getattr(i, "commission_rate_bp", 0) or 0),
+            "commission_toman": int(getattr(i, "commission_toman", 0) or 0),
         }
         for i in (vo.items or [])
     ]
@@ -59,6 +61,8 @@ def snapshot(vo: VendorOrder) -> dict:
         "fulfillment_mode_fa": F.MODE_FA.get(vo.fulfillment_mode, vo.fulfillment_mode),
         "subtotal_toman": int(vo.subtotal_toman or 0),
         "shipping_toman": int(vo.shipping_toman or 0),
+        "commission_toman": int(vo.commission_toman or 0),
+        "service_fee_toman": int(getattr(vo, "service_fee_toman", 0) or 0),
         "tracking_code": vo.tracking_code,
         "status_note": vo.status_note or "",
         **fulfilment_view(vo),

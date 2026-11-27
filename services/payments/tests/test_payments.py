@@ -41,15 +41,29 @@ class FakeResp:
         return self._data
 
 class FakeClient:
+    """Orders service stand-in. ORDERS[id] = payable view; MARK = HTTP code of mark-paid."""
+    ORDERS = {1: {"id": 1, "user_id": 7, "status": "pending", "total_toman": 5000, "payable": True, "reason": ""}}
+    MARK = 200
+    RECON: list = []
     def __init__(self, *a, **k): pass
     def __enter__(self): return self
     def __exit__(self, *a): pass
-    def get(self, url, headers=None):
-        return FakeResp({"id": 1, "user_id": 7, "status": "pending_payment", "total_toman": 5000})
+    def get(self, url, headers=None, params=None):
+        u = str(url)
+        if "/internal/payments-recon" in u:
+            return FakeResp({"orders": list(FakeClient.RECON)})
+        oid = int(u.rstrip("/").split("/")[-2]) if u.endswith("/payable") else 1
+        o = FakeClient.ORDERS.get(oid)
+        return FakeResp(dict(o)) if o else FakeResp({"detail": "nf"}, 404)
     posts: list = []
     def post(self, url, json=None, headers=None, **kw):
         FakeClient.posts.append((url, dict(headers or {})))
-        return FakeResp({"id": 1, "status": "paid"})
+        if "/internal/mark-paid/" in str(url):
+            oid = int(str(url).rstrip("/").split("/")[-1])
+            if FakeClient.MARK == 200 and oid in FakeClient.ORDERS:
+                FakeClient.ORDERS[oid].update(payable=False, reason="paid")
+            return FakeResp({"id": oid, "status": "paid"} if FakeClient.MARK == 200 else {"detail": {"code": "order_not_payable"}}, FakeClient.MARK)
+        return FakeResp({"ok": True})
 
 main_mod.httpx.Client = FakeClient
 

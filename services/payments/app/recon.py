@@ -1,0 +1,160 @@
+"""Phase 3a: daily reconciliation — verified gateway payments vs orders marked paid.
+
+For a business day (``RECON_TIMEZONE``, dev default Asia/Tehran) it lists:
+- payment_without_order: a payment verified that day whose order is not marked paid
+- order_without_payment: an order marked paid that day without a verified payment
+- amount_mismatch: verified amount differs from the order total
+- duplicates: more than one successful payment for one order
+- needs_refund: payments captured for an expired / cancelled / already paid order
+The run is stored (one row per day, re-run overwrites) and shown in the admin; problems also raise
+an admin alert. A background loop (single runner via a Postgres advisory lock) runs yesterday once.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from datetime import date, datetime, time, timedelta, timezone
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.internal_auth import internal_headers
+from app.models import Payment, ReconciliationRun
+
+log = logging.getLogger("payments.recon")
+PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_needs_refund", "amount_mismatch")
+LOCK_KEY = 730301
+
+
+def tz():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(settings.recon_timezone)
+    except Exception:
+        return timezone(timedelta(hours=3, minutes=30)) if settings.recon_timezone == "Asia/Tehran" else timezone.utc
+
+
+def day_bounds(day: date) -> tuple[datetime, datetime]:
+    a = datetime.combine(day, time.min, tzinfo=tz()).astimezone(timezone.utc)
+    return a, a + timedelta(days=1)
+
+
+def fetch_paid_orders(a: datetime, b: datetime) -> list[dict]:
+    with httpx.Client(timeout=20.0) as client:
+        r = client.get(f"{settings.orders_service_url}/internal/payments-recon", headers=internal_headers(),
+                       params={"date_from": a.isoformat(), "date_to": b.isoformat()})
+    if r.status_code != 200:
+        raise RuntimeError(f"orders recon HTTP {r.status_code}")
+    return (r.json() or {}).get("orders") or []
+
+
+def _aware(dt):
+    return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
+
+
+def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationRun:
+    a, b = day_bounds(day)
+    orders = {int(o["id"]): o for o in fetch_paid_orders(a, b)}
+    pays = [p for p in db.query(Payment).filter(Payment.status.in_(PAID_LIKE)).all()
+            if p.verified_at is not None and a <= _aware(p.verified_at) < b]
+    by_order: dict[int, list[Payment]] = {}
+    for p in pays:
+        by_order.setdefault(int(p.order_id), []).append(p)
+    out = {"day": day.isoformat(), "timezone": settings.recon_timezone, "payments": len(pays), "orders": len(orders),
+           "payments_toman": sum(int(p.verified_amount_toman or p.amount_toman or 0) for p in pays if p.status == "paid"),
+           "orders_toman": sum(int(o.get("total_toman") or 0) for o in orders.values()),
+           "payment_without_order": [], "order_without_payment": [], "amount_mismatch": [], "duplicates": [], "needs_refund": []}
+    for oid, ps in by_order.items():
+        good = [p for p in ps if p.status in ("paid", "paid_order_sync_failed")]
+        if len(good) > 1 or (good and any(p.status == "paid_needs_refund" for p in ps)):
+            out["duplicates"].append({"order_id": oid, "payment_ids": [p.id for p in ps]})
+        for p in ps:
+            if p.status == "paid_needs_refund":
+                out["needs_refund"].append({"payment_id": p.id, "order_id": oid, "amount_toman": int(p.amount_toman), "note": p.note or ""})
+            elif p.status == "amount_mismatch":
+                out["amount_mismatch"].append({"payment_id": p.id, "order_id": oid, "expected": int(p.amount_toman), "verified": p.verified_amount_toman})
+        if good and oid not in orders:
+            out["payment_without_order"].append({"order_id": oid, "payment_ids": [p.id for p in good]})
+        o = orders.get(oid)
+        if o and good and int(o.get("total_toman") or 0) != int(good[0].verified_amount_toman or good[0].amount_toman):
+            out["amount_mismatch"].append({"payment_id": good[0].id, "order_id": oid, "expected": int(o.get("total_toman") or 0),
+                                           "verified": good[0].verified_amount_toman})
+    for oid in orders:
+        if oid not in by_order and not db.query(Payment.id).filter(Payment.order_id == oid, Payment.status.in_(("paid", "paid_order_sync_failed"))).first():
+            out["order_without_payment"].append({"order_id": oid, "total_toman": int(orders[oid].get("total_toman") or 0)})
+    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund"))
+    out["problems"] = problems
+    run = db.query(ReconciliationRun).filter(ReconciliationRun.day == day).first()
+    if not run:
+        run = ReconciliationRun(day=day)
+        db.add(run)
+    run.ok = problems == 0
+    run.summary_json = json.dumps(out, ensure_ascii=False)
+    run.run_by = run_by[:64]
+    db.commit()
+    db.refresh(run)
+    if problems:
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                client.post(f"{settings.orders_service_url}/internal/admin-alert", headers=internal_headers(),
+                            json={"kind": "payment_recon", "title": "مغایرت در تطبیق روزانهٔ پرداخت‌ها",
+                                  "body": f"{problems} مورد برای روز {day.isoformat()}", "entity_type": "payment", "entity_id": f"recon:{day.isoformat()}",
+                                  "dedupe_minutes": 1440})
+        except Exception:
+            pass
+    return run
+
+
+def run_out(r: ReconciliationRun) -> dict:
+    try:
+        s = json.loads(r.summary_json or "{}")
+    except ValueError:
+        s = {}
+    return {"id": r.id, "day": r.day.isoformat(), "ok": bool(r.ok), "run_by": r.run_by,
+            "updated_at": (r.updated_at or r.created_at).isoformat() if (r.updated_at or r.created_at) else None, "summary": s}
+
+
+# ---------------------------------------------------------------- background (one runner)
+_stop = threading.Event()
+
+
+def _tick() -> None:
+    from app.db import SessionLocal, engine
+    try:
+        with engine.connect() as lock_conn:
+            pg = engine.dialect.name == "postgresql"
+            if pg and not lock_conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LOCK_KEY}).scalar():
+                return
+            db = SessionLocal()
+            try:
+                yesterday = datetime.now(tz()).date() - timedelta(days=1)
+                if not db.query(ReconciliationRun.id).filter(ReconciliationRun.day == yesterday).first():
+                    reconcile(db, yesterday)
+                    log.info("reconciliation done for %s", yesterday)
+            finally:
+                db.close()
+                if pg:
+                    lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
+    except Exception:
+        log.exception("reconciliation tick failed")
+
+
+def loop() -> None:
+    if _stop.wait(60):
+        return
+    while True:
+        _tick()
+        if _stop.wait(max(60, int(settings.recon_check_interval_sec))):
+            return
+
+
+def start() -> None:
+    if settings.recon_auto:
+        threading.Thread(target=loop, name="payments-recon", daemon=True).start()
+
+
+def stop() -> None:
+    _stop.set()
