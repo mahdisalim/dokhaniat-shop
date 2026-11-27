@@ -1,5 +1,6 @@
 """Phase 2b checkout: one card per seller, delivery mode per seller, fees per sub-order (vendor_direct)
-or one platform parcel fee per order (platform modes). Used by POST /checkout and by
+or one platform parcel fee per order (platform modes). Phase 2b.1: vendor_direct comes back as one
+option per vendor shipping method; the customer's pick is sent as ``vendor_direct:<method id>``. Used by POST /checkout and by
 POST /checkout/delivery-options so the page shows exactly what the order will charge.
 """
 from __future__ import annotations
@@ -46,33 +47,45 @@ def plan(groups: dict[int, dict], city: str, wanted: dict[int, str]) -> dict[str
             g["modes"] = ["platform_warehouse" if vid == settings.platform_vendor_id else "vendor_direct"]
         vm = [m for m in g["modes"] if m in VENDOR_MODES]
         if vm:
-            need_quote.append({"vendor_id": vid, "subtotal_toman": int(g["subtotal"]), "modes": vm})
+            need_quote.append({"vendor_id": vid, "subtotal_toman": int(g["subtotal"]), "modes": vm,
+                               "items": [{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": max(1, int(i.get("qty") or 1))}
+                                         for i in (g.get("items") or []) if i.get("product_id") is not None]})
     quoted = fetch_quote(city, need_quote) if need_quote else {}
     out_groups, chosen, fees, snaps = [], {}, {}, {}
     platform_vendors = []
     for vid, g in groups.items():
-        q = {o.get("mode"): o for o in quoted.get(vid, [])}
+        q: dict[str, list[dict]] = {}
+        for o in quoted.get(vid, []):
+            q.setdefault(o.get("mode"), []).append(o)
         options = []
         for m in g["modes"]:
             if m in PLATFORM_MODES:
                 options.append(_platform_option(m))
             elif m in q:
-                options.append(q[m])
+                options.extend(q[m])  # vendor_direct: one option per vendor shipping method (Phase 2b.1)
             else:
                 options.append({"mode": m, "label_fa": MODE_FA[m], "available": False,
                                 "reason_fa": "این روش برای این فروشنده در دسترس نیست", "fee_toman": None, "platform": False})
+        for o in options:
+            o.setdefault("key", o["mode"])
         avail = [o for o in options if o.get("available")]
-        want = norm_mode(wanted.get(vid) or "", vid)
-        pick = next((o for o in avail if o["mode"] == want), avail[0] if avail else None)
+        raw = (wanted.get(vid) or "").strip()
+        want_key = raw if ":" in raw else norm_mode(raw, vid)
+        pick = (next((o for o in avail if o["key"] == want_key), None)
+                or next((o for o in avail if o["mode"] == want_key.split(":")[0]), None)  # old clients send the mode only
+                or (avail[0] if avail else None))
         out_groups.append({"vendor_id": vid, "vendor_name_fa": g.get("name") or "", "items": g.get("items") or [],
                            "subtotal_toman": int(g["subtotal"]), "options": options,
-                           "chosen": pick["mode"] if pick else None})
+                           "weight_grams": next((o.get("weight_grams") for o in options if o.get("weight_grams") is not None), None),
+                           "chosen": pick["key"] if pick else None, "chosen_mode": pick["mode"] if pick else None})
         if pick is None:
             continue
         chosen[vid] = pick["mode"]
         fees[vid] = int(pick.get("fee_toman") or 0) if not pick.get("platform") else 0
         snaps[vid] = {k: pick.get(k) for k in ("label_fa", "description_fa", "terms_fa", "eta_days_min", "eta_days_max",
-                                                "handling_days", "pickup", "fee_toman") if pick.get(k) not in (None, "")}
+                                                "handling_days", "pickup", "fee_toman", "method_id", "method_name_fa",
+                                                "pricing", "weight_grams", "free_over_toman", "coverage")
+                      if pick.get(k) not in (None, "")}
         if pick.get("platform"):
             platform_vendors.append(g.get("name") or "")
     return {

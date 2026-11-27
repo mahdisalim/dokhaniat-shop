@@ -131,6 +131,8 @@ def fulfilment_view(vo: VendorOrder) -> dict:
     return {
         "delivery": _json(vo.delivery_json),
         "eta_days_min": vo.eta_days_min, "eta_days_max": vo.eta_days_max,
+        "shipping_method": ({"id": vo.shipping_method_id, "name_fa": vo.shipping_method_name_fa}
+                            if getattr(vo, "shipping_method_id", "") else None),
         "sla": F.sla_of(vo),
         "handover_due_at": _iso(vo.handover_due_at),
         "accepted_at": _iso(vo.accepted_at), "collected_at": _iso(vo.collected_at), "at_hub_at": _iso(vo.at_hub_at),

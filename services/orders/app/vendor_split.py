@@ -72,6 +72,8 @@ def split_order(
                 vendor_name_fa=(names or {}).get(vid, ""), version=0, status_note="",
                 delivery_json=json.dumps(d, ensure_ascii=False), eta_days_min=d.get("eta_days_min"),
                 eta_days_max=d.get("eta_days_max"),
+                shipping_method_id=str(d.get("method_id") or "")[:32],
+                shipping_method_name_fa=str(d.get("method_name_fa") or "")[:64],
             )
             vo.liability_leg = "platform" if vo.fulfillment_mode == "platform_warehouse" else "vendor"
             db.add(vo)
