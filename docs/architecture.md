@@ -953,3 +953,27 @@ platform vendor, else `platform_fulfilment` (and that vendor gets `platform_fulf
   `vendor_return_update` notification; collection/hub problems → `vendor_fulfilment_update`.
 - **Deferred:** dispute threads (task 12; only one-step escalation exists), photo upload on returns,
   zones beyond coverage cities, SLA breach notifications, platform ETA unless `PLATFORM_ETA_DAYS_MIN/MAX`.
+
+### 13.11 Phase 2b.1 — seller shipping methods (owner: «هم ثابت هم وزنی»; keep it simple)
+Pattern: Digikala/Basalam-style **store-level** methods, not per-product fees.
+- **Methods** (`vendor_direct.methods`, 1–4 per store; free-text name, e.g. پیک / پست پیشتاز / تیپاکس).
+  Each has ONE pricing rule: `flat` (`flat_toman` per sub-order) **or** `weight` (`bands`:
+  `[{max_grams, fee_toman}, …, {max_grams: null, fee_toman}]` — ascending, contiguous, last band
+  open-ended so every weight is covered). Plus `free_over_toman`, `eta_days_min/max`, and `coverage`:
+  `vendor_city` (only when the delivery city equals the vendor's city; e.g. پیک) or `nationwide`.
+  The optional store-level `coverage_cities` list still restricts every method.
+- **Package weight** = Σ weight_grams × qty over the seller's sub-order. Weight per line =
+  `offers.weight_grams` (seller's packed weight, vendor panel) else `products.weight_grams` (admin).
+  If a weight method is needed and any line has no weight, that method is reported unavailable with a
+  Persian reason; flat methods always work.
+- **Quote** (`POST /internal/shipping/quote`, catalog): groups carry `items [{product_id, offer_id, qty}]`;
+  vendor_direct expands to one option per method (`key = vendor_direct:<method id>`, `method_name_fa`,
+  `fee_toman`, ETA, `weight_grams`). Orders (`delivery_checkout.plan`) picks by key (old clients that
+  send only `vendor_direct` get the first usable method). One shipping fee per seller sub-order.
+- **Persisted on the sub-order**: `shipping_method_id`, `shipping_method_name_fa` (orders 015) +
+  fee (`shipping_toman`), ETA and the full option snapshot (`delivery_json`: method, pricing, weight).
+- **Migration** (catalog 018, vendor 005): the Phase 2b single rate (`rate_toman`, `free_over_toman`,
+  ETA) becomes one flat method `default` ("ارسال توسط فروشنده", nationwide). Downgrade writes the first
+  flat method back. Old API clients that still send `rate_toman` get the same mapping.
+- **Out of scope**: province/city fee matrices, Post/Tipax APIs, پس‌کرایه (pay on delivery),
+  per-product fees, platform fee caps, several parcels from one seller.
