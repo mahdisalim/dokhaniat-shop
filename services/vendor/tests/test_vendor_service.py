@@ -245,7 +245,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     # Phase 2b: delivery terms per mode (vendor-written), platform fulfilment only when the platform enabled it
     d = client.get("/me/delivery", headers=u).json()
     assert d["modes"] == ["vendor_direct", "in_person_pickup"] and d["platform_fulfilment_allowed"] is False
-    assert "هزینهٔ ارسال توسط خودم" in d["missing"]
+    assert "روش‌های ارسال توسط خودم" in d["missing"]
     body = {"modes": ["vendor_direct", "in_person_pickup"],
             "vendor_direct": {"terms_fa": "ارسال با پیک در همان روز", "rate_toman": 50000, "eta_days_min": 1, "eta_days_max": 2,
                               "coverage_cities": ["تهران"]},
@@ -257,7 +257,32 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert client.put("/me/delivery", json={**body, "modes": ["platform_fulfilment"]}, headers=u).json()["detail"]["code"] == \
         "platform_fulfilment_not_allowed"
     r = client.put("/me/delivery", json=body, headers=u)
-    assert r.status_code == 200 and r.json()["missing"] == [] and r.json()["vendor_direct"]["rate_toman"] == 50000
+    assert r.status_code == 200 and r.json()["missing"] == []
+    m = r.json()["vendor_direct"]["methods"]  # old client single rate -> one default flat method
+    assert len(m) == 1 and m[0]["pricing"] == "flat" and m[0]["flat_toman"] == 50000 and m[0]["eta_days_max"] == 2
+    # Phase 2b.1: 1–4 shipping methods, one pricing rule each; weight bands must be ascending and open-ended
+    vd = {"terms_fa": "ارسال در روزهای کاری", "coverage_cities": ["تهران"]}
+    peyk = {"name_fa": "پیک", "pricing": "flat", "flat_toman": 60000, "eta_days_min": 0, "eta_days_max": 1, "coverage": "vendor_city"}
+    post = {"name_fa": "پست پیشتاز", "pricing": "weight", "eta_days_min": 2, "eta_days_max": 5, "free_over_toman": 3000000,
+            "bands": [{"max_grams": 1000, "fee_toman": 45000}, {"max_grams": 3000, "fee_toman": 70000}, {"max_grams": None, "fee_toman": 120000}]}
+    code = lambda ms: client.put("/me/delivery", json={**body, "vendor_direct": {**vd, "methods": ms}}, headers=u).json().get("detail", {}).get("code")
+    assert code([{**post, "bands": post["bands"][:2]}]) == "bands_incomplete"
+    assert code([{**post, "bands": [{"max_grams": 3000, "fee_toman": 1}, {"max_grams": 1000, "fee_toman": 2}, {"max_grams": None, "fee_toman": 3}]}]) == "bands_not_ascending"
+    assert code([{**peyk, "name_fa": ""}]) == "method_name_required"
+    assert code([peyk, {**peyk}]) == "method_name_duplicate"
+    assert code([{**peyk, "eta_days_min": 3}]) == "bad_eta"
+    assert code([{**peyk, "name_fa": f"روش {i}"} for i in range(5)]) == "too_many_methods"
+    r = client.put("/me/delivery", json={**body, "vendor_direct": {**vd, "methods": [peyk, post]}}, headers=u)
+    assert r.status_code == 200, r.text
+    ms = r.json()["vendor_direct"]["methods"]
+    assert [x["name_fa"] for x in ms] == ["پیک", "پست پیشتاز"] and all(x["id"] for x in ms) and ms[1]["flat_toman"] is None
+    put = [c for c in fake.calls if c[:2] == ("PUT", "/internal/vendors/9/delivery")][-1][2]
+    assert [x["name_fa"] for x in put["delivery"]["vendor_direct"]["methods"]] == ["پیک", "پست پیشتاز"]
+    assert "rate_toman" not in put["delivery"]["vendor_direct"] and put["delivery"]["vendor_direct"]["origin_city"]
+    # ids are kept on re-save (sub-orders refer to them)
+    r2 = client.put("/me/delivery", json={**body, "vendor_direct": {**vd, "methods": ms}}, headers=u).json()
+    assert [x["id"] for x in r2["vendor_direct"]["methods"]] == [x["id"] for x in ms]
+    r = client.put("/me/delivery", json=body, headers=u)
     put = [c for c in fake.calls if c[:2] == ("PUT", "/internal/vendors/9/delivery")][-1][2]
     assert put["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
     assert put["delivery"]["vendor_direct"]["coverage_cities"] == ["تهران"] and put["delivery"]["in_person_pickup"]["hours_fa"]

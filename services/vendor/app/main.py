@@ -290,6 +290,7 @@ class OfferIn(BaseModel):
     stock: int = Field(ge=0, le=1_000_000, default=0)
     fulfillment_modes: list[str] = Field(default_factory=list)
     is_active: bool = True
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)  # Phase 2b.1: packed weight
 
 
 class OfferPatch(BaseModel):
@@ -297,6 +298,7 @@ class OfferPatch(BaseModel):
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
     fulfillment_modes: list[str] | None = None
     is_active: bool | None = None
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 def _sale_mode(p: VendorProfile) -> str:
