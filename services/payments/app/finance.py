@@ -128,6 +128,7 @@ def admin_sync(order_id: int | None = None, db: Session = Depends(get_db), _: di
             n = L.sync_order(db, o)
             db.flush()
             ok = L.check_balanced(db, o)
+            L.promote(db)
             db.commit()
             return {"orders": 1, "rows": n, "balanced": ok}
         return {"orders": L.poll_once(db)}
