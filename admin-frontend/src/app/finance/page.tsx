@@ -64,7 +64,7 @@ export default function FinancePage() {
       <section className="card table-wrap" aria-labelledby="fin-v">
         <h2 id="fin-v" style={{ marginTop: 0, fontSize: '1.05rem' }}>موجودی فروشندگان</h2>
         {sum.vendors.length === 0 ? <p className="muted">هنوز ردیفی ثبت نشده است.</p> : (
-          <table className="table">
+          <table className="table" tabIndex={0} aria-labelledby="fin-v">
             <thead><tr><th scope="col">فروشنده</th><th scope="col">در انتظار مهلت</th><th scope="col">قابل تسویه</th><th scope="col">در دستهٔ واریز</th><th scope="col">پرداخت‌شده</th></tr></thead>
             <tbody>{sum.vendors.map((v) => (
               <tr key={v.vendor_id}>
@@ -89,7 +89,7 @@ export default function FinancePage() {
           <button className="btn secondary" type="submit">نمایش</button>
         </form>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table" tabIndex={0} aria-labelledby="fin-e">
             <thead><tr><th scope="col">سفارش</th><th scope="col">طرف</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
             <tbody>{rows.map((e) => (
               <tr key={e.id}>
