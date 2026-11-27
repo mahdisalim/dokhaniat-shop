@@ -4,6 +4,7 @@ import { faNum, MODE_FA, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
+import { COMMISSION_NOTE, commissionOf, feeForMode, pct, rateForSub, useRates } from '@/lib/commission';
 
 type Offer = {
   id: number; product_id: number; price_toman: number; stock: number; reserved: number; is_active: boolean;
@@ -11,7 +12,7 @@ type Offer = {
   weight_grams?: number | null; product_weight_grams?: number | null;
 };
 const grams = (v: string) => { const t = v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).trim(); return t === '' ? null : Math.max(1, Math.floor(Number(t) || 0)); };
-type Hit = { id: number; name_fa: string; sku: string; price_toman: number };
+type Hit = { id: number; name_fa: string; sku: string; price_toman: number; subcategory_id?: number | null };
 
 function OfferRow({ o, modes, onSaved }: { o: Offer; modes: string[]; onSaved: (msg: string, err?: boolean) => void }) {
   const [price, setPrice] = useState(String(o.price_toman));
@@ -59,6 +60,7 @@ export default function OffersPage() {
   const [fm, setFm] = useState<string[]>([]);
   const [nw, setNw] = useState('');
   const [msg, setMsg] = useState<{ t: string; err?: boolean }>({ t: '' });
+  const rates = useRates();
   const load = useCallback(() => { vapi<Offer[]>('/offers').then(setOffers).catch((e) => setMsg({ t: (e as Error).message, err: true })); }, []);
   useEffect(() => { if (profile?.status === 'approved') { load(); setFm(profile.delivery_modes); } }, [profile, load]);
   useEffect(() => {
@@ -90,7 +92,11 @@ export default function OffersPage() {
               <div className="vp-search-results">
                 {hits.map((h) => (
                   <button key={h.id} type="button" onClick={() => { setPick(h); setPrice(String(h.price_toman || '')); }}>
-                    <span>{h.name_fa}</span><span className="muted">{toman(h.price_toman)}</span>
+                    <span>{h.name_fa}</span>
+                    <span className="vp-hit-meta">
+                      {rates && <span className="vp-rate" title={COMMISSION_NOTE}>کمیسیون {pct(rateForSub(rates, h.subcategory_id)!.bp)}</span>}
+                      <span className="muted">{toman(h.price_toman)}</span>
+                    </span>
                   </button>
                 ))}
               </div>
@@ -100,6 +106,19 @@ export default function OffersPage() {
         ) : (
           <form className="vp-form" onSubmit={create}>
             <div className="full row" style={{ justifyContent: 'space-between' }}><b>{pick.name_fa}</b><button type="button" className="btn secondary sm" onClick={() => setPick(null)}>تغییر کالا</button></div>
+            {rates && (() => {
+              const r = rateForSub(rates, pick.subcategory_id)!;
+              const p = Number(price) || 0;
+              const fees = fm.filter((m) => feeForMode(rates, m) > 0);
+              return (
+                <div className="full vp-commission" role="note">
+                  <div><b>کمیسیون این کالا: {pct(r.bp)}</b>{r.path ? <span className="muted"> · {r.path}</span> : <span className="muted"> · پیش‌فرض کلی</span>}</div>
+                  {p > 0 && <div className="muted">روی هر عدد با قیمت {toman(p)}: حدود {toman(commissionOf(p, 1, r.bp))} کمیسیون</div>}
+                  <div className="muted">{COMMISSION_NOTE}</div>
+                  {fees.map((m) => <div key={m} className="muted">کارمزد ثابت «{MODE_FA[m]}»: {toman(feeForMode(rates, m))} به ازای هر سفارش (نه درصد فروش)</div>)}
+                </div>
+              );
+            })()}
             <div><label className="label" htmlFor="np">قیمت شما (تومان)</label><input id="np" className="input" type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)} required /></div>
             <div><label className="label" htmlFor="ns">موجودی شما</label><input id="ns" className="input" type="number" inputMode="numeric" min={0} value={stock} onChange={(e) => setStock(e.target.value)} required /></div>
             <div><label className="label" htmlFor="nw">وزن بسته (گرم) <span className="muted">(برای روش‌های ارسال وزنی)</span></label><input id="nw" className="input" inputMode="numeric" dir="ltr" value={nw} onChange={(e) => setNw(e.target.value)} /></div>

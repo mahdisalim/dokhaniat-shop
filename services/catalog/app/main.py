@@ -47,6 +47,8 @@ app.include_router(stock_alerts_router)
 from app.marketplace import router as marketplace_router, default_offer
 from app.authors import router as authors_router  # noqa: E402
 app.include_router(marketplace_router)
+from app.commission import router as commission_router  # noqa: E402  Phase 3a
+app.include_router(commission_router)
 app.include_router(authors_router)
 install_stock_alerts()
 

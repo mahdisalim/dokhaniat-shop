@@ -19,6 +19,9 @@ class Category(Base):
     applications_json: Mapped[str] = mapped_column(Text, default="[]")
     benefits_json: Mapped[str] = mapped_column(Text, default="[]")
     consult_type: Mapped[str] = mapped_column(String(32), default="general")
+    # Phase 3a: restricted-sale rules (per-order quantity cap for this category; ⚖ values are admin config)
+    restricted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    max_qty_per_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
     subcategories: Mapped[list["Subcategory"]] = relationship(back_populates="category", cascade="all, delete-orphan", order_by="(Subcategory.sort_order, Subcategory.id)")
     spec_attrs: Mapped[list["CategorySpecAttr"]] = relationship(back_populates="category", cascade="all, delete-orphan")
 
@@ -469,3 +472,23 @@ class Offer(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     vendor: Mapped[Vendor] = relationship(back_populates="offers")
     product: Mapped[Product] = relationship(back_populates="offers")
+
+
+class CommissionRule(Base):
+    """Phase 3a: platform commission on the item price (never shipping), set on the category tree.
+
+    One row = one node of the tree for one sales channel: global default (no category), a category, or
+    a subcategory. Resolution: subcategory → its category → global default → 0. ``channel`` is
+    ``retail`` now; Phase 2c (wholesale) adds ``wholesale`` rows without a schema change.
+    Rates are basis points (100 = 1%); seed = global 0% (dev default) until the owner decides."""
+    __tablename__ = "commission_rules"
+    __table_args__ = (UniqueConstraint("channel", "category_id", "subcategory_id", name="uq_commission_node"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail")
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"), nullable=True, index=True)
+    subcategory_id: Mapped[int | None] = mapped_column(ForeignKey("subcategories.id", ondelete="CASCADE"), nullable=True, index=True)
+    rate_bp: Mapped[int] = mapped_column(Integer, default=0)
+    note_fa: Mapped[str] = mapped_column(String(255), default="")
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

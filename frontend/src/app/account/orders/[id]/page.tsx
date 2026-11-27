@@ -9,6 +9,7 @@ import { ORDER_STATUS_FA, ORDER_STEPPER, normalizeOrderStatus, openInvoice, orde
 import Sku from '@/components/ui/Sku';
 import OrderFulfilment from '@/components/account/OrderFulfilment';
 import OrderReturns from '@/components/account/OrderReturns';
+import PayAgain from '@/components/account/PayAgain';
 import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } from '@/lib/delivery';
 
 type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; vendor_order_id?: number | null };
@@ -18,7 +19,7 @@ const PLATFORM_VENDOR_ID = Number(process.env.NEXT_PUBLIC_PLATFORM_VENDOR_ID || 
 type Order = {
   id: number; status: string; total_toman: number; tracking_code?: string | null;
   warranty_note: string; shipping_address: string; shipping_method?: string;
-  created_at: string; paid_at?: string | null; items: Item[];
+  created_at: string; paid_at?: string | null; payment_expires_at?: string | null; items: Item[];
   discount_toman?: number; subtotal_toman?: number | null; shipping_toman?: number; shipping_label_fa?: string;
   vat_percent?: number; vat_toman?: number; buyer_type?: string; vendor_orders?: SubOrder[];
 };
@@ -70,6 +71,7 @@ export default function OrderDetailPage() {
         <h1 style={{ margin: 0 }}>سفارش #{order.id}</h1>
         <span className={`badge ${orderStatusTone(order.status)}`}>{statusLabel(ORDER_STATUS_FA, order.status)}</span>
       </div>
+      <PayAgain order={order} />
       <ol className="order-stepper" aria-label="مراحل سفارش">
         {ORDER_STEPPER.map((s, i) => {
           const idx = (ORDER_STEPPER as readonly string[]).indexOf(current);

@@ -31,5 +31,8 @@ class Settings(BaseSettings):
     platform_eta_days_min: int | None = None  # carrier ETA for the platform parcel (unset = not shown)
     platform_eta_days_max: int | None = None
     carriers_json: str = "[]"                # [{"code","label_fa","tracking_url":"https://…{code}"}]
+    # Phase 3a (docs/architecture.md §14). DEV DEFAULTS — production values are owner decisions.
+    unpaid_order_ttl_minutes: int = 60       # unpaid cart orders are cancelled after this (0 = never)
+    age_confirm_default: bool = False        # default of the admin switch "confirm 18+ at checkout" (⚖ text)
 
 settings = Settings()

@@ -34,6 +34,22 @@ def sweep_once() -> int:
         db.close()
 
 
+def expire_once() -> int:
+    """Phase 3a: cancel unpaid orders whose payment deadline passed."""
+    from app.db import SessionLocal
+    from app.payment_expiry import expire_unpaid
+
+    db = SessionLocal()
+    try:
+        return expire_unpaid(db)
+    except Exception:
+        log.exception("unpaid order expiry failed")
+        db.rollback()
+        return -1
+    finally:
+        db.close()
+
+
 def deliver_once() -> int:
     """Phase 1: retry pending vendor-ecosystem events from the outbox."""
     if not (settings.vendor_events_url or "").strip():
@@ -72,6 +88,9 @@ def main() -> None:
             n = sweep_once()
             if n:
                 log.info("released %s quote hold(s)", n)
+            n = expire_once()
+            if n:
+                log.info("expired %s unpaid order(s)", n)
             next_run = time.monotonic() + interval
         _stop.wait(15)
     log.info("sweep worker stopped")

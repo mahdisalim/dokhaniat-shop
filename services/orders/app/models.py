@@ -60,6 +60,9 @@ class Order(Base):
     shipping_method: Mapped[str] = mapped_column(String(64), default="standard")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Phase 3a: payment deadline for unpaid orders + the customer's 18+ confirmation (when required)
+    payment_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    age_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     quote_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     consultation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     discount_code_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -90,6 +93,10 @@ class OrderItem(Base):
     vendor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     vendor_order_id: Mapped[int | None] = mapped_column(ForeignKey("vendor_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Phase 3a: commission snapshot (item price only; basis points, 100 = 1%)
+    commission_rate_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    commission_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    commission_rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     order: Mapped[Order] = relationship(back_populates="items")
 
 
@@ -111,7 +118,10 @@ class VendorOrder(Base):
     fulfillment_mode: Mapped[str] = mapped_column(String(32), default="platform_warehouse")
     subtotal_toman: Mapped[int] = mapped_column(BigInteger, default=0)
     shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0)
-    commission_toman: Mapped[int] = mapped_column(BigInteger, default=0)  # computed in Phase 3
+    commission_toman: Mapped[int] = mapped_column(BigInteger, default=0)  # Phase 3a: Σ line commissions (item price only)
+    commission_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")  # rules snapshot at checkout
+    # Phase 3a: fixed platform service fee charged to the seller for this sub-order (platform delivery modes)
+    service_fee_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     tracking_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     responsibility_transferred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

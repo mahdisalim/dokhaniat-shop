@@ -179,6 +179,9 @@ services:
         condition: service_healthy
     environment: &orders-env
       DATABASE_URL: ${ORDERS_DATABASE_URL}
+      # Phase 3a (dev defaults)
+      UNPAID_ORDER_TTL_MINUTES: ${UNPAID_ORDER_TTL_MINUTES:-60}
+      AGE_CONFIRM_DEFAULT: ${AGE_CONFIRM_DEFAULT:-false}
       ORDERS_MEDIA_ROOT: /data/media
       MEDIA_ROOT: /data/media
       REDIS_URL: ${REDIS_URL}
@@ -236,6 +239,8 @@ services:
         condition: service_healthy
     environment: &payments-env
       DATABASE_URL: ${PAYMENTS_DATABASE_URL}
+      RECON_AUTO: ${RECON_AUTO:-true}
+      RECON_TIMEZONE: ${RECON_TIMEZONE:-Asia/Tehran}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       PAYMENT_GATEWAY: ${PAYMENT_GATEWAY}

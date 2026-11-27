@@ -65,10 +65,36 @@ class OfficialInvoiceSettings(BaseModel):
     seller: SellerInfo = Field(default_factory=SellerInfo)
 
 
+def _age_default() -> bool:
+    from app.config import settings
+    return bool(settings.age_confirm_default)
+
+
+class ComplianceSettings(BaseModel):
+    """Phase 3a: the customer confirms 18+ at checkout (stored on the order). ⚖ The text and whether a
+    checkbox is enough need legal review; empty text = the storefront's placeholder."""
+    age_confirm_required: bool = Field(default_factory=_age_default)
+    age_confirm_text_fa: str = Field("", max_length=300)
+
+
+class PlatformFeeSettings(BaseModel):
+    """Phase 3a: fixed platform service fee charged to the SELLER per sub-order (not a % of sales) for the
+    platform delivery modes. Snapshotted on the sub-order at checkout; deducted from the seller's share
+    in the ledger (Phase 3b). DEV DEFAULTS: 0 until the owner sets the numbers."""
+    platform_warehouse_toman: int = Field(0, ge=0, le=100_000_000)
+    platform_fulfilment_toman: int = Field(0, ge=0, le=100_000_000)
+
+    def for_mode(self, mode: str | None) -> int:
+        return int({"platform_warehouse": self.platform_warehouse_toman,
+                    "platform_fulfilment": self.platform_fulfilment_toman}.get(mode or "", 0))
+
+
 class CommerceSettings(BaseModel):
     shipping: ShippingSettings = Field(default_factory=ShippingSettings)
     vat: VatSettings = Field(default_factory=VatSettings)
     official_invoice: OfficialInvoiceSettings = Field(default_factory=OfficialInvoiceSettings)
+    compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
+    platform_fees: PlatformFeeSettings = Field(default_factory=PlatformFeeSettings)
 
 
 def load(db: Session) -> CommerceSettings:
@@ -111,6 +137,8 @@ def public_view(cfg: CommerceSettings) -> dict[str, Any]:
             "label_fa": cfg.vat.label_fa,
         },
         "official_invoice": {"enabled": cfg.official_invoice.enabled},
+        "compliance": {"age_confirm_required": cfg.compliance.age_confirm_required,
+                       "age_confirm_text_fa": cfg.compliance.age_confirm_text_fa},
     }
 
 

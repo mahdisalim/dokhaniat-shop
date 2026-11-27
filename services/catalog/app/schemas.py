@@ -28,6 +28,8 @@ class CategoryOut(BaseModel):
     tagline_fa: str = ""
     icon: str = ""
     consult_type: str = "general"
+    restricted: bool = False
+    max_qty_per_order: int | None = None
     subcategories: list[SubcategoryOut] = []
     model_config = {"from_attributes": True}
 
