@@ -352,3 +352,6 @@
   .quote-print-actions, header, footer, .bottom-nav, .consult-fab, .mini-cart { display: none !important; }
   .quote-print { padding: 0; }
 }
+
+/* dark mode: the soft-tint active chip needs light text (WCAG AA) */
+html[data-theme="dark"] .chip.active { color: var(--primary); }

@@ -231,7 +231,7 @@ function CheckoutInner() {
       {!quoteId && cart?.checkout_blocked && (
         <div className="card" role="alert" style={{ color: 'var(--color-danger)' }}>سبد شامل کالای ناموجود است. ابتدا آن را از سبد حذف کنید.</div>
       )}
-      <div className="checkout-progress" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
+      <div className="checkout-progress" role="progressbar" aria-label="مراحل تسویه حساب" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
         {steps.map((s, i) => (
           <div key={s} className={`cp-step ${step === i + 1 ? 'active' : ''} ${step > i + 1 ? 'done' : ''}`}>
             <span className="cp-num">{i + 1}</span>
