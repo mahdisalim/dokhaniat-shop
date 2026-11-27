@@ -1015,3 +1015,55 @@ until the owner sets it.
 - **Daily reconciliation** (`reconciliation_runs`): per Tehran day, verified payments vs orders marked
   paid (`/internal/payments-recon`): payment without order, order without payment, amount mismatch,
   duplicates, needs refund. Background loop (advisory lock, one runner) + admin page «تطبیق پرداخت‌ها».
+
+## 15. Phase 3b — seller ledger, payouts, refunds
+
+**Flow.** The orders service stamps `orders.settlement_touched_at` on every change that can move money
+after payment (order paid, sub-order status/delivery, return/refund — a SQLAlchemy `before_flush` hook,
+so no call site can forget it) and exposes `GET /internal/settlement-feed?after=<iso|id>` (paid orders
+only; the cursor never skips ties). The payments service polls it (`LEDGER_POLL_SEC`, Postgres advisory
+lock so only one worker runs) and rebuilds the ledger of each touched order idempotently
+(`services/payments/app/ledger.py`).
+
+**Money model** (allocation of what the customer paid; `ledger_entries`, one row per `ref_key`):
+
+| Case | Seller | Platform | Customer |
+|---|---|---|---|
+| Seller sub-order | + items − commission − fixed service fee (+ shipping if the seller delivers) | + commission + service fee (+ shipping if the platform delivers) | |
+| Platform's own sub-order | | + items + shipping | |
+| Order level | | + total − Σ items − Σ shipping (= VAT − discount + store shipping) | |
+| Sub-order cancelled/rejected after payment | (no rows) | − its share of the order-level amount | + items + shipping + share (refund due) |
+| Return refund R, seller/customer at fault (V = returned value, C = commission on it) | − min(R, V) + C | − C | + R |
+| … part of R above V | charged to `cost_bearer` | or here | |
+| Return refund, platform at fault | | − R | + R |
+
+Commission is on the item price only (never shipping); the service fee is the fixed per-sub-order amount
+snapshotted at checkout for `platform_warehouse` / `platform_fulfilment` (§14). Discounts are borne by
+the platform. **Invariant (tested, and checked after every sync — an imbalance raises an admin alert):
+Σ seller + Σ platform + Σ customer = amount paid.**
+
+**Seller balance.** Seller rows are `pending` until `delivered_at + PAYABLE_AFTER_DAYS` (dev default 7 =
+return window) with no open return on that sub-order, then `payable`. A payout batch moves payable rows to
+`in_payout`; the bank reference per seller moves them to `paid`. Paid rows never change: a later
+difference becomes an `adjustment` row (payable at once, may be negative and nets against the next payout).
+
+**Payouts (manual, dev defaults).** Admin → «واریز به فروشندگان»: create a batch (every seller with a
+payable balance > 0 and ≥ `MIN_PAYOUT_TOMAN`, dev 0) → download the CSV (UTF-8 BOM, CSV-injection guard;
+IBAN, holder and shop name are read from the vendor stack's `/internal/payout-accounts` at export time,
+decrypted there, never stored in payments, and every read is written to the vendor audit log) → enter
+the bank reference per seller. Cancelling a draft batch returns its unpaid rows to payable. The CSV
+breaks each amount into sales / commission / **fixed service fee** / shipping / refunds / adjustments.
+
+**Refunds.** Customer refunds due (sub-order cancelled after payment; late or duplicate gateway payments
+from §14 reconciliation) are listed in Admin → «بازپرداخت به مشتری» and marked done with a reference;
+return refunds keep their existing flow in the returns page. The gateway stays the fake adapter (no
+automatic refunds yet).
+
+**Seller panel «مالی».** Balances (pending / payable / in payout / paid), account totals with commission
+and the fixed service fee on separate lines, the masked payout IBAN, payouts with bank references and the
+ledger rows (proxied by the vendor service `GET /finance` from payments `/internal/vendors/{id}/finance`).
+
+**Config (dev defaults):** `PAYABLE_AFTER_DAYS=7`, `MIN_PAYOUT_TOMAN=0`, `LEDGER_AUTO=true`,
+`LEDGER_POLL_SEC=60`, `PLATFORM_VENDOR_ID=1`, `VENDOR_SERVICE_URL` (payments → vendor stack),
+`PAYMENTS_SERVICE_URL` (vendor → payments). Migrations: orders `017_settlement_feed`, payments `003`.
+⚖ Settlement terms, payout timing and refund rules shown to sellers/customers need legal review.

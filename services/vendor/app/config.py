@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     catalog_service_url: str = "http://catalog:8000"
     orders_service_url: str = "http://orders:8000"
+    payments_service_url: str = "http://payments:8000"  # Phase 3b: seller ledger («مالی»)
     auth_service_url: str = "http://auth:8000"
     notifications_service_url: str = "http://notifications:8000"
     # Public URL of the vendor panel (links in vendor notifications).

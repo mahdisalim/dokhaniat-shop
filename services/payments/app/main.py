@@ -25,14 +25,18 @@ from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(_app):
-    from app import recon
+    from app import recon, ledger
     recon.start()  # Phase 3a: daily reconciliation (single runner, advisory lock)
+    ledger.start()  # Phase 3b: seller ledger from the orders settlement feed (single runner)
     yield
+    ledger.stop()
     recon.stop()
 
 
 app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Payments Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
 install_internal_guard(app)
+from app.finance import router as finance_router  # noqa: E402  (Phase 3b)
+app.include_router(finance_router)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 
 @app.get("/health")

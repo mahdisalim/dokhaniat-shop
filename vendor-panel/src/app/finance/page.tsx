@@ -1,0 +1,102 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { faNum, toman, vapi } from '@/lib/api';
+import { useVendor } from '@/components/useVendor';
+import Msg from '@/components/Msg';
+import { Empty, Loading } from '@/components/States';
+
+type Entry = { id: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number;
+  status: string; payable_at: string | null; payout_id: number | null; note_fa: string; created_at: string | null };
+type Payout = { id: number; amount_toman: number; status: string; bank_reference: string; paid_at: string | null; created_at: string | null;
+  breakdown: Record<string, number> };
+type Fin = {
+  balances: { pending: number; payable: number; in_payout: number; paid: number };
+  totals: { sales: number; commission: number; service_fees: number; shipping: number; refunds: number; adjustments: number };
+  entries: Entry[]; payouts: Payout[];
+  rules: { payable_after_days: number; min_payout_toman: number; note_fa: string };
+  payout_account: { iban_masked: string; holder_name: string; bank_name: string };
+};
+const STATUS_FA: Record<string, string> = { pending: 'در انتظار پایان مهلت', payable: 'قابل تسویه', in_payout: 'در دستهٔ تسویه', paid: 'پرداخت‌شده' };
+const PAYOUT_FA: Record<string, string> = { pending: 'در انتظار واریز', paid: 'واریز شد' };
+const dt = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—');
+const signed = (n: number) => (n < 0 ? `− ${toman(-n)}` : toman(n));
+
+export default function FinancePage() {
+  const { profile } = useVendor({ needApproved: true });
+  const [fin, setFin] = useState<Fin | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (profile?.status !== 'approved') return;
+    vapi<Fin>('/finance').then(setFin).catch((e) => setErr((e as Error).message));
+  }, [profile]);
+  if (!profile || (!fin && !err)) return <Loading />;
+  if (!fin) return <div className="stack"><h1 style={{ margin: 0 }}>مالی</h1><Msg kind="err" text={err} /></div>;
+  const b = fin.balances, t = fin.totals;
+  return (
+    <div className="stack">
+      <h1 style={{ margin: 0 }}>مالی</h1>
+      <p className="muted" style={{ margin: 0 }}>{fin.rules.note_fa}</p>
+      <div className="vp-grid" role="list" aria-label="موجودی">
+        <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.payable)}</b>قابل تسویه</div>
+        <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.pending)}</b>در انتظار پایان مهلت مرجوعی</div>
+        <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.in_payout)}</b>در دستهٔ تسویه</div>
+        <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.paid)}</b>واریز‌شده تا امروز</div>
+      </div>
+
+      <section className="card stack" aria-labelledby="fin-sum">
+        <h2 id="fin-sum" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>جمع حساب</h2>
+        <dl className="vp-money-lines">
+          <div><dt>فروش کالا</dt><dd>{toman(t.sales)}</dd></div>
+          <div><dt>کمیسیون فروشگاه <span className="muted">(فقط روی مبلغ کالا، نه هزینهٔ ارسال)</span></dt><dd>{signed(t.commission)}</dd></div>
+          <div><dt>کارمزد ثابت خدمات <span className="muted">(به ازای هر سفارش با انبار/ارسال فروشگاه)</span></dt><dd>{signed(t.service_fees)}</dd></div>
+          {t.shipping ? <div><dt>هزینهٔ ارسال (ارسال با شما)</dt><dd>{toman(t.shipping)}</dd></div> : null}
+          {t.refunds ? <div><dt>مرجوعی‌ها</dt><dd>{signed(t.refunds)}</dd></div> : null}
+          {t.adjustments ? <div><dt>اصلاحیه‌ها</dt><dd>{signed(t.adjustments)}</dd></div> : null}
+          <div className="total"><dt>سهم شما</dt><dd>{signed(t.sales + t.commission + t.service_fees + t.shipping + t.refunds + t.adjustments)}</dd></div>
+        </dl>
+      </section>
+
+      <section className="card stack" aria-labelledby="fin-acct">
+        <h2 id="fin-acct" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>حساب تسویه</h2>
+        {fin.payout_account.iban_masked
+          ? <div>{fin.payout_account.holder_name}{fin.payout_account.bank_name ? ` — ${fin.payout_account.bank_name}` : ''} — <span dir="ltr">{fin.payout_account.iban_masked}</span></div>
+          : <Msg kind="err" text="شبای تسویه ثبت نشده است؛ تا ثبت آن، واریز انجام نمی‌شود." />}
+        <div><Link href="/onboarding" className="muted">ویرایش در «فروشگاه و مدارک»</Link></div>
+      </section>
+
+      <section className="stack" aria-labelledby="fin-pay">
+        <h2 id="fin-pay" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>تسویه‌ها</h2>
+        {fin.payouts.length === 0 ? <Empty title="هنوز تسویه‌ای انجام نشده است" body="تسویه‌ها دسته‌ای و دستی انجام می‌شوند." /> : (
+          <div className="vp-table-wrap"><table className="table vp-rtable">
+            <thead><tr><th scope="col">شماره</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">کارمزد خدمات</th><th scope="col">وضعیت</th><th scope="col">مرجع بانکی</th></tr></thead>
+            <tbody>{fin.payouts.map((p) => (
+              <tr key={p.id}>
+                <td data-label="شماره">#{faNum(p.id)}</td>
+                <td data-label="تاریخ">{dt(p.paid_at || p.created_at)}</td>
+                <td data-label="مبلغ">{toman(p.amount_toman)}</td>
+                <td data-label="کارمزد خدمات">{signed(p.breakdown?.service_fees || 0)}</td>
+                <td data-label="وضعیت"><span className={`vp-pill ${p.status === 'paid' ? 'delivered' : ''}`}>{PAYOUT_FA[p.status] || p.status}</span></td>
+                <td data-label="مرجع بانکی"><span dir="ltr">{p.bank_reference || '—'}</span></td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </section>
+
+      <section className="stack" aria-labelledby="fin-ent">
+        <h2 id="fin-ent" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>گردش حساب</h2>
+        {fin.entries.length === 0 ? <Empty title="هنوز گردشی ثبت نشده است" body="پس از پرداخت اولین سفارش، سهم شما این‌جا نمایش داده می‌شود." /> : (
+          <div className="vp-table-wrap"><table className="table vp-rtable">
+            <thead><tr><th scope="col">سفارش</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
+            <tbody>{fin.entries.map((e) => (
+              <tr key={e.id}>
+                <td data-label="سفارش">{e.vendor_order_id ? <Link href={`/orders/${e.vendor_order_id}`}>#{faNum(e.vendor_order_id)}</Link> : `#${faNum(e.order_id)}`}</td>
+                <td data-label="شرح">{e.kind_fa}{e.note_fa && e.note_fa !== e.kind_fa ? <span className="muted"> — {e.note_fa}</span> : null}</td>
+                <td data-label="مبلغ" className={e.amount_toman < 0 ? 'vp-neg' : ''}>{signed(e.amount_toman)}</td>
+                <td data-label="وضعیت"><span className={`vp-pill ${e.status === 'payable' || e.status === 'paid' ? 'delivered' : ''}`}>{STATUS_FA[e.status] || e.status}</span></td>
+                <td data-label="قابل تسویه از">{e.status === 'pending' ? (e.payable_at ? dt(e.payable_at) : 'پس از تحویل') : '—'}</td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </section>
+    </div>
+  );
+}

@@ -363,6 +363,10 @@ html[data-theme="dark"] .rv-pill.rejected, html[data-theme="dark"] .rv-pill.susp
 .cm-default { border-top: 1px solid var(--color-border); }
 @media (max-width: 420px) { .cm-rate { justify-content: flex-start; } .cm-subs { padding-inline-start: var(--space-2); } }
 
+/* Phase 3b finance */
+.linklike { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; min-height: 24px; }
+.fin-items td .input { min-width: 9rem; }
+
 /* Phase 3 a11y (axe on 390 light/dark): status tokens re-set for dark (the brand theme's light block
    out-ranks the generic dark tokens), readable text on primary/danger buttons, 44px checkbox rows. */
 html[data-theme="dark"], html[data-theme="dark"][data-brand-theme] {
