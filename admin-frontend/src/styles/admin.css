@@ -375,6 +375,7 @@ html[data-theme="dark"], html[data-theme="dark"][data-brand-theme] {
 html[data-theme="dark"] .badge { color: var(--text); }
 html[data-theme="dark"] .badge.ok { background: var(--color-ok-soft); color: var(--color-ok); }
 html[data-theme="dark"] .badge.danger { background: var(--color-danger-soft); color: var(--color-danger); }
-html[data-theme="dark"] .btn:not(.secondary):not(.ghost) { color: #1a120c; }
+html[data-theme="dark"] .btn:not(.secondary):not(.ghost):not(.danger) { color: #1a120c; }
+html[data-theme="dark"] .danger-zone h3 { color: #fca5a5; }
 label.row:has(> input[type="checkbox"]) { min-height: 44px; }
 label.row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
