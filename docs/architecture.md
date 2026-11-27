@@ -909,3 +909,47 @@ pickup points UI, province/city master list, legal texts (⚖ needs legal review
   count; `/notifications` and `/settings` pages in the vendor panel. Migration `003_vendor_notifications`
   is additive.
 
+
+### 13.10 Phase 2b — as built (delivery modes, fulfilment, returns; tasks 7–11)
+
+**Delivery modes** (catalog `app/delivery.py`, orders `app/fulfilment.py`): `vendor_direct`,
+`in_person_pickup`, `platform_warehouse` (only the platform vendor), `platform_fulfilment` (a vendor
+needs `vendors.platform_fulfilment_allowed`, set by an admin on the vendor page). Legacy values are
+migrated (catalog `017_delivery_modes`, orders `014_delivery_returns`, vendor `004_delivery_returns`;
+all reversible): `vendor_shipping → vendor_direct`, `platform_shipping → platform_warehouse` for the
+platform vendor, else `platform_fulfilment` (and that vendor gets `platform_fulfilment_allowed`).
+
+- **Vendor-written terms** (`PUT /vendor/me/delivery`, panel `/delivery`): `vendor_direct` needs a rate
+  (0 = free), optional free-over amount, ETA min/max, coverage cities and a description or terms;
+  `in_person_pickup` needs an address and hours (map link https only). Snapshot pushed to the catalog
+  (`PUT /internal/vendors/{id}/delivery`); public shop page shows it (coverage list hidden).
+  No rate → the mode is shown as unavailable at checkout; nothing is invented.
+- **Checkout** (`POST /orders/checkout/delivery-options`, then `POST /orders/checkout` with
+  `vendor_modes`): one card per seller with price / ETA / terms / pickup point; `vendor_direct` fees per
+  sub-order (catalog quote `POST /internal/shipping/quote`), all platform-mode sub-orders share one store
+  parcel fee (existing commerce shipping methods). `409 delivery_unavailable` if a seller has no usable
+  mode for the address. The chosen terms are snapshotted on the sub-order (`delivery_json`).
+- **State machines** (`FLOW`): vendor_direct new→accepted→(preparing)→shipped→delivered;
+  pickup …→ready_for_pickup→delivered (handover check + optional visible-defect note required);
+  platform_warehouse …→packed→shipped→delivered (ops); platform_fulfilment
+  …→awaiting_collection→collected|handover_failed→at_hub|hub_rejected→shipped→delivered.
+  Platform-mode shipped/delivered only via the consolidated **shipment**.
+- **Hub** (`/orders/admin/hub/*`, admin `/hub`): collections per vendor (date, courier; vendor notified),
+  picked-up with per-item failures, receiving check (at_hub / hub_rejected with note), warehouse packing,
+  consolidation per customer order (partial shipment only after `CONSOLIDATION_MAX_WAIT_HOURS`),
+  ship (carrier + tracking; tracking link from `CARRIERS_JSON` https templates), deliver, fail.
+- **Liability legs** (`liability_leg` on sub-order + history): vendor modes → vendor until delivered;
+  platform_warehouse → platform; platform_fulfilment → vendor until collected, then platform.
+- **SLA**: `sla_kind/sla_due_at` (accept, ship, handover, hub, pack) from `SLA_*` / `HUB_PROCESSING_HOURS`;
+  breached flag shown in the vendor panel and hub. Breach notifications: deferred.
+- **Returns** (`app/returns.py`; ⚖ policy needs legal review, values in config): reasons damaged / wrong
+  item / missing / expired / counterfeit (`RETURN_REASONS_JSON`), no change-of-mind for opened tobacco
+  (`RETURN_ALLOW_SEALED_CHANGE_OF_MIND`, default off), window `RETURN_WINDOW_DAYS` (7) from delivery of
+  the sub-order; pickup: visible defects only if recorded at handover, hidden defects within the window.
+  Decider: vendor for vendor modes (vendor panel `/returns`), platform for platform modes; a customer
+  may escalate a vendor rejection once (platform decides finally). At-fault party (default by reason:
+  seller, or "leg" = holder of the delivering leg) bears return shipping + refund. Refund is recorded
+  manually with a reference (gateway refunds: Phase 3). Events `return.upsert` → vendor projection +
+  `vendor_return_update` notification; collection/hub problems → `vendor_fulfilment_update`.
+- **Deferred:** dispute threads (task 12; only one-step escalation exists), photo upload on returns,
+  zones beyond coverage cities, SLA breach notifications, platform ETA unless `PLATFORM_ETA_DAYS_MIN/MAX`.

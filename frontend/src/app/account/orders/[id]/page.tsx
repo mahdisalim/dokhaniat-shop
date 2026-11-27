@@ -7,10 +7,12 @@ import { formatJalali, formatToman, t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { ORDER_STATUS_FA, ORDER_STEPPER, normalizeOrderStatus, openInvoice, orderStatusTone, statusLabel } from '@/lib/account';
 import Sku from '@/components/ui/Sku';
+import OrderFulfilment from '@/components/account/OrderFulfilment';
+import OrderReturns from '@/components/account/OrderReturns';
+import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } from '@/lib/delivery';
 
 type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; vendor_order_id?: number | null };
 type SubOrder = { id: number; vendor_id: number; vendor_name_fa?: string; status: string; status_fa?: string; fulfillment_mode: string; tracking_code?: string | null };
-const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال از انبار مرکزی', vendor_shipping: 'ارسال توسط فروشنده', in_person_pickup: 'تحویل حضوری' };
 // Sub-orders of the platform vendor follow the parent order's lifecycle (admin); others have their own.
 const PLATFORM_VENDOR_ID = Number(process.env.NEXT_PUBLIC_PLATFORM_VENDOR_ID || 1);
 type Order = {
@@ -28,13 +30,25 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [hist, setHist] = useState<Hist[]>([]);
   const [err, setErr] = useState('');
+  const [dlv, setDlv] = useState<OrderDelivery | null>(null);
+  const [elig, setElig] = useState<Eligibility | null>(null);
+  const [rets, setRets] = useState<ReturnRequest[]>([]);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const id = params.id;
     if (!id) return;
     api<Order>(`/orders/orders/${id}`).then(setOrder).catch((e) => setErr(String(e.message || e)));
     api<Hist[]>(`/orders/orders/${id}/history`).then(setHist).catch(() => setHist([]));
+    api<OrderDelivery>(`/orders/orders/${id}/delivery`).then(setDlv).catch(() => setDlv(null));
   }, [params.id]);
+
+  useEffect(() => {
+    const id = params.id;
+    if (!id) return;
+    api<Eligibility>(`/orders/orders/${id}/return-eligibility`).then(setElig).catch(() => setElig(null));
+    api<ReturnRequest[]>(`/orders/orders/${id}/returns`).then(setRets).catch(() => setRets([]));
+  }, [params.id, tick]);
 
   async function printInvoice() {
     if (!order) return;
@@ -89,7 +103,8 @@ export default function OrderDetailPage() {
           <button type="button" className="btn secondary sm" onClick={printInvoice}>مشاهده فاکتور</button>
         </div>
       </section>
-      {(order.vendor_orders || []).some((v) => v.vendor_id !== PLATFORM_VENDOR_ID) ? (
+      {dlv && dlv.suborders.length ? <OrderFulfilment data={dlv} items={order.items} /> : (
+      (order.vendor_orders || []).some((v) => v.vendor_id !== PLATFORM_VENDOR_ID) ? (
       <section className="card stack">
         <h2 className="account-section-title">مرسوله‌ها (به تفکیک فروشنده)</h2>
         {(order.vendor_orders || []).map((v) => {
@@ -110,6 +125,9 @@ export default function OrderDetailPage() {
           );
         })}
       </section>
+      ) : null)}
+      {current === 'delivered' || rets.length || (elig?.suborders || []).some((x) => x.eligible) ? (
+        <OrderReturns orderId={order.id} elig={elig} returns={rets} onChange={() => setTick((n) => n + 1)} />
       ) : null}
       <section className="card stack">
         <h2 className="account-section-title">اقلام</h2>

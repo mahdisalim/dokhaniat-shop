@@ -5,7 +5,10 @@ export const VENDOR_STATUS_FA: Record<string, string> = {
   approved: 'تأیید شده', rejected: 'رد شده', suspended: 'تعلیق',
 };
 export const VENDOR_STATUS_ORDER = ['submitted', 'needs_changes', 'approved', 'draft', 'suspended', 'rejected'];
-export const MODE_FA: Record<string, string> = { platform_shipping: 'ارسال مرکزی', vendor_shipping: 'ارسال فروشنده', in_person_pickup: 'تحویل حضوری' };
+export const MODE_FA: Record<string, string> = {
+  vendor_direct: 'ارسال فروشنده', in_person_pickup: 'تحویل حضوری', platform_fulfilment: 'ارسال یکجا توسط فروشگاه', platform_warehouse: 'انبار فروشگاه',
+  vendor_shipping: 'ارسال فروشنده', platform_shipping: 'ارسال مرکزی',
+};
 export const SALES_FA: Record<string, string> = { retail_only: 'خرده‌فروشی', wholesale_only: 'عمده‌فروشی', both: 'خرده و عمده' };
 export type VendorProfile = {
   id: number; user_id: number; shop_name_fa: string; slug: string; contact_name: string; phone: string; email: string;

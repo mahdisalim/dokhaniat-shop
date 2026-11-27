@@ -41,3 +41,15 @@ national IDs and IBANs — back it up), `VENDOR_MEDIA_DIR`, `VENDOR_DOC_MAX_MB` 
 (2), `LICENSE_TYPES_JSON` (⚖ which licences are required needs legal review), `LICENSE_REMINDER_DAYS`
 (`30,7,1`), `LICENSE_SWEEP_INTERVAL_SEC` (3600), `VENDOR_EMAIL_ENABLED` (false). The image needs `cryptography` (overlay builds install
 it from `vendor-wheels/vendor/`). Tests: `pytest -q`.
+
+
+## Phase 2b (delivery terms, returns)
+
+- `GET/PUT /me/delivery` — modes the vendor offers (`vendor_direct`, `in_person_pickup`,
+  `platform_fulfilment` if the platform enabled it) and the vendor-written terms per mode; pushed to the
+  catalog when approved.
+- `GET /returns`, `GET /returns/{id}`, `POST /returns/{id}/decision` (approve / reject / received /
+  complete), `POST /returns/resync` — projection of the orders returns (`return.upsert` events);
+  decisions are forwarded to orders `/internal/returns/{id}/decision`.
+- Notification groups `returns` and `fulfilment` (collection scheduled, hub rejected, handover failed).
+- Migration `004_delivery_returns` (back up first). See docs/architecture.md §13.10.

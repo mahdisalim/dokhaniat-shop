@@ -6,6 +6,8 @@ import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import type { Quote } from '@/lib/quotes';
+import DeliveryStep from '@/components/checkout/DeliveryStep';
+import type { DeliveryOptions } from '@/lib/delivery';
 
 type Addr = { id: number; label: string; full_name: string; phone: string; city: string; line1: string; postal_code: string; is_default: boolean };
 type CartItem = { product_id?: number; name_fa: string; qty: number; unit_price_toman: number; unavailable?: boolean; old_price_toman?: number | null; notices?: { message_fa: string }[] };
@@ -52,6 +54,9 @@ function CheckoutInner() {
   const [buyerType, setBuyerType] = useState<'individual' | 'company'>('individual');
   const [buyer, setBuyer] = useState<Record<string, string>>({});
   const acked = useRef(false);
+  // Phase 2b: delivery mode per seller (cart checkout; quotes keep the single store method)
+  const [dlv, setDlv] = useState<DeliveryOptions | null>(null);
+  const [vendorModes, setVendorModes] = useState<Record<string, string>>({});
 
   useEffect(() => {
     api<CheckoutConfig>('/orders/checkout-config', { auth: false }).then((c) => {
@@ -105,17 +110,31 @@ function CheckoutInner() {
   const discountTotal = quote ? ((quote.manual_discount_toman || 0) + (quote.discount_code_toman || 0)) : codeDisc;
   const basePayable = quote ? quote.total_toman : Math.max(0, (cart?.total_toman || 0) - codeDisc);
   const extrasOn = !!cfg && (cfg.shipping.enabled || cfg.vat.enabled);
-  const payable = extrasOn && breakdown ? breakdown.total_toman : basePayable;
+  const multi = !quote;
+  const payable = multi && dlv?.breakdown ? dlv.breakdown.total_toman : extrasOn && breakdown ? breakdown.total_toman : basePayable;
+
+  useEffect(() => {
+    if (!multi || step < 2 || !cart?.items.length) return;
+    let cancelled = false;
+    api<DeliveryOptions>('/orders/checkout/delivery-options', {
+      method: 'POST',
+      body: JSON.stringify({ address_id: addrId, vendor_modes: vendorModes, shipping_method: shipping,
+        discount_code: codeDisc > 0 && code.trim() ? code.trim() : undefined }),
+    }).then((d) => { if (!cancelled) setDlv(d); })
+      .catch((e) => { if (!cancelled) { setDlv(null); toast.push(String(e.message || e), 'danger'); } });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multi, step, addrId, vendorModes, shipping, codeDisc, cart?.items.length]);
 
   // #23: exact totals (shipping + VAT) from the server, same formula as the order.
   useEffect(() => {
-    if (step !== 3 || !extrasOn) { setBreakdown(null); return; }
+    if (step !== 3 || !extrasOn || multi) { setBreakdown(null); return; }
     api<Breakdown>('/orders/checkout-quote', {
       method: 'POST',
       body: JSON.stringify({ items_total_toman: itemsTotal, discount_toman: discountTotal, shipping_method: shipping }),
       auth: false,
     }).then(setBreakdown).catch(() => setBreakdown(null));
-  }, [step, extrasOn, itemsTotal, discountTotal, shipping]);
+  }, [step, extrasOn, itemsTotal, discountTotal, shipping, multi]);
 
   function validateAddr() {
     const e: Record<string, string> = {};
@@ -139,6 +158,10 @@ function CheckoutInner() {
       }
       setStep(2);
     } else if (step === 2) {
+      if (multi && dlv?.unavailable?.length) {
+        toast.push(`برای این فروشنده(ها) روش تحویلی در دسترس نیست: ${dlv.unavailable.join('، ')}`, 'danger');
+        return;
+      }
       setStep(3);
     }
   }
@@ -176,6 +199,7 @@ function CheckoutInner() {
         method: 'POST',
         body: JSON.stringify({
           shipping_address, shipping_method: shipping, address_id: addrId,
+          vendor_modes: multi && dlv ? Object.fromEntries(dlv.groups.filter((g) => g.chosen).map((g) => [String(g.vendor_id), vendorModes[String(g.vendor_id)] || g.chosen])) : undefined,
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
           buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer } : undefined,
@@ -255,7 +279,10 @@ function CheckoutInner() {
       {step === 2 && (
         <div className="card stack">
           <h2 style={{ margin: 0, fontSize: 18 }}>روش ارسال</h2>
-          {cfg?.shipping.enabled && cfg.shipping.methods.length ? cfg.shipping.methods.map((m) => {
+          {multi ? (
+            <DeliveryStep data={dlv} modes={vendorModes} shipping={shipping} itemsTotal={Math.max(0, itemsTotal - discountTotal)}
+              onShipping={setShipping} onMode={(vid, m) => setVendorModes((x) => ({ ...x, [String(vid)]: m }))} />
+          ) : cfg?.shipping.enabled && cfg.shipping.methods.length ? cfg.shipping.methods.map((m) => {
             const free = m.free_over_toman != null && Math.max(0, itemsTotal - discountTotal) >= m.free_over_toman;
             return (
               <label key={m.code} className={`addr-card ${shipping === m.code ? 'active' : ''}`}>
@@ -317,13 +344,37 @@ function CheckoutInner() {
               <span>کد {quote.discount_code}</span><span>− {formatToman(quote.discount_code_toman)}</span>
             </div>
           )}
-          {extrasOn && breakdown && (breakdown.shipping_toman > 0 || breakdown.shipping_label_fa) && (
+          {multi && dlv?.breakdown && (
+            <>
+              {dlv.groups.map((g) => {
+                const m = vendorModes[String(g.vendor_id)] || g.chosen;
+                const o = g.options.find((x) => x.mode === m);
+                return o ? (
+                  <div key={g.vendor_id} className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="muted">{g.vendor_name_fa || 'فروشنده'}: {o.label_fa}</span>
+                    <span className="muted">{o.platform ? '—' : o.fee_toman ? formatToman(o.fee_toman) : 'رایگان'}</span>
+                  </div>
+                ) : null;
+              })}
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span>هزینه ارسال</span>
+                <span>{dlv.breakdown.shipping_toman ? formatToman(dlv.breakdown.shipping_toman) : 'رایگان'}</span>
+              </div>
+              {dlv.breakdown.vat_toman > 0 && (
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span>{cfg?.vat.label_fa || 'مالیات بر ارزش افزوده'} ({dlv.breakdown.vat_percent.toLocaleString('fa-IR')}٪)</span>
+                  <span>{formatToman(dlv.breakdown.vat_toman)}</span>
+                </div>
+              )}
+            </>
+          )}
+          {!multi && extrasOn && breakdown && (breakdown.shipping_toman > 0 || breakdown.shipping_label_fa) && (
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <span>هزینه ارسال{breakdown.shipping_label_fa ? ` (${breakdown.shipping_label_fa})` : ''}</span>
               <span>{breakdown.shipping_toman ? formatToman(breakdown.shipping_toman) : 'رایگان'}</span>
             </div>
           )}
-          {extrasOn && breakdown && breakdown.vat_toman > 0 && (
+          {!multi && extrasOn && breakdown && breakdown.vat_toman > 0 && (
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <span>{cfg?.vat.label_fa || 'مالیات بر ارزش افزوده'} ({breakdown.vat_percent.toLocaleString('fa-IR')}٪)</span>
               <span>{formatToman(breakdown.vat_toman)}</span>
@@ -356,7 +407,7 @@ function CheckoutInner() {
             </fieldset>
           )}
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <strong>{extrasOn ? 'مبلغ قابل پرداخت' : 'جمع'}</strong>
+            <strong>{extrasOn || multi ? 'مبلغ قابل پرداخت' : 'جمع'}</strong>
             <strong className="price">{formatToman(payable)}</strong>
           </div>
           <div className="row">
