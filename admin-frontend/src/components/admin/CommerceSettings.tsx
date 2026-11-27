@@ -1,6 +1,6 @@
 'use client';
 /**
- * Shipping fee, VAT and official-invoice settings (#23). Everything is OFF/0 by default;
+ * Shipping fee, VAT, official-invoice (#23), 18+ confirmation and fixed platform fees (Phase 3a). Everything is OFF/0 by default;
  * nothing is pre-filled: the real fees, VAT rate and company details come from the shop owner.
  */
 import { useEffect, useState } from 'react';
@@ -13,7 +13,11 @@ type Settings = {
   shipping: { enabled: boolean; methods: Method[] };
   vat: { enabled: boolean; percent: number; apply_to_shipping: boolean; label_fa: string };
   official_invoice: { enabled: boolean; seller: Seller };
+  compliance?: { age_confirm_required: boolean; age_confirm_text_fa: string };
+  platform_fees?: { platform_warehouse_toman: number; platform_fulfilment_toman: number };
 };
+const NO_FEES = { platform_warehouse_toman: 0, platform_fulfilment_toman: 0 };
+const NO_AGE = { age_confirm_required: false, age_confirm_text_fa: '' };
 
 const EMPTY_METHOD: Method = { code: '', label_fa: '', fee_toman: 0, free_over_toman: null, note_fa: '', active: true };
 const SELLER_FIELDS: [keyof Seller, string, boolean][] = [
@@ -53,6 +57,10 @@ export default function CommerceSettings() {
             .map((m) => ({ ...m, code: m.code.trim().toLowerCase(), fee_toman: Number(m.fee_toman) || 0, free_over_toman: m.free_over_toman === null || (m.free_over_toman as unknown) === '' ? null : Number(m.free_over_toman) })),
         },
         vat: { ...s.vat, percent: Number(s.vat.percent) || 0 },
+        platform_fees: {
+          platform_warehouse_toman: Math.max(0, Math.round(Number(s.platform_fees?.platform_warehouse_toman) || 0)),
+          platform_fulfilment_toman: Math.max(0, Math.round(Number(s.platform_fees?.platform_fulfilment_toman) || 0)),
+        },
       };
       const saved = await api<Settings>('/orders/admin/commerce-settings', { method: 'PUT', body: JSON.stringify(body) });
       setS(saved);
@@ -130,7 +138,35 @@ export default function CommerceSettings() {
             ))}
           </div>
         </fieldset>
-        <button className="btn" type="submit" disabled={busy} style={{ alignSelf: 'flex-start' }}>{busy ? '…' : 'ذخیره تنظیمات ارسال و مالیات'}</button>
+        <fieldset className="stack commerce-box" id="age-confirm">
+          <legend>تأیید سن خریدار (۱۸+)</legend>
+          <label className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <input type="checkbox" checked={!!s.compliance?.age_confirm_required}
+              onChange={(e) => setS({ ...s, compliance: { ...(s.compliance || NO_AGE), age_confirm_required: e.target.checked } })} />
+            <span>خریدار پیش از ثبت سفارش تأیید کند که ۱۸ سال یا بیشتر دارد (زمان تأیید روی سفارش ثبت می‌شود)</span>
+          </label>
+          <label className="stack" style={{ gap: 2 }}><span className="label">متن تأیید (اختیاری)</span>
+            <input className="input" maxLength={300} value={s.compliance?.age_confirm_text_fa || ''} placeholder="خالی = متن پیش‌فرض فروشگاه"
+              onChange={(e) => setS({ ...s, compliance: { ...(s.compliance || NO_AGE), age_confirm_text_fa: e.target.value } })} /></label>
+          <p className="muted" style={{ margin: 0 }}>⚖ متن نهایی و اینکه تأیید در پرداخت کافی است یا نه، نیاز به بررسی حقوقی دارد.</p>
+        </fieldset>
+
+        <fieldset className="stack commerce-box" id="platform-fees">
+          <legend>کارمزد خدمات پلتفرم (از سهم فروشنده)</legend>
+          <p className="muted" style={{ margin: 0 }}>
+            مبلغی <strong>ثابت به ازای هر زیرسفارش</strong> (نه درصدی از فروش) که از سهم فروشنده کم می‌شود. فقط برای روش‌های ارسالی که فروشگاه انجام می‌دهد.
+            عدد هنگام ثبت سفارش روی همان زیرسفارش ذخیره می‌شود و تغییر بعدی سفارش‌های قبلی را عوض نمی‌کند. پیش‌فرض توسعه: ۰.
+          </p>
+          <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="stack" style={{ gap: 2 }}><span className="label">ارسال از انبار فروشگاه (تومان)</span>
+              <input className="input" type="number" min={0} step={1000} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_warehouse_toman ?? 0}
+                onChange={(e) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_warehouse_toman: Number(e.target.value) } })} /></label>
+            <label className="stack" style={{ gap: 2 }}><span className="label">ارسال یکجا توسط فروشگاه (تومان)</span>
+              <input className="input" type="number" min={0} step={1000} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_fulfilment_toman ?? 0}
+                onChange={(e) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_fulfilment_toman: Number(e.target.value) } })} /></label>
+          </div>
+        </fieldset>
+        <button className="btn" type="submit" disabled={busy} style={{ alignSelf: 'flex-start' }}>{busy ? '…' : 'ذخیره تنظیمات ارسال، مالیات و کارمزد'}</button>
       </form>
     </section>
   );

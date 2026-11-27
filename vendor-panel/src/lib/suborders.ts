@@ -1,7 +1,9 @@
 export type SubOrder = {
   id: number; order_id: number; status: string; status_fa: string; payment_status: string; fulfillment_mode: string;
   fulfillment_fa: string; subtotal_toman: number; tracking_code: string | null; created_at: string | null; status_note?: string;
-  items: { product_id: number; name_fa: string; sku: string; qty: number; unit_price_toman: number }[];
+  items: { product_id: number; name_fa: string; sku: string; qty: number; unit_price_toman: number; commission_rate_bp?: number; commission_toman?: number }[];
+  // Phase 3a: snapshot at checkout (commission on item price only; fixed platform fee per sub-order)
+  commission_toman?: number; service_fee_toman?: number;
   ship_to?: { address: string; method: string };
   // Phase 2b (from the orders snapshot)
   shipping_toman?: number;

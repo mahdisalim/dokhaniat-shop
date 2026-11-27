@@ -18,7 +18,10 @@ type CheckoutConfig = {
   shipping: { enabled: boolean; methods: ShipMethod[] };
   vat: { enabled: boolean; percent: number; apply_to_shipping: boolean; label_fa: string };
   official_invoice: { enabled: boolean };
+  compliance?: { age_confirm_required: boolean; age_confirm_text_fa: string };
 };
+// ⚖ placeholder: final wording needs legal review (admin can override it in settings)
+const AGE_TEXT_FA = 'تأیید می‌کنم که ۱۸ سال یا بیشتر سن دارم و هنگام تحویل، در صورت درخواست، مدرک شناسایی نشان می‌دهم.';
 type Breakdown = { items_total_toman: number; discount_toman: number; shipping_toman: number; shipping_label_fa: string; vat_percent: number; vat_toman: number; total_toman: number };
 const BUYER_FIELDS: [string, string, boolean][] = [
   ['company_name', 'نام شرکت', true], ['national_id', 'شناسه ملی (۱۱ رقم)', true], ['economic_code', 'کد اقتصادی', false],
@@ -54,6 +57,8 @@ function CheckoutInner() {
   const [buyerType, setBuyerType] = useState<'individual' | 'company'>('individual');
   const [buyer, setBuyer] = useState<Record<string, string>>({});
   const acked = useRef(false);
+  const [ageOk, setAgeOk] = useState(false);
+  const [blockMsg, setBlockMsg] = useState('');
   // Phase 2b: delivery mode per seller (cart checkout; quotes keep the single store method)
   const [dlv, setDlv] = useState<DeliveryOptions | null>(null);
   const [vendorModes, setVendorModes] = useState<Record<string, string>>({});
@@ -187,9 +192,13 @@ function CheckoutInner() {
     }
   }
 
+  const ageNeeded = !!cfg?.compliance?.age_confirm_required;
+
   async function pay() {
     if (!quote && cart?.checkout_blocked) { toast.push('سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.', 'danger'); return; }
+    if (ageNeeded && !ageOk) { setBlockMsg('برای ثبت سفارش، تأیید سن (۱۸ سال یا بیشتر) لازم است.'); return; }
     setBusy(true);
+    setBlockMsg('');
     try {
       const chosen = addrs.find((a) => a.id === addrId);
       const shipping_address = chosen
@@ -203,10 +212,13 @@ function CheckoutInner() {
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
           buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer } : undefined,
+          age_confirmed: ageNeeded ? ageOk : undefined,
         }),
       });
       router.push(`/payment?order_id=${order.id}`);
     } catch (e: any) {
+      // Phase 3a: rule violations stay visible next to the pay button, not only in a toast
+      if (['qty_cap', 'age_confirm_required', 'rules_unavailable'].includes(e?.code)) setBlockMsg(String(e.message || e));
       toast.push(String(e.message || e), 'danger');
     } finally {
       setBusy(false);
@@ -410,6 +422,14 @@ function CheckoutInner() {
             <strong>{extrasOn || multi ? 'مبلغ قابل پرداخت' : 'جمع'}</strong>
             <strong className="price">{formatToman(payable)}</strong>
           </div>
+          {ageNeeded && (
+            <label className="age-confirm" htmlFor="age-ok">
+              <input id="age-ok" type="checkbox" checked={ageOk} onChange={(e) => { setAgeOk(e.target.checked); if (e.target.checked) setBlockMsg(''); }}
+                aria-describedby={blockMsg ? 'checkout-block' : undefined} />
+              <span>{cfg?.compliance?.age_confirm_text_fa?.trim() || AGE_TEXT_FA}</span>
+            </label>
+          )}
+          {blockMsg && <div id="checkout-block" className="checkout-block" role="alert">{blockMsg}</div>}
           <div className="row">
             <button type="button" className="btn secondary" onClick={() => setStep(2)}>بازگشت</button>
             <button type="button" className="btn lg" onClick={pay} disabled={busy || (!!cart?.checkout_blocked && !quote) || (quote ? quote.status !== 'sent' : !items.length)}>پرداخت</button>

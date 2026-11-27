@@ -1072,6 +1072,16 @@ html[data-theme="dark"] .sticky-atc-bar,
 /* ===== Phase 3: checkout extras (#23), order sums, back-in-stock ===== */
 .buyer-box { border: 1px solid var(--border, #edeae6); border-radius: 12px; padding: .75rem 1rem 1rem; margin: 0; }
 .buyer-box legend { padding: 0 .35rem; font-weight: 700; }
+/* Phase 3a: 18+ confirmation, checkout rule messages, pay-again */
+.pay-again { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: .65rem .85rem; border-radius: 12px; border: 1px dashed var(--color-danger); background: var(--color-danger-soft); }
+.pay-again.expired { color: var(--color-danger); font-weight: 600; justify-content: flex-start; }
+.pay-again time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.pay-result { padding: .75rem 1rem; border-radius: 12px; line-height: 1.8; }
+.pay-result.ok { background: var(--color-ok-soft, #ecfdf5); color: var(--color-ok, #047857); }
+.pay-result.bad { background: var(--color-danger-soft); color: var(--color-danger); }
+.age-confirm { display: flex; gap: 10px; align-items: flex-start; padding: .75rem; border: 1px solid var(--border, #edeae6); border-radius: 12px; cursor: pointer; line-height: 1.7; }
+.age-confirm input { width: 20px; height: 20px; margin-top: 3px; flex: 0 0 auto; accent-color: var(--brand, currentColor); }
+.checkout-block { padding: .65rem .85rem; border-radius: 10px; background: var(--color-danger-soft, rgba(200, 40, 40, .1)); color: var(--color-danger); font-weight: 600; line-height: 1.7; }
 .buyer-grid { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 .order-sum { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; max-width: 420px; }
 .order-sum dt { color: var(--muted, #827669); }

@@ -5,6 +5,23 @@ import { api, validateSession } from '@/lib/api';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import { t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import { formatToman } from '@/lib/i18n';
+import { formatLeft, isUnpaid, useCountdown } from '@/components/account/PayAgain';
+
+type PayOrder = { id: number; status: string; total_toman: number; paid_at?: string | null; payment_expires_at?: string | null };
+
+/** One key per order + tab: double clicks / refresh reuse the same gateway attempt (Phase 3a). */
+function idemKey(orderId: number) {
+  const k = `pay-idem-${orderId}`;
+  try {
+    let v = sessionStorage.getItem(k);
+    if (!v) {
+      v = `o${orderId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(k, v);
+    }
+    return v;
+  } catch { return undefined; }
+}
 
 type Gateway = { code: string; name_fa: string };
 
@@ -16,6 +33,9 @@ function PaymentInner() {
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [code, setCode] = useState('fake');
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<PayOrder | null>(null);
+  const [blocked, setBlocked] = useState('');
+  const left = useCountdown(order?.payment_expires_at);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,6 +44,13 @@ function PaymentInner() {
       const session = await validateSession();
       if (cancelled) return;
       if (!session) { router.replace(loginRequiredPath(next, 'payment')); return; }
+      if (orderId) {
+        api<PayOrder>(`/orders/orders/${orderId}`).then((o) => {
+          if (cancelled) return;
+          setOrder(o);
+          if (!isUnpaid(o)) setBlocked(o.paid_at ? 'این سفارش قبلاً پرداخت شده است.' : 'این سفارش دیگر قابل پرداخت نیست.');
+        }).catch(() => {});
+      }
       api<Gateway[]>('/payments/gateways', { auth: false }).then((g) => {
         if (cancelled) return;
         setGateways(g);
@@ -38,11 +65,12 @@ function PaymentInner() {
     try {
       const res = await api<{ redirect_url: string }>('/payments/pay', {
         method: 'POST',
-        body: JSON.stringify({ order_id: orderId, gateway_code: code }),
+        body: JSON.stringify({ order_id: orderId, gateway_code: code, idempotency_key: idemKey(orderId) }),
       });
       toast.push('در حال انتقال به درگاه…', 'ok');
       window.location.href = res.redirect_url;
     } catch (e: any) {
+      if (String(e?.code || '').startsWith('order_')) setBlocked(String(e.message || e));
       toast.push(String(e.message || e), 'danger');
       setBusy(false);
     }
@@ -52,12 +80,19 @@ function PaymentInner() {
     <div className="card stack fade-up" style={{ maxWidth: 520, margin: '0 auto' }}>
       <h1 style={{ margin: 0 }}>{t.payment.title}</h1>
       <p className="muted">{t.payment.note}</p>
-      <div className="badge">سفارش #{orderId || '—'}</div>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div className="badge">سفارش #{orderId || '—'}</div>
+        {order && <strong className="price">{formatToman(order.total_toman)}</strong>}
+      </div>
+      {left !== null && !blocked && (left > 0
+        ? <p className="muted" style={{ margin: 0 }}>مهلت پرداخت: <time dir="ltr" style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{formatLeft(left)}</time> — پس از آن سفارش خودکار لغو می‌شود.</p>
+        : <p className="pay-result bad" role="alert" style={{ margin: 0 }}>مهلت پرداخت این سفارش تمام شده است؛ سفارش را دوباره ثبت کنید.</p>)}
+      {blocked && <p className="pay-result bad" role="alert" style={{ margin: 0 }}>{blocked} <a href="/account/orders">سفارش‌های من</a></p>}
       <label className="label" htmlFor="gw">{t.payment.gateway}</label>
       <select id="gw" className="input" value={code} onChange={(e) => setCode(e.target.value)}>
         {gateways.map((g) => <option key={g.code} value={g.code}>{g.name_fa}</option>)}
       </select>
-      <button className="btn lg block" onClick={pay} disabled={busy || !orderId}>{t.payment.pay}</button>
+      <button className="btn lg block" onClick={pay} disabled={busy || !orderId || !!blocked || (left !== null && left <= 0)}>{t.payment.pay}</button>
     </div>
   );
 }

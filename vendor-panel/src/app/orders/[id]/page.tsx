@@ -7,6 +7,7 @@ import { flowOf, LIABILITY_FA, nextActions, SubOrder } from '@/lib/suborders';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Loading } from '@/components/States';
+import { COMMISSION_NOTE, pct } from '@/lib/commission';
 
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
@@ -45,6 +46,9 @@ export default function SubOrderPage() {
   if (!s) return <><Msg kind="err" text={msg.t} /><Loading /></>;
   const actions = nextActions(s);
   const direct = s.fulfillment_mode === 'vendor_direct' || s.fulfillment_mode === 'vendor_shipping';
+  const hasCm = s.commission_toman !== undefined || s.service_fee_toman !== undefined;
+  const itemsTotal = (s.items || []).reduce((a, i) => a + i.unit_price_toman * i.qty, 0);
+  const cm = Number(s.commission_toman || 0), fee = Number(s.service_fee_toman || 0);
   const pickup = s.fulfillment_mode === 'in_person_pickup';
   const fulfil = s.fulfillment_mode === 'platform_fulfilment';
   const needsTracking = direct && ['accepted', 'preparing', 'shipped'].includes(s.status);
@@ -79,10 +83,23 @@ export default function SubOrderPage() {
         {s.liability_leg ? <div className="muted">مسئولیت کالا در این مرحله: {LIABILITY_FA[s.liability_leg] || s.liability_leg}</div> : null}
         <div className="vp-table-wrap">
           <table className="table">
-            <thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th></tr></thead>
-            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td><td>{toman(i.unit_price_toman)}</td></tr>)}</tbody>
+            <thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th>{hasCm ? <th>کمیسیون</th> : null}</tr></thead>
+            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td><td>{toman(i.unit_price_toman)}</td>
+              {hasCm ? <td>{pct(i.commission_rate_bp || 0)} · {toman(i.commission_toman || 0)}</td> : null}</tr>)}</tbody>
           </table>
         </div>
+        {hasCm ? (
+          <div className="vp-commission" aria-label="خلاصهٔ مالی این سفارش">
+            <div className="vp-money-lines">
+              <div><span>مبلغ کالا</span><span>{toman(itemsTotal)}</span></div>
+              <div><span>کمیسیون (فقط روی مبلغ کالا)</span><span>− {toman(cm)}</span></div>
+              {fee > 0 ? <div><span>کارمزد ثابت خدمات ({s.fulfillment_fa})</span><span>− {toman(fee)}</span></div> : null}
+              {direct && s.shipping_toman ? <div><span>هزینهٔ ارسال دریافتی</span><span>+ {toman(s.shipping_toman)}</span></div> : null}
+              <div className="total"><span>سهم شما از این سفارش</span><span>{toman(itemsTotal - cm - fee + (direct ? s.shipping_toman || 0 : 0))}</span></div>
+            </div>
+            <div className="muted">{COMMISSION_NOTE} مبلغ پس از تحویل و پایان مهلت مرجوعی قابل تسویه می‌شود.</div>
+          </div>
+        ) : null}
         {s.tracking_code && <div><b>کد رهگیری:</b> <span dir="ltr">{s.tracking_code}</span>{s.carrier_fa ? ` (${s.carrier_fa})` : ''}</div>}
         {s.handover?.checked ? <div><b>تحویل حضوری:</b> بررسی توسط مشتری ثبت شد{s.handover.visible_defect_note ? ` — ایراد ظاهری: ${s.handover.visible_defect_note}` : ' — بدون ایراد ظاهری'}</div> : null}
       </div>

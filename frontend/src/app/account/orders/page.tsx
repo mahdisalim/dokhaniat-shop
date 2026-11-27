@@ -7,11 +7,25 @@ import { t, formatToman, formatJalali } from '@/lib/i18n';
 import EmptyState from '@/components/ui/EmptyState';
 import { useToast } from '@/context/ToastContext';
 import { ORDER_STATUS_FA, normalizeOrderStatus, orderStatusTone, statusLabel } from '@/lib/account';
+import PayAgain from '@/components/account/PayAgain';
 
 type Order = {
   id: number; status: string; total_toman: number; tracking_code?: string | null;
   warranty_note: string; created_at: string; items: { name_fa: string; qty: number }[];
+  paid_at?: string | null; payment_expires_at?: string | null;
 };
+
+/** Phase 3a: the payment callback lands here with ?paid= / ?failed= (+ &refund=1 / &pending=1). */
+function payResult(sp: URLSearchParams): { tone: 'ok' | 'bad'; text: string } | null {
+  const paid = sp.get('paid'), failed = sp.get('failed');
+  const n = (x: string) => Number(x).toLocaleString('fa-IR', { useGrouping: false });
+  if (paid && sp.get('refund')) return { tone: 'bad', text: `پرداخت سفارش ${n(paid)} انجام شد، ولی این سفارش قبلاً پرداخت یا لغو شده بود. مبلغ به حساب شما بازگردانده می‌شود و پشتیبانی پیگیری می‌کند.` };
+  if (paid && sp.get('pending')) return { tone: 'ok', text: `پرداخت سفارش ${n(paid)} موفق بود و ثبت آن در حال تکمیل است. چند دقیقه بعد وضعیت سفارش به‌روز می‌شود.` };
+  if (paid) return { tone: 'ok', text: `پرداخت سفارش ${n(paid)} موفق بود.` };
+  if (failed && sp.get('refund')) return { tone: 'bad', text: `پرداخت سفارش ${n(failed)} تأیید نشد. اگر مبلغی از حساب شما کم شده، طی ۷۲ ساعت توسط بانک برمی‌گردد.` };
+  if (failed) return { tone: 'bad', text: `پرداخت سفارش ${n(failed)} ناموفق بود. اگر مهلت پرداخت تمام نشده، می‌توانید دوباره پرداخت کنید.` };
+  return null;
+}
 
 const FILTERS: { key: string; label: string; match?: string[] }[] = [
   { key: 'all', label: 'همه' },
@@ -27,10 +41,10 @@ function OrdersInner() {
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState('all');
 
+  const result = useMemo(() => payResult(new URLSearchParams(sp.toString())), [sp]);
   useEffect(() => {
-    if (sp.get('paid')) toast.push(`پرداخت سفارش ${sp.get('paid')} موفق بود`, 'ok');
-    if (sp.get('failed')) toast.push(`پرداخت سفارش ${sp.get('failed')} ناموفق بود`, 'danger');
-  }, [sp, toast]);
+    if (result) toast.push(result.text, result.tone === 'ok' ? 'ok' : 'danger');
+  }, [result, toast]);
 
   useEffect(() => {
     api<Order[]>('/orders/orders/mine').then(setOrders).catch((e) => setErr(String(e.message || e)));
@@ -60,6 +74,7 @@ function OrdersInner() {
   return (
     <div className="stack fade-up">
       <h1 style={{ margin: 0 }}>{t.account.orders}</h1>
+      {result && <div className={`pay-result ${result.tone}`} role="status">{result.text}</div>}
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         {FILTERS.map((f) => (
           <button key={f.key} type="button" className={`chip ${filter === f.key ? 'active' : ''}`} onClick={() => setFilter(f.key)}>
@@ -78,6 +93,7 @@ function OrdersInner() {
           <div><span className="muted">{t.account.tracking}:</span> {o.tracking_code || '—'}</div>
           {o.warranty_note ? <div><span className="muted">{t.account.warranty}:</span> {o.warranty_note}</div> : null}
           <ul style={{ margin: 0 }}>{o.items.map((i, idx) => <li key={idx}>{i.name_fa} × {i.qty}</li>)}</ul>
+          <PayAgain order={o} compact />
           <div className="row">
             <Link className="btn sm" href={`/account/orders/${o.id}`}>جزئیات سفارش</Link>
           </div>
