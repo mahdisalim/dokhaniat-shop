@@ -181,18 +181,24 @@ def pick_method(cfg: CommerceSettings, code: str | None) -> ShippingMethod | Non
     raise HTTPException(400, detail={"message_fa": "روش ارسال را انتخاب کنید", "code": "shipping_method_required"})
 
 
-def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code: str | None) -> dict[str, Any]:
+def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code: str | None,
+            *, platform_parcel: bool = True, vendor_shipping: int = 0) -> dict[str, Any]:
     """items_total and discount in toman. Returns the full breakdown; with defaults
-    shipping = vat = 0 and total = items_total - discount (unchanged behaviour)."""
+    shipping = vat = 0 and total = items_total - discount (unchanged behaviour).
+
+    Phase 2b: the store-wide method fee is the platform parcel fee and applies only when the order
+    has a platform-mode sub-order (``platform_parcel``); vendor_direct fees come in ``vendor_shipping``."""
     items_total = max(0, int(items_total))
     discount = max(0, min(int(discount), items_total))
     net = items_total - discount
-    method = pick_method(cfg, method_code)
-    shipping = 0
+    method = pick_method(cfg, method_code) if platform_parcel else None
+    platform_fee = 0
     if method:
-        shipping = int(method.fee_toman)
+        platform_fee = int(method.fee_toman)
         if method.free_over_toman is not None and net >= int(method.free_over_toman):
-            shipping = 0
+            platform_fee = 0
+    vendor_shipping = max(0, int(vendor_shipping or 0))
+    shipping = platform_fee + vendor_shipping
     vat_percent = float(cfg.vat.percent) if (cfg.vat.enabled and cfg.vat.percent > 0) else 0.0
     base = net + (shipping if cfg.vat.apply_to_shipping else 0)
     vat = int(round(base * vat_percent / 100.0)) if vat_percent else 0
@@ -200,6 +206,8 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
         "items_total_toman": items_total,
         "discount_toman": discount,
         "shipping_toman": shipping,
+        "platform_shipping_toman": platform_fee,
+        "vendor_shipping_toman": vendor_shipping,
         "shipping_method": method.code if method else None,
         "shipping_label_fa": method.label_fa if method else "",
         "vat_percent": vat_percent,
@@ -211,6 +219,7 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
 def apply_to_order(order, breakdown: dict, buyer: BuyerInfo | None) -> None:
     order.subtotal_toman = breakdown["items_total_toman"]
     order.shipping_toman = breakdown["shipping_toman"]
+    order.platform_shipping_toman = int(breakdown.get("platform_shipping_toman", breakdown["shipping_toman"]) or 0)
     order.vat_percent = breakdown["vat_percent"]
     order.vat_toman = breakdown["vat_toman"]
     order.total_toman = breakdown["total_toman"]

@@ -20,6 +20,10 @@ GROUPS = {
     "review": {"label_fa": "نتیجهٔ بررسی مدارک و وضعیت فروشگاه",
                "hint_fa": "ارسال برای بررسی، نیاز به اصلاح، تأیید، رد، تعلیق یا توقف فروش.",
                "events": ["vendor_onboarding_status"]},
+    "returns": {"label_fa": "درخواست‌های مرجوعی", "hint_fa": "درخواست جدید مرجوعی، پیگیری مشتری و تصمیم نهایی فروشگاه.",
+                "events": ["vendor_return_update"]},
+    "fulfilment": {"label_fa": "تحویل به انبار فروشگاه", "hint_fa": "زمان جمع‌آوری، تحویل‌نشدن یا رد کالا در بررسی انبار.",
+                   "events": ["vendor_fulfilment_update"]},
     "licence": {"label_fa": "یادآوری انقضای مجوزها", "hint_fa": "۳۰، ۷ و ۱ روز پیش از انقضا و روز انقضا.",
                 "events": ["vendor_license_expiring", "vendor_license_expired"]},
 }
@@ -55,6 +59,12 @@ def _text(event: str, data: dict) -> tuple[str, str]:
     if event == "vendor_license_expired":
         return (f"{data.get('license_fa', 'مجوز')} منقضی شد",
                 "تا بارگذاری و تأیید مجوز معتبر، فروش متوقف است.")
+    if event == "vendor_return_update":
+        return (f"مرجوعی #{data.get('return_id', '')}: {data.get('status_fa', '')}",
+                f"سفارش #{data.get('order_id', '')} — دلیل: {data.get('reason_fa', '')}")
+    if event == "vendor_fulfilment_update":
+        return (f"زیرسفارش #{data.get('suborder_id', '')}: {data.get('status_fa', '')}",
+                " ".join(x for x in (str(data.get("scheduled_for") or ""), str(data.get("note") or "")) if x))
     return event, ""
 
 

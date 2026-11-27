@@ -76,12 +76,19 @@ def _cascade_cancel_suborders(db, order, note: str, actor: str) -> None:
     """Admin cancels / rejects the whole order: open sub-orders of other vendors are cancelled too
     (their own stock is released or restocked by the sub-order transition; shipped ones are left alone)."""
     for vo in list(order.vendor_orders or []):
-        if int(vo.vendor_id) == int(settings.platform_vendor_id) or (vo.status or "new") not in {"new", "pending", "accepted", "preparing"}:
+        if int(vo.vendor_id) == int(settings.platform_vendor_id) or (vo.status or "new") not in {"new", "pending", "accepted", "preparing", "awaiting_collection", "handover_failed", "packed"}:
             continue
-        _vo_change_status(db, vo, _VoStatusIn(vendor_id=vo.vendor_id, status="cancelled", note=(note or "لغو سفارش توسط فروشگاه")[:500], actor=actor[:128]))
+        _vo_change_status(db, vo, _VoStatusIn(vendor_id=vo.vendor_id, status="cancelled", note=(note or "لغو سفارش توسط فروشگاه")[:500], actor=actor[:128]), actor_kind="ops")
 from app.offers import line_product  # noqa: E402
 app.include_router(vendor_orders_internal)
 app.include_router(_vo_admin(require_admin))
+# Phase 2b: platform hub (collections, receiving, shipments) + returns
+from app.hub import router as _hub_router  # noqa: E402
+from app.returns import router as returns_router, internal_router as returns_internal, admin_router as _returns_admin  # noqa: E402
+app.include_router(_hub_router(require_admin))
+app.include_router(returns_router)
+app.include_router(returns_internal)
+app.include_router(_returns_admin(require_admin))
 
 def _user_id(payload: dict) -> int:
     return int(payload["sub"])
@@ -199,6 +206,79 @@ def remove_cart_item(product_id: int, db: Session = Depends(get_db), payload: di
     cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
     return _cart_out(cart, changes)
 
+def _cart_groups(cart) -> tuple[dict, dict]:
+    """Live stock check per line + seller groups {vendor_id: {name, modes, subtotal, items}}."""
+    line_vendor: dict[int, tuple[int, int | None]] = {}
+    groups: dict[int, dict] = {}
+    for i in cart.items:
+        product = line_product(i.product_id, getattr(i, "offer_id", None))
+        avail = available_of(product)
+        if avail < int(i.qty or 0):
+            raise stock_error(avail)
+        line_vendor[i.product_id] = item_vendor(product)
+        vid = line_vendor[i.product_id][0]
+        g = groups.setdefault(vid, {"name": "", "modes": None, "subtotal": 0, "items": []})
+        if product and product.get("vendor_name_fa"):
+            g["name"] = product["vendor_name_fa"]
+        modes = (product or {}).get("fulfillment_modes") or (["platform_warehouse"] if vid == settings.platform_vendor_id else [])
+        g["modes"] = modes if g["modes"] is None else ([m for m in g["modes"] if m in modes] or g["modes"])
+        g["subtotal"] += int(i.unit_price_toman or 0) * int(i.qty or 0)
+        g["items"].append({"product_id": i.product_id, "name_fa": i.name_fa, "qty": int(i.qty or 0)})
+    for g in groups.values():
+        g["modes"] = g["modes"] or []
+    return line_vendor, groups
+
+
+def _checkout_city(db: Session, uid: int, body) -> str:
+    aid = getattr(body, "address_id", None)
+    if aid:
+        a = db.query(Address).filter(Address.id == int(aid), Address.user_id == uid).first()
+        if a is not None:
+            return a.city or ""
+    return ""
+
+
+class DeliveryOptionsIn(BaseModel):
+    address_id: int | None = None
+    vendor_modes: dict[str, str] | None = None
+    shipping_method: str | None = None
+    discount_code: str | None = None
+
+
+@app.post("/checkout/delivery-options")
+def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    """Phase 2b: per-seller delivery modes (price, ETA, terms, pickup point) + the exact totals."""
+    uid = _user_id(payload)
+    cart = _get_or_create_cart(db, uid)
+    cart, _ = _reconcile_cart(db, cart, commit=True)
+    if not cart.items:
+        return {"groups": [], "platform_parcel": {"needed": False}, "breakdown": None}
+    _, groups = _cart_groups(cart)
+    from app import delivery_checkout as DC
+    dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (body.vendor_modes or {}).items()})
+    items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
+    code_amt = 0
+    if (body.discount_code or "").strip():
+        try:
+            _, code_amt = validate_discount_code(db, body.discount_code.strip(), amount_after_manual=items_total, user_id=uid)
+        except HTTPException:
+            code_amt = 0
+    cfg = commerce.load(db)
+    try:
+        breakdown = commerce.compute(cfg, items_total, code_amt, body.shipping_method,
+                                     platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
+    except HTTPException:
+        breakdown = None
+    return {
+        "groups": dplan["groups"],
+        "platform_parcel": {"needed": dplan["platform_parcel"], "vendors": dplan["platform_vendors"],
+                            "fee_toman": breakdown["platform_shipping_toman"] if breakdown else None,
+                            "methods": commerce.public_view(cfg)["shipping"]["methods"] if dplan["platform_parcel"] else []},
+        "breakdown": breakdown,
+        "unavailable": dplan["unavailable"],
+    }
+
+
 @app.post("/checkout", response_model=OrderOut)
 def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
@@ -226,22 +306,10 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     if any(getattr(i, "unavailable", False) for i in cart.items):
         raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
     # re-check each line against live stock
-    line_vendor: dict[int, tuple[int, int | None]] = {}
-    vendor_names: dict[int, str] = {}
-    vendor_modes: dict[int, list[str]] = {}
-    for i in cart.items:
-        product = line_product(i.product_id, getattr(i, "offer_id", None))
-        avail = available_of(product)
-        if avail < int(i.qty or 0):
-            raise stock_error(avail)
-        line_vendor[i.product_id] = item_vendor(product)
-        vid = line_vendor[i.product_id][0]
-        if product and product.get("vendor_name_fa"):
-            vendor_names[vid] = product["vendor_name_fa"]
-        modes = (product or {}).get("fulfillment_modes") or ["platform_shipping"]
-        vendor_modes[vid] = [m for m in vendor_modes.get(vid, modes) if m in modes] or modes
-    wanted = {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()}
-    chosen_modes = {vid: (wanted[vid] if wanted.get(vid) in ms else ms[0]) for vid, ms in vendor_modes.items()}
+    line_vendor, groups = _cart_groups(cart)
+    from app import delivery_checkout as DC
+    dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()})
+    DC.require_complete(dplan)
     items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
     code_id = None
     code_amt = 0
@@ -252,7 +320,8 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
     cfg = commerce.load(db)
     buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(body.buyer) if body.buyer else None)
-    breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None))
+    breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
+                                 platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
     code_amt = breakdown["discount_toman"]
     total = breakdown["total_toman"]
     order = Order(
@@ -280,7 +349,8 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
         ))
-    for vo in split_order(db, order, modes=chosen_modes, names=vendor_names):
+    vendor_names = {vid: g["name"] for vid, g in groups.items() if g.get("name")}
+    for vo in split_order(db, order, modes=dplan["chosen"], names=vendor_names, fees=dplan["fees"], delivery=dplan["snapshots"]):
         emit_suborder(db, vo)
     for i in list(cart.items):
         db.delete(i)
@@ -320,6 +390,18 @@ def _owned_order(order_id: int, db: Session, payload: dict) -> Order:
     if order.user_id != _user_id(payload) and not is_super_admin(payload.get("role")):
         raise HTTPException(403)
     return order
+
+@app.get("/orders/{order_id}/delivery")
+def my_order_delivery(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    """Phase 2b: per sub-order delivery mode, timeline, tracking (one link per parcel), ETA and terms."""
+    from app.vendor_orders import snapshot as _vo_snapshot
+    order = _owned_order(order_id, db, payload)
+    keep = ("id", "vendor_id", "vendor_name_fa", "status", "status_fa", "fulfillment_mode", "fulfillment_mode_fa",
+            "subtotal_toman", "shipping_toman", "tracking_code", "tracking_url", "carrier_fa", "delivery", "eta_days_min",
+            "eta_days_max", "delivered_at", "handover", "shipment", "timeline", "platform_mode", "status_note")
+    return {"order_id": order.id, "platform_shipping_toman": int(order.platform_shipping_toman or 0),
+            "suborders": [{k: v for k, v in _vo_snapshot(vo).items() if k in keep} for vo in (order.vendor_orders or [])]}
+
 
 @app.get("/orders/{order_id}/history")
 def my_order_history(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):

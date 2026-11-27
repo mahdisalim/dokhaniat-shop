@@ -26,7 +26,7 @@ from app.cors import cors_kwargs
 from app.db import get_db
 from app.internal_auth import install as install_internal_guard
 from app.models import (
-    DELIVERY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorProfile,
+    DELIVERY_MODES, LEGACY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorProfile,
 )
 from app.kyc import license_types
 from app.security import get_auth_payload, require_admin
@@ -43,10 +43,12 @@ SO_STATUS_FA = {
     "new": "جدید", "pending": "جدید", "accepted": "پذیرفته شد", "preparing": "در حال آماده‌سازی",
     "shipped": "ارسال شد", "ready_for_pickup": "آماده تحویل حضوری", "delivered": "تحویل شد",
     "rejected": "رد شد", "cancelled": "لغو شد",
+    "packed": "بسته‌بندی شد", "awaiting_collection": "در انتظار تحویل به انبار", "collected": "تحویل به مأمور انبار",
+    "at_hub": "در انبار فروشگاه", "hub_rejected": "رد در بررسی انبار", "handover_failed": "تحویل به انبار انجام نشد",
 }
-MODE_FA = {"platform_shipping": "ارسال توسط فروشگاه مرکزی", "vendor_shipping": "ارسال توسط فروشنده",
-           "in_person_pickup": "تحویل حضوری"}
-OPEN_STATUSES = ("new", "pending", "accepted", "preparing")
+MODE_FA = {"vendor_direct": "ارسال توسط فروشنده", "in_person_pickup": "تحویل حضوری",
+           "platform_fulfilment": "ارسال یکجا توسط فروشگاه (تحویل به انبار)", "platform_warehouse": "ارسال از انبار فروشگاه"}
+OPEN_STATUSES = ("new", "pending", "accepted", "preparing", "ready_for_pickup", "awaiting_collection", "handover_failed")
 
 
 def _now() -> datetime:
@@ -65,7 +67,12 @@ def _modes(raw: str | list | None) -> list[str]:
             vals = json.loads(raw or "[]")
         except ValueError:
             vals = []
-    return [m for m in vals if m in DELIVERY_MODES]
+    out: list[str] = []
+    for m in vals:
+        m = LEGACY_MODES.get(m, m)
+        if m in DELIVERY_MODES and m not in out:
+            out.append(m)
+    return out
 
 
 def profile_out(p: VendorProfile, *, admin: bool = False) -> dict:
@@ -141,7 +148,7 @@ class ApplicationIn(BaseModel):
     address: str = Field(default="", max_length=2000)
     description_fa: str = Field(default="", max_length=4000)
     sales_mode: str = "retail_only"
-    delivery_modes: list[str] = Field(default_factory=lambda: ["vendor_shipping"])
+    delivery_modes: list[str] = Field(default_factory=lambda: ["vendor_direct"])
     pickup_address: str = Field(default="", max_length=2000)
 
 
@@ -166,7 +173,7 @@ def _validate(data: dict) -> dict:
     if data.get("sales_mode") is not None and data["sales_mode"] not in SALES_MODES:
         raise HTTPException(422, detail={"message_fa": "نوع فروش نامعتبر است", "code": "bad_sales_mode"})
     if data.get("delivery_modes") is not None:
-        modes = [m for m in dict.fromkeys(data["delivery_modes"]) if m in DELIVERY_MODES]
+        modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in data["delivery_modes"]) if m in DELIVERY_MODES]
         if not modes or len(modes) != len(set(data["delivery_modes"])):
             raise HTTPException(422, detail={"message_fa": "روش تحویل نامعتبر است", "code": "bad_delivery_modes"})
         data["delivery_modes_json"] = json.dumps(modes)
@@ -189,7 +196,7 @@ def meta():
     return {
         "sales_modes": [{"value": "retail_only", "label_fa": "فقط خرده‌فروشی"}, {"value": "wholesale_only", "label_fa": "فقط عمده‌فروشی"},
                         {"value": "both", "label_fa": "خرده و عمده"}],
-        "delivery_modes": [{"value": k, "label_fa": v} for k, v in MODE_FA.items()],
+        "delivery_modes": [{"value": k, "label_fa": MODE_FA[k]} for k in DELIVERY_MODES],
         "suborder_statuses": SO_STATUS_FA,
         "profile_statuses": STATUS_FA,
         "license_types": license_types(),
@@ -231,10 +238,15 @@ def me(p: VendorProfile = Depends(require_profile)):
 
 
 def _catalog_sync(p: VendorProfile, status: str) -> int:
+    from app.delivery_api import catalog_delivery, pf_allowed
+    modes = _modes(p.delivery_modes_json)
+    if "platform_fulfilment" in modes and not pf_allowed(p):
+        modes = [m for m in modes if m != "platform_fulfilment"]  # the platform has not enabled it (yet)
     body = {
         "slug": p.slug, "name_fa": p.shop_name_fa, "owner_user_id": p.user_id, "status": status,
-        "fulfillment_modes": _modes(p.delivery_modes_json),
-        "contact": {"city": p.city, "pickup_address": p.pickup_address if "in_person_pickup" in _modes(p.delivery_modes_json) else ""},
+        "fulfillment_modes": modes or ["vendor_direct"],
+        "contact": {"city": p.city, "pickup_address": p.pickup_address if "in_person_pickup" in modes else ""},
+        "delivery": catalog_delivery(p),
     }
     v = core.catalog("POST", "/internal/vendors", json=body)
     return int(v["id"])
@@ -365,9 +377,11 @@ def upsert_suborder(db: Session, snap: dict) -> SubOrder | None:
     if row is None:
         row = SubOrder(id=sid, catalog_vendor_id=vid, order_id=int(snap.get("order_id") or 0), notified_paid=False)
         db.add(row)
+    prev_status = row.status
+    prev_collection = (json.loads(row.payload_json or "{}").get("collection") or {}).get("id") if row.payload_json else None
     row.status = snap.get("status") or "new"
     row.payment_status = snap.get("payment_status") or "unpaid"
-    row.fulfillment_mode = snap.get("fulfillment_mode") or "vendor_shipping"
+    row.fulfillment_mode = LEGACY_MODES.get(snap.get("fulfillment_mode") or "", snap.get("fulfillment_mode") or "vendor_direct")
     row.subtotal_toman = int(snap.get("subtotal_toman") or 0)
     row.tracking_code = snap.get("tracking_code")
     row.payload_json = json.dumps(snap, ensure_ascii=False)
@@ -375,6 +389,8 @@ def upsert_suborder(db: Session, snap: dict) -> SubOrder | None:
     if row.payment_status == "paid" and not row.notified_paid:
         row.notified_paid = True
         _notify_new(profile, snap)
+    from app.delivery_api import notify_fulfilment
+    notify_fulfilment(profile, snap, prev_status, prev_collection)
     return row
 
 
@@ -427,10 +443,17 @@ def my_suborder(sid: int, p: VendorProfile = Depends(require_approved), db: Sess
     return suborder_out(_my_suborder(db, p, sid))
 
 
+class HandoverIn(BaseModel):
+    checked: bool = False
+    visible_defect_note: str = Field(default="", max_length=1000)
+
+
 class StatusIn(BaseModel):
     status: str = Field(max_length=32)
     tracking_code: str | None = Field(default=None, max_length=64)
+    carrier: str | None = Field(default=None, max_length=64)
     note: str = Field(default="", max_length=500)
+    handover: HandoverIn | None = None
 
 
 @app.post("/suborders/{sid}/status")
@@ -438,7 +461,8 @@ def my_suborder_status(sid: int, body: StatusIn, p: VendorProfile = Depends(requ
     _my_suborder(db, p, sid)
     snap = core.orders("POST", f"/internal/vendor-orders/{sid}/status", json={
         "vendor_id": p.catalog_vendor_id, "status": body.status, "tracking_code": body.tracking_code,
-        "note": body.note, "actor": p.shop_name_fa[:128],
+        "carrier": body.carrier, "note": body.note, "actor": p.shop_name_fa[:128],
+        "handover": body.handover.model_dump() if body.handover else None,
     })
     row = upsert_suborder(db, snap)
     db.commit()
@@ -573,6 +597,9 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
     applied = False
     if ev.type == "suborder.upsert":
         applied = upsert_suborder(db, ev.data) is not None
+    elif ev.type == "return.upsert":
+        from app.delivery_api import upsert_return
+        applied = upsert_return(db, ev.data) is not None
     db.add(ProcessedEvent(event_id=ev.event_id, event_type=ev.type))
     try:
         db.commit()
@@ -586,5 +613,8 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
 from app.onboarding import doc_out, router as onboarding_router  # noqa: E402
 from app.notify_api import router as notify_router  # noqa: E402
 
+from app.delivery_api import router as delivery_router  # noqa: E402
+
 app.include_router(onboarding_router)
 app.include_router(notify_router)
+app.include_router(delivery_router)

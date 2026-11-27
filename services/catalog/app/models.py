@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import String, Boolean, Integer, BigInteger, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint
+from sqlalchemy import false as sa_false, String, Boolean, Integer, BigInteger, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
@@ -423,10 +423,14 @@ class Vendor(Base):
     kind: Mapped[str] = mapped_column(String(16), default="third_party")  # platform | third_party
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | active | suspended
     owner_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    # Allowed fulfillment (delivery) modes, JSON list of:
-    # platform_shipping | vendor_shipping | in_person_pickup
+    # Allowed fulfillment (delivery) modes, JSON list of (Phase 2b, app.delivery):
+    # vendor_direct | in_person_pickup | platform_warehouse (platform only) | platform_fulfilment
     # (wholesale is a sales channel, not a delivery mode: see Offer.sale_mode / min_order_qty)
-    fulfillment_modes_json: Mapped[str] = mapped_column(Text, default='["platform_shipping"]')
+    fulfillment_modes_json: Mapped[str] = mapped_column(Text, default='["vendor_direct"]')
+    # Phase 2b: vendor-written delivery terms snapshot (pushed by the vendor service) and whether the
+    # platform lets this vendor use platform_fulfilment (needs collection capacity; admin toggle).
+    delivery_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    platform_fulfilment_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
     contact_json: Mapped[str] = mapped_column(Text, default="{}")
     commission_percent: Mapped[float] = mapped_column(Float, default=0.0)  # settlement is Phase 3

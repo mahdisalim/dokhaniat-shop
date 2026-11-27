@@ -525,7 +525,7 @@ def test_marketplace_checkout_creates_vendor_sub_order():
     assert body["items"][0]["vendor_id"] == 1
     assert len(body["vendor_orders"]) == 1
     vo = body["vendor_orders"][0]
-    assert vo["vendor_id"] == 1 and vo["fulfillment_mode"] == "platform_shipping"
+    assert vo["vendor_id"] == 1 and vo["fulfillment_mode"] == "platform_warehouse"
     assert vo["subtotal_toman"] == 3000
     assert body["items"][0]["vendor_order_id"] == vo["id"]
 

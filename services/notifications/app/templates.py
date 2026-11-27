@@ -53,6 +53,10 @@ EVENTS: dict[str, dict] = {
                                 "vars": ["shop_name_vendor", "license_fa", "expires_at", "days_left", "panel_url"]},
     "vendor_license_expired": {"label": "انقضای مجوز (فروشنده)", "audience": "vendor",
                                "vars": ["shop_name_vendor", "license_fa", "expires_at", "panel_url"]},
+    "vendor_return_update": {"label": "درخواست مرجوعی (فروشنده)", "audience": "vendor",
+                             "vars": ["shop_name_vendor", "return_id", "order_id", "status_fa", "reason_fa", "panel_url"]},
+    "vendor_fulfilment_update": {"label": "تحویل به انبار فروشگاه (فروشنده)", "audience": "vendor",
+                                 "vars": ["shop_name_vendor", "suborder_id", "status_fa", "scheduled_for", "note", "panel_url"]},
     "vendor_email_verify": {"label": "کد تأیید ایمیل اعلان‌ها (فروشنده)", "audience": "vendor",
                             "vars": ["code", "ttl_min", "shop_name_vendor"]},
     "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
@@ -151,6 +155,20 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                   "text": "{license_fa} فروشگاه {shop_name_vendor} در تاریخ {expires_at} منقضی شد و فروش تا تأیید مجوز جدید متوقف است.\n{panel_url}",
                   "html": "<p><b>{license_fa}</b> فروشگاه <b>{shop_name_vendor}</b> منقضی شد و فروش تا تأیید مجوز جدید متوقف است.</p>{button:panel_url:بارگذاری مجوز جدید}"},
         "sms": {"subject": "", "text": "{license_fa} شما منقضی شد و فروش متوقف است؛ مجوز جدید را در پنل بارگذاری کنید.", "html": ""},
+    },
+    "vendor_return_update": {
+        "email": {"subject": "مرجوعی #{return_id} — {status_fa}",
+                  "text": "درخواست مرجوعی #{return_id} (سفارش #{order_id}) برای {shop_name_vendor}: {status_fa}\nدلیل: {reason_fa}\n{panel_url}",
+                  "html": "<p>درخواست مرجوعی <b>#{return_id}</b> (سفارش #{order_id}) برای <b>{shop_name_vendor}</b>: <b>{status_fa}</b></p>"
+                          "<p>دلیل: {reason_fa}</p>{button:panel_url:بررسی در پنل فروشنده}"},
+        "sms": {"subject": "", "text": "مرجوعی #{return_id} در پنل فروشندگان {shop_name}: {status_fa}", "html": ""},
+    },
+    "vendor_fulfilment_update": {
+        "email": {"subject": "زیرسفارش #{suborder_id}: {status_fa}",
+                  "text": "زیرسفارش #{suborder_id} فروشگاه {shop_name_vendor}: {status_fa}\n{scheduled_for}\n{note}\n{panel_url}",
+                  "html": "<p>زیرسفارش <b>#{suborder_id}</b> فروشگاه <b>{shop_name_vendor}</b>: <b>{status_fa}</b></p>"
+                          "<p>{scheduled_for}</p><p>{note}</p>{button:panel_url:باز کردن پنل فروشنده}"},
+        "sms": {"subject": "", "text": "زیرسفارش #{suborder_id}: {status_fa} — {shop_name}", "html": ""},
     },
     "staff_new_order": {
         "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",
