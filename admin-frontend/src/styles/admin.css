@@ -366,3 +366,15 @@ html[data-theme="dark"] .rv-pill.rejected, html[data-theme="dark"] .rv-pill.susp
 /* Phase 3b finance */
 .linklike { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; min-height: 24px; }
 .fin-items td .input { min-width: 9rem; }
+
+/* Phase 3 a11y (axe on 390 light/dark): status tokens re-set for dark (the brand theme's light block
+   out-ranks the generic dark tokens), readable text on primary/danger buttons, 44px checkbox rows. */
+html[data-theme="dark"], html[data-theme="dark"][data-brand-theme] {
+  --color-ok: #34d399; --color-ok-soft: #0b3b2c; --color-danger: #fca5a5; --color-danger-soft: #3f1212;
+}
+html[data-theme="dark"] .badge { color: var(--text); }
+html[data-theme="dark"] .badge.ok { background: var(--color-ok-soft); color: var(--color-ok); }
+html[data-theme="dark"] .badge.danger { background: var(--color-danger-soft); color: var(--color-danger); }
+html[data-theme="dark"] .btn:not(.secondary):not(.ghost) { color: #1a120c; }
+label.row:has(> input[type="checkbox"]) { min-height: 44px; }
+label.row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }

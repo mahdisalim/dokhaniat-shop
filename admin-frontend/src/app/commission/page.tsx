@@ -47,7 +47,7 @@ function RateCell({ label, own, eff, src, onSave }: {
       {bad && <span className="cm-err" role="alert">بین ۰ تا ۱۰۰</span>}
       <div className="row cm-actions">
         {dirty && <button type="button" className="btn sm" disabled={busy} onClick={() => save(nextBp)}>{busy ? '…' : 'ذخیره'}</button>}
-        {own !== null && <button type="button" className="btn sm ghost" disabled={busy} onClick={() => save(null)}>ارث‌بری</button>}
+        {own !== null && <button type="button" className="btn sm secondary" disabled={busy} onClick={() => save(null)}>ارث‌بری</button>}
       </div>
     </div>
   );

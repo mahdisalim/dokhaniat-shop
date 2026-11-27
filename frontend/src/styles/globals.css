@@ -1283,3 +1283,8 @@ html[data-theme="dark"] .sticky-atc-bar,
 .buybox-vendor { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .buybox-vendor img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; border: 1px solid var(--color-border); }
 .vendor-logo { width: 64px; height: 64px; border-radius: var(--radius-sm, 8px); object-fit: cover; border: 1px solid var(--color-border); flex: none; }
+/* Phase 3a a11y: danger text ≥ 4.5:1 on its soft background (light), readable toasts (dark) */
+.checkout-block, .pay-result.bad, .pay-again.expired { color: #b91c1c; }
+[data-theme="dark"] .checkout-block, [data-theme="dark"] .pay-result.bad, [data-theme="dark"] .pay-again.expired { color: var(--color-danger); }
+[data-theme="dark"] .toast.ok, [data-theme="dark"] .toast.danger { color: #140e07; }
+[data-theme="dark"] .badge:not(.ok):not(.danger):not(.accent):not(.muted):not(.trust):not(.discount):not(.stock) { color: var(--text); }
