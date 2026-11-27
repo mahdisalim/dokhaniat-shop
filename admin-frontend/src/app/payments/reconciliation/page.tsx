@@ -61,7 +61,7 @@ export default function ReconciliationPage() {
       <section className="card stack">
         <p className="muted" style={{ margin: 0 }}>
           هر روز (به وقت تهران) پرداخت‌های تأییدشدهٔ درگاه با سفارش‌های پرداخت‌شده مقایسه می‌شود. مغایرت‌ها به هشدارهای مدیر هم می‌روند.
-          بازپرداخت فعلاً دستی است و در فاز ۳b در دفتر حساب ثبت می‌شود.
+          بازپرداخت‌ها در صفحهٔ «بازپرداخت به مشتری» ثبت می‌شوند.
         </p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="stack" style={{ gap: 2 }}><span className="label">روز (میلادی، خالی = امروز)</span>

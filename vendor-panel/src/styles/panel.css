@@ -250,3 +250,9 @@ html[data-theme="dark"] .vp-weight-missing { color: #fca5a5; }
 .vp-money-lines { display: grid; gap: .3rem; margin: 0; }
 .vp-money-lines > div { display: flex; justify-content: space-between; gap: .75rem; }
 .vp-money-lines .total { border-top: 1px solid var(--color-border); padding-top: .35rem; font-weight: 700; }
+
+/* Phase 3b: seller finance */
+.vp-fin-amt { font-size: 1.15rem !important; overflow-wrap: anywhere; }
+.vp-money-lines dt, .vp-money-lines dd { margin: 0; }
+.vp-money-lines dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vp-neg { color: var(--color-danger); }
