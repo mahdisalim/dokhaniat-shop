@@ -5,23 +5,22 @@ import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Loading } from '@/components/States';
 import CityChips from '@/components/onboarding/CityChips';
+import ShippingMethods, { Method, newMethod, num, str } from '@/components/delivery/ShippingMethods';
 
 type ModeInfo = { value: string; label_fa: string; hint_fa: string; allowed: boolean };
-type VD = { description_fa: string; terms_fa: string; handling_days: number | null; rate_toman: number | null; free_over_toman: number | null;
-  eta_days_min: number | null; eta_days_max: number | null; coverage_cities: string[] };
+type VD = { description_fa: string; terms_fa: string; handling_days: number | null; methods: Method[]; coverage_cities: string[] };
 type PK = { address: string; hours_fa: string; map_url: string; handling_days: number | null; description_fa: string };
 type Delivery = { modes: string[]; available_modes: ModeInfo[]; platform_fulfilment_allowed: boolean; vendor_direct: Partial<VD>;
-  in_person_pickup: Partial<PK>; platform_fulfilment: { handover_note_fa: string }; missing: string[]; liability_fa: string };
+  in_person_pickup: Partial<PK>; platform_fulfilment: { handover_note_fa: string }; missing: string[]; liability_fa: string;
+  vendor_city?: string; limits?: { max_methods: number } };
 
-const num = (v: string) => (v.trim() === '' ? null : Math.max(0, Math.floor(Number(v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))) || 0)));
-const str = (v: number | null | undefined) => (v == null ? '' : String(v));
 
 /** Phase 2b: the vendor writes their own delivery terms per mode (shown to buyers at checkout and on the shop page). */
 export default function DeliveryPage() {
   const { profile } = useVendor();
   const [d, setD] = useState<Delivery | null>(null);
   const [modes, setModes] = useState<string[]>([]);
-  const [vd, setVd] = useState<VD>({ description_fa: '', terms_fa: '', handling_days: null, rate_toman: null, free_over_toman: null, eta_days_min: null, eta_days_max: null, coverage_cities: [] });
+  const [vd, setVd] = useState<VD>({ description_fa: '', terms_fa: '', handling_days: null, methods: [newMethod(0)], coverage_cities: [] });
   const [pk, setPk] = useState<PK>({ address: '', hours_fa: '', map_url: '', handling_days: null, description_fa: '' });
   const [pf, setPf] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,7 +28,8 @@ export default function DeliveryPage() {
 
   function apply(r: Delivery) {
     setD(r); setModes(r.modes);
-    setVd((x) => ({ ...x, ...r.vendor_direct, coverage_cities: r.vendor_direct.coverage_cities || [] } as VD));
+    setVd((x) => ({ ...x, ...r.vendor_direct, coverage_cities: r.vendor_direct.coverage_cities || [],
+      methods: r.vendor_direct.methods?.length ? r.vendor_direct.methods : [newMethod(0)] } as VD));
     setPk((x) => ({ ...x, ...r.in_person_pickup } as PK));
     setPf(r.platform_fulfilment?.handover_note_fa || '');
   }
@@ -61,16 +61,11 @@ export default function DeliveryPage() {
             </label>
             {on && m.value === 'vendor_direct' && (
               <div className="vp-form">
-                <div><label className="label" htmlFor="vr">هزینهٔ ارسال (تومان) *</label>
-                  <input id="vr" className="input" inputMode="numeric" dir="ltr" value={str(vd.rate_toman)} onChange={(e) => setVd({ ...vd, rate_toman: num(e.target.value) })} aria-describedby="vr-h" />
-                  <small id="vr-h" className="muted">برای ارسال رایگان صفر بنویسید.</small></div>
-                <div><label className="label" htmlFor="vf">رایگان برای خرید بالای (تومان) <span className="muted">(اختیاری)</span></label>
-                  <input id="vf" className="input" inputMode="numeric" dir="ltr" value={str(vd.free_over_toman)} onChange={(e) => setVd({ ...vd, free_over_toman: num(e.target.value) })} /></div>
-                <div><label className="label" htmlFor="vmin">زمان تحویل — حداقل (روز کاری) *</label>
-                  <input id="vmin" className="input" inputMode="numeric" dir="ltr" value={str(vd.eta_days_min)} onChange={(e) => setVd({ ...vd, eta_days_min: num(e.target.value) })} /></div>
-                <div><label className="label" htmlFor="vmax">زمان تحویل — حداکثر (روز کاری) *</label>
-                  <input id="vmax" className="input" inputMode="numeric" dir="ltr" value={str(vd.eta_days_max)} onChange={(e) => setVd({ ...vd, eta_days_max: num(e.target.value) })} /></div>
-                <div className="full"><label className="label" htmlFor="vcov">شهرهای تحت پوشش *</label>
+                <div className="full">
+                  <p className="muted vp-methods-intro">مثل دیجی‌کالا و باسلام: ۱ تا ۴ روش ارسال برای کل فروشگاه تعریف کنید (مثلاً پیک داخل شهر و پست پیشتاز برای سراسر کشور). مشتری برای سبد شما یکی را انتخاب می‌کند و فقط یک هزینهٔ ارسال می‌پردازد.</p>
+                  <ShippingMethods value={vd.methods} onChange={(ms) => setVd({ ...vd, methods: ms })} city={d.vendor_city || ''} max={d.limits?.max_methods || 4} />
+                </div>
+                <div className="full"><label className="label" htmlFor="vcov">فقط به این شهرها <span className="muted">(اختیاری؛ خالی یعنی همهٔ شهرها)</span></label>
                   <CityChips id="vcov" value={vd.coverage_cities} onChange={(c) => setVd({ ...vd, coverage_cities: c })} /></div>
                 <div className="full"><label className="label" htmlFor="vdesc">توضیح ارسال</label>
                   <textarea id="vdesc" className="input" rows={2} maxLength={2000} value={vd.description_fa} onChange={(e) => setVd({ ...vd, description_fa: e.target.value })} placeholder="مثلاً ارسال با پیک در تهران، پست پیشتاز برای شهرهای دیگر" /></div>

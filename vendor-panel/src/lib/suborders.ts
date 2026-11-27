@@ -5,7 +5,8 @@ export type SubOrder = {
   ship_to?: { address: string; method: string };
   // Phase 2b (from the orders snapshot)
   shipping_toman?: number;
-  delivery?: { label_fa?: string; description_fa?: string; terms_fa?: string; eta_days_min?: number | null; eta_days_max?: number | null; pickup?: { address: string; hours_fa?: string } | null; fee_toman?: number | null };
+  delivery?: { label_fa?: string; description_fa?: string; terms_fa?: string; eta_days_min?: number | null; eta_days_max?: number | null; pickup?: { address: string; hours_fa?: string } | null; fee_toman?: number | null;
+    method_name_fa?: string; weight_grams?: number | null };
   sla?: { kind: string; label_fa: string; due_at: string; breached: boolean } | null;
   timeline?: { status: string; label_fa: string }[];
   collection?: { id: number; status: string; scheduled_for: string | null; courier: string; result: string; note: string } | null;

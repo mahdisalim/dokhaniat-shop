@@ -186,3 +186,59 @@ def test_phase2b_delivery_modes_terms_and_quote():
     assert "platform_fulfilment" not in v["fulfillment_modes"]
     offers = c.get(f"/internal/vendors/{vid}/offers", headers=H).json()
     assert offers[0]["fulfillment_modes_own"] == [] and "platform_fulfilment" not in offers[0]["fulfillment_modes"]
+
+
+def test_phase2b1_shipping_methods_flat_weight_coverage():
+    c = _c()
+    p1, p2 = _product(c, sku="SM-1"), _product(c, sku="SM-2")
+    # product weight via admin; p2 has none
+    assert c.patch(f"/admin/products/{p1}", json={"weight_grams": 400}, headers=tok("super_admin")).json()["weight_grams"] == 400
+    vid = c.post("/internal/vendors", json={"slug": "sm-a", "name_fa": "روش‌ها", "fulfillment_modes": ["vendor_direct"],
+                                            "contact": {"city": "تهران"}}, headers=H).json()["id"]
+    methods = [
+        {"id": "peyk", "name_fa": "پیک", "pricing": "flat", "flat_toman": 60000, "eta_days_min": 0, "eta_days_max": 1, "coverage": "vendor_city"},
+        {"id": "post", "name_fa": "پست پیشتاز", "pricing": "weight", "free_over_toman": 3000000, "eta_days_min": 2, "eta_days_max": 5,
+         "coverage": "nationwide", "bands": [{"max_grams": 1000, "fee_toman": 45000}, {"max_grams": 3000, "fee_toman": 70000}, {"max_grams": None, "fee_toman": 120000}]},
+        {"id": "bad", "name_fa": "ناقص", "pricing": "weight", "bands": [{"max_grams": 1000, "fee_toman": 1}]},  # not open-ended -> dropped
+    ]
+    r = c.put(f"/internal/vendors/{vid}/delivery", json={"delivery": {"vendor_direct": {"methods": methods, "origin_city": "تهران"}}}, headers=H)
+    assert r.status_code == 200, r.text
+    pub = c.get("/vendors/sm-a").json()["delivery"]["vendor_direct"]
+    assert [m["id"] for m in pub["methods"]] == ["peyk", "post"]
+    o1 = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": p1, "price_toman": 500000, "stock": 9}, headers=H).json()
+    o2 = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": p2, "price_toman": 200000, "stock": 9}, headers=H).json()
+    assert o1["product_weight_grams"] == 400 and o2["weight_grams"] is None
+
+    def quote(city, items, subtotal=1000000):
+        q = c.post("/internal/shipping/quote", json={"city": city, "groups": [{"vendor_id": vid, "subtotal_toman": subtotal,
+                                                                                 "modes": ["vendor_direct"], "items": items}]}, headers=H).json()
+        return q["groups"][0], {o["method_id"]: o for o in q["groups"][0]["options"]}
+
+    g, o = quote("تهران", [{"product_id": p1, "offer_id": o1["id"], "qty": 2}])  # 800 g
+    assert g["weight_grams"] == 800 and o["peyk"]["fee_toman"] == 60000 and o["post"]["fee_toman"] == 45000
+    assert o["post"]["key"] == "vendor_direct:post" and o["peyk"]["label_fa"] == "پیک"
+    g, o = quote("شیراز", [{"product_id": p1, "offer_id": o1["id"], "qty": 5}])  # 2000 g, outside the vendor city
+    assert o["peyk"]["available"] is False and "تهران" in o["peyk"]["reason_fa"] and o["post"]["fee_toman"] == 70000
+    g, o = quote("شیراز", [{"product_id": p1, "offer_id": o1["id"], "qty": 10}])  # 4000 g -> open band
+    assert o["post"]["fee_toman"] == 120000
+    g, o = quote("شیراز", [{"product_id": p1, "offer_id": o1["id"], "qty": 10}], subtotal=3000000)
+    assert o["post"]["fee_toman"] == 0  # free over
+    # a basket item without weight hides weight methods; flat ones still work
+    g, o = quote("تهران", [{"product_id": p1, "offer_id": o1["id"], "qty": 1}, {"product_id": p2, "offer_id": o2["id"], "qty": 1}])
+    assert g["weight_grams"] is None and o["post"]["available"] is False and "وزن" in o["post"]["reason_fa"] and o["peyk"]["available"]
+    # the seller's own package weight fills the gap
+    assert c.patch(f"/internal/vendors/{vid}/offers/{o2['id']}", json={"weight_grams": 1500}, headers=H).json()["weight_grams"] == 1500
+    g, o = quote("تهران", [{"product_id": p1, "offer_id": o1["id"], "qty": 1}, {"product_id": p2, "offer_id": o2["id"], "qty": 1}])
+    assert g["weight_grams"] == 1900 and o["post"]["fee_toman"] == 70000
+
+
+def test_phase2b1_legacy_rate_reads_as_one_default_method():
+    c = _c()
+    vid = c.post("/internal/vendors", json={"slug": "sm-legacy", "name_fa": "قدیمی", "fulfillment_modes": ["vendor_direct"]}, headers=H).json()["id"]
+    r = c.put(f"/internal/vendors/{vid}/delivery", json={"delivery": {"vendor_direct": {"rate_toman": 35000, "free_over_toman": 900000,
+                                                                                        "eta_days_min": 1, "eta_days_max": 3}}}, headers=H)
+    assert r.status_code == 200
+    m = c.get("/vendors/sm-legacy").json()["delivery"]["vendor_direct"]["methods"]
+    assert len(m) == 1 and m[0]["id"] == "default" and m[0]["flat_toman"] == 35000 and m[0]["free_over_toman"] == 900000
+    q = c.post("/internal/shipping/quote", json={"city": "", "groups": [{"vendor_id": vid, "subtotal_toman": 100}]}, headers=H).json()
+    assert q["groups"][0]["options"][0]["fee_toman"] == 35000 and q["groups"][0]["options"][0]["key"] == "vendor_direct:default"

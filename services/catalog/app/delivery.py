@@ -10,6 +10,11 @@ Modes (who moves the goods):
 Platform-mode shipping fees are store-wide commerce settings (orders service); vendor rates live in
 the vendor's snapshot below. Nothing here invents rates: a vendor_direct option without a rate is
 reported as unavailable.
+
+Phase 2b.1 (§13.11): vendor_direct carries 1–4 store-level shipping methods (e.g. پیک، پست پیشتاز،
+تیپاکس). Each method has ONE pricing rule — a flat fee per sub-order, or weight bands on the whole
+package (sum of weight_grams × qty) — plus free_over_toman, ETA and coverage (vendor's city only or
+nationwide). Legacy single-rate terms (rate_toman / free_over_toman / ETA) read as one default method.
 """
 from __future__ import annotations
 
@@ -73,6 +78,7 @@ def clean_modes(modes: list[str] | None, vendor=None) -> list[str]:
 
 
 # ---------------------------------------------------------------- delivery terms snapshot
+
 _MAX = 2000
 
 
@@ -92,6 +98,105 @@ def _txt(v: Any, n: int = _MAX) -> str:
     return str(v or "").strip()[:n]
 
 
+# ---------------------------------------------------------------- shipping methods (Phase 2b.1)
+PRICING = ("flat", "weight")
+COVERAGE = ("vendor_city", "nationwide")
+MAX_METHODS = 4
+MAX_BANDS = 10
+LEGACY_METHOD_ID = "default"
+
+
+def legacy_method(vd: dict) -> dict | None:
+    """Phase 2b single-rate terms -> one flat method (so nothing is lost)."""
+    if not isinstance(vd, dict) or vd.get("rate_toman") is None:
+        return None
+    return norm_method({"id": LEGACY_METHOD_ID, "name_fa": "ارسال توسط فروشنده", "pricing": "flat",
+                        "flat_toman": vd["rate_toman"], "free_over_toman": vd.get("free_over_toman"),
+                        "eta_days_min": vd.get("eta_days_min"), "eta_days_max": vd.get("eta_days_max"),
+                        "coverage": "nationwide"})
+
+
+def _norm_bands(raw: Any) -> list[dict] | None:
+    """Ascending, contiguous (each band covers (previous max, max]], last band open-ended. None = invalid."""
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_BANDS:
+        return None
+    out, prev = [], 0
+    for i, b in enumerate(raw):
+        if not isinstance(b, dict):
+            return None
+        last = i == len(raw) - 1
+        mx = b.get("max_grams")
+        try:
+            fee = int(b.get("fee_toman"))
+            mx = None if mx in (None, "") else int(mx)
+        except (TypeError, ValueError):
+            return None
+        if fee < 0 or (last and mx is not None) or (not last and (mx is None or mx <= prev)):
+            return None
+        out.append({"max_grams": mx, "fee_toman": fee})
+        prev = mx or prev
+    return out
+
+
+def norm_method(m: Any) -> dict | None:
+    """Lenient normaliser for the catalog snapshot (the vendor service validates with user messages)."""
+    if not isinstance(m, dict):
+        return None
+    name = _txt(m.get("name_fa"), 40)
+    mid = re.sub(r"[^a-z0-9_-]", "", str(m.get("id") or "").lower())[:32]
+    pricing = m.get("pricing") if m.get("pricing") in PRICING else None
+    if not name or not mid or not pricing:
+        return None
+    try:
+        d = {"id": mid, "name_fa": name, "pricing": pricing,
+             "flat_toman": _int(m.get("flat_toman"), 0, 1_000_000_000),
+             "bands": [],
+             "free_over_toman": _int(m.get("free_over_toman"), 0, 100_000_000_000),
+             "eta_days_min": _int(m.get("eta_days_min"), 0, 90), "eta_days_max": _int(m.get("eta_days_max"), 0, 90),
+             "coverage": m.get("coverage") if m.get("coverage") in COVERAGE else "nationwide"}
+    except HTTPException:
+        return None
+    if pricing == "flat" and d["flat_toman"] is None:
+        return None
+    if pricing == "weight":
+        bands = _norm_bands(m.get("bands"))
+        if bands is None:
+            return None
+        d["bands"], d["flat_toman"] = bands, None
+    return d
+
+
+def methods_of(vd: dict | None) -> list[dict]:
+    vd = vd if isinstance(vd, dict) else {}
+    out, seen = [], set()
+    for raw in vd.get("methods") or []:
+        m = norm_method(raw)
+        if m and m["id"] not in seen:
+            seen.add(m["id"])
+            out.append(m)
+    if not out:
+        lm = legacy_method(vd)
+        if lm:
+            out.append(lm)
+    return out[:MAX_METHODS]
+
+
+def method_fee(m: dict, subtotal: int, weight_g: int | None) -> tuple[int | None, str]:
+    """(fee, reason_fa). fee None = method not usable for this basket."""
+    if m["pricing"] == "weight":
+        if weight_g is None:
+            return None, "وزن برخی کالاهای این فروشنده ثبت نشده است؛ این روش ارسال برای این سفارش در دسترس نیست"
+        fee = next((b["fee_toman"] for b in m["bands"] if b["max_grams"] is None or weight_g <= b["max_grams"]), None)
+        if fee is None:
+            return None, "وزن بسته بیشتر از سقف این روش ارسال است"
+    else:
+        fee = int(m["flat_toman"] or 0)
+    if m.get("free_over_toman") is not None and subtotal >= int(m["free_over_toman"]):
+        fee = 0
+    return int(fee), ""
+
+
+
 def clean_delivery(data: dict | None) -> dict:
     """Normalise the vendor-service snapshot: {"vendor_direct": {...}, "in_person_pickup": {...}}."""
     data = data if isinstance(data, dict) else {}
@@ -102,14 +207,16 @@ def clean_delivery(data: dict | None) -> dict:
             "description_fa": _txt(vd.get("description_fa")),
             "terms_fa": _txt(vd.get("terms_fa")),
             "handling_days": _int(vd.get("handling_days"), 0, 60),
-            "rate_toman": _int(vd.get("rate_toman"), 0, 1_000_000_000),
-            "free_over_toman": _int(vd.get("free_over_toman"), 0, 100_000_000_000),
-            "eta_days_min": _int(vd.get("eta_days_min"), 0, 90),
-            "eta_days_max": _int(vd.get("eta_days_max"), 0, 90),
+            "origin_city": _txt(vd.get("origin_city"), 128),
             "coverage_cities": [_txt(c, 128) for c in (vd.get("coverage_cities") or []) if _txt(c, 128)][:300],
         }
-        if d["eta_days_min"] is not None and d["eta_days_max"] is not None and d["eta_days_max"] < d["eta_days_min"]:
+        legacy = {k: vd.get(k) for k in ("rate_toman", "free_over_toman", "eta_days_min", "eta_days_max")}
+        if legacy["rate_toman"] is not None:
+            legacy["rate_toman"] = _int(legacy["rate_toman"], 0, 1_000_000_000)
+        lmin, lmax = _int(legacy["eta_days_min"], 0, 90), _int(legacy["eta_days_max"], 0, 90)
+        if lmin is not None and lmax is not None and lmax < lmin:
             raise HTTPException(422, detail={"message_fa": "حداکثر زمان تحویل نباید از حداقل کمتر باشد", "code": "bad_eta"})
+        d["methods"] = methods_of({"methods": vd.get("methods") or [], **legacy})
         out["vendor_direct"] = d
     pk = data.get("in_person_pickup")
     if isinstance(pk, dict):
@@ -144,6 +251,9 @@ def public_delivery(v) -> dict:
         d = dict(snap.get(m) or {})
         if m == "vendor_direct":
             d.pop("coverage_cities", None)
+            d["methods"] = methods_of(d)
+            for k in ("rate_toman", "free_over_toman", "eta_days_min", "eta_days_max"):
+                d.pop(k, None)
         d["label_fa"] = MODE_FA[m]
         out[m] = d
     return out
@@ -162,28 +272,65 @@ def _cities_of(v, snap: dict) -> list[str]:
     return [_city(c) for c in cities if _city(c)]
 
 
+def _base_option(mode: str) -> dict[str, Any]:
+    return {"mode": mode, "key": mode, "label_fa": MODE_FA.get(mode, mode), "available": True, "reason_fa": "",
+            "fee_toman": None, "eta_days_min": None, "eta_days_max": None, "handling_days": None,
+            "description_fa": "", "terms_fa": "", "pickup": None, "platform": mode in PLATFORM_MODES}
+
+
+def vendor_city(v, snap: dict) -> str:
+    c = (snap.get("vendor_direct") or {}).get("origin_city") or ""
+    if not c:
+        try:
+            c = str(json.loads(v.contact_json or "{}").get("city") or "")
+        except (TypeError, ValueError):
+            c = ""
+    return c
+
+
+def quote_options(v, mode: str, subtotal: int, city: str, weight_g: int | None = None) -> list[dict]:
+    """vendor_direct -> one option per shipping method (key ``vendor_direct:<id>``); others -> one option."""
+    if mode != "vendor_direct":
+        return [quote_option(v, mode, subtotal, city)]
+    snap = read_delivery(getattr(v, "delivery_json", "{}"))
+    d = snap.get("vendor_direct") or {}
+    methods = methods_of(d)
+    if not methods:
+        o = _base_option(mode)
+        o.update(available=False, reason_fa="فروشنده هنوز روش ارسال ثبت نکرده است")
+        return [o]
+    cities = _cities_of(v, snap)
+    origin = vendor_city(v, snap)
+    out = []
+    for m in methods:
+        o = _base_option(mode)
+        o.update(key=f"vendor_direct:{m['id']}", method_id=m["id"], method_name_fa=m["name_fa"], label_fa=m["name_fa"],
+                 pricing=m["pricing"], eta_days_min=m.get("eta_days_min"), eta_days_max=m.get("eta_days_max"),
+                 handling_days=d.get("handling_days"), description_fa=d.get("description_fa") or "",
+                 terms_fa=d.get("terms_fa") or "", free_over_toman=m.get("free_over_toman"),
+                 coverage=m["coverage"], origin_city=origin, weight_grams=weight_g)
+        if m["pricing"] == "weight":
+            o["bands"] = m["bands"]
+        if city and cities and _city(city) not in cities:
+            o.update(available=False, reason_fa="فروشنده به این شهر ارسال نمی‌کند")
+        elif m["coverage"] == "vendor_city" and city and (not origin or _city(city) != _city(origin)):
+            o.update(available=False, reason_fa=f"این روش فقط داخل شهر {origin or 'فروشنده'} ارسال می‌شود")
+        else:
+            fee, why = method_fee(m, subtotal, weight_g)
+            if fee is None:
+                o.update(available=False, reason_fa=why)
+            else:
+                o["fee_toman"] = fee
+        out.append(o)
+    return out
+
+
 def quote_option(v, mode: str, subtotal: int, city: str) -> dict:
     snap = read_delivery(getattr(v, "delivery_json", "{}"))
-    opt: dict[str, Any] = {"mode": mode, "label_fa": MODE_FA.get(mode, mode), "available": True, "reason_fa": "",
-                           "fee_toman": None, "eta_days_min": None, "eta_days_max": None, "handling_days": None,
-                           "description_fa": "", "terms_fa": "", "pickup": None,
-                           "platform": mode in PLATFORM_MODES}
+    opt = _base_option(mode)
     if mode == "vendor_direct":
-        d = snap.get("vendor_direct") or {}
-        opt.update({k: d.get(k) for k in ("eta_days_min", "eta_days_max", "handling_days")})
-        opt["description_fa"], opt["terms_fa"] = d.get("description_fa") or "", d.get("terms_fa") or ""
-        cities = _cities_of(v, snap)
-        if d.get("rate_toman") is None:
-            opt.update(available=False, reason_fa="فروشنده هنوز هزینهٔ ارسال را ثبت نکرده است")
-        elif city and cities and _city(city) not in cities:
-            opt.update(available=False, reason_fa="فروشنده به این شهر ارسال نمی‌کند")
-        else:
-            fee = int(d["rate_toman"])
-            if d.get("free_over_toman") is not None and subtotal >= int(d["free_over_toman"]):
-                fee = 0
-            opt["fee_toman"] = fee
-            opt["free_over_toman"] = d.get("free_over_toman")
-    elif mode == "in_person_pickup":
+        return quote_options(v, mode, subtotal, city)[0]
+    if mode == "in_person_pickup":
         d = snap.get("in_person_pickup") or {}
         try:
             contact = json.loads(v.contact_json or "{}")

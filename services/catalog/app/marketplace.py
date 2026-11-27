@@ -357,6 +357,8 @@ def _product_brief(p: Product | None) -> dict[str, Any]:
 def offer_vendor_view(o: Offer) -> dict[str, Any]:
     d = offer_internal(o)
     d["product"] = _product_brief(o.product)
+    d["weight_grams"] = o.weight_grams
+    d["product_weight_grams"] = o.product.weight_grams if o.product is not None else None
     d["fulfillment_modes_own"] = _modes(o.fulfillment_modes_json, o.vendor.kind if o.vendor else None)
     return d
 
@@ -485,6 +487,7 @@ class OfferIn(BaseModel):
     fulfillment_modes: list[str] = Field(default_factory=list)
     is_active: bool = True
     sale_mode: str = "retail"
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 class OfferPatch(BaseModel):
@@ -493,6 +496,7 @@ class OfferPatch(BaseModel):
     fulfillment_modes: list[str] | None = None
     is_active: bool | None = None
     sale_mode: str | None = None
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
 def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
@@ -528,7 +532,8 @@ def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(g
         raise HTTPException(409, detail={"message_fa": "برای این کالا قبلاً پیشنهاد ثبت کرده‌اید", "code": "offer_exists"})
     o = Offer(product_id=p.id, vendor_id=v.id, price_toman=body.price_toman, stock=body.stock, reserved=0,
               mirrors_product=False, sale_mode=_sale_mode(body.sale_mode), min_order_qty=1,
-              fulfillment_modes_json=json.dumps(_check_offer_modes(v, body.fulfillment_modes)), is_active=body.is_active)
+              fulfillment_modes_json=json.dumps(_check_offer_modes(v, body.fulfillment_modes)), is_active=body.is_active,
+              weight_grams=body.weight_grams)
     db.add(o)
     db.commit()
     db.refresh(o)
@@ -554,6 +559,8 @@ def internal_patch_offer(vendor_id: int, offer_id: int, body: OfferPatch, db: Se
         o.is_active = bool(data["is_active"])
     if data.get("sale_mode") is not None:
         o.sale_mode = _sale_mode(data["sale_mode"])
+    if "weight_grams" in data:  # explicit null clears it (falls back to the product's weight)
+        o.weight_grams = data["weight_grams"]
     db.commit()
     db.refresh(o)
     return offer_vendor_view(o)
@@ -651,10 +658,36 @@ def internal_put_delivery(vendor_id: int, body: DeliveryIn, db: Session = Depend
     return d
 
 
+class QuoteItem(BaseModel):
+    product_id: int
+    offer_id: int | None = None
+    qty: int = Field(1, ge=1)
+
+
 class QuoteGroup(BaseModel):
     vendor_id: int
     subtotal_toman: int = Field(0, ge=0)
     modes: list[str] = Field(default_factory=list)
+    items: list[QuoteItem] = Field(default_factory=list, max_length=500)
+
+
+def package_weight(db: Session, items: list[QuoteItem]) -> int | None:
+    """Phase 2b.1: sum of weight_grams × qty (seller's offer weight, else the product's). None if any is missing."""
+    if not items:
+        return None
+    total = 0
+    for it in items:
+        w = None
+        if it.offer_id:
+            o = db.get(Offer, it.offer_id)
+            w = o.weight_grams if o is not None and o.product_id == it.product_id else None
+        if not w:
+            p = db.get(Product, it.product_id)
+            w = p.weight_grams if p is not None else None
+        if not w:
+            return None
+        total += int(w) * int(it.qty)
+    return total
 
 
 class QuoteIn(BaseModel):
@@ -666,7 +699,7 @@ class QuoteIn(BaseModel):
 def internal_shipping_quote(body: QuoteIn, db: Session = Depends(get_db)):
     """Orders asks, per seller group, which modes are available for this city and at what vendor rate.
     Platform-mode fees are store-wide (orders commerce settings) and come back as fee_toman=None."""
-    from app.delivery import quote_option
+    from app.delivery import quote_options
     out = []
     for g in body.groups:
         v = db.get(Vendor, g.vendor_id)
@@ -676,5 +709,6 @@ def internal_shipping_quote(body: QuoteIn, db: Session = Depends(get_db)):
         vmodes = _modes(v.fulfillment_modes_json, v.kind)
         wanted = [m for m in (read_modes(json.dumps(g.modes), v.kind) or vmodes) if m in vmodes]
         out.append({"vendor_id": v.id, "vendor_name_fa": v.name_fa, "kind": v.kind,
-                    "options": [quote_option(v, m, int(g.subtotal_toman), body.city) for m in wanted]})
+                    "weight_grams": (w := package_weight(db, g.items)),
+                    "options": [o for m in wanted for o in quote_options(v, m, int(g.subtotal_toman), body.city, w)]})
     return {"groups": out}

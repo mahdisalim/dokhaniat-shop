@@ -28,7 +28,7 @@ export default function OrderFulfilment({ data, items }: {
               <strong>{v.vendor_name_fa || 'فروشنده'}</strong>
               <span className="badge">{v.status_fa || v.status}</span>
             </div>
-            <div className="muted">{v.fulfillment_mode_fa || MODE_FA[v.fulfillment_mode] || v.fulfillment_mode}{eta && v.status !== 'delivered' ? ` — ${eta}` : ''}</div>
+            <div className="muted">{v.fulfillment_mode_fa || MODE_FA[v.fulfillment_mode] || v.fulfillment_mode}{v.shipping_method?.name_fa ? `: ${v.shipping_method.name_fa}` : ''}{eta && v.status !== 'delivered' ? ` — ${eta}` : ''}</div>
             {lines.length ? <div className="muted" style={{ fontSize: 13 }}>{lines.map((i) => `${i.name_fa} × ${i.qty.toLocaleString('fa-IR')}`).join('، ')}</div> : null}
             {v.timeline?.length ? (
               <ol className="fl-steps" aria-label={`مراحل ارسال ${v.vendor_name_fa || ''}`}>

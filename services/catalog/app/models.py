@@ -97,6 +97,8 @@ class Product(Base):
     builder_mode: Mapped[str] = mapped_column(String(16), default="auto")
     view_count: Mapped[int] = mapped_column(Integer, default=0)
     low_stock_threshold: Mapped[int] = mapped_column(Integer, default=5)
+    # Phase 2b.1: packed shipping weight (grams), optional; weight-band shipping methods need it
+    weight_grams: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     subcategory: Mapped[Subcategory | None] = relationship(back_populates="products")
@@ -460,6 +462,8 @@ class Offer(Base):
     min_order_qty: Mapped[int] = mapped_column(Integer, default=1)
     # Subset of the vendor's modes; empty list = inherit vendor.fulfillment_modes_json
     fulfillment_modes_json: Mapped[str] = mapped_column(Text, default="[]")
+    # Phase 2b.1: this seller's packed weight (grams); empty = use the product's weight_grams
+    weight_grams: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

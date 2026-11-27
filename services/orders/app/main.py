@@ -223,7 +223,8 @@ def _cart_groups(cart) -> tuple[dict, dict]:
         modes = (product or {}).get("fulfillment_modes") or (["platform_warehouse"] if vid == settings.platform_vendor_id else [])
         g["modes"] = modes if g["modes"] is None else ([m for m in g["modes"] if m in modes] or g["modes"])
         g["subtotal"] += int(i.unit_price_toman or 0) * int(i.qty or 0)
-        g["items"].append({"product_id": i.product_id, "name_fa": i.name_fa, "qty": int(i.qty or 0)})
+        g["items"].append({"product_id": i.product_id, "offer_id": line_vendor[i.product_id][1], "name_fa": i.name_fa,
+                           "qty": int(i.qty or 0)})
     for g in groups.values():
         g["modes"] = g["modes"] or []
     return line_vendor, groups
@@ -398,7 +399,8 @@ def my_order_delivery(order_id: int, db: Session = Depends(get_db), payload: dic
     order = _owned_order(order_id, db, payload)
     keep = ("id", "vendor_id", "vendor_name_fa", "status", "status_fa", "fulfillment_mode", "fulfillment_mode_fa",
             "subtotal_toman", "shipping_toman", "tracking_code", "tracking_url", "carrier_fa", "delivery", "eta_days_min",
-            "eta_days_max", "delivered_at", "handover", "shipment", "timeline", "platform_mode", "status_note")
+            "eta_days_max", "delivered_at", "handover", "shipment", "timeline", "platform_mode", "status_note",
+            "shipping_method")
     return {"order_id": order.id, "platform_shipping_toman": int(order.platform_shipping_toman or 0),
             "suborders": [{k: v for k, v in _vo_snapshot(vo).items() if k in keep} for vo in (order.vendor_orders or [])]}
 

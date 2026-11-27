@@ -53,3 +53,13 @@ it from `vendor-wheels/vendor/`). Tests: `pytest -q`.
   decisions are forwarded to orders `/internal/returns/{id}/decision`.
 - Notification groups `returns` and `fulfilment` (collection scheduled, hub rejected, handover failed).
 - Migration `004_delivery_returns` (back up first). See docs/architecture.md §13.10.
+
+## Phase 2b.1 (shipping methods)
+
+- `PUT /me/delivery` → `vendor_direct.methods`: 1–4 store-level methods, each `{id, name_fa, pricing: flat|weight,
+  flat_toman | bands[{max_grams, fee_toman}] (ascending, last open-ended), free_over_toman, eta_days_min/max,
+  coverage: vendor_city|nationwide}`; Persian validation codes `bands_incomplete`, `bands_not_ascending`,
+  `method_name_required`, `method_name_duplicate`, `too_many_methods`, `vendor_city_required`, `eta_required`,
+  `bad_eta`, `rate_required`. Old clients sending `rate_toman` get one flat `default` method.
+- `POST/PATCH /offers` accept `weight_grams` (the seller's packed weight; `null` clears it → product weight).
+- Migration `005_shipping_methods` (back up first). See docs/architecture.md §13.11.

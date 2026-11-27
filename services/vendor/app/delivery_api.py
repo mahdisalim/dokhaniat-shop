@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -47,6 +48,30 @@ def _cities(p: VendorProfile) -> list[str]:
     return [str(c) for c in v if str(c).strip()][:200]
 
 
+# ---------------------------------------------------------------- shipping methods (Phase 2b.1)
+PRICING = ("flat", "weight")
+COVERAGE = ("vendor_city", "nationwide")
+MAX_METHODS = 4
+MAX_BANDS = 10
+
+
+def legacy_method(vd: dict) -> dict | None:
+    """Phase 2b single rate -> one flat default method (same rule as the catalog)."""
+    if not isinstance(vd, dict) or vd.get("rate_toman") is None:
+        return None
+    return {"id": "default", "name_fa": "ارسال توسط فروشنده", "pricing": "flat", "flat_toman": int(vd["rate_toman"]),
+            "bands": [], "free_over_toman": vd.get("free_over_toman"), "eta_days_min": vd.get("eta_days_min"),
+            "eta_days_max": vd.get("eta_days_max"), "coverage": "nationwide"}
+
+
+def methods_of(vd: dict) -> list[dict]:
+    ms = [m for m in (vd.get("methods") or []) if isinstance(m, dict)] if isinstance(vd, dict) else []
+    if not ms:
+        lm = legacy_method(vd)
+        ms = [lm] if lm else []
+    return ms
+
+
 def pf_allowed(p: VendorProfile) -> bool:
     if not p.catalog_vendor_id:
         return False
@@ -59,6 +84,10 @@ def catalog_delivery(p: VendorProfile) -> dict:
     t = _terms(p)
     vd = dict(t.get("vendor_direct") or {})
     vd["coverage_cities"] = _cities(p)
+    vd["origin_city"] = (p.city or "").strip()
+    vd["methods"] = methods_of(vd)
+    for k in ("rate_toman", "free_over_toman", "eta_days_min", "eta_days_max"):
+        vd.pop(k, None)
     if not vd.get("description_fa") and p.shipping_note_fa:
         vd["description_fa"] = p.shipping_note_fa
     pk = dict(t.get("in_person_pickup") or {})
@@ -74,12 +103,15 @@ def delivery_out(p: VendorProfile, allowed: bool | None = None) -> dict:
     t = _terms(p)
     vd = dict(t.get("vendor_direct") or {})
     vd["coverage_cities"] = _cities(p)
+    vd["methods"] = methods_of(vd)
+    for k in ("rate_toman", "free_over_toman", "eta_days_min", "eta_days_max"):
+        vd.pop(k, None)
     pk = dict(t.get("in_person_pickup") or {})
     pk["address"] = p.pickup_address or ""
     modes = _modes(p)
     missing = []
-    if "vendor_direct" in modes and vd.get("rate_toman") is None:
-        missing.append("هزینهٔ ارسال توسط خودم")
+    if "vendor_direct" in modes and not vd["methods"]:
+        missing.append("روش‌های ارسال توسط خودم")
     return {
         "modes": modes,
         "available_modes": [{"value": m, **MODE_INFO[m], "allowed": m != "platform_fulfilment" or allowed} for m in DELIVERY_MODES],
@@ -87,6 +119,8 @@ def delivery_out(p: VendorProfile, allowed: bool | None = None) -> dict:
         "vendor_direct": vd, "in_person_pickup": pk,
         "platform_fulfilment": t.get("platform_fulfilment") or {"handover_note_fa": ""},
         "missing": missing,
+        "vendor_city": (p.city or "").strip(),
+        "limits": {"max_methods": MAX_METHODS, "max_bands": MAX_BANDS},
         "liability_fa": "مسئولیت تأخیر، آسیب یا گم‌شدن با کسی است که آن مرحله از ارسال را انجام می‌دهد (⚖ در انتظار بررسی حقوقی).",
     }
 
@@ -101,10 +135,29 @@ def require_approved(p: VendorProfile = Depends(require_profile)) -> VendorProfi
     return ra(p)
 
 
+class BandIn(BaseModel):
+    max_grams: int | None = Field(None, ge=1, le=1_000_000)  # None = "and above" (last band only)
+    fee_toman: int = Field(ge=0, le=1_000_000_000)
+
+
+class MethodIn(BaseModel):
+    id: str = Field("", max_length=32)
+    name_fa: str = Field("", max_length=40)
+    pricing: str = "flat"
+    flat_toman: int | None = Field(None, ge=0, le=1_000_000_000)
+    bands: list[BandIn] = Field(default_factory=list, max_length=MAX_BANDS)
+    free_over_toman: int | None = Field(None, ge=0, le=100_000_000_000)
+    eta_days_min: int | None = Field(None, ge=0, le=90)
+    eta_days_max: int | None = Field(None, ge=0, le=90)
+    coverage: str = "nationwide"
+
+
 class VendorDirectIn(BaseModel):
     description_fa: str = Field("", max_length=2000)
     terms_fa: str = Field("", max_length=2000)
     handling_days: int | None = Field(None, ge=0, le=60)
+    methods: list[MethodIn] = Field(default_factory=list, max_length=10)
+    # Phase 2b single rate (old clients): read as one default method when ``methods`` is empty
     rate_toman: int | None = Field(None, ge=0, le=1_000_000_000)
     free_over_toman: int | None = Field(None, ge=0, le=100_000_000_000)
     eta_days_min: int | None = Field(None, ge=0, le=90)
@@ -135,6 +188,60 @@ def _err(code: int, msg: str, c: str):
     raise HTTPException(code, detail={"message_fa": msg, "code": c})
 
 
+def clean_methods(vd: VendorDirectIn, p: VendorProfile) -> list[dict]:
+    """Validate 1–4 store-level shipping methods; each has ONE pricing rule (flat or weight bands)."""
+    raw = list(vd.methods)
+    if not raw and vd.rate_toman is not None:  # old client: single rate -> default method
+        lm = legacy_method(vd.model_dump())
+        raw = [MethodIn(**lm)] if lm else []
+    out, ids, names = [], set(), set()
+    for i, m in enumerate(raw, 1):
+        name = re.sub(r"\s+", " ", m.name_fa or "").strip()
+        label = f"روش ارسال {i}" + (f" («{name}»)" if name else "")
+        if not name:
+            _err(422, f"نام {label} را بنویسید (مثلاً پیک، پست پیشتاز، تیپاکس)", "method_name_required")
+        if name in names:
+            _err(422, f"نام روش ارسال «{name}» تکراری است", "method_name_duplicate")
+        if m.pricing not in PRICING:
+            _err(422, f"نوع قیمت‌گذاری {label} نامعتبر است", "bad_pricing")
+        if m.coverage not in COVERAGE:
+            _err(422, f"محدودهٔ ارسال {label} نامعتبر است", "bad_coverage")
+        if m.coverage == "vendor_city" and not (p.city or "").strip():
+            _err(422, "برای روش «فقط شهر خودم» ابتدا شهر فروشگاه را در پروفایل ثبت کنید", "vendor_city_required")
+        if m.eta_days_min is None or m.eta_days_max is None:
+            _err(422, f"حداقل و حداکثر زمان تحویل {label} را وارد کنید", "eta_required")
+        if m.eta_days_max < m.eta_days_min:
+            _err(422, f"حداکثر زمان تحویل {label} نباید از حداقل کمتر باشد", "bad_eta")
+        bands: list[dict] = []
+        if m.pricing == "flat":
+            if m.flat_toman is None:
+                _err(422, f"هزینهٔ ارسال {label} را وارد کنید (برای ارسال رایگان صفر بنویسید)", "rate_required")
+        else:
+            if not m.bands:
+                _err(422, f"جدول وزن {label} را کامل کنید", "bands_required")
+            prev = 0
+            for j, b in enumerate(m.bands):
+                last = j == len(m.bands) - 1
+                if last and b.max_grams is not None:
+                    _err(422, f"آخرین ردیف جدول وزن {label} باید «بیشتر از {prev:,} گرم» باشد تا هر وزنی پوشش داده شود", "bands_incomplete")
+                if not last and (b.max_grams is None or b.max_grams <= prev):
+                    _err(422, f"سقف وزن ردیف‌های {label} باید به ترتیب و بیشتر از ردیف قبل باشد", "bands_not_ascending")
+                bands.append({"max_grams": b.max_grams, "fee_toman": b.fee_toman})
+                prev = b.max_grams or prev
+        mid = re.sub(r"[^a-z0-9_-]", "", (m.id or "").lower())[:32]
+        if not mid or mid in ids:
+            mid = "m" + secrets.token_hex(3)
+        ids.add(mid)
+        names.add(name)
+        out.append({"id": mid, "name_fa": name, "pricing": m.pricing,
+                    "flat_toman": m.flat_toman if m.pricing == "flat" else None, "bands": bands,
+                    "free_over_toman": m.free_over_toman, "eta_days_min": m.eta_days_min, "eta_days_max": m.eta_days_max,
+                    "coverage": m.coverage})
+    if len(out) > MAX_METHODS:
+        _err(422, f"حداکثر {MAX_METHODS} روش ارسال می‌توانید تعریف کنید", "too_many_methods")
+    return out
+
+
 @router.get("/me/delivery")
 def get_delivery(p: VendorProfile = Depends(require_profile)):
     return delivery_out(p)
@@ -155,15 +262,10 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
         _err(422, "ارسال یکجا توسط فروشگاه هنوز برای فروشگاه شما فعال نشده است", "platform_fulfilment_not_allowed")
     vd, pk = body.vendor_direct, body.in_person_pickup
     cities = list(dict.fromkeys(c.strip()[:64] for c in vd.coverage_cities if c and c.strip()))
+    methods = clean_methods(vd, p)
     if "vendor_direct" in modes:
-        if vd.rate_toman is None:
-            _err(422, "هزینهٔ ارسال را وارد کنید (برای ارسال رایگان صفر بنویسید)", "rate_required")
-        if vd.eta_days_min is None or vd.eta_days_max is None:
-            _err(422, "حداقل و حداکثر زمان تحویل را وارد کنید", "eta_required")
-        if vd.eta_days_max < vd.eta_days_min:
-            _err(422, "حداکثر زمان تحویل نباید از حداقل کمتر باشد", "bad_eta")
-        if not cities:
-            _err(422, "دست‌کم یک شهر تحت پوشش وارد کنید", "coverage_required")
+        if not methods:
+            _err(422, "دست‌کم یک روش ارسال (مثلاً پیک یا پست) با هزینهٔ آن تعریف کنید", "rate_required")
         if not (vd.terms_fa.strip() or vd.description_fa.strip()):
             _err(422, "توضیح یا شرایط ارسال خود را بنویسید", "terms_required")
     if "in_person_pickup" in modes:
@@ -173,8 +275,11 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
             _err(422, "ساعت‌های تحویل حضوری را بنویسید", "pickup_hours_required")
         if pk.map_url.strip() and not re.match(r"^https://", pk.map_url.strip()):
             _err(422, "پیوند نقشه باید با https:// شروع شود", "bad_map_url")
+    vterms = {k: v for k, v in vd.model_dump().items()
+              if k in ("description_fa", "terms_fa", "handling_days")}
+    vterms["methods"] = methods
     terms = {
-        "vendor_direct": {k: v for k, v in vd.model_dump().items() if k != "coverage_cities"},
+        "vendor_direct": vterms,
         "in_person_pickup": {k: v for k, v in pk.model_dump().items() if k != "address"},
         "platform_fulfilment": body.platform_fulfilment.model_dump(),
     }

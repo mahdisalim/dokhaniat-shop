@@ -218,3 +218,44 @@ def test_vendor_direct_needs_rate_and_unknown_mode_falls_back(monkeypatch):
     assert d["groups"][0]["chosen"] is None and d["unavailable"]
     r = client.post("/checkout", json={"shipping_address": "قم"}, headers=h)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "delivery_unavailable"
+
+
+def test_phase2b1_pick_vendor_shipping_method_per_seller(monkeypatch):
+    seen = {}
+
+    def quote(city, groups):
+        seen["groups"] = groups
+        out = {}
+        for g in groups:
+            vid = int(g["vendor_id"])
+            base = {"mode": "vendor_direct", "available": True, "platform": False, "reason_fa": ""}
+            out[vid] = [
+                {**base, "key": "vendor_direct:peyk", "method_id": "peyk", "method_name_fa": "پیک", "label_fa": "پیک",
+                 "fee_toman": 60 if vid == 11 else 40, "eta_days_min": 0, "eta_days_max": 1, "pricing": "flat"},
+                {**base, "key": "vendor_direct:post", "method_id": "post", "method_name_fa": "پست پیشتاز", "label_fa": "پست پیشتاز",
+                 "fee_toman": 45, "eta_days_min": 2, "eta_days_max": 5, "pricing": "weight", "weight_grams": 800},
+            ]
+            if "in_person_pickup" in g["modes"]:
+                out[vid].append({"mode": "in_person_pickup", "key": "in_person_pickup", "available": True, "fee_toman": 0, "platform": False})
+        return out
+    monkeypatch.setattr(dc_mod, "fetch_quote", quote)
+    h = _h("47")
+    client.post("/cart/items", json={"product_id": 1, "qty": 2, "offer_id": 60}, headers=h)
+    client.post("/cart/items", json={"product_id": 3, "qty": 1, "offer_id": 61}, headers=h)
+    d = client.post("/checkout/delivery-options", json={"vendor_modes": {"11": "vendor_direct:post", "12": "vendor_direct"}}, headers=h).json()
+    g = {x["vendor_id"]: x for x in d["groups"]}
+    assert [o["key"] for o in g[11]["options"]] == ["platform_fulfilment", "vendor_direct:peyk", "vendor_direct:post"]
+    assert g[11]["chosen"] == "vendor_direct:post" and g[12]["chosen"] == "vendor_direct:peyk"  # mode-only -> first method
+    # the quote gets items with offer ids (for package weight)
+    q11 = next(x for x in seen["groups"] if x["vendor_id"] == 11)
+    assert q11["items"] == [{"product_id": 1, "offer_id": 60, "qty": 2}]
+    # one fee per seller sub-order
+    assert d["breakdown"]["shipping_toman"] == 45 + 40
+    order = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"11": "vendor_direct:post", "12": "vendor_direct:peyk"}},
+                        headers=h).json()
+    vos = {v["vendor_id"]: v for v in order["vendor_orders"]}
+    assert vos[11]["shipping_toman"] == 45 and vos[12]["shipping_toman"] == 40
+    dl = client.get(f"/orders/{order['id']}/delivery", headers=h).json()
+    s11 = next(s for s in dl["suborders"] if s["vendor_id"] == 11)
+    assert s11["shipping_method"] == {"id": "post", "name_fa": "پست پیشتاز"} and s11["eta_days_max"] == 5
+    assert s11["delivery"]["weight_grams"] == 800 and s11["delivery"]["method_name_fa"] == "پست پیشتاز"

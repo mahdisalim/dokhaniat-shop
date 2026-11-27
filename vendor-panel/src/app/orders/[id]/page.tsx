@@ -69,6 +69,11 @@ export default function SubOrderPage() {
       {s.status_note && ['hub_rejected', 'handover_failed', 'cancelled', 'rejected'].includes(s.status) ? <Msg kind="err" text={s.status_note} /> : null}
       <div className="card stack">
         <div className="row"><b>سفارش مشتری:</b> #{faNum(s.order_id)} <b>تحویل:</b> {s.fulfillment_fa} <b>مبلغ:</b> {toman(s.subtotal_toman)}</div>
+        {direct && s.delivery?.method_name_fa ? (
+          <div><b>روش ارسال انتخابی مشتری:</b> {s.delivery.method_name_fa}
+            {s.delivery.eta_days_max != null ? <span className="muted"> — تحویل {faNum(s.delivery.eta_days_min ?? 0)} تا {faNum(s.delivery.eta_days_max)} روز</span> : null}
+            {s.delivery.weight_grams ? <span className="muted"> — وزن بسته {faNum(s.delivery.weight_grams)} گرم</span> : null}</div>
+        ) : null}
         {direct && s.shipping_toman ? <div><b>هزینهٔ ارسال دریافتی:</b> {toman(s.shipping_toman)}</div> : null}
         {s.ship_to?.address && direct && <div><b>نشانی ارسال:</b> {s.ship_to.address}</div>}
         {s.liability_leg ? <div className="muted">مسئولیت کالا در این مرحله: {LIABILITY_FA[s.liability_leg] || s.liability_leg}</div> : null}

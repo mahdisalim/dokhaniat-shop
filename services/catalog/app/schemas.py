@@ -68,6 +68,7 @@ class ProductOut(BaseModel):
     meta_title_fa: str = ""
     meta_description_fa: str = ""
     low_stock_threshold: int = 5
+    weight_grams: int | None = None
     builder_enabled: bool = False
     builder_needs_json: str = "[]"
     builder_rooms_json: str = "[]"
@@ -126,6 +127,7 @@ class ProductIn(BaseModel):
     meta_title_fa: str = ""
     meta_description_fa: str = ""
     low_stock_threshold: int = 5
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
     builder_enabled: bool = False
     builder_needs_json: str = "[]"
     builder_rooms_json: str = "[]"
@@ -170,6 +172,7 @@ class ProductPatch(BaseModel):
     builder_why_template_fa: str | None = None
     builder_priority_tags_json: str | None = None
     low_stock_threshold: int | None = None
+    weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
     product_type: str | None = None
     content_json: str | None = None
     needs_model_code: bool | None = None

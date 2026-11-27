@@ -122,6 +122,9 @@ class VendorOrder(Base):
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # ---- Phase 2b: delivery snapshot, SLA, fulfilment legs, consolidated shipment
     delivery_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    # Phase 2b.1: the vendor shipping method the customer picked (vendor_direct only)
+    shipping_method_id: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    shipping_method_name_fa: Mapped[str] = mapped_column(String(64), default="", server_default="")
     eta_days_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     eta_days_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sla_kind: Mapped[str] = mapped_column(String(16), default="", server_default="")

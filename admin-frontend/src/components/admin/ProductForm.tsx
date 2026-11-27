@@ -37,6 +37,7 @@ type Product = Record<string, unknown> & {
   subcategory_id?: number | null;
   image_path?: string | null;
   low_stock_threshold?: number;
+  weight_grams?: number | null;
   builder_enabled?: boolean;
   builder_needs_json?: string;
   builder_rooms_json?: string;
@@ -305,6 +306,7 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
       meta_description_fa: p.meta_description_fa || "",
       subcategory_id: p.subcategory_id || null,
       low_stock_threshold: Number(p.low_stock_threshold ?? 5),
+      weight_grams: p.weight_grams ? Math.max(1, Math.floor(Number(p.weight_grams))) : null,
       builder_enabled: !!p.builder_enabled,
       builder_needs_json: p.builder_needs_json || "[]",
       builder_rooms_json: p.builder_rooms_json || "[]",
@@ -516,6 +518,12 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
               <div>
                 <label className="label" htmlFor="p-low">آستانه کم‌موجودی</label>
                 <input id="p-low" className="input" type="number" min={0} value={Number(p.low_stock_threshold ?? 5)} onChange={(e) => setField("low_stock_threshold", Number(e.target.value))} />
+              </div>
+              <div>
+                <label className="label" htmlFor="p-weight">وزن بسته‌بندی‌شده (گرم) <span className="muted">(اختیاری)</span></label>
+                <input id="p-weight" className="input" type="number" inputMode="numeric" min={1} dir="ltr" value={p.weight_grams ?? ""}
+                  onChange={(e) => setField("weight_grams", e.target.value === "" ? null : Number(e.target.value))} aria-describedby="p-weight-h" />
+                <small id="p-weight-h" className="muted">برای روش‌های ارسال وزنی فروشنده‌ها؛ هر فروشنده می‌تواند وزن بستهٔ خودش را جداگانه بگذارد.</small>
               </div>
             </div>
           </section>
