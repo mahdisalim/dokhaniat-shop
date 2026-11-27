@@ -977,3 +977,41 @@ Pattern: Digikala/Basalam-style **store-level** methods, not per-product fees.
   flat method back. Old API clients that still send `rate_toman` get the same mapping.
 - **Out of scope**: province/city fee matrices, Post/Tipax APIs, پس‌کرایه (pay on delivery),
   per-product fees, platform fee caps, several parcels from one seller.
+
+## 14. Phase 3a — commission, platform fees, payment hardening, compliance
+
+Owner decisions (dev mode): commission on **item price only**; % per **category tree** (no sales tiers,
+no per-seller override); platform **service fee = fixed amount per sub-order** for platform delivery
+modes; fake gateway only (adapter contract kept clean); every number below is a **dev default (0 / off)**
+until the owner sets it.
+
+- **Commission rules** (catalog 019, `commission_rules`): one row per `(channel, node)` where node is the
+  global default (both ids NULL), a category, or a subcategory; `rate_bp` = basis points (100 = 1٪,
+  0…10000). Unique index on `(channel, COALESCE(category_id,0), COALESCE(subcategory_id,0))`.
+  Resolution: subcategory rate → category rate → global default → 0. `channel` is `retail` now;
+  `wholesale` is accepted already so Phase 2c can add its own rates without a migration.
+  APIs: `GET /admin/commission-tree`, `PUT /admin/commission-rates` (`rate_bp: null` = delete → inherit),
+  `GET /internal/commission-tree` (vendor panel), `POST /internal/checkout-rules` (orders).
+- **Snapshot at checkout** (orders 016): every line stores `commission_rate_bp`, `commission_toman`
+  (round half up per line), `commission_rule_id`; each sub-order stores `commission_toman`,
+  `service_fee_toman` and `commission_json` (lines, scope, channel, `service_fee {basis:
+  fixed_per_suborder, mode, fee_toman}`). Later rule/fee edits never change past orders. The
+  platform's own sub-orders carry no commission and no fee. Catalog down → checkout fails closed (503).
+- **Platform service fee**: commerce settings `platform_fees.platform_warehouse_toman` /
+  `platform_fulfilment_toman` (admin → تنظیمات). Fixed per sub-order, independent of qty/price; shown
+  to sellers (`GET /internal/platform-fees` via vendor `/commission-rates`), never to customers.
+  Phase 3b books it as its own ledger line and payout-CSV column.
+- **Restricted categories**: `categories.restricted`, `categories.max_qty_per_order` (PATCH
+  `/admin/categories/{id}/sale-rules`); cap counts all products of the category per order → 422 `qty_cap`.
+- **18+ confirmation**: commerce `compliance.age_confirm_required` (default `AGE_CONFIRM_DEFAULT`, off);
+  checkout without `age_confirmed` → 422 `age_confirm_required`; `orders.age_confirmed_at` stored. ⚖ text.
+- **Unpaid orders**: `payment_expires_at = now + UNPAID_ORDER_TTL_MINUTES` (60); the sweep worker cancels
+  expired unpaid orders (no stock is held before payment, so nothing to release). `mark-paid` on a
+  non-pending order → 409 `order_not_payable`.
+- **Payments** (payments 002): `/pay` asks orders `/internal/orders/{id}/payable` (owner, expiry, paid),
+  reuses an attempt for the same `idempotency_key` (unique per order, race-safe), stores `redirect_url`.
+  `/callback` locks the payment row, is idempotent, verifies the amount (gateway amount and current order
+  total), books duplicates / late payments as `paid_needs_refund` with an admin alert.
+- **Daily reconciliation** (`reconciliation_runs`): per Tehran day, verified payments vs orders marked
+  paid (`/internal/payments-recon`): payment without order, order without payment, amount mismatch,
+  duplicates, needs refund. Background loop (advisory lock, one runner) + admin page «تطبیق پرداخت‌ها».
