@@ -62,6 +62,7 @@ function CheckoutInner() {
   const [cfg, setCfg] = useState<CheckoutConfig | null>(null);
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null);
   const [buyerType, setBuyerType] = useState<'individual' | 'company'>('individual');
+  const [profileIdLast4,setProfileIdLast4]=useState('');
   const [buyer, setBuyer] = useState<Record<string, string>>({});
   const acked = useRef(false);
   const [ageOk, setAgeOk] = useState(false);
@@ -102,6 +103,7 @@ function CheckoutInner() {
       if (cartSuffix.includes('wholesale') && !quoteId) {
         api<Record<string, string> | null>('/orders/b2b/me').then((profile) => {
           if (cancelled || !profile) return;
+          setProfileIdLast4(profile.national_id_last4 || '');
           setBuyer((current) => ({
             company_name: profile.company_name || profile.business_name || '',
             registration_no: profile.registration_no || '', economic_code: profile.economic_code || '',
@@ -229,7 +231,7 @@ function CheckoutInner() {
           vendor_modes: multi && dlv ? Object.fromEntries(dlv.groups.filter((g) => g.chosen).map((g) => [String(g.vendor_id), vendorModes[String(g.vendor_id)] || g.chosen])) : undefined,
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
-          buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer } : undefined,
+          buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer, use_profile_id: channel==='wholesale' && !!profileIdLast4 && !buyer.national_id } : undefined,
           age_confirmed: ageNeeded ? ageOk : undefined,
         }),
       });
@@ -426,7 +428,7 @@ function CheckoutInner() {
                   {BUYER_FIELDS.map(([k, label, req]) => (
                     <div key={k} style={k === 'address' ? { gridColumn: '1 / -1' } : undefined}>
                       <label className="label" htmlFor={`buyer-${k}`}>{label}{req ? ' *' : ''}</label>
-                      <input id={`buyer-${k}`} className="input" value={buyer[k] || ''}
+                      <input id={`buyer-${k}`} className="input" value={buyer[k] || ''} placeholder={k==='national_id' && profileIdLast4 ? `شناسهٔ ثبت‌شده با پایان ${profileIdLast4}` : undefined}
                         dir={k === 'company_name' || k === 'address' ? undefined : 'ltr'}
                         inputMode={k === 'company_name' || k === 'address' ? undefined : 'numeric'}
                         onChange={(e) => setBuyer({ ...buyer, [k]: e.target.value })} />
