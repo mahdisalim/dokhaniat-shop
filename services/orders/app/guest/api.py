@@ -22,6 +22,7 @@ from app.models import (
     Cart, CartItem, GuestCart, GuestCartItem, SavedPackage, ConsultationRequest, Order, OrderItem,
 )
 from app.security import get_auth_payload, require_admin, optional_auth
+from app.wholesale_cart import get_cart
 from app.guest.consult_types import public_types, validate_details, describe, label_for
 import re as _re
 
@@ -329,11 +330,7 @@ def merge_guest_cart(
     if not gcart:
         raise HTTPException(404, "سبد خرید مهمان پیدا نشد یا منقضی شده است")
     uid = int(payload["sub"])
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
-    if not cart:
-        cart = Cart(user_id=uid)
-        db.add(cart)
-        db.flush()
+    cart = get_cart(db, uid, lock=True)
     for gi in gcart.items:
         existing = next((i for i in cart.items if i.product_id == gi.product_id), None)
         if existing:
@@ -447,11 +444,7 @@ def package_to_cart(
     added = []
     if payload and payload.get("sub"):
         uid = int(payload["sub"])
-        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
-        if not cart:
-            cart = Cart(user_id=uid)
-            db.add(cart)
-            db.flush()
+        cart = get_cart(db, uid, lock=True)
         for it in items:
             pid = int(it.get("product_id") or 0)
             if not pid:
