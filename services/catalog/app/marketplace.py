@@ -956,7 +956,7 @@ def internal_wholesale_offers(product_ids: str = "", db: Session = Depends(get_d
     ids = {int(value) for value in product_ids.split(",") if value.strip().isdigit()}
     rows = db.query(Offer).join(Vendor).filter(
         Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active",
-        channel_offer("wholesale"),
+        Offer.sale_mode.in_(("wholesale", "both")),
     ).all()
     return [offer_internal(offer) for offer in rows]
 

@@ -7,7 +7,7 @@ import { FEATURES } from '@/lib/features';
 import { formatJalali } from '@/lib/i18n';
 import { ACCESS_LABEL, AccessItem, WholesaleConditions } from '@/components/account/WholesaleRequest';
 
-type AccessResponse = { has_profile: boolean; blocked_by_admin: boolean; blocked_reason?: string; items: AccessItem[] };
+type AccessResponse = { has_profile: boolean; license_expires_at?: string | null; blocked_by_admin: boolean; blocked_reason?: string; items: AccessItem[] };
 
 function AccessRow({ item, blocked, refresh }: { item: AccessItem; blocked: boolean; refresh: () => void }) {
   const [seller, setSeller] = useState<WholesaleConditions | null>(null);
@@ -49,11 +49,18 @@ export default function MyWholesale() {
   useEffect(() => { if (FEATURES.wholesale) load(); }, []);
   if (!FEATURES.wholesale) return <p>فروش عمده فعال نیست</p>;
 
+  const daysLeft = state?.license_expires_at
+    ? Math.ceil((Date.parse(state.license_expires_at + 'T23:59:59+03:30') - Date.now()) / 86400000) : null;
+
   return <section className="stack">
     <h1>خرید عمدهٔ من</h1>
     {error && <div role="alert"><p>{error}</p><button className="btn secondary" onClick={load}>تلاش دوباره</button></div>}
     {!state && !error && <div className="card skeleton" style={{ height: 150 }} />}
     {state && <>
+      {daysLeft !== null && daysLeft <= 30 && <p className="card" role="status">
+        {daysLeft <= 0 ? 'اعتبار مجوز کسب‌وکار شما به پایان رسیده است.' : 'اعتبار مجوز کسب‌وکار شما رو به پایان است.'}
+        {' '}تاریخ انقضا {formatJalali(state.license_expires_at!)}
+      </p>}
       {state.blocked_by_admin && <div className="card" role="status">
         <p>خرید عمده برای این حساب مسدود است. {state.blocked_reason}</p>
         <Link href="/account/support">پشتیبانی</Link>

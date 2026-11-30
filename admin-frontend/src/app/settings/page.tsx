@@ -8,12 +8,14 @@ import CommerceSettings from '@/components/admin/CommerceSettings';
 import ContactListEditor from '@/components/admin/ContactListEditor';
 import { contactEntries, firstValue, type ContactEntry, type SiteContact } from '@/lib/contact';
 
+type WholesaleSettings = { enabled: boolean; document_types: { code: string; label_fa: string; platform_required?: boolean }[] };
 type Gateway = { code: string; name_fa: string; is_enabled: boolean };
 type Site = { site?: { contact?: SiteContact } };
 
 export default function SettingsPage() {
   const { auth, ready } = useRequireAdmin();
   const toast = useToast();
+  const [wholesale, setWholesale] = useState<WholesaleSettings | null>(null);
   const [phones, setPhones] = useState<ContactEntry[]>([]);
   const [emails, setEmails] = useState<ContactEntry[]>([]);
   const [addresses, setAddresses] = useState<ContactEntry[]>([]);
@@ -30,6 +32,7 @@ export default function SettingsPage() {
   const [thresholdBusy, setThresholdBusy] = useState(false);
 
   async function load() {
+    api<WholesaleSettings>('/orders/admin/wholesale/settings').then(setWholesale).catch(() => setWholesale(null));
     const [s, g, shop, display] = await Promise.all([
       api<Site>('/catalog/site'),
       api<Gateway[]>('/payments/admin/gateways'),
@@ -159,6 +162,16 @@ export default function SettingsPage() {
         </form>
       </section>
 
+      <section className="card stack">
+        <h2>فروش عمده</h2>
+        {wholesale ? <>
+          <p>وضعیت کانال عمده‌فروشی، {wholesale.enabled ? 'فعال' : 'غیرفعال'}</p>
+          <ul>{wholesale.document_types.map(doc => <li key={doc.code}>
+            {doc.label_fa || doc.code}، {doc.platform_required ? 'الزامی برای همه' : 'به درخواست فروشنده'}
+          </li>)}</ul>
+          <p className="muted">وضعیت کانال و فهرست مدارک از تنظیمات محیط سرویس خوانده می‌شوند.</p>
+        </> : <p role="status">تنظیمات فروش عمده در دسترس نیست.</p>}
+      </section>
       <CommerceSettings />
 
       <section className="card stack">
