@@ -47,6 +47,30 @@ export function etaText(min?: number | null, max?: number | null): string {
   return d === 0 ? 'تحویل همان روز' : `تحویل حدود ${fa(d)} روز کاری`;
 }
 
+type PublicShippingMethod = {
+  pricing: 'flat' | 'weight'; flat_toman?: number | null; bands?: WeightBand[];
+  free_over_toman?: number | null; eta_days_min?: number | null; eta_days_max?: number | null;
+};
+export type SellerDelivery = { vendor_direct?: { methods?: PublicShippingMethod[] } };
+
+/** Lowest advertised rate for this offer. Checkout prices the actual parcel and destination. */
+export function offerDeliveryText(modes: string[], delivery?: SellerDelivery): string {
+  let cheapest: { method: PublicShippingMethod; fee: number } | undefined;
+  if (modes.includes('vendor_direct')) {
+    for (const method of delivery?.vendor_direct?.methods || []) {
+      const rates = method.pricing === 'weight' ? (method.bands || []).map(band => band.fee_toman) : [method.flat_toman];
+      for (const fee of rates) {
+        if (typeof fee === 'number' && (!cheapest || fee < cheapest.fee)) cheapest = { method, fee };
+      }
+    }
+  }
+  if (!cheapest) return modes.map(mode => MODE_FA[mode] || mode).join(' · ');
+  const { method, fee } = cheapest;
+  const price = fee === 0 && method.pricing === 'flat' ? 'ارسال رایگان' : `ارسال از ${formatToman(fee)} تومان`;
+  const threshold = method.free_over_toman ? `رایگان بالای ${formatToman(method.free_over_toman)} تومان` : '';
+  return [price, etaText(method.eta_days_min, method.eta_days_max), threshold].filter(Boolean).join(' · ');
+}
+
 export const gramsText = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString('fa-IR', { maximumFractionDigits: 2 })} کیلوگرم` : `${fa(g)} گرم`);
 
 /** "تا ۱ کیلوگرم ۴۵٬۰۰۰ · ۱ تا ۳ کیلوگرم ۷۰٬۰۰۰ · بیشتر از ۳ کیلوگرم ۱۲۰٬۰۰۰" */

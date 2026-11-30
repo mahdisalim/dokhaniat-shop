@@ -214,6 +214,7 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
         available = available_packs(offer)
         rows.append({
             "id": offer["id"], "vendor": offer["vendor"], "pack_unit": offer["pack_unit"],
+            "fulfillment_modes": offer.get("fulfillment_modes", []),
             "units_per_pack": offer["units_per_pack"], "min_order_qty": offer["min_order_qty"],
             "min_order_toman": offer["wholesale_min_order_toman"], "in_stock": available >= offer["min_order_qty"],
             "remaining": available if 0 < available <= 5 else None,

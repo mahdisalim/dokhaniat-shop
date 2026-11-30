@@ -4,31 +4,16 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
-import { etaText, MODE_FA } from '@/lib/delivery';
+import { offerDeliveryText, type SellerDelivery } from '@/lib/delivery';
 import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 
-type Shipping = { pricing?: string; flat_toman?: number | null; free_over_toman?: number | null;
-  eta_days_min?: number | null; eta_days_max?: number | null };
 export type PublicOffer = {
   id: number; product_id: number; price_toman: number | null; in_stock: boolean; sale_mode: string; min_order_qty: number;
   fulfillment_modes: string[];
   vendor: RatingVendor & { kind: string; city?: string; logo_url?: string | null;
-    is_platform_store?: boolean; delivery?: Record<string, Shipping & { methods?: Shipping[] }> };
+    is_platform_store?: boolean; delivery?: SellerDelivery };
 };
-
-function deliverySummary(offer: PublicOffer): string {
-  const vendor = offer.vendor.delivery?.vendor_direct;
-  const methods = (vendor?.methods || []).filter((row) => row.pricing === 'flat' && row.flat_toman != null);
-  const favorite = methods.reduce<Shipping | null>((best, row) => (
-    !best || Number(row.flat_toman) < Number(best.flat_toman) ? row : best
-  ), null);
-  if (!favorite) return offer.fulfillment_modes.map((mode) => MODE_FA[mode] || mode).join(' · ');
-  const eta = etaText(favorite.eta_days_min, favorite.eta_days_max);
-  const fee = favorite.flat_toman === 0 ? 'ارسال رایگان' : `ارسال از ${formatToman(favorite.flat_toman || 0)} تومان`;
-  const threshold = favorite.free_over_toman ? `رایگان بالای ${formatToman(favorite.free_over_toman)} تومان` : '';
-  return [fee, eta, threshold].filter(Boolean).join(' · ');
-}
 
 export default function BuyBox({ productId, onSelect, onAdd, busy }: {
   productId: number;
@@ -56,7 +41,7 @@ export default function BuyBox({ productId, onSelect, onAdd, busy }: {
         {offer.vendor.city && <small className="muted">{offer.vendor.city}</small>}
       </div>
       <SellerRating vendor={offer.vendor} />
-      <p className="muted">{deliverySummary(offer)}</p>
+      <p className="muted">{offerDeliveryText(offer.fulfillment_modes, offer.vendor.delivery)}</p>
       <div className="row">
         <strong>{offer.price_toman != null && `${formatToman(offer.price_toman)} تومان`}</strong>
         <span className={`badge ${offer.in_stock ? 'ok' : 'danger'}`}>{offer.in_stock ? 'موجود' : 'ناموجود'}</span>
