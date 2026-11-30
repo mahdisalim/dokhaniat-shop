@@ -1,6 +1,9 @@
+import uuid
+from pathlib import Path
 from typing import Literal
+from app.completion import require_verified_email
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -32,19 +35,22 @@ def view(row):
 
 def own(db, user, approved=False):
     row = db.scalar(select(Profile).where(Profile.user_id == int(user["sub"])).with_for_update())
+    if approved:
+        require_verified_email(int(user["sub"]))
     if approved and (not row or row.status != "approved"):
         raise HTTPException(403, {"code": "creator_not_approved", "message_fa": "ابتدا پروفایل باید تأیید شود"})
     return row
 
 
 class ProfileForm(BaseModel):
-    display_name: str = Field(min_length=1, max_length=128)
-    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
-    bio: str = Field(max_length=1800)
-    topics: list[int] = Field(max_length=40)
-    content_kinds: list[Literal["article", "video"]] = Field(min_length=1, max_length=2)
-    links: list[HttpUrl] = Field(min_length=1, max_length=5)
-    consent: Literal[True]
+    display_name: str = Field(default="", max_length=128)
+    slug: str = Field(default="", pattern=r"^(?:[a-z0-9][a-z0-9-]{0,62})?$")
+    bio: str = Field(default="", max_length=1800)
+    background: str = Field(default="", max_length=3000)
+    topics: list[int] = Field(default_factory=list, max_length=40)
+    content_kinds: list[Literal["article", "video"]] = Field(default_factory=list, max_length=2)
+    links: list[HttpUrl] = Field(default_factory=list, max_length=5)
+    consent: bool = False
 
     @field_validator("links")
     @classmethod
@@ -81,6 +87,8 @@ def save_profile(body: ProfileForm, db: Session = Depends(get_db), user=Depends(
     if row and row.status not in {"draft", "needs_changes", "rejected"}:
         raise HTTPException(409, "پروفایل در این وضعیت قابل ویرایش نیست")
     values = body.model_dump(mode="json", exclude={"consent"})
+    values["display_name"] = values["display_name"].strip() or (row.display_name if row else "تولیدکننده")
+    values["slug"] = values["slug"] or (row.slug if row else "creator-" + uuid.uuid4().hex[:12])
     if row is None:
         row = Profile(user_id=int(user["sub"]), **values)
         db.add(row)
@@ -97,6 +105,7 @@ def save_profile(body: ProfileForm, db: Session = Depends(get_db), user=Depends(
 
 @app.post("/me/submit")
 def submit_profile(db: Session = Depends(get_db), user=Depends(creator)):
+    require_verified_email(int(user["sub"]))
     row = own(db, user)
     if not row or row.status not in {"draft", "needs_changes", "rejected"}:
         raise HTTPException(409, "پروفایل قابل ارسال نیست")
@@ -188,6 +197,9 @@ def review_profile(profile_id: int, action: str, body: Note, db: Session = Depen
     if action in {"approve", "reactivate", "suspend"}:
         catalog("PUT", f"/internal/creator-authors/{row.user_id}", json={
             "slug":row.slug, "display_name":row.display_name, "bio":row.bio, "active":row.status=="approved"})
+    if action in {"approve", "reactivate"} and row.avatar_key:
+        with (Path(settings.media_local_dir)/"avatars"/row.avatar_key).open("rb") as avatar:
+            catalog("PUT",f"/internal/creator-authors/{row.user_id}/avatar",files={"file":("avatar.webp",avatar,"image/webp")})
     db.commit()
     return view(row)
 
@@ -223,3 +235,34 @@ def notifications(db: Session = Depends(get_db), user=Depends(creator)):
 
 from app.video_api import router as video_router
 app.include_router(video_router)
+@app.post("/me/avatar")
+def avatar(file: UploadFile, db: Session=Depends(get_db), user=Depends(creator)):
+    """Keep the original private. Only publish a re-encoded image after moderator approval."""
+    import io
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    profile = own(db,user)
+    if not profile or profile.status not in {"draft","needs_changes","rejected"}:
+        raise HTTPException(409)
+    data=file.file.read(4*1024*1024+1)
+    if len(data)>4*1024*1024:
+        raise HTTPException(413)
+    try:
+        with Image.open(io.BytesIO(data),formats=["JPEG","PNG","WEBP"]) as im:
+            if im.width*im.height>16_000_000: raise HTTPException(413)
+            safe=ImageOps.exif_transpose(im).convert("RGB")
+            safe.thumbnail((512,512))
+    except (UnidentifiedImageError,OSError,Image.DecompressionBombError):
+        raise HTTPException(422,"تصویر معتبر نیست")
+    root=Path(settings.media_local_dir)/"avatars"
+    root.mkdir(exist_ok=True,parents=True)
+    name=uuid.uuid4().hex+".webp"
+    old=profile.avatar_key
+    safe.save(root/name,"WEBP",quality=85)
+    try:
+        profile.avatar_key=name
+        db.commit()
+    except Exception:
+        (root/name).unlink(missing_ok=True)
+        raise
+    if old: (root/old).unlink(missing_ok=True)
+    return view(profile)

@@ -11,10 +11,26 @@ def creator_fixture(stack):
     api.jwt_secret = env["JWT_SECRET"]
     admin = api.bearer(101, "super_admin")
     phone = "09121230001"
-    pending = api.call("auth", "/creator/register", "POST", {"phone": phone, "password": secrets.token_hex(18)})
-    identity = api.call("auth", "/creator/register/verify", "POST", {"phone": phone, "code": pending["dev_code"]})
+    password = secrets.token_hex(18)
+    pending = api.call("auth","/creator/register/request","POST",{"identifier":phone})
+    assert "access_token" not in pending
+    proof = api.call("auth","/creator/register/verify","POST",{"identifier":phone,"code":pending["dev_code"]})
+    assert set(proof)=={"ticket"}
+    api.call("auth","/register/verified/complete","POST",{"ticket":proof["ticket"],"password":password},status=400)
+    identity = api.call("auth","/creator/register/complete","POST",{"ticket":proof["ticket"],"password":password})
+    api.call("auth","/creator/register/complete","POST",{"ticket":proof["ticket"],"password":password},status=400)
     assert identity["role"] == "content_creator"
     headers = {"Authorization": "Bearer " + identity["access_token"]}
+    api.call("creator","/me/profile","PUT",{},headers)
+    api.expect_code("creator","/me/submit","creator_email_unverified","POST",{},headers,403)
+    email="portfolio@example.com"
+    email_code=api.call("auth","/account/identifiers/request","POST",{"email":email},headers)
+    api.expect_code("creator","/me/submit","creator_email_unverified","POST",{},headers,403)
+    linked=api.call("auth","/account/identifiers/verify","POST",{"email":email,"code":email_code["dev_code"]},headers)
+    assert linked["id"]==identity["user_id"] and linked["email_verified"] and linked["phone_verified"]
+    # Nothing in the optional portfolio is required to send a verified account for review.
+    minimal=api.call("creator","/me/submit","POST",{},headers)
+    api.call("creator",f"/admin/creators/{minimal['id']}/request-changes","POST",{"reason":"ویرایش نمونهٔ آزمایشی"},admin)
     form = {"slug":"qa-author","display_name":"نویسنده آزمایشی","bio":"معرفی", "content_kinds":["article","video"],
             "links":["https://example.test/portfolio"],"topics":[],"consent":True}
     profile = api.call("creator", "/me/profile", "PUT", form, headers)

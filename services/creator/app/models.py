@@ -10,6 +10,8 @@ class Profile(Base):
     user_id: Mapped[int] = mapped_column(unique=True)
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(128))
+    background: Mapped[str] = mapped_column(Text, default="", server_default="")
+    avatar_key: Mapped[str | None] = mapped_column(String(128))
     bio: Mapped[str] = mapped_column(Text)
     topics: Mapped[list] = mapped_column(JSON)
     content_kinds: Mapped[list] = mapped_column(JSON)

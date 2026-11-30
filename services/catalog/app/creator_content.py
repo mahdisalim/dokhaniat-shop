@@ -1,7 +1,7 @@
 import json
 import os
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -90,5 +90,17 @@ def public_creator(slug: str, db: Session = Depends(get_db)):
     rows = db.scalars(select(Article).where(Article.author_id == author.id, Article.status == "published",
                                            Article.source == "creator").order_by(Article.published_at.desc()))
     from app.creator_videos import for_target
-    return {"videos":for_target(db,"creator_profile",author.id),"id":author.id,"name":author.display_name_fa,"bio":author.bio_fa,
+    return {"videos":for_target(db,"creator_profile",author.id),"id":author.id,"name":author.display_name_fa,"avatar":author.avatar_path,"bio":author.bio_fa,
             "articles":[{"slug":a.slug,"title":a.title_fa} for a in rows]}
+
+@router.put("/internal/creator-authors/{user_id}/avatar")
+async def sync_avatar(user_id:int,file:UploadFile,db:Session=Depends(get_db)):
+    import secrets
+    from app.media import save_upload, unlink_media
+    author=db.scalar(select(Author).where(Author.kind=="creator",Author.user_id==user_id).with_for_update())
+    if not author: raise HTTPException(404)
+    previous=author.avatar_path
+    author.avatar_path=await save_upload(file,"creator-"+secrets.token_hex(12))
+    db.commit()
+    if previous: unlink_media(previous)
+    return {"ok":True}

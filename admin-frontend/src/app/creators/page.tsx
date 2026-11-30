@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
 import {useRequireAdmin} from '@/hooks/useRequireAdmin';
 import {formatJalali} from '@/lib/i18n';
-type Item={id:number;display_name?:string;submitter?:string;title?:string;excerpt?:string;bio?:string;links?:string[];status:string;created_at:string;review_note:string;blocks_json?:{type:string;text?:string;html?:string;product_id?:number}[]};
+type Item={id:number;display_name?:string;submitter?:string;title?:string;excerpt?:string;bio?:string;background?:string;links?:string[];status:string;created_at:string;review_note:string;blocks_json?:{type:string;text?:string;html?:string;product_id?:number}[]};
 const names:Record<string,string>={approve:'تأیید',reject:'رد','request-changes':'درخواست اصلاح',suspend:'تعلیق',reactivate:'فعال‌سازی مجدد',unpublish:'لغو انتشار'};
 export default function Creators(){
  const {ready}=useRequireAdmin();const [kind,setKind]=useState('creators'),[rows,setRows]=useState<Item[]>([]),[msg,setMsg]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState<number>();
@@ -13,7 +13,7 @@ export default function Creators(){
  if(!ready)return null;
  return <section className="stack"><h1>بررسی محتوای تولیدکنندگان</h1><nav aria-label="صف بررسی">{[['creators','پروفایل‌ها'],['moderation','مقاله‌ها']].map(([k,l])=><button key={k} className="btn secondary" onClick={()=>setKind(k)} aria-pressed={kind===k}>{l}</button>)}</nav><p role="status">{msg}</p>
  {rows.map(r=><article key={r.id} className="card stack"><h2>{r.title||r.display_name}</h2><p>{kind==='creators'?'پروفایل':'مقاله · '+r.submitter} · {formatJalali(r.created_at)} · {r.status}</p>
- <button className="btn secondary" onClick={()=>{setSelected(r.id);setNote('')}}>پیش‌نمایش و بررسی</button>{selected===r.id&&<><p>{r.bio||r.excerpt}</p>{r.links?.map(l=><a key={l} href={l} rel="noreferrer" target="_blank">{l}</a>)}{r.blocks_json?.map((b,i)=><p key={i}>{b.product_id?'کالا '+b.product_id:b.text||b.html?.replace(/<[^>]*>/g,' ')}</p>)}
+ <button className="btn secondary" onClick={()=>{setSelected(r.id);setNote('')}}>پیش‌نمایش و بررسی</button>{selected===r.id&&<><p>{r.bio||r.excerpt}</p><p>{r.background}</p>{r.links?.map(l=><a key={l} href={l} rel="noreferrer" target="_blank">{l}</a>)}{r.blocks_json?.map((b,i)=><p key={i}>{b.product_id?'کالا '+b.product_id:b.text||b.html?.replace(/<[^>]*>/g,' ')}</p>)}
  <label>دلیل تصمیم<textarea className="input" value={note} onChange={e=>setNote(e.target.value)}/></label>
  {(r.status==='submitted'?['approve','request-changes','reject']:r.status==='approved'?['suspend']:r.status==='suspended'?['reactivate']:r.status==='published'?['unpublish']:[]).map(a=><button key={a} className="btn secondary" disabled={busy||(!['approve','reactivate'].includes(a)&&!note.trim())} onClick={()=>decide(r.id,a)}>{names[a]}</button>)}</>}</article>)}</section>
 }

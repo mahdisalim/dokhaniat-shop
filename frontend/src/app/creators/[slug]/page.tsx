@@ -5,9 +5,9 @@ import { fetchJson } from '@/lib/server-catalog';
 
 export const dynamic = 'force-dynamic';
 export default async function CreatorPage({params}: {params: {slug: string}}) {
-  const author = await fetchJson<{name:string; bio:string; videos:VideoCard[]; articles:{title:string; slug:string}[]}>(`/creators/${encodeURIComponent(params.slug)}`);
+  const author = await fetchJson<{name:string; bio:string; videos:VideoCard[]; avatar?:string; articles:{title:string; slug:string}[]}>(`/creators/${encodeURIComponent(params.slug)}`);
   if (!author) notFound();
-  return <section className="card stack"><script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({"@context":"https://schema.org","@type":"Person",name:author.name,description:author.bio}).replace(/</g,"\\u003c")}} /><h1>{author.name}</h1><p>{author.bio}</p>
+  return <section className="card stack"><script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({"@context":"https://schema.org","@type":"Person",name:author.name,description:author.bio}).replace(/</g,"\\u003c")}} />{author.avatar&&<img src={author.avatar} width={96} height={96} alt="" />}<h1>{author.name}</h1><p>{author.bio}</p>
     <VideoCards videos={author.videos||[]}/>
     {author.articles.map(article => <Link key={article.slug} href={`/guides/${article.slug}`}>{article.title}</Link>)}
   </section>;
