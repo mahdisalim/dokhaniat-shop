@@ -50,7 +50,10 @@ def accesses(db: Session, profile) -> dict[int, str]:
 
 
 def available_packs(offer: dict) -> int:
-    return max(0, offer.get("available", 0)) // max(1, offer["units_per_pack"])
+    available = offer.get("available")
+    if available is None:
+        available = offer.get("stock", 0) - offer.get("reserved", 0)
+    return max(0, available) // max(1, offer["units_per_pack"])
 
 
 def tier_price(offer: dict, qty: int) -> int:
