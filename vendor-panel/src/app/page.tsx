@@ -59,7 +59,7 @@ export default function Dashboard() {
         <div className="vp-grid" style={{ fontSize: 'var(--text-sm)' }}>
           <Link href="/orders?status=new" className="card vp-stat"><b>{faNum(d.suborders.awaiting_accept)}</b>منتظر پذیرش</Link>
           <Link href="/orders?status=open" className="card vp-stat"><b>{faNum(d.suborders.open)}</b>سفارش باز</Link>
-          <Link href="/offers" className="card vp-stat"><b>{faNum(d.offers.active)}</b>پیشنهاد فعال از {faNum(d.offers.total)}</Link>
+          <Link href="/offers" className="card vp-stat"><b>{faNum(d.offers.active)}</b>کالای فعال از {faNum(d.offers.total)}</Link>
           <Link href="/offers" className="card vp-stat"><b>{faNum(d.offers.out_of_stock)}</b>ناموجود</Link>
           <Link href="/requests" className="card vp-stat"><b>{faNum(d.product_requests_pending)}</b>درخواست کالا در انتظار</Link>
           <div className="card vp-stat"><b style={{ fontSize: '1.2rem' }}>{toman(d.delivered_revenue_toman)}</b>فروش تحویل‌شده</div>
@@ -68,7 +68,7 @@ export default function Dashboard() {
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>شروع سریع</h2>
         <div className="row">
-          <Link className="btn" href="/offers">افزودن پیشنهاد روی کالای موجود</Link>
+          <Link className="btn" href="/offers">افزودن کالا</Link>
           <Link className="btn secondary" href="/requests">درخواست کالای جدید</Link>
           <Link className="btn secondary" href="/orders">صندوق سفارش‌ها</Link>
         </div>
