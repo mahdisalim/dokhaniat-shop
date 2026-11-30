@@ -330,3 +330,22 @@ def test_wholesale_tier_edits_and_retail_mode_conversion(monkeypatch):
     assert c.patch(edit, json={"sale_mode": "both"}, headers=H).json()["detail"]["code"] == "retail_price_required"
     converted = c.patch(edit, json={"sale_mode": "both", "price_toman": 120}, headers=H)
     assert converted.status_code == 200 and converted.json()["price_toman"] == 120
+
+
+def test_hidden_wholesale_prices_do_not_affect_public_offer_order(monkeypatch):
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
+    c = _c()
+    product_id = _product(c, "VE-PRIVATE-TIER-ORDER")
+    offer_ids = []
+    for slug, price in (("private-first", 2000), ("private-second", 1000)):
+        vendor = c.post("/internal/vendors", json={"slug": slug, "name_fa": slug}, headers=H).json()
+        created = c.post(f"/internal/vendors/{vendor['id']}/offers", headers=H, json={
+            "product_id": product_id, "sale_mode": "wholesale", "stock": 10,
+            "tiers": [{"min_qty": 1, "price_toman": price}],
+        })
+        assert created.status_code == 200
+        offer_ids.append(created.json()["id"])
+
+    public_offers = c.get(f"/products/{product_id}/offers?channel=wholesale").json()
+    assert [offer["id"] for offer in public_offers] == offer_ids
+    assert all(offer["price_toman"] is None for offer in public_offers)

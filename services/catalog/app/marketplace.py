@@ -184,11 +184,11 @@ def _sellable(db: Session, product_id: int, channel: Channel = "retail") -> list
         .filter(Offer.product_id == product_id, Offer.is_active.is_(True), Vendor.status == "active", channel_offer(channel))
         .all()
     )
-    # Buy-box order (Phase 0): in stock first, then cheapest, then platform first.
+    # Rank by the price the caller can see. Private wholesale prices must not affect public ordering.
     def rank(offer: Offer):
         minimum = offer.min_order_qty if channel == "wholesale" else 1
-        price = tier_price(offer, minimum) if channel == "wholesale" else _channel_price(offer, channel)
-        return (_channel_stock(offer, channel) < minimum, price or float("inf"), offer.vendor.kind != "platform", offer.id)
+        price = _channel_price(offer, channel)
+        return (_channel_stock(offer, channel) < minimum, price or float("inf"), offer.id)
 
     return sorted(rows, key=rank)
 
@@ -859,8 +859,16 @@ def internal_wholesale_settings(vendor_id: int, db: Session = Depends(get_db)):
         labels = (json.loads(row.payload_json).get("site") or {}).get("wholesale_pack_units") if row else None
     except (AttributeError, ValueError):
         labels = None
+    try:
+        required_docs = json.loads(vendor.wholesale_required_docs_json or "[]")
+    except (TypeError, ValueError):
+        required_docs = []
     return {"wholesale_suspended": vendor.wholesale_suspended,
             "wholesale_suspended_reason": vendor.wholesale_suspended_reason, "affected_retail_count": retail,
+            "wholesale_required_docs": required_docs,
+            "wholesale_min_order_toman": vendor.wholesale_min_order_toman,
+            "wholesale_price_visibility": vendor.wholesale_price_visibility,
+            "status": vendor.status, "store_name": vendor.name_fa,
             "pack_labels": {key: value for key, value in (labels or {}).items() if isinstance(value, str) and value.strip()}
             if isinstance(labels, dict) else {}}
 
