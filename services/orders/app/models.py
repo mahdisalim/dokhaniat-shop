@@ -153,6 +153,7 @@ class VendorOrder(Base):
     cancel_fault: Mapped[str | None] = mapped_column(String(16))
     handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     on_time: Mapped[bool | None]
+    review_prompt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     self_dealing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

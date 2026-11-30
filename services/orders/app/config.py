@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     seller_score_config_json: str = "{}"
     seller_score_min_orders: int = 10
     seller_score_min_window: int = 5
+    review_burst_n: int = 5
+    review_prompt_delay_hours: int = 24
     review_window_days: int = 30
 
 settings = Settings()

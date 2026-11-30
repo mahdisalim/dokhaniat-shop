@@ -17,6 +17,8 @@ class SellerReview(Base):
     vendor_id: Mapped[int] = mapped_column(index=True)
     customer_id: Mapped[int] = mapped_column(index=True)
     channel: Mapped[str] = mapped_column(String(16))
+    source_hash: Mapped[str | None] = mapped_column(String(64))
+    young_account: Mapped[bool] = mapped_column(default=False)
     stars: Mapped[int]
     comment: Mapped[str] = mapped_column(String(300))
     comment_status: Mapped[str] = mapped_column(String(16), index=True)

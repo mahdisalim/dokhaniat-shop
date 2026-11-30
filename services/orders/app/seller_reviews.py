@@ -1,12 +1,14 @@
 """Verified buyers can review delivered shipments. Only moderated text is public."""
+import hashlib
+import hmac
 import json
 from datetime import datetime, timedelta, timezone
 import re
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -90,6 +92,16 @@ def apply_review(review: SellerReview, body: ReviewInput):
     review.updated_at = now()
 
 
+@router.get("/me/reviews/prompts")
+def review_prompts(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    rows = db.scalars(select(VendorOrder).join(Order).outerjoin(SellerReview).where(
+        Order.user_id == int(payload["sub"]), VendorOrder.review_prompt_at.is_not(None),
+        VendorOrder.delivered_at >= now() - timedelta(days=settings.review_window_days),
+        VendorOrder.self_dealing.is_(False), SellerReview.id.is_(None),
+    ).order_by(VendorOrder.review_prompt_at.desc()).limit(50))
+    return [{"id": row.id, "order_id": row.order_id, "vendor_name_fa": row.vendor_name_fa} for row in rows]
+
+
 @router.get("/me/reviews/pending")
 def pending(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     cutoff = now() - timedelta(days=settings.review_window_days)
@@ -110,7 +122,7 @@ def get_my_review(order_id: int, suborder_id: int, db: Session = Depends(get_db)
 
 
 @router.post("/orders/{order_id}/vendor-orders/{suborder_id}/review", status_code=201)
-def create_review(order_id: int, suborder_id: int, body: ReviewInput,
+def create_review(order_id: int, suborder_id: int, body: ReviewInput, request: Request,
                   db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     customer = int(payload["sub"])
     vo = review_owned(db, order_id, suborder_id, customer)
@@ -121,6 +133,19 @@ def create_review(order_id: int, suborder_id: int, body: ReviewInput,
                           score_status="counted", channel=vo.channel, created_at=now(),
                           display_name=masked_name(str(contact.get("full_name") or "")))
     apply_review(review, body)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(17349, :vendor)"), {"vendor": vo.vendor_id})
+    address = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+    if address:
+        review.source_hash = hmac.new(settings.jwt_secret.encode(), ("review-source/" + address).encode(), hashlib.sha256).hexdigest()
+    created = contact.get("created_at")
+    review.young_account = bool(created and aware(datetime.fromisoformat(created)) >= now() - timedelta(days=7))
+    recent = db.query(SellerReview).filter(SellerReview.vendor_id == vo.vendor_id,
+                                           SellerReview.created_at >= now() - timedelta(hours=24))
+    limit = settings.review_burst_n
+    if limit > 0 and ((review.young_account and recent.filter_by(young_account=True).count() >= limit)
+                      or (review.source_hash and recent.filter_by(source_hash=review.source_hash).count() >= limit)):
+        review.score_status = review.comment_status = "held"
     db.add(review)
     try:
         db.commit()
@@ -141,7 +166,10 @@ def edit_review(order_id: int, suborder_id: int, body: ReviewInput,
     if now() > aware(review.created_at) + timedelta(days=7):
         fail(403, "not_eligible", "مهلت ویرایش نظر پایان یافته است")
     reviewable(db, vo, customer, for_edit=True)
+    held = review.score_status == "held"
     apply_review(review, body)
+    if held:
+        review.score_status = review.comment_status = "held"
     db.add(ReviewAudit(review_id=review.id, actor_id=customer, action="edit", at=now()))
     db.commit()
     return review_view(review, private=True)
@@ -162,7 +190,15 @@ def public_reviews(vendor_id: int, before_id: int | None = None, limit: int = Qu
 @router.get("/public/vendors/{vendor_id}/score")
 def public_score(vendor_id: int, db: Session = Depends(get_db)):
     score = db.get(VendorScore, vendor_id)
-    return view(score, public=True) if score else {"vendor_id": vendor_id, "is_new": True}
+    result = view(score, public=True) if score else {"vendor_id": vendor_id, "is_new": True}
+    if score and not score.is_new:
+        counts = dict(db.execute(select(SellerReview.stars, func.count()).join(VendorOrder).where(
+            SellerReview.vendor_id == vendor_id, SellerReview.score_status == "counted",
+            VendorOrder.self_dealing.is_(False),
+            SellerReview.created_at >= aware(score.computed_at) - timedelta(days=score.window_days),
+        ).group_by(SellerReview.stars)).all())
+        result["distribution"] = [counts.get(star, 0) for star in range(1, 6)]
+    return result
 
 
 @router.get("/internal/vendors/{vendor_id}/reviews")

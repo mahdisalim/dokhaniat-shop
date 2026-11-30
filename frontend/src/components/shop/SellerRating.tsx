@@ -9,7 +9,7 @@ export type RatingVendor = {
   id: number; slug: string; name_fa: string; rating_is_new?: boolean; rating_score?: number | null;
   rating_on_time_pct?: number | null; sales_n_bucket?: number; active_since?: string | null;
 };
-type Score = { stars_bayes?: number; reviews_n?: number; on_time_pct?: number; cancel_pct?: number; return_pct?: number; window_days?: number };
+type Score = { distribution?: number[]; stars_bayes?: number; reviews_n?: number; on_time_pct?: number; cancel_pct?: number; return_pct?: number; window_days?: number };
 type Review = { id: number; stars: number; comment: string; display_name: string; channel: string };
 const number = (value: number, precision = 0) => value.toLocaleString('fa-IR', { minimumFractionDigits: precision, maximumFractionDigits: precision });
 
@@ -51,6 +51,12 @@ export default function SellerRating({ vendor }: { vendor: RatingVendor }) {
             <dt>{name}</dt><dd>{value == null ? '—' : `${number(value)}٪`}</dd>
           </div>)}
         </dl>}
+        {detail?.distribution && <section aria-label="توزیع امتیاز خریداران">
+          {detail.distribution.map((count, i) => <div key={i} className="row">
+            <span>{number(i + 1)} ستاره</span><meter aria-label={`${number(i + 1)} ستاره`} min={0}
+              max={Math.max(1, ...detail.distribution!)} value={count} /><span>{number(count)} نظر</span>
+          </div>)}
+        </section>}
         {detail?.window_days && <small>{detail.window_days === 365 ? 'بر اساس ۱۲ ماه اخیر' : 'بر اساس ۹۰ روز اخیر'}</small>}
         {reviews?.length === 0 && <p>هنوز نظری ثبت نشده</p>}
         {reviews?.map((review) => <article className="card stack" key={review.id}>

@@ -116,6 +116,7 @@ def internal_user_contact(user_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Not found")
     return {
         "user_id": user.id,
+        "created_at": user.created_at,
         "full_name": user.full_name or "",
         "email": user.email or "",
         "email_verified": user.email_verified_at is not None,
