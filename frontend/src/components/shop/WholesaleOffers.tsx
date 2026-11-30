@@ -52,6 +52,9 @@ function OfferRow({ offer, productId, request, refresh }: { offer: Offer; produc
       {offer.min_order_toman && <> · حداقل خرید {formatToman(offer.min_order_toman)} تومان</>}</p>
     {offer.access && <p className={`badge ${offer.access === 'approved' ? 'ok' : 'muted'}`}>{ACCESS_LABEL[offer.access]}</p>}
     <p>{price ? `${formatToman(price)} تومان / ${unit}` : 'قیمت عمده پس از تأیید فروشنده'}</p>
+    {price && offer.units_per_pack > 1 && <small className="muted">
+      معادل {formatToman(Math.round(price / offer.units_per_pack))} تومان برای هر عدد
+    </small>}
     {offer.access === 'approved' && offer.in_stock && <form className="stack" onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <label className="row">تعداد {unit}
         <input className="input" type="number" inputMode="numeric" min={offer.min_order_qty} step={1} required
@@ -86,6 +89,7 @@ function OfferRow({ offer, productId, request, refresh }: { offer: Offer; produc
 export default function WholesaleOffers({ productId }: { productId: number }) {
   const router = useRouter();
   const [data, setData] = useState<{ has_profile: boolean; items: Offer[] } | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [documents, setDocuments] = useState<BusinessDocument[]>([]);
   const [kinds, setKinds] = useState<DocumentKind[]>([]);
@@ -128,8 +132,10 @@ export default function WholesaleOffers({ productId }: { productId: number }) {
       <p>این کالا فروش عمده ندارد</p>
       <button className="btn secondary" onClick={() => changeBuyMode('retail')}>خرید خرده</button>
     </div>}
-    {data?.items.map((offer) => <OfferRow key={offer.id} offer={offer} productId={productId}
+    {data?.items.slice(0, expanded ? undefined : 4).map((offer) => <OfferRow key={offer.id} offer={offer} productId={productId}
       refresh={load} request={() => void request(offer.vendor.id)} />)}
+    {data && data.items.length > 4 && <button className="btn ghost" aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}>{expanded ? 'کمتر' : 'همهٔ فروشندگان'}</button>}
     {selected && <WholesaleRequest vendorId={selected} documents={documents} kinds={kinds}
       close={() => setSelected(null)} onSent={load} />}
   </section>;

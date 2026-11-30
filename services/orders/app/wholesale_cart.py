@@ -208,7 +208,8 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
     for offer in offers:
         relationship = relationships.get(offer["vendor_id"])
         state = relationship.status if relationship else None
-        approved = not blocked and state == "approved"
+        unavailable = blocked or bool(offer.get("wholesale_suspended"))
+        approved = not unavailable and state == "approved"
         priced = approved or offer["wholesale_price_visibility"] == "everyone"
         available = available_packs(offer)
         rows.append({
@@ -219,7 +220,7 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
             "price_toman": tier_price(offer, offer["min_order_qty"]) if priced else None,
             "access_id": relationship.id if relationship else None,
             "reason": relationship.reason if relationship and state in ("rejected", "suspended") else None,
-            "tiers": offer["tiers"] if priced else [], "access": "suspended" if blocked else state,
+            "tiers": offer["tiers"] if priced else [], "access": "suspended" if unavailable else state,
         })
     rows.sort(key=lambda row: (row["access"] != "approved", not row["in_stock"],
                                row["price_toman"] or float("inf"), row["id"]))
