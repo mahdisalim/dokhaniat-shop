@@ -107,3 +107,24 @@ def test_review_moderation_and_channel_independent_score(monkeypatch):
         assert score.stars_sum == 4 and score.stars_n == 1
         assert json.loads(score.by_channel_json)["wholesale"]["n_paid"] == 2
     assert any(url.endswith(f"/vendors/{vendor}/rating") and payload["reviews_n"] == 1 for url, payload in deliveries)
+
+
+def test_rating_retains_the_handover_deadline_after_the_operational_sla_clears(monkeypatch):
+    from app.vendor_orders import VendorStatusIn, change_status
+    from app import inventory_client
+
+    stamp = datetime.now(timezone.utc)
+    monkeypatch.setattr(inventory_client, "sync_suborder_inventory", lambda *_: None)
+    with base.TestingSession() as db:
+        order = Order(user_id=876, paid_at=stamp)
+        db.add(order)
+        db.flush()
+        shipment = VendorOrder(order_id=order.id, vendor_id=22, status="accepted",
+                               fulfillment_mode="vendor_direct", sla_due_at=stamp + timedelta(hours=1),
+                               sla_kind="ship")
+        db.add(shipment)
+        db.flush()
+        change_status(db, shipment, VendorStatusIn(vendor_id=22, status="shipped", tracking_code="1234"))
+        assert shipment.sla_due_at is None
+        assert rating.aware(shipment.handover_due_at) == stamp + timedelta(hours=1)
+        assert shipment.on_time is True
