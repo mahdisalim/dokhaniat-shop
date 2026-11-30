@@ -15,7 +15,7 @@ import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(__file__))
-from qa_lib import ADMIN_HOST, SHOP_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
+from qa_lib import ADMIN_HOST, complete_signup, SHOP_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
 
 ADMIN_FILE = os.environ.get("ADMIN_FILE", "/tmp/qa-admin.json")
 TAG = uuid.uuid4().hex[:8]
@@ -116,18 +116,18 @@ def main() -> int:
     # ---------- B-1 / #5 OTP echo + pepper ----------
     qa_email = f"qa.p1.{TAG}@example.com"
     pw = uuid.uuid4().hex + "Aa1!"
-    c, out, _ = req("/api/auth/register", "POST", {"email": qa_email, "password": pw, "full_name": "QA امنیت"})
+    c, out, _ = req("/api/auth/register/verified/request", "POST", {"identifier": qa_email})
     meta["emails"].append(qa_email); save_meta(meta)
     rec("B-1 allowlisted QA signup echoes code", c == 200 and isinstance(out, dict) and bool(out.get("dev_code")), f"http {c}")
     dev = out.get("dev_code") if isinstance(out, dict) else None
-    c, tok, _ = req("/api/auth/register/verify", "POST", {"email": qa_email, "code": dev or "000000"})
+    c, tok, _ = complete_signup(qa_email, dev or "000000", pw)
     rec("#5 HMAC code verifies", c == 200 and isinstance(tok, dict) and tok.get("access_token"), f"http {c}")
     uh = {"Authorization": f"Bearer {(tok or {}).get('access_token', '')}"} if isinstance(tok, dict) else {}
     if isinstance(tok, dict) and tok.get("user_id"):
         meta["user_ids"].append(tok["user_id"]); save_meta(meta)
 
     other = f"qa-notallow-{TAG}@example.org"   # does not match qa.*@example.com
-    c, out, _ = req("/api/auth/register", "POST", {"email": other, "password": pw})
+    c, out, _ = req("/api/auth/register/verified/request", "POST", {"identifier": other})
     meta["emails"].append(other); save_meta(meta)
     rec("B-1 non-allowlisted signup does not echo", c == 200 and isinstance(out, dict) and not out.get("dev_code"), f"http {c}")
 
