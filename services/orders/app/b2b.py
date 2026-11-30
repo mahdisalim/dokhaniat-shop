@@ -475,6 +475,11 @@ def decide(access_id: int, body: Decision, db: Session = Depends(get_db)):
                          actor_role="vendor", reason=body.reason)
 
 
+@router.get("/admin/wholesale/settings", dependencies=[Depends(require_admin)])
+def wholesale_settings():
+    return {"enabled": settings.feature_wholesale, "document_types": document_types()}
+
+
 @router.get("/admin/wholesale/profiles", dependencies=[Depends(enabled), Depends(require_admin)])
 def admin_profiles(q: str = Query("", max_length=160), db: Session = Depends(get_db)):
     statement = select(BusinessProfile)
