@@ -38,6 +38,8 @@ services:
     build: ./services/creator
     command: ["migrate"]
     environment: &creator_environment
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/creator-s3
+      MEDIA_LOCAL_DIR: ${MEDIA_LOCAL_DIR:-/data/creator-media}
       MEDIA_STORAGE: ${MEDIA_STORAGE:-local}
       MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
       MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-}
@@ -64,7 +66,9 @@ services:
     environment: *creator_environment
     depends_on:
       creator-migrate: {condition: service_completed_successfully}
-    volumes: [creator_media:/data/creator-media]
+    volumes:
+      - creator_media:${MEDIA_LOCAL_DIR:-/data/creator-media}
+      - ${MEDIA_AWS_CREDENTIALS_FILE:-/dev/null}:/run/secrets/creator-s3:ro
 
   creator-worker:
     <<: *service-common
@@ -72,7 +76,9 @@ services:
     build: ./services/creator
     command: ["python", "-m", "app.worker", "serve"]
     environment: *creator_environment
-    volumes: [creator_media:/data/creator-media]
+    volumes:
+      - creator_media:${MEDIA_LOCAL_DIR:-/data/creator-media}
+      - ${MEDIA_AWS_CREDENTIALS_FILE:-/dev/null}:/run/secrets/creator-s3:ro
     depends_on:
       creator-migrate: {condition: service_completed_successfully}
     cpus: 1
