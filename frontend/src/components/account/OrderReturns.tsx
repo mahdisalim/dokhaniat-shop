@@ -5,6 +5,18 @@ import { formatJalali, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import type { Eligibility, ReturnRequest } from '@/lib/delivery';
 
+function ReturnPolicy({ eligibility }: { eligibility: Eligibility }) {
+  return (
+    <div className="ret-policy">
+      <p className="muted">تا {eligibility.window_days.toLocaleString('fa-IR')} روز بعد از تحویل، برای کالای آسیب‌دیده یا اشتباه</p>
+      <details>
+        <summary>شرایط کامل</summary>
+        <p className="muted">{eligibility.policy_fa}</p>
+      </details>
+    </div>
+  );
+}
+
 /** Phase 2b returns: request per seller parcel (approved reasons only), add return tracking, escalate a seller rejection once. */
 export default function OrderReturns({ orderId, elig, returns, onChange }: {
   orderId: number; elig: Eligibility | null; returns: ReturnRequest[]; onChange: () => void;
@@ -26,7 +38,7 @@ export default function OrderReturns({ orderId, elig, returns, onChange }: {
       <section className="card stack" aria-labelledby="ret-title">
         <h2 id="ret-title" className="account-section-title">مرجوعی</h2>
         <p className="muted" style={{ margin: 0 }}>{why || 'موردی برای مرجوعی وجود ندارد.'}</p>
-        <p className="muted ret-policy">{elig.policy_fa}</p>
+        <ReturnPolicy eligibility={elig} />
       </section>
     ) : null;
   }
@@ -59,7 +71,7 @@ export default function OrderReturns({ orderId, elig, returns, onChange }: {
   return (
     <section className="card stack" aria-labelledby="ret-title">
       <h2 id="ret-title" className="account-section-title">مرجوعی</h2>
-      {elig ? <p className="muted ret-policy">{elig.policy_fa} مهلت درخواست: {elig.window_days.toLocaleString('fa-IR')} روز پس از تحویل. (⚖ متن نهایی پس از بررسی حقوقی)</p> : null}
+      {elig ? <ReturnPolicy eligibility={elig} /> : null}
       {returns.map((r) => (
         <div key={r.id} className="ret-card">
           <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
