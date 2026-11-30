@@ -10,7 +10,9 @@ const phone = process.env.SIGNUP_TEST_PHONE || `091212300${String(randomInt(100)
 const email = `qa.signup.${randomUUID()}@example.com`;
 const password = randomUUID();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-const context = await browser.newContext();
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+});
 const page = await context.newPage();
 
 await context.route(`${shop}/api/auth/**`, async (route) => {
@@ -21,7 +23,7 @@ await context.route(`${shop}/api/auth/**`, async (route) => {
 async function submit(path, locator) {
   const [response] = await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === `/api/auth${path}`),
-    locator.click(),
+    locator.tap(),
   ]);
   assert.equal(response.status(), 200, path);
   return response.json();
