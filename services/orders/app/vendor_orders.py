@@ -274,9 +274,9 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
             vo.tracking_code = tracking
         if carrier:
             vo.carrier = carrier
-        F.apply_timestamps(vo, target)
         from app.seller_rating import record_transition
         record_transition(vo, target, actor_kind, body.cancel_fault)
+        F.apply_timestamps(vo, target)
         vo.status = target
         vo.liability_leg = F.liability_after(mode, target, vo.liability_leg or "")
         if body.note:

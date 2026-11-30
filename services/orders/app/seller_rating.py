@@ -79,9 +79,12 @@ def compute_score(metrics: Metrics, prior: Decimal, config: ScoreConfig) -> tupl
 def record_transition(vo: VendorOrder, target: str, actor_kind: str, cancel_fault: str | None) -> None:
     if target in CANCELLED:
         vo.cancel_fault = "vendor" if actor_kind == "vendor" else (cancel_fault or "platform")
+        if vo.handover_due_at is None and vo.sla_kind in ("ship", "handover"):
+            vo.handover_due_at = aware(vo.sla_due_at)
     if target in HANDOVERS and vo.handed_over_at is None:
         vo.handed_over_at = datetime.now(timezone.utc)
         due = aware(vo.handover_due_at or vo.sla_due_at)
+        vo.handover_due_at = due
         if due is not None:
             vo.on_time = vo.handed_over_at <= due
 
