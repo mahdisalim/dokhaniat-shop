@@ -244,7 +244,19 @@ export default function ProductClient({
             {trustBadges?.fast_shipping === true && <span className="badge trust">ارسال سریع</span>}
             {(p.avg_rating || 0) > 0 && <span className="badge">★ {p.avg_rating?.toFixed(1)} ({p.review_count})</span>}
           </div>
-          <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+            <button type="button" className="btn ghost sm" aria-label="افزودن به علاقه‌مندی‌ها" onClick={wish}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M12 20 4.3 12.5a5 5 0 0 1 7.7-6.3 5 5 0 0 1 7.7 6.3z" />
+              </svg>
+            </button>
+            <button type="button" className="btn ghost sm" aria-label="افزودن به مقایسه" onClick={addCompare}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4" />
+              </svg>
+            </button>
+          </div>
           {buyMode === 'wholesale' ? <WholesaleOffers productId={p.id} /> : wholesaleOnly ? (
             <div className="card stack">
               <p>این کالا فقط به‌صورت عمده فروخته می‌شود</p>
@@ -254,11 +266,10 @@ export default function ProductClient({
           <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
             {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(offer?.price_toman ?? p.price_toman)} {t.shop.toman}</>}
           </div>
-          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} onAdd={(row) => void add(row)} busy={busy} />}
           <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
           {purchaseMode(p) !== 'call' && !offer && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <div ref={addBtn} style={{ display: 'contents' }}>
+            <div ref={addBtn} className="row">
             {purchaseMode(p) === 'call' ? (
               <>
                 <Link className="btn lg" href="/consult">{t.shop.consult}</Link>
@@ -268,9 +279,9 @@ export default function ProductClient({
               <button type="button" className="btn lg" onClick={() => void add()} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
             )}
             </div>
-            <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
-            <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
+
           </div>
+          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} onAdd={(row) => void add(row)} busy={busy} />}
           {purchaseMode(p) === 'oos' && !offer?.in_stock && <NotifyMe productId={Number(id)} />}
           </>}
         </div>

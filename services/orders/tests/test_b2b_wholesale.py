@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import os
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
@@ -67,6 +68,16 @@ def test_private_profiles_and_seller_specific_access(monkeypatch, tmp_path):
         ids[kind] = document.json()["id"]
 
     requested = client.post("/wholesale/access", json={"vendor_id": 7, "note": "آزمون"}).json()
+    expires = date(2027, 3, 23)
+    with session() as db:
+        db.scalar(select(BusinessProfile)).license_expires_at = expires
+        db.commit()
+        assert b2b.update_license_reminders(db, expires - timedelta(days=31)) == 0
+        for days in (30, 7, 1):
+            assert b2b.update_license_reminders(db, expires - timedelta(days=days)) == 1
+            assert b2b.update_license_reminders(db, expires - timedelta(days=days)) == 0
+    notices = client.get("/b2b/me/notifications").json()
+    assert sorted(row["days"] for row in notices if row["status"] == "b2b_license_expiring") == [1, 7, 30]
     access_id = requested["id"]
     decision = f"/internal/wholesale-access/{access_id}/decision"
     details = f"/internal/wholesale-access/{access_id}"

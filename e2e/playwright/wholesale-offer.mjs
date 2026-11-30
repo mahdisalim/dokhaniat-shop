@@ -13,7 +13,7 @@ const product = { id: 1, name_fa: 'کالای آزمایشی', sku: 'QA-OFFER', 
 
 try {
   for (const theme of ['light', 'dark']) {
-    const context = await browser.newContext({ viewport: { width: 360, height: 850 }, colorScheme: theme });
+    const context = await browser.newContext({ viewport: { width: 360, height: 850 }, isMobile: true, hasTouch: true, colorScheme: theme });
     await context.addInitScript(({ brand, theme }) => {
       const fixture = `fixture.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.fixture`;
       localStorage.setItem(`${brand}_vendor_auth`, JSON.stringify({
@@ -31,6 +31,11 @@ try {
         return route.fulfill({ json: { ...payload, id: 1 } });
       }
       const fixtures = {
+        '/dashboard': { suborders: { awaiting_accept: 2, open: 3 }, pending_returns: 1,
+          offers: { active: 3, total: 4, out_of_stock: 1 }, licence_expires_at: '2027-01-01',
+          accept_due_at: '2027-01-02T00:00:00Z', payable_toman: 2000, delivered_revenue_toman: 5000,
+          product_requests_pending: 0, core_reachable: true },
+        '/returns': { items: [] },
         '/me': seller,
         '/me/wholesale': { default_pack_unit: 'carton', default_units_per_pack: 10 },
         '/products/search': [product],
@@ -61,6 +66,19 @@ try {
     assert.equal(payload.price_toman, undefined);
     assert.deepEqual(payload.tiers, [{ min_qty: 5, price_toman: 1200 }, { min_qty: 10, price_toman: 1100 }]);
     console.log(`PASS wholesale-only offer, pack tiers and 360px ${theme} viewport`);
+    await page.goto(vendor);
+    const tasks = page.locator('section').filter({ has: page.getByRole('heading', { name: 'کارهای امروز' }) });
+    await tasks.waitFor();
+    for (const name of ['دیدن سفارش‌ها','دیدن مرجوعی‌ها','ویرایش موجودی','دیدن مجوزها','دیدن وضعیت تسویه']) {
+      assert.equal(await tasks.getByRole('link', { name }).count(), 1);
+    }
+    await page.goto(vendor + '/returns');
+    const help = page.locator('details').filter({ has: page.getByText('بیشتر بدانید', { exact: true }) });
+    await help.locator('summary').waitFor();
+    assert.equal(await help.evaluate(el => el.open), false);
+    await help.locator('summary').tap();
+    assert.equal(await help.evaluate(el => el.open), true);
+    console.log(`PASS five real dashboard task destinations and expandable return guidance, 360px touch ${theme}`);
     await context.close();
   }
 } finally {

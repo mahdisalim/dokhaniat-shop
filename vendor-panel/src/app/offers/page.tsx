@@ -218,7 +218,7 @@ export default function OffersPage() {
       <div className="card vp-table-wrap">
         {offers.length === 0 ? <Empty title="هنوز پیشنهادی ثبت نکرده‌اید" body="کالای موردنظر را در کادر بالا جست‌وجو کنید و قیمت و موجودی خودتان را بگذارید." /> : (
           <table className="table vp-rtable">
-            <thead><tr><th>کالا</th><th>قیمت (تومان)</th><th>موجودی</th><th>وزن بسته (گرم)</th><th>تحویل</th><th>وضعیت</th><th /></tr></thead>
+            <thead><tr><th scope="col">کالا</th><th scope="col">قیمت (تومان)</th><th scope="col">موجودی</th><th scope="col">وزن بسته (گرم)</th><th scope="col">تحویل</th><th scope="col">وضعیت</th><th scope="col">عملیات</th></tr></thead>
             <tbody>{offers.filter((o) => filter === 'all' || (filter === 'out-of-stock' ? o.stock <= o.reserved : o.sale_mode === (filter === 'needs-retail' ? 'wholesale' : filter))).map((o) => <OfferRow key={o.id} o={o} modes={profile.delivery_modes} wholesaleEnabled={wholesaleEnabled} vendorMode={profile.sales_mode} packLabels={packLabels} onSaved={(t, err) => { setMsg({ t, err }); if (!err) load(); }} />)}</tbody>
           </table>
         )}
