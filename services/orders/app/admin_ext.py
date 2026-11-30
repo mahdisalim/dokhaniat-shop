@@ -365,6 +365,9 @@ def list_notifications(
     return {
         "items": out,
         "unread_count": unread_count,
+        "unread_ledger_alerts": db.query(AdminNotification).filter(
+            AdminNotification.kind == "ledger_unbalanced", AdminNotification.id.notin_(read_ids),
+        ).count(),
         "pending_acceptance": pending_acceptance,
     }
 

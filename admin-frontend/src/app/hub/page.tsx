@@ -29,6 +29,15 @@ function Items({ b }: { b: Brief }) {
 export default function HubPage() {
   const { ready } = useRequireAdmin();
   const [tab, setTab] = useState<Tab>('collect');
+  useEffect(() => {
+    function syncTab() {
+      const match = TABS.find(([key]) => '#' + key === window.location.hash);
+      if (match) setTab(match[0]);
+    }
+    syncTab();
+    window.addEventListener('hashchange', syncTab);
+    return () => window.removeEventListener('hashchange', syncTab);
+  }, []);
   const [b, setB] = useState<Board | null>(null);
   const [rets, setRets] = useState<AdminReturn[] | null>(null);
   const [err, setErr] = useState('');
