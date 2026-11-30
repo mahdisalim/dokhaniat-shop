@@ -156,7 +156,6 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
                 .map((n) => {
                 let href = n.href;
                 if (!auth && (href === '/wishlist' || href.startsWith('/wishlist'))) href = loginRequiredPath('/wishlist', 'wishlist');
-                if (!auth && (href === '/consult' || href.startsWith('/consult'))) href = loginRequiredPath(n.href, 'consult');
                 return (
                   <li key={n.href}><Link href={href} aria-current={pathname === n.href ? 'page' : undefined}>{n.label}</Link></li>
                 );

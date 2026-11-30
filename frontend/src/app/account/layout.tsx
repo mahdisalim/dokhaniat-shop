@@ -1,3 +1,4 @@
+import InlineLoginGate from '@/components/auth/InlineLoginGate';
 import type { Metadata } from 'next';
 import AccountShell from '@/components/account/AccountShell';
 
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
-  return <AccountShell>{children}</AccountShell>;
+  return <InlineLoginGate reason="account"><AccountShell>{children}</AccountShell></InlineLoginGate>;
 }
