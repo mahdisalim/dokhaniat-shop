@@ -18,19 +18,25 @@ class Profile(Base):
     links: Mapped[list] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
     review_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Article(Base):
     __tablename__ = "creator_articles"
     id: Mapped[int] = mapped_column(primary_key=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     title: Mapped[str] = mapped_column(String(255))
     excerpt: Mapped[str] = mapped_column(Text)
     blocks_json: Mapped[list] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
     review_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Decision(Base):
@@ -41,7 +47,9 @@ class Decision(Base):
     actor: Mapped[int]
     action: Mapped[str] = mapped_column(String(24))
     reason: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Video(Base):
@@ -103,19 +111,25 @@ class Variant(Base):
 class ProductRequest(Base):
     __tablename__ = "creator_product_requests"
     id: Mapped[int] = mapped_column(primary_key=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"),index=True)
-    requester_kind: Mapped[str] = mapped_column(String(16),default="creator")
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
+    requester_kind: Mapped[str] = mapped_column(String(16), default="creator")
     name: Mapped[str] = mapped_column(String(160))
-    details: Mapped[str] = mapped_column(Text,default="")
-    status: Mapped[str] = mapped_column(String(16),default="submitted")
+    details: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="submitted")
     product_id: Mapped[int | None]
-    review_note: Mapped[str] = mapped_column(Text,default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Sample(Base):
-    __tablename__="creator_samples"
-    id:Mapped[int]=mapped_column(primary_key=True)
-    profile_id:Mapped[int]=mapped_column(ForeignKey("creator_profiles.id"),unique=True)
-    storage_key:Mapped[str]=mapped_column(String(128))
-    mime:Mapped[str]=mapped_column(String(64))
+    __tablename__ = "creator_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), unique=True
+    )
+    storage_key: Mapped[str] = mapped_column(String(128))
+    mime: Mapped[str] = mapped_column(String(64))
