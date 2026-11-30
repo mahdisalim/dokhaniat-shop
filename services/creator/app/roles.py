@@ -11,6 +11,7 @@ runtime code or database, only the JWT contract (``role`` claim). Keep the copie
 ``admin`` is a legacy alias of ``super_admin`` so tokens minted before the role migration
 keep working until they expire. New tokens never carry ``admin``.
 """
+
 SUPER_ADMIN = "super_admin"
 VENDOR = "vendor"
 CONTENT_CREATOR = "content_creator"

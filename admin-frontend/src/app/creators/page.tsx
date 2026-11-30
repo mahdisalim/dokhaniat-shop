@@ -1,20 +1,203 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {api,ensureAccessToken} from '@/lib/api';
-import {useRequireAdmin} from '@/hooks/useRequireAdmin';
-import {formatJalali} from '@/lib/i18n';
-type Item={id:number;display_name?:string;submitter?:string;title?:string;excerpt?:string;bio?:string;background?:string;has_sample?:boolean;links?:string[];status:string;created_at:string;review_note:string;blocks_json?:{type:string;text?:string;html?:string;product_id?:number}[]};
-const names:Record<string,string>={approve:'تأیید',reject:'رد','request-changes':'درخواست اصلاح',suspend:'تعلیق',reactivate:'فعال‌سازی مجدد',unpublish:'لغو انتشار'};
-export default function Creators(){
- const {ready}=useRequireAdmin();const [kind,setKind]=useState('creators'),[rows,setRows]=useState<Item[]>([]),[msg,setMsg]=useState(''),[note,setNote]=useState(''),[product,setProduct]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState<number>();
- async function load(){setRows(await api<Item[]>('/creator/admin/'+kind))}
- useEffect(()=>{if(ready){setSelected(undefined);setNote('');setRows([]);load().catch(e=>setMsg(e.message))}},[ready,kind]);
- async function decide(id:number,action:string){setBusy(true);try{const path=kind==='moderation'?'moderation/article':kind;await api('/creator/admin/'+path+'/'+id+'/'+action,{method:'POST',body:JSON.stringify({reason:note,product_id:product?Number(product):undefined})});await load();setSelected(undefined);setNote('');setMsg('تصمیم ثبت شد')}catch(e){setMsg((e as Error).message)}finally{setBusy(false)}}
- if(!ready)return null;
- return <section className="stack"><h1>بررسی محتوای تولیدکنندگان</h1><nav aria-label="صف بررسی">{[['creators','پروفایل‌ها'],['moderation','مقاله‌ها'],['product-requests','درخواست کالا']].map(([k,l])=><button key={k} className="btn secondary" onClick={()=>setKind(k)} aria-pressed={kind===k}>{l}</button>)}</nav><p role="status">{msg}</p>
- {rows.map(r=><article key={r.id} className="card stack"><h2>{r.title||r.display_name}</h2><p>{kind==='creators'?'پروفایل':'مقاله · '+r.submitter} · {formatJalali(r.created_at)} · {r.status}</p>
- <button className="btn secondary" onClick={()=>{setSelected(r.id);setNote('')}}>پیش‌نمایش و بررسی</button>{selected===r.id&&<><p>{r.bio||r.excerpt}</p><p>{r.background}</p>{r.has_sample&&<button className="btn secondary" onClick={async()=>{try{const token=await ensureAccessToken();const res=await fetch('/api/creator/admin/creators/'+r.id+'/sample',{headers:{Authorization:'Bearer '+token}});if(!res.ok)throw Error('نمونه‌کار در دسترس نیست');const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='portfolio.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}catch(e){setMsg((e as Error).message)}}}>دریافت نمونه‌کار</button>}{r.links?.map(l=><a key={l} href={l} rel="noreferrer" target="_blank">{l}</a>)}{r.blocks_json?.map((b,i)=><p key={i}>{b.product_id?'کالا '+b.product_id:b.text||b.html?.replace(/<[^>]*>/g,' ')}</p>)}
- {kind==='product-requests'&&<label>شناسهٔ کالای مرجع<input className="input" type="number" min={1} value={product} onChange={e=>setProduct(e.target.value)}/></label>}
- <label>دلیل تصمیم<textarea className="input" value={note} onChange={e=>setNote(e.target.value)}/></label>
- {(kind==='product-requests'&&r.status==='submitted'?['approve','reject']:r.status==='submitted'?['approve','request-changes','reject']:r.status==='approved'?['suspend']:r.status==='suspended'?['reactivate']:r.status==='published'?['unpublish']:[]).map(a=><button key={a} className="btn secondary" disabled={busy||(!['approve','reactivate'].includes(a)&&!note.trim())} onClick={()=>decide(r.id,a)}>{names[a]}</button>)}</>}</article>)}</section>
+import { useEffect, useState } from 'react';
+import { api, ensureAccessToken } from '@/lib/api';
+import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import { formatJalali } from '@/lib/i18n';
+type Item = {
+  id: number;
+  display_name?: string;
+  submitter?: string;
+  title?: string;
+  excerpt?: string;
+  bio?: string;
+  background?: string;
+  has_sample?: boolean;
+  links?: string[];
+  status: string;
+  created_at: string;
+  review_note: string;
+  blocks_json?: {
+    type: string;
+    text?: string;
+    html?: string;
+    product_id?: number;
+  }[];
+};
+const names: Record<string, string> = {
+  approve: 'تأیید',
+  reject: 'رد',
+  'request-changes': 'درخواست اصلاح',
+  suspend: 'تعلیق',
+  reactivate: 'فعال‌سازی مجدد',
+  unpublish: 'لغو انتشار',
+};
+export default function Creators() {
+  const { ready } = useRequireAdmin();
+  const [kind, setKind] = useState('creators'),
+    [rows, setRows] = useState<Item[]>([]),
+    [msg, setMsg] = useState(''),
+    [note, setNote] = useState(''),
+    [product, setProduct] = useState(''),
+    [busy, setBusy] = useState(false),
+    [selected, setSelected] = useState<number>();
+  async function load() {
+    setRows(await api<Item[]>('/creator/admin/' + kind));
+  }
+  useEffect(() => {
+    if (ready) {
+      setSelected(undefined);
+      setNote('');
+      setRows([]);
+      load().catch((e) => setMsg(e.message));
+    }
+  }, [ready, kind]);
+  async function decide(id: number, action: string) {
+    setBusy(true);
+    try {
+      const path = kind === 'moderation' ? 'moderation/article' : kind;
+      await api('/creator/admin/' + path + '/' + id + '/' + action, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: note,
+          product_id: product ? Number(product) : undefined,
+        }),
+      });
+      await load();
+      setSelected(undefined);
+      setNote('');
+      setMsg('تصمیم ثبت شد');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!ready) return null;
+  return (
+    <section className="stack">
+      <h1>بررسی محتوای تولیدکنندگان</h1>
+      <nav aria-label="صف بررسی">
+        {[
+          ['creators', 'پروفایل‌ها'],
+          ['moderation', 'مقاله‌ها'],
+          ['product-requests', 'درخواست کالا'],
+        ].map(([k, l]) => (
+          <button
+            key={k}
+            className="btn secondary"
+            onClick={() => setKind(k)}
+            aria-pressed={kind === k}
+          >
+            {l}
+          </button>
+        ))}
+      </nav>
+      <p role="status">{msg}</p>
+      {rows.map((r) => (
+        <article key={r.id} className="card stack">
+          <h2>{r.title || r.display_name}</h2>
+          <p>
+            {kind === 'creators' ? 'پروفایل' : 'مقاله · ' + r.submitter} ·{' '}
+            {formatJalali(r.created_at)} · {r.status}
+          </p>
+          <button
+            className="btn secondary"
+            onClick={() => {
+              setSelected(r.id);
+              setNote('');
+            }}
+          >
+            پیش‌نمایش و بررسی
+          </button>
+          {selected === r.id && (
+            <>
+              <p>{r.bio || r.excerpt}</p>
+              <p>{r.background}</p>
+              {r.has_sample && (
+                <button
+                  className="btn secondary"
+                  onClick={async () => {
+                    try {
+                      const token = await ensureAccessToken();
+                      const res = await fetch(
+                        '/api/creator/admin/creators/' + r.id + '/sample',
+                        { headers: { Authorization: 'Bearer ' + token } },
+                      );
+                      if (!res.ok) throw Error('نمونه‌کار در دسترس نیست');
+                      const url = URL.createObjectURL(await res.blob());
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'portfolio.pdf';
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 2000);
+                    } catch (e) {
+                      setMsg((e as Error).message);
+                    }
+                  }}
+                >
+                  دریافت نمونه‌کار
+                </button>
+              )}
+              {r.links?.map((l) => (
+                <a key={l} href={l} rel="noreferrer" target="_blank">
+                  {l}
+                </a>
+              ))}
+              {r.blocks_json?.map((b, i) => (
+                <p key={i}>
+                  {b.product_id
+                    ? 'کالا ' + b.product_id
+                    : b.text || b.html?.replace(/<[^>]*>/g, ' ')}
+                </p>
+              ))}
+              {kind === 'product-requests' && (
+                <label>
+                  شناسهٔ کالای مرجع
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    value={product}
+                    onChange={(e) => setProduct(e.target.value)}
+                  />
+                </label>
+              )}
+              <label>
+                دلیل تصمیم
+                <textarea
+                  className="input"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+              {(kind === 'product-requests' && r.status === 'submitted'
+                ? ['approve', 'reject']
+                : r.status === 'submitted'
+                  ? ['approve', 'request-changes', 'reject']
+                  : r.status === 'approved'
+                    ? ['suspend']
+                    : r.status === 'suspended'
+                      ? ['reactivate']
+                      : r.status === 'published'
+                        ? ['unpublish']
+                        : []
+              ).map((a) => (
+                <button
+                  key={a}
+                  className="btn secondary"
+                  disabled={
+                    busy ||
+                    (!['approve', 'reactivate'].includes(a) && !note.trim())
+                  }
+                  onClick={() => decide(r.id, a)}
+                >
+                  {names[a]}
+                </button>
+              ))}
+            </>
+          )}
+        </article>
+      ))}
+    </section>
+  );
 }
