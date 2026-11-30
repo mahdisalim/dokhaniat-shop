@@ -15,7 +15,7 @@ const context = await browser.newContext({
 });
 const page = await context.newPage();
 
-await context.route(`${shop}/api/auth/**`, async (route) => {
+if (process.env.AUTH_VIA_GATEWAY !== '1') await context.route(`${shop}/api/auth/**`, async (route) => {
   const path = new URL(route.request().url()).pathname.slice('/api/auth'.length);
   await route.fulfill({ response: await route.fetch({ url: auth + path }) });
 });
@@ -79,6 +79,42 @@ try {
     }
   }
 
+  // The integration job supplies a stocked retail SKU from its disposable catalog.
+  const retailProduct = Number(process.env.SIGNUP_CHECKOUT_PRODUCT_ID);
+  if (retailProduct) {
+    const authKey = (process.env.BRAND_KEY || 'mkt') + '_auth';
+    const bundle = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), authKey);
+    assert.equal(bundle.user_id, account.user_id);
+    const headers = { Authorization: 'Bearer ' + bundle.access_token };
+    const cart = await context.request.post(shop + '/api/orders/cart/items', {
+      headers, data: { product_id: retailProduct, qty: 1 },
+    });
+    assert.ok(cart.ok(), 'retail cart ' + cart.status());
+    const address = await context.request.post(shop + '/api/orders/addresses', {
+      headers, data: { full_name: 'مشتری آزمون', phone, city: 'تهران', line1: 'نشانی آزمایشی خرید', is_default: true },
+    });
+    assert.ok(address.ok(), 'shipping address ' + address.status());
+    await page.goto(shop + '/checkout');
+    await page.getByText('مشتری آزمون', { exact: false }).first().waitFor();
+    await Promise.all([page.waitForResponse(r => r.url().includes('/orders/checkout/delivery-options') && r.ok()),
+      page.getByRole('button', { name: 'ادامه' }).tap()]);
+    await page.getByRole('button', { name: 'ادامه' }).tap();
+    const age = page.locator('input[type=checkbox]');
+    if (await age.count()) await age.first().check();
+    const orderResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/orders/checkout');
+    await page.getByRole('button', { name: 'پرداخت', exact: true }).tap();
+    const order = await orderResponse;
+    assert.ok(order.ok(), 'checkout ' + order.status());
+    const orderId = (await order.json()).id;
+    await page.waitForURL('**/payment?order_id=' + orderId);
+    await page.locator('#gw').selectOption('fake');
+    await page.locator('button.btn.lg.block').tap();
+    await page.waitForURL(url => url.origin === new URL(shop).origin && url.searchParams.has('paid'));
+    const paid = await context.request.get(shop + '/api/orders/orders/' + orderId, { headers });
+    assert.ok(paid.ok() && (await paid.json()).paid_at);
+    console.log('PASS same verified customer completed retail checkout and fake payment');
+  }
+
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${shop}/login?mode=register`);
   await page.getByRole('group', { name: 'روش ثبت‌نام' }).getByRole('button', { name: /ایمیل/ }).click();
@@ -125,5 +161,6 @@ try {
     console.log('SKIP legacy account browser case: provide an unverified legacy email account in the disposable auth database');
   }
 } finally {
+  await context.unrouteAll({ behavior: 'wait' });
   await browser.close();
 }
