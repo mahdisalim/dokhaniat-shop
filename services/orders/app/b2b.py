@@ -315,7 +315,7 @@ def my_access(vendor_ids: str = "", user_id: int = Depends(buyer), db: Session =
         if len(keys) > 100 or any(not key.isascii() or not key.isdecimal() or len(key) > 10 for key in keys):
             fail(422, "vendor_ids_invalid", "شناسهٔ فروشنده نامعتبر است")
         statement = statement.where(WholesaleAccess.vendor_id.in_(map(int, keys)))
-    return {"has_profile": True, "blocked_by_admin": profile.blocked_by_admin, "blocked_reason": profile.blocked_reason,
+    return {"license_expires_at": profile.license_expires_at, "has_profile": True, "blocked_by_admin": profile.blocked_by_admin, "blocked_reason": profile.blocked_reason,
             "items": [access_view(row) for row in db.scalars(statement.order_by(WholesaleAccess.id.desc()))]}
 
 
@@ -330,6 +330,39 @@ def conditions(vendor_id: int):
     }
 
 
+def update_license_reminders(db: Session, today: date) -> int:
+    if not settings.feature_wholesale:
+        return 0
+    due_dates = [today + timedelta(days=n) for n in (30, 7, 1)]
+    candidates = db.scalars(select(BusinessProfile.id).where(BusinessProfile.license_expires_at.in_(due_dates))).all()
+    policies = {}
+    count = 0
+    for profile_id in candidates:
+        profile = profile_for_id(db, profile_id, lock=True)
+        if profile.license_expires_at not in due_dates:
+            db.rollback()
+            continue
+        days = (profile.license_expires_at - today).days
+        key = f"{profile.license_expires_at}:{days}"
+        sent = json.loads(profile.reminder_sent_json or "{}")
+        if key in sent:
+            db.rollback()
+            continue
+        sellers = db.scalars(select(WholesaleAccess.vendor_id).where(
+            WholesaleAccess.profile_id == profile_id, WholesaleAccess.status.in_(("requested", "approved")),
+        ))
+        for vendor_id in sellers:
+            if vendor_id not in policies:
+                policies[vendor_id] = required_kinds(seller_policy(vendor_id))
+            if policies[vendor_id].intersection({"license", "business_license"}):
+                sent[key] = {"id": key, "status": "b2b_license_expiring", "days": days, "at": now().isoformat()}
+                profile.reminder_sent_json = json.dumps(sent)
+                count += 1
+                break
+        db.commit()
+    return count
+
+
 @router.get("/b2b/me/notifications", dependencies=[Depends(enabled)])
 def buyer_notices(user_id: int = Depends(buyer), db: Session = Depends(get_db)):
     profile = buyer_profile(db, user_id)
@@ -338,8 +371,10 @@ def buyer_notices(user_id: int = Depends(buyer), db: Session = Depends(get_db)):
     history = db.execute(select(WholesaleAccessHistory, WholesaleAccess.vendor_id).join(WholesaleAccess).where(
         WholesaleAccess.profile_id == profile.id, WholesaleAccessHistory.actor_role == "vendor",
     ).order_by(WholesaleAccessHistory.id.desc()).limit(50))
-    return [{"id": row.id, "vendor_id": vendor_id, "status": row.to_status, "reason": row.reason, "at": row.at}
+    decisions = [{"id": row.id, "vendor_id": vendor_id, "status": row.to_status, "reason": row.reason, "at": row.at}
             for row, vendor_id in history]
+    reminders = list(json.loads(profile.reminder_sent_json or "{}").values())
+    return sorted(decisions + reminders, key=lambda row: str(row["at"]), reverse=True)[:50]
 
 
 @router.post("/wholesale/access", dependencies=[Depends(enabled)])
