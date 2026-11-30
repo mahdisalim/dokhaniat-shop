@@ -26,7 +26,7 @@ def send_otp(*, channel: str, target: str, code: str, purpose: str, challenge_id
     if not base:
         return False
     body = {
-        "event": f"otp_{purpose}",
+        "event": "otp_signup" if purpose == "creator_signup" else f"otp_{purpose}",
         "to": [{"channel": "email" if channel == "email" else "sms", "address": target}],
         "data": {"code": code, "ttl_min": ttl_min},
         "idempotency_key": f"otp:{challenge_id}" if challenge_id else None,
