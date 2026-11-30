@@ -896,3 +896,6 @@ def admin_stats(db: Session = Depends(get_db), _: dict = Depends(require_admin))
         "pending_reviews": pending_reviews,
         "low_stock": low_stock,
     }
+
+from app.rating_membership import router as rating_membership_router
+app.include_router(rating_membership_router)
