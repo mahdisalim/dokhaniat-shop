@@ -102,8 +102,12 @@ def public_query():
 
 
 def for_target(db,kind,target):
-    q=public_query().join(VideoPlacement).where(VideoPlacement.target_type==kind,VideoPlacement.target_id==target)
-    return [card(v) for v in db.scalars(q.order_by((VideoPlacement.role=="primary").desc(),ProductVideo.published_at.desc()).limit(12) if kind=="product" else q.order_by(ProductVideo.published_at.desc()))]
+    q=public_query().add_columns(VideoPlacement.role,Author).join(VideoPlacement,VideoPlacement.video_id==ProductVideo.id).where(VideoPlacement.target_type==kind,VideoPlacement.target_id==target)
+    if kind=="product":
+        q=q.order_by((VideoPlacement.role=="primary").desc(),ProductVideo.published_at.desc()).limit(12)
+    else:
+        q=q.order_by(ProductVideo.published_at.desc())
+    return [{**card(v),"role":role,"author":{"name":author.display_name_fa,"avatar":author.avatar_path}} for v,role,author in db.execute(q)]
 
 
 @router.get("/products/{pid}/videos")

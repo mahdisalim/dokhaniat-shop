@@ -21,7 +21,7 @@ import SmartMirrorWidget from '@/components/shop/SmartMirrorWidget';
 import { addRetailItem } from '@/lib/addRetailItem';
 import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
-import {ProductVideos} from '@/components/blog/CreatorVideos';
+import {VideoCards,type VideoCard} from '@/components/blog/CreatorVideos';
 import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
 import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
@@ -44,12 +44,14 @@ type Review = { id: number; user_name: string; rating: number; body_fa: string; 
 
 export default function ProductClient({
   initialProduct,
+  initialVideos=[],
   initialRelated = [],
   initialReviews = [],
   initialError = '',
   trustBadges,
 }: {
   initialProduct: Product | null;
+  initialVideos?:VideoCard[];
   initialRelated?: Product[];
   initialReviews?: Review[];
   initialError?: string;
@@ -283,7 +285,7 @@ export default function ProductClient({
         </section>
       )}
 
-      <ProductSections videoSlot={<ProductVideos id={Number(id)}/>} content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
+      <ProductSections videoSlot={<VideoCards videos={initialVideos}/>} content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
 
       <div className="row product-tabs" role="tablist">
         {([['specs', 'مشخصات'], ['guide', 'راهنما'], ['reviews', 'نظرات']] as const)

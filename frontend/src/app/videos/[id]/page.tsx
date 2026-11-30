@@ -1,6 +1,7 @@
 import {notFound} from 'next/navigation';
 import Link from 'next/link';
 import {Metadata} from 'next';
+import {videoSchema} from '@/lib/videoSchema';
 import {BRAND} from '@/lib/brand';
 import {fetchJson} from '@/lib/server-catalog';
 import {VideoPlayer,type VideoCard} from '@/components/blog/CreatorVideos';
@@ -13,7 +14,7 @@ export async function generateMetadata({params}:{params:{id:string}}):Promise<Me
 }
 export default async function Video({params}:{params:{id:string}}){
  const v=await load(params.id);if(!v)notFound();
- const schema={'@context':'https://schema.org','@type':'VideoObject',name:v.title,description:v.summary,thumbnailUrl:new URL(v.cover,BRAND.shopUrl).href,contentUrl:new URL(v.src,BRAND.shopUrl).href,uploadDate:v.published_at,duration:'PT'+Math.ceil(v.duration_ms/1000)+'S'};
+ const schema=videoSchema(v,BRAND.shopUrl);
  return <article className="card stack"><h1>{v.title}</h1><VideoPlayer v={v}/>
  <p>{v.summary}</p>{v.placements.map(p=><div key={p.target_type+p.target_id}><Link href={p.href}>{p.title}</Link>{p.target_type==='product'&&<ArticleOffer productId={p.target_id}/>}</div>)}
  <script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(schema).replace(/</g,'\\u003c')}}/></article>

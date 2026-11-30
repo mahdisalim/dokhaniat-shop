@@ -22,6 +22,7 @@ def run(stack, fail):
     def worker(command,*extra):
         return subprocess.check_output([python("creator"),"-m","app.worker",command,*extra],cwd=ROOT/"services/creator",
                                        env=stack[3]["creator"],text=True)
+    api.call("creator","/videos",headers=api.bearer(789,"customer"),status=403)
     metadata={"title":"ویدیوی آزمون","summary":"ویدیوی توسعه","kind":"review","primary_product_id":product,"tagged":[]}
     v=api.call("creator","/videos","POST",metadata,creator)
     def upload(vid,raw):
@@ -52,6 +53,9 @@ def run(stack, fail):
         assert api.call("catalog","/creators/qa-author")["videos"][0]["id"]==pid
         for _ in range(2): api.call("catalog",f"/videos/{pid}/view","POST")
         assert api.call("catalog",f"/videos/{pid}")["views"]==1
+        for _ in range(28): api.call("catalog",f"/videos/{pid}/view","POST")
+        api.call("catalog",f"/videos/{pid}/view","POST",status=429)
+        assert api.call("catalog",f"/videos/{pid}")["views"]==1
         assert pid in api.call("catalog","/creator-sitemap")["videos"]
         article=api.call("creator","/articles","POST",{"title":"ویدیو","excerpt":"","blocks_json":[{"type":"video","video_id":pid}]},creator)
         api.call("creator",f"/articles/{article['id']}/submit","POST",headers=creator)
@@ -77,13 +81,26 @@ def run(stack, fail):
         orphan.write_bytes(b"fixture");os.utime(orphan,(time.time()-90000,)*2)
         assert json.loads(worker("media-gc","--dry-run"))["orphans"]>=1 and orphan.exists()
         assert json.loads(worker("media-gc"))["orphans"]>=1 and not orphan.exists()
+        pending=api.call("creator","/videos","POST",metadata|{"primary_product_id":api.call("catalog","/admin/products","POST",{"sku":"GC-QA","name_fa":"نمونه پاک‌سازی","stock":1,"price_toman":1000},admin)["id"]},creator)
+        piece=raw[:64]
+        api.call("creator",f"/videos/{pending['id']}/upload?offset=0&total={len(raw)}","POST",(piece,"application/octet-stream"),
+                 creator|{"X-Chunk-SHA256":hashlib.sha256(piece).hexdigest()})
+        subprocess.run(stack[2]+["psql","-U","postgres","-d","creator","-c","UPDATE upload_sessions SET updated_at=now()-interval '2 days'"],check=True,stdout=subprocess.DEVNULL)
+        assert json.loads(worker("media-gc","--dry-run"))["expired_uploads"]==1
+        assert json.loads(worker("media-gc"))["expired_uploads"]==1
+        assert api.call("creator",f"/videos/{pending['id']}/upload",headers=creator)["offset"]==0
 
 
 if __name__=="__main__":
     opts=argparse.ArgumentParser()
     opts.add_argument("--exercise-failure",action="store_true");args=opts.parse_args()
     try:
-        with development_stack(creators=True) as stack: run(stack,args.exercise_failure)
+        with development_stack(creators=True) as stack:
+            container=stack[2][-1]
+            directory=Path(stack[1]["MEDIA_LOCAL_DIR"]).parent
+            run(stack,args.exercise_failure)
     except RuntimeError as err:
         if not args.exercise_failure or str(err)!="injected partial upload": raise
+    assert not directory.exists()
+    assert not subprocess.check_output(["docker","ps","-aq","--filter",f"name=^{container}$"],text=True).strip()
     print("PASS video smoke" if not args.exercise_failure else "PASS interrupted upload cleanup")

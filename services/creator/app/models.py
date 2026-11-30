@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -91,7 +91,6 @@ class MediaObject(Base):
 
 class Variant(Base):
     __tablename__ = "video_variants"
-    from sqlalchemy import UniqueConstraint
     __table_args__ = (UniqueConstraint("video_id", "label"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
