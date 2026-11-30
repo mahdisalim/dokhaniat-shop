@@ -3,13 +3,24 @@ import { bk } from '@/lib/brand';
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 const KEY = bk('creator_auth');
 
-export type TokenBundle = { access_token: string; refresh_token: string; role: string; user_id: number; full_name: string };
+export type TokenBundle = {
+  access_token: string;
+  refresh_token: string;
+  role: string;
+  user_id: number;
+  full_name: string;
+};
 
 export class ApiError extends Error {
   status: number;
   code?: string;
   detail?: unknown;
-  constructor(message: string, status: number, code?: string, detail?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    detail?: unknown,
+  ) {
     super(message);
     this.status = status;
     this.code = code;
@@ -56,7 +67,8 @@ async function refresh(): Promise<boolean> {
     if (!cur?.refresh_token) return false;
     try {
       const r = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: cur.refresh_token }),
       });
       if (!r.ok) return false;
@@ -66,7 +78,9 @@ async function refresh(): Promise<boolean> {
     } catch {
       return false;
     } finally {
-      setTimeout(() => { refreshing = null; }, 0);
+      setTimeout(() => {
+        refreshing = null;
+      }, 0);
     }
   })();
   return refreshing;
@@ -74,20 +88,46 @@ async function refresh(): Promise<boolean> {
 
 type Opts = RequestInit & { auth?: boolean };
 
-export async function api<T = unknown>(path: string, opts: Opts = {}, retried = false): Promise<T> {
+export async function api<T = unknown>(
+  path: string,
+  opts: Opts = {},
+  retried = false,
+): Promise<T> {
   const { auth = true, headers, ...rest } = opts;
-  const h: Record<string, string> = { 'Content-Type': 'application/json', ...(headers as Record<string, string> | undefined) };
+  const h: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(headers as Record<string, string> | undefined),
+  };
   const tok = getAuth();
   if (auth && tok?.access_token) h.Authorization = `Bearer ${tok.access_token}`;
-  const r = await fetch(`${API_BASE}${path}`, { ...rest, headers: h, cache: 'no-store' });
-  if (r.status === 401 && auth && !retried && (await refresh())) return api<T>(path, opts, true);
+  const r = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    headers: h,
+    cache: 'no-store',
+  });
+  if (r.status === 401 && auth && !retried && (await refresh()))
+    return api<T>(path, opts, true);
   const text = await r.text();
   let data: any = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
   if (!r.ok) {
     const detail = data && typeof data === 'object' ? data.detail : data;
     const code = detail && typeof detail === 'object' ? detail.code : undefined;
-    throw new ApiError(messageOf(detail, r.status >= 500 ? 'خطای سرور؛ کمی بعد دوباره تلاش کنید' : 'درخواست ناموفق بود'), r.status, code, detail);
+    throw new ApiError(
+      messageOf(
+        detail,
+        r.status >= 500
+          ? 'خطای سرور؛ کمی بعد دوباره تلاش کنید'
+          : 'درخواست ناموفق بود',
+      ),
+      r.status,
+      code,
+      detail,
+    );
   }
   return data as T;
 }

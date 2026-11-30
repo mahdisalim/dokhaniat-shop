@@ -427,6 +427,8 @@ def admin_delete_product(product_id: int, request: Request, db: Session = Depend
     paths = [r.path for r in db.query(ProductImage).filter(ProductImage.product_id == product_id).all()]
     if p.image_path:
         paths.append(p.image_path)
+    from app.creator_videos import product_removed
+    product_removed(db,product_id)
     db.delete(p)
     _audit(db, admin, "delete", "product", product_id, before, {},
            ip=request.client.host if request.client else "")

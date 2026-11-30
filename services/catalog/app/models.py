@@ -569,8 +569,6 @@ class VideoPlacement(Base):
 
 class VideoViewsDaily(Base):
     __tablename__ = "video_views_daily"
-    from sqlalchemy import Date
-    from datetime import date
     video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
     day = mapped_column(Date,primary_key=True)
     views: Mapped[int] = mapped_column(default=0)
@@ -586,3 +584,9 @@ class VendorMembership(Base):
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_by: Mapped[int]
     evidence: Mapped[str] = mapped_column(String(240))
+
+
+class PlacementNotice(Base):
+    __tablename__="creator_placement_notices"
+    video_id:Mapped[int]=mapped_column(primary_key=True)
+    product_id:Mapped[int]=mapped_column(primary_key=True)

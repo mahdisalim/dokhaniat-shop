@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -18,19 +18,25 @@ class Profile(Base):
     links: Mapped[list] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
     review_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Article(Base):
     __tablename__ = "creator_articles"
     id: Mapped[int] = mapped_column(primary_key=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     title: Mapped[str] = mapped_column(String(255))
     excerpt: Mapped[str] = mapped_column(Text)
     blocks_json: Mapped[list] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
     review_note: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Decision(Base):
@@ -41,14 +47,18 @@ class Decision(Base):
     actor: Mapped[int]
     action: Mapped[str] = mapped_column(String(24))
     reason: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Video(Base):
     __tablename__ = "videos"
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(String(36), unique=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     primary_product_id: Mapped[int]
     tagged: Mapped[list] = mapped_column(JSON)
     title: Mapped[str] = mapped_column(String(180))
@@ -62,7 +72,9 @@ class Video(Base):
     duration_ms: Mapped[int | None]
     width: Mapped[int | None]
     height: Mapped[int | None]
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -72,13 +84,17 @@ class UploadSession(Base):
     total: Mapped[int]
     offset: Mapped[int] = mapped_column(default=0)
     chunks: Mapped[list] = mapped_column(JSON, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class MediaObject(Base):
     __tablename__ = "media_objects"
     id: Mapped[int] = mapped_column(primary_key=True)
-    owner_profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    owner_profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
     storage_key: Mapped[str] = mapped_column(String(256), unique=True)
     storage_backend: Mapped[str] = mapped_column(String(12))
@@ -86,16 +102,19 @@ class MediaObject(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     role: Mapped[str] = mapped_column(String(12))
     mime: Mapped[str] = mapped_column(String(64))
-    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    purge_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class Variant(Base):
     __tablename__ = "video_variants"
-    from sqlalchemy import UniqueConstraint
     __table_args__ = (UniqueConstraint("video_id", "label"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
-    media_id: Mapped[int] = mapped_column(ForeignKey("media_objects.id", ondelete="CASCADE"))
+    media_id: Mapped[int] = mapped_column(
+        ForeignKey("media_objects.id", ondelete="CASCADE")
+    )
     label: Mapped[str] = mapped_column(String(16))
     width: Mapped[int]
     height: Mapped[int]
@@ -104,11 +123,25 @@ class Variant(Base):
 class ProductRequest(Base):
     __tablename__ = "creator_product_requests"
     id: Mapped[int] = mapped_column(primary_key=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"),index=True)
-    requester_kind: Mapped[str] = mapped_column(String(16),default="creator")
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
+    requester_kind: Mapped[str] = mapped_column(String(16), default="creator")
     name: Mapped[str] = mapped_column(String(160))
-    details: Mapped[str] = mapped_column(Text,default="")
-    status: Mapped[str] = mapped_column(String(16),default="submitted")
+    details: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="submitted")
     product_id: Mapped[int | None]
-    review_note: Mapped[str] = mapped_column(Text,default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Sample(Base):
+    __tablename__ = "creator_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), unique=True
+    )
+    storage_key: Mapped[str] = mapped_column(String(128))
+    mime: Mapped[str] = mapped_column(String(64))

@@ -1012,6 +1012,8 @@ def admin_delete_article(article_id: int, request: Request, db: Session = Depend
     a = db.query(Article).filter(Article.id == article_id).first()
     if not a:
         raise HTTPException(404)
+    from app.models import VideoPlacement
+    db.query(VideoPlacement).filter_by(target_type="article",target_id=a.id).delete()
     db.delete(a)
     _audit(db, admin, "delete", "article", article_id, {}, request)
     db.commit()
