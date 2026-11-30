@@ -87,7 +87,7 @@ export default async function MarketplaceHome() {
           {hero.body && <p>{storefrontText(hero.body)}</p>}
           <div className="mk-hero-actions">
             <Link className="btn lg mk-gold" href={hero.cta_href || '/shop'}>{hero.cta_label || 'مشاهدهٔ فروشگاه'}</Link>
-            {hero.cta2_label && hero.cta2_href && <Link className="btn lg mk-ghost" href={hero.cta2_href}>{hero.cta2_label}</Link>}
+            {hero.cta2_label && hero.cta2_href && !hero.cta2_href.startsWith('/become-vendor') && <Link className="btn lg mk-ghost" href={hero.cta2_href}>{hero.cta2_label}</Link>}
           </div>
           {sections.length > 0 && (
             <ul className="mk-hero-cats" aria-label="دسته‌بندی‌ها">

@@ -1,0 +1,82 @@
+{
+  "pending_payment": {
+    "customer": "در انتظار پرداخت",
+    "seller": "در انتظار پرداخت",
+    "tone": "warn"
+  },
+  "paid": {
+    "customer": "ثبت شد",
+    "seller": "سفارش جدید (منتظر پذیرش)",
+    "tone": "info"
+  },
+  "new": {
+    "customer": "ثبت شد",
+    "seller": "سفارش جدید (منتظر پذیرش)",
+    "tone": "info"
+  },
+  "accepted": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "در حال آماده‌سازی",
+    "tone": "info"
+  },
+  "preparing": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "در حال آماده‌سازی",
+    "tone": "info"
+  },
+  "awaiting_collection": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "منتظر تحویل به پیک",
+    "tone": "info"
+  },
+  "collected": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "تحویل پیک شد",
+    "tone": "info"
+  },
+  "at_hub": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "در انبار",
+    "tone": "info"
+  },
+  "shipped": {
+    "customer": "ارسال شد",
+    "seller": "ارسال شد",
+    "tone": "info"
+  },
+  "ready_for_pickup": {
+    "customer": "آمادهٔ تحویل حضوری",
+    "seller": "آمادهٔ تحویل",
+    "tone": "info"
+  },
+  "delivered": {
+    "customer": "تحویل شد",
+    "seller": "تحویل شد",
+    "tone": "ok"
+  },
+  "cancelled": {
+    "customer": "لغو شد",
+    "seller": "لغو شد",
+    "tone": "danger"
+  },
+  "rejected": {
+    "customer": "لغو شد",
+    "seller": "رد شد",
+    "tone": "danger"
+  },
+  "packed": {
+    "customer": "در حال آماده‌سازی",
+    "seller": "بسته‌بندی شد",
+    "tone": "info"
+  },
+  "hub_rejected": {
+    "customer": "لغو شد",
+    "seller": "رد در بررسی انبار",
+    "tone": "danger"
+  },
+  "handover_failed": {
+    "customer": "ارسال با تأخیر",
+    "seller": "تحویل به انبار انجام نشد",
+    "tone": "warn"
+  }
+}

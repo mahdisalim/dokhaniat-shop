@@ -334,9 +334,9 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
               <EmptyState
                 art="products"
                 title={filterCount ? t.shop.empty : 'کالاها به‌زودی توسط فروشنده‌ها اضافه می‌شوند'}
-                body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'فروشنده‌ها در حال افزودن کالا هستند. فروشگاه یا عمده‌فروشی دارید؟ به ما بپیوندید.'}
-                actionHref={filterCount ? undefined : '/become-vendor'}
-                actionLabel={filterCount ? undefined : 'فروشنده شوید'}
+                body={filterCount ? 'عبارت جستجو یا فیلترها را تغییر دهید.' : 'دسته‌بندی‌های دیگر را بررسی کنید یا دربارهٔ کالای موردنظر استعلام بگیرید.'}
+                actionHref={filterCount ? undefined : '/#mk-cats'}
+                actionLabel={filterCount ? undefined : 'مشاهدهٔ دسته‌بندی‌ها'}
                 secondaryHref={filterCount ? '/shop' : '/consult'}
                 secondaryLabel={filterCount ? 'پاک کردن فیلترها' : 'استعلام کالا'}
               />

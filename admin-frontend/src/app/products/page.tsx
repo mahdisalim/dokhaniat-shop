@@ -115,20 +115,20 @@ export default function ProductsPage() {
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <input className="input" placeholder="جستجو نام / SKU" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { setPage(1); refresh(1); } }} style={{ minWidth: 180 }} />
-        <select className="input" value={active} onChange={(e) => setActive(e.target.value)} disabled={trash}>
+        <select className="input" aria-label="وضعیت کالا" value={active} onChange={(e) => setActive(e.target.value)} disabled={trash}>
           <option value="">همه وضعیت‌ها</option>
           <option value="1">فعال</option>
           <option value="0">غیرفعال</option>
         </select>
         <label className="cms-check"><input type="checkbox" checked={trash} onChange={(e) => { setTrash(e.target.checked); setPage(1); }} /> سطل زباله</label>
-        <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select className="input" aria-label="مرتب‌سازی کالاها" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="id">شناسه</option>
           <option value="name">نام</option>
           <option value="price">قیمت</option>
           <option value="stock">موجودی</option>
           <option value="views">بازدید</option>
         </select>
-        <select className="input" value={order} onChange={(e) => setOrder(e.target.value)}>
+        <select className="input" aria-label="جهت مرتب‌سازی" value={order} onChange={(e) => setOrder(e.target.value)}>
           <option value="desc">نزولی</option>
           <option value="asc">صعودی</option>
         </select>
@@ -152,21 +152,21 @@ export default function ProductsPage() {
         )}
       </div>
 
-      <div className="card table-wrap">
-        <table className="table">
+      <div className="card table-wrap" role="region" aria-label="جدول کالاها" tabIndex={0}>
+        <table className="table admin-products-table">
           <thead>
             <tr>
-              <th><input type="checkbox" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
+              <th><input type="checkbox" aria-label="انتخاب همهٔ کالاهای این صفحه" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
               <th>SKU</th><th>نام</th><th>قیمت</th><th>موجودی انبار</th><th>رزروشده</th><th>قابل فروش</th><th>بازدید</th><th></th>
             </tr>
           </thead>
           <tbody>
             {data.items.map((p) => (
-              <tr key={p.id} style={{ opacity: p.is_active ? 1 : 0.55 }}>
-                <td><input type="checkbox" checked={selected.includes(p.id)} onChange={() => setSelected((s) => s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id])} /></td>
+              <tr key={p.id}>
+                <td><input type="checkbox" aria-label={`انتخاب ${p.name_fa}`} checked={selected.includes(p.id)} onChange={() => setSelected((s) => s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id])} /></td>
                 <td>{p.sku}</td>
-                <td><Link href={`/products/${p.id}`}>{p.name_fa}</Link></td>
-                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <input className="input" type="number" value={editPrice[p.id] ?? 0} onChange={(e) => setEditPrice({ ...editPrice, [p.id]: Number(e.target.value) })} />}</td>
+                <td><Link href={`/products/${p.id}`}>{p.name_fa}</Link>{!p.is_active && <div className="muted">غیرفعال</div>}</td>
+                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <input className="input" type="number" aria-label={`قیمت ${p.name_fa}`} value={editPrice[p.id] ?? 0} onChange={(e) => setEditPrice({ ...editPrice, [p.id]: Number(e.target.value) })} />}</td>
                 <td><input className="input" type="number" value={editStock[p.id] ?? 0} onChange={(e) => setEditStock({ ...editStock, [p.id]: Number(e.target.value) })} aria-label="موجودی انبار" /></td>
                 <td>{p.reserved ?? 0}</td>
                 <td>{p.stock}</td>

@@ -1,0 +1,44 @@
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-pill: 999px;
+  --status-ok-bg: #dcfce7;
+  --status-ok-text: #14532d;
+  --status-warn-bg: #fef3c7;
+  --status-warn-text: #78350f;
+  --status-danger-bg: #fee2e2;
+  --status-danger-text: #7f1d1d;
+  --status-info-bg: #dbeafe;
+  --status-info-text: #1e3a8a;
+}
+
+[data-theme='dark'] {
+  --status-ok-bg: #14532d;
+  --status-ok-text: #dcfce7;
+  --status-warn-bg: #78350f;
+  --status-warn-text: #fef3c7;
+  --status-danger-bg: #7f1d1d;
+  --status-danger-text: #fee2e2;
+  --status-info-bg: #1e3a8a;
+  --status-info-text: #dbeafe;
+}
+
+.status-chip {
+  display: inline-flex;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--status-info-bg);
+  color: var(--status-info-text);
+  font-size: 14px;
+}
+
+.status-chip[data-tone='ok'] { background: var(--status-ok-bg); color: var(--status-ok-text); }
+.status-chip[data-tone='warn'] { background: var(--status-warn-bg); color: var(--status-warn-text); }
+.status-chip[data-tone='danger'] { background: var(--status-danger-bg); color: var(--status-danger-text); }

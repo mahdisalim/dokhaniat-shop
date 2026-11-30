@@ -128,7 +128,7 @@ export function ProductsBlock({
           </div>
           <div className="row" style={{ justifyContent: 'center' }}>
             <Link href={consultHref} className="btn">استعلام کالا</Link>
-            <Link href="/become-vendor" className="btn secondary">فروشنده شوید</Link>
+            <Link href="/#mk-cats" className="btn secondary">مشاهدهٔ دسته‌بندی‌ها</Link>
           </div>
         </div>
       )}

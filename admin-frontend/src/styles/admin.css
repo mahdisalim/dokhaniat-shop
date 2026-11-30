@@ -379,3 +379,24 @@ html[data-theme="dark"] .btn:not(.secondary):not(.ghost):not(.danger) { color: #
 html[data-theme="dark"] .danger-zone h3 { color: #fca5a5; }
 label.row:has(> input[type="checkbox"]) { min-height: 44px; }
 label.row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+
+@media (max-width: 768px) {
+  .admin-products-table tr { height: 44px; }
+  .admin-products-table input[type='number'] { font-size: 16px; min-height: 44px; }
+  .admin-products-table .btn { min-height: 44px; }
+}
+
+.admin-side-nav summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 10px 8px;
+}
+.admin-side-nav details a { display: block; }
+.chart-wrap { min-width: 0; }
+.chart-labels > * { min-width: 0; }
+@media (max-width: 399px) {
+  .chart-labels > :nth-child(even) { display: none; }
+  .chart-bars-row, .chart-labels { gap: 2px; }
+  .chart-labels { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .chart-tooltip { display: none; }
+}

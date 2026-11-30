@@ -11,7 +11,7 @@ import SectionIcon from '@/components/sections/SectionIcon';
 import { contactEntries, mailtoHref, telHref, type SiteContact } from '@/lib/contact';
 
 type FooterCol = { title: string; links: { label: string; href: string }[] };
-type Badge = { title: string; body?: string; icon?: string };
+type Badge = { enabled?: boolean; title: string; body?: string; icon?: string };
 export type FooterSite = {
   name: string; logo: string; tagline?: string;
   footer?: { columns?: FooterCol[]; copyright?: string };
@@ -118,8 +118,7 @@ function FooterAccountColumn({ title }: { title: string }) {
           { label: 'تیکت‌ها', href: '/account/support' },
         ]
       : [
-          { label: t.nav.login, href: '/login' },
-          { label: t.nav.register, href: '/register' },
+          { label: 'ورود یا ثبت‌نام', href: '/login' },
         ];
 
   return (
@@ -194,7 +193,7 @@ export default function Footer({ initialSite }: { initialSite?: Site | null }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cols = withBlogLink(orderedColumns(site?.footer?.columns || []));
   const tagline = (site?.tagline || t.tagline || '').trim();
-  const badges = (site?.trust_badges || []).filter((b) => b && b.title);
+  const badges = (site?.trust_badges || []).filter((b) => b?.enabled === true && b.title);
   const social = (site?.social || []).filter((x) => x && x.href);
   return (
     <footer className="site-footer ft">

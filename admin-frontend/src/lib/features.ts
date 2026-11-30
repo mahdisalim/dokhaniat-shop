@@ -7,4 +7,5 @@ const on = (v: string | undefined, dflt: boolean) => (v === undefined || v === '
 export const FEATURES = {
   smartPlanner: on(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),
   projects: on(process.env.NEXT_PUBLIC_FEATURE_PROJECTS, false),
+  consult: on(process.env.NEXT_PUBLIC_FEATURE_CONSULT, true),
 };

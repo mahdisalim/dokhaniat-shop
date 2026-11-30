@@ -1,4 +1,6 @@
 'use client';
+import StatusChip from './StatusChip';
+import { customerStatus } from '@/lib/order-status';
 import { formatJalali, formatToman } from '@/lib/i18n';
 import { MODE_FA, etaText, timelineState, type OrderDelivery } from '@/lib/delivery';
 
@@ -26,7 +28,7 @@ export default function OrderFulfilment({ data, items }: {
           <div key={v.id} className="ret-card">
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
               <strong>{v.vendor_name_fa || 'فروشنده'}</strong>
-              <span className="badge">{v.status_fa || v.status}</span>
+              <StatusChip status={customerStatus(v.status, v.status_fa)} />
             </div>
             <div className="muted">{v.fulfillment_mode_fa || MODE_FA[v.fulfillment_mode] || v.fulfillment_mode}{v.shipping_method?.name_fa ? `: ${v.shipping_method.name_fa}` : ''}{eta && v.status !== 'delivered' ? ` — ${eta}` : ''}</div>
             {lines.length ? <div className="muted" style={{ fontSize: 13 }}>{lines.map((i) => `${i.name_fa} × ${i.qty.toLocaleString('fa-IR')}`).join('، ')}</div> : null}
@@ -34,7 +36,7 @@ export default function OrderFulfilment({ data, items }: {
               <ol className="fl-steps" aria-label={`مراحل ارسال ${v.vendor_name_fa || ''}`}>
                 {v.timeline.map((t, i) => (
                   <li key={t.status} className={states[i]} aria-current={states[i] === 'current' ? 'step' : undefined}>
-                    <span className="fl-dot" aria-hidden="true" />{t.label_fa}
+                    <span className="fl-dot" aria-hidden="true" />{customerStatus(t.status, t.label_fa).customer}
                   </li>
                 ))}
               </ol>

@@ -16,14 +16,14 @@ from typing import Any
 
 import secrets
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import Offer, Product, Vendor
+from app.models import AuditLog, Offer, Product, Vendor
 from app.security import get_auth_payload, require_admin, require_roles
 from app.roles import VENDOR
 
@@ -202,6 +202,7 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
             "status": v.status, "owner_user_id": v.owner_user_id,
             "commission_percent": float(v.commission_percent or 0),
             "contact": json.loads(v.contact_json or "{}"),
+            "is_platform_store": v.is_platform_store,
             "platform_fulfilment_allowed": bool(v.platform_fulfilment_allowed),
             "created_at": v.created_at.isoformat() if v.created_at else None,
         })
@@ -255,6 +256,7 @@ class VendorIn(BaseModel):
 
 
 class VendorPatch(BaseModel):
+    is_platform_store: bool | None = None
     platform_fulfilment_allowed: bool | None = None
     name_fa: str | None = None
     owner_user_id: int | None = None
@@ -294,8 +296,14 @@ def admin_create_vendor(body: VendorIn, db: Session = Depends(get_db), _: dict =
 
 
 @router.patch("/admin/vendors/{vendor_id}")
-def admin_patch_vendor(vendor_id: int, body: VendorPatch, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
-    v = db.get(Vendor, vendor_id)
+def admin_patch_vendor(
+    vendor_id: int,
+    body: VendorPatch,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    v = db.get(Vendor, vendor_id, with_for_update=body.is_platform_store is not None)
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
     data = body.model_dump(exclude_unset=True)
@@ -316,6 +324,18 @@ def admin_patch_vendor(vendor_id: int, body: VendorPatch, db: Session = Depends(
     for k in ("name_fa", "owner_user_id", "returns_policy_fa", "commission_percent"):
         if k in data:
             setattr(v, k, data[k])
+    if body.is_platform_store is not None and body.is_platform_store != v.is_platform_store:
+        db.add(AuditLog(
+            actor_user_id=int(admin["sub"]),
+            actor_email=str(admin.get("email") or ""),
+            action="set_platform_store",
+            entity_type="vendor",
+            entity_id=str(v.id),
+            before_json=json.dumps({"is_platform_store": v.is_platform_store}),
+            after_json=json.dumps({"is_platform_store": body.is_platform_store}),
+            ip=request.client.host if request.client else "",
+        ))
+        v.is_platform_store = body.is_platform_store
     db.commit()
     db.refresh(v)
     return vendor_out(v, private=True)

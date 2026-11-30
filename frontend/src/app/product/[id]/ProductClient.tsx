@@ -44,11 +44,13 @@ export default function ProductClient({
   initialRelated = [],
   initialReviews = [],
   initialError = '',
+  trustBadges,
 }: {
   initialProduct: Product | null;
   initialRelated?: Product[];
   initialReviews?: Review[];
   initialError?: string;
+  trustBadges?: { warranty?: boolean; fast_shipping?: boolean };
 }) {
   const params = useParams();
   // URL may be /product/<slug> (#20); API calls always use the numeric id.
@@ -233,8 +235,8 @@ export default function ProductClient({
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <span className="badge"><Sku code={p.sku} /></span>
             {p.product_type_label && <span className="badge muted">{p.product_type_label}</span>}
-            <span className="badge trust">گارانتی رسمی</span>
-            <span className="badge trust">ارسال سریع</span>
+            {trustBadges?.warranty === true && <span className="badge trust">گارانتی رسمی</span>}
+            {trustBadges?.fast_shipping === true && <span className="badge trust">ارسال سریع</span>}
             {(p.avg_rating || 0) > 0 && <span className="badge">★ {p.avg_rating?.toFixed(1)} ({p.review_count})</span>}
           </div>
           <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>

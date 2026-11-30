@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import OrderStatusChip from '@/components/OrderStatusChip';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { faNum, toman, vapi } from '@/lib/api';
@@ -27,9 +28,14 @@ function Inbox() {
   return (
     <div className="stack">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0 }}>صندوق سفارش‌ها</h1>
+        <h1 style={{ margin: 0 }}>سفارش‌ها</h1>
         <button className="btn secondary sm" onClick={resync}>به‌روزرسانی از سرور</button>
       </div>
+      <nav className="row" aria-label="بخش‌های سفارش">
+        <button className="btn secondary sm" type="button" onClick={() => setStatus('new')}>جدید</button>
+        <button className="btn secondary sm" type="button" onClick={() => setStatus('open')}>در جریان</button>
+        <Link className="btn secondary sm" href="/returns">مرجوعی</Link>
+      </nav>
       <div className="row" role="group" aria-label="فیلتر وضعیت">{FILTERS.map(([v, l]) => <button key={v} className={`chip ${status === v ? 'active' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}</div>
       <Msg kind="err" text={err} />
       <div className="card vp-table-wrap">
@@ -44,7 +50,7 @@ function Inbox() {
                 <td data-label="مبلغ">{toman(s.subtotal_toman)}</td>
                 <td data-label="تحویل">{s.fulfillment_fa}</td>
                 <td data-label="پرداخت">{s.payment_status === 'paid' ? <span className="vp-pill approved">پرداخت‌شده</span> : <span className="vp-pill">در انتظار پرداخت</span>}</td>
-                <td data-label="وضعیت"><span className={`vp-pill ${s.status}`}>{s.status_fa}</span>{s.sla?.breached ? <span className="vp-sla late" style={{ marginInlineStart: 6 }}>دیرکرد</span> : null}</td>
+                <td data-label="وضعیت"><OrderStatusChip status={s.status} label={s.status_fa} />{s.sla?.breached ? <span className="vp-sla late" style={{ marginInlineStart: 6 }}>دیرکرد</span> : null}</td>
               </tr>))}</tbody>
           </table>
         )}

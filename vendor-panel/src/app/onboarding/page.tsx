@@ -83,10 +83,16 @@ export default function OnboardingPage() {
     <div className="stack ob">
       <Steps current={macro as 0 | 1 | 2 | 3} />
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0 }}>ثبت‌نام فروشگاه</h1>
+        <h1 style={{ margin: 0 }}>{p.status === 'approved' ? 'فروشگاه من' : 'وضعیت فروشگاه'}</h1>
         <span className={`vp-pill ${p.status}`}>{p.status_fa}</span>
       </div>
       <Banner st={st} />
+      {p.status === 'approved' && (
+          <nav className="row" aria-label="مدیریت فروشگاه">
+            <Link className="btn secondary sm" href="/delivery">روش‌های ارسال</Link>
+            <Link className="btn secondary sm" href="/settings">تنظیمات اعلان‌ها</Link>
+          </nav>
+      )}
       <nav aria-label="مراحل تکمیل اطلاعات">
         <ol className="ob-steps">
           {ORDER.map((k, i) => (

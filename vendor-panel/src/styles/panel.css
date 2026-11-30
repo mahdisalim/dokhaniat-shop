@@ -59,20 +59,24 @@
   .vp-rtable td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-size: var(--text-sm); flex: none; }
   .vp-rtable td .input { max-width: 60%; }
   .vp-header .container { gap: var(--space-2); }
-  .vp-nav { order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; }
-  .vp-nav a { white-space: nowrap; }
 }
 
-/* ---- phones: 44px targets, swipeable nav without a scrollbar line, fade at the scrolling end ---- */
+.vp-menu-toggle.btn { display: none; }
 @media (max-width: 899px) {
   .vp-header .btn.sm, .vp-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+  .vp-header .vp-menu-toggle { display: inline-flex; }
   .vp-nav {
-    order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none;
-    scroll-snap-type: x proximity; overscroll-behavior-x: contain; padding-inline-end: 24px;
-    -webkit-mask-image: linear-gradient(to left, transparent 0, #000 24px); mask-image: linear-gradient(to left, transparent 0, #000 24px);
+    display: none;
+    position: absolute;
+    inset-inline-start: 0;
+    top: 100%;
+    min-width: min(240px, 100vw);
+    padding: var(--space-2);
+    z-index: 20;
+    background: var(--header-bg);
   }
-  .vp-nav::-webkit-scrollbar { display: none; }
-  .vp-nav a { white-space: nowrap; scroll-snap-align: start; flex-shrink: 0; }
+  .vp-header { position: relative; }
+  .vp-nav.is-open { display: grid; }
   .vp-main .btn, .vp-main .btn.sm { min-height: 44px; }
   .vp-main .input, .vp-main select, .vp-main textarea { font-size: 16px; min-height: 44px; }
 }
@@ -165,7 +169,10 @@
   .vp-chip button, .vp-chip.add { min-width: 44px; min-height: 44px; }
   .vp-doc-thumb { width: 52px; height: 52px; }
   .vp-actions .btn { width: 100%; }
-  .ob-steps .ob-label { font-size: var(--text-sm); }
+  .ob-steps { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow: visible; }
+  .ob-steps li { min-width: 0; }
+  .ob-steps button { min-width: 0; white-space: normal; text-align: start; }
+  .ob-steps .ob-label { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (max-width: 420px) {
   .vp-logo-row { align-items: flex-start; }

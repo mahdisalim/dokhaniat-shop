@@ -10,7 +10,10 @@ import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import sharedStatus from '@/design/status.json';
 import { ORDER_STATUS_FA, ORDER_STATUSES, normalizeOrderStatus, statusFa } from '@/lib/status';
+
+const sharedOrderStatus: Record<string, { tone: string }> = sharedStatus;
 
 type Order = {
   id: number; status: string; total_toman: number; tracking_code?: string | null;
@@ -237,7 +240,11 @@ function OrdersPage() {
                   <td>{o.id}</td>
                   <td title={names[o.user_id]?.email || ''}>{names[o.user_id]?.full_name || names[o.user_id]?.email || `کاربر ${o.user_id}`}</td>
                   <td>{formatToman(o.total_toman)}</td>
-                  <td>{statusFa(ORDER_STATUS_FA, o.status)}</td>
+                  <td>
+                    <span className="status-chip" data-tone={sharedOrderStatus[o.status]?.tone ?? sharedOrderStatus[normalizeOrderStatus(o.status)]?.tone ?? 'info'}>
+                      {statusFa(ORDER_STATUS_FA, o.status)}
+                    </span>
+                  </td>
                   <td>{o.paid_at ? 'پرداخت‌شده' : '—'}</td>
                   <td>{o.tracking_code || '—'}</td>
                   <td>{formatJalali(o.created_at)}</td>
