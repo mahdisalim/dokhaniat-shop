@@ -47,6 +47,10 @@ class LocalStorage:
                 result = copy_digest(stream, file)
                 file.flush()
                 os.fsync(file.fileno())
+                # The read-only nginx volume may use a different uid from the creator worker.
+                # Only reviewed delivery endpoints can issue an internal redirect to these renditions.
+                if p.name in {"720p.mp4", "cover.webp"}:
+                    os.fchmod(file.fileno(), 0o644)
                 os.replace(file.name, p)
             finally:
                 Path(file.name).unlink(missing_ok=True)

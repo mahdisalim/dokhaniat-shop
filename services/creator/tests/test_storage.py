@@ -78,3 +78,11 @@ def test_s3_copy_readback_digest_and_local_roundtrip(tmp_path, monkeypatch):
         assert db.query(MediaObject).one().storage_backend == "local"
     store.delete(key)
     assert not list(store.list("videos/"))
+
+
+def test_only_renditions_are_readable_by_the_gateway_uid(tmp_path):
+    store = LocalStorage(tmp_path)
+    for leaf, mode in [("raw.mov", 0o600), ("720p.mp4", 0o644), ("cover.webp", 0o644)]:
+        key = "videos/2026/01/test/" + leaf
+        store.put(key, io.BytesIO(b"QA"), "application/octet-stream")
+        assert store.path(key).stat().st_mode & 0o777 == mode
