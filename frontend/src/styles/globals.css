@@ -1277,3 +1277,10 @@ html[data-theme="dark"] .sticky-atc-bar,
   .account-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-stat { min-inline-size: 0; padding: var(--space-4); }
 }
+.order-list-card { position: relative; }
+.order-list-link { font-weight: 700; }
+.order-list-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.order-list-link:focus-visible::after { outline: 2px solid currentColor; outline-offset: 3px; }
+.order-list-card .btn { position: relative; z-index: 1; }
+.order-list-thumbnail { flex: 0 0 48px; object-fit: cover; border-radius: 8px; }
+#ret-title { scroll-margin-block-start: 110px; }

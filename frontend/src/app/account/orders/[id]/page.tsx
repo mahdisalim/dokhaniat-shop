@@ -15,7 +15,17 @@ import PayAgain from '@/components/account/PayAgain';
 import SellerReviewForm from '@/components/account/SellerReviewForm';
 import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } from '@/lib/delivery';
 
-type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; vendor_order_id?: number | null };
+const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 'بسته', box: 'جعبه', piece: 'عدد' };
+
+type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; pack_unit?: string; units_per_pack?: number; vendor_order_id?: number | null };
+function itemQuantity(item: Item, wholesale: boolean) {
+  const qty = item.qty.toLocaleString('fa-IR');
+  if (!wholesale) return qty;
+  const unit = PACK_LABEL[item.pack_unit || 'piece'] || PACK_LABEL.piece;
+  const unitsPerPack = item.units_per_pack || 1;
+  return unitsPerPack > 1 ? `${qty} ${unit} (${(item.qty * unitsPerPack).toLocaleString('fa-IR')} عدد)` : `${qty} ${unit}`;
+}
+
 type SubOrder = { id: number; vendor_id: number; vendor_name_fa?: string; status: string; status_fa?: string; fulfillment_mode: string; tracking_code?: string | null };
 type Order = {
   channel?: 'retail' | 'wholesale';
@@ -104,7 +114,7 @@ export default function OrderDetailPage() {
               <div className="muted">{MODE_FA[v.fulfillment_mode] || v.fulfillment_mode}{v.tracking_code ? <> — کد رهگیری: <strong dir="ltr">{v.tracking_code}</strong></> : null}</div>
               <ul style={{ margin: 0 }}>
                 {order.items.filter((i) => i.vendor_order_id === v.id).map((i, idx) => (
-                  <li key={idx}><Link href={`/product/${i.product_id}`}>{i.name_fa}</Link> × {i.qty} — {formatToman(i.unit_price_toman * i.qty)} {t.shop.toman}</li>
+                  <li key={idx}><Link href={`/product/${i.product_id}`}>{i.name_fa}</Link> × {itemQuantity(i, order.channel === 'wholesale')} — {formatToman(i.unit_price_toman * i.qty)} {t.shop.toman}</li>
                 ))}
               </ul>
             </div>
@@ -121,7 +131,7 @@ export default function OrderDetailPage() {
           {order.items.map((i, idx) => (
             <li key={idx}>
               <Link href={`/product/${i.product_id}`}>{i.name_fa}</Link>
-              {' '}× {i.qty} — {formatToman(i.unit_price_toman * i.qty)} {t.shop.toman}
+              {' '}× {itemQuantity(i, order.channel === 'wholesale')} — {formatToman(i.unit_price_toman * i.qty)} {t.shop.toman}
               <div className="muted"><Sku code={i.sku} /></div>
             </li>
           ))}
