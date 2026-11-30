@@ -6,6 +6,14 @@ location = /health {
   return 200 "ok";
 }
 
+location ~ ^/media/creator/([0-9]+)/([0-9]+)/(720p|poster)$ {
+  set $up ${UPSTREAM_CREATOR};
+  rewrite ^/media/creator/(.*)$ /published/$1 break;
+  proxy_pass $up;
+  include /etc/nginx/snippets/proxy-headers.conf;
+}
+location /media/creator/ { return 404; }
+
 location /media/ {
   alias /data/media/;
   add_header Cache-Control "public, max-age=604800";

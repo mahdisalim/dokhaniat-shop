@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Block, MiniProduct } from '@/lib/plan';
 import { productHref } from '@/lib/productHref';
 import { storefrontName } from '@/lib/display';
+import {EmbeddedVideo} from './CreatorVideos';
 import ArticleOffer from './ArticleOffer';
 import { formatToman, t } from '@/lib/i18n';
 import RichInline from '@/components/shop/RichInline';
@@ -76,6 +77,7 @@ export default function ArticleBlocks({ blocks, cards }: { blocks: Block[]; card
                 <RichInline html={b.html} />
               </div>
             );
+          case 'video': return <EmbeddedVideo key={i} id={b.video_id}/>;
           case 'product':
             return <ProductBlock key={i} p={cards[String(b.product_id)]} note={b.note} />;
           case 'cta':

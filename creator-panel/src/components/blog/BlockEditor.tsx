@@ -10,6 +10,7 @@ export type Block =
   | { type: 'image'; src: string; srcset?: string; alt?: string; caption?: string }
   | { type: 'table'; header?: boolean; rows: string[][] }
   | { type: 'callout'; tone?: 'tip' | 'info' | 'warn'; html: string }
+  | {type:'video';video_id:number}
   | { type: 'product'; product_id: number; name_fa?: string }
   | { type: 'cta'; title?: string; text?: string; label?: string };
 
@@ -21,6 +22,7 @@ export const BLOCK_MENU: { type: Block['type']; label: string; make: () => Block
   { type: 'callout', label: 'نکته / هشدار', make: () => ({ type: 'callout', tone: 'tip', html: '' }) },
   { type: 'image', label: 'تصویر', make: () => ({ type: 'image', src: '', alt: '', caption: '' }) },
   { type: 'table', label: 'جدول', make: () => ({ type: 'table', header: true, rows: [['', ''], ['', '']] }) },
+  {type:'video',label:'ویدیو',make:()=>({type:'video',video_id:0})},
   { type: 'product', label: 'کارت محصول', make: () => ({ type: 'product', product_id: 0 }) },
   { type: 'cta', label: 'دکمهٔ مشاوره', make: () => ({ type: 'cta', title: 'برای انتخاب تجهیزات مشاوره بگیرید', text: '', label: 'درخواست مشاوره' }) },
 ];
@@ -148,6 +150,8 @@ function BlockFields({ b, set }: { b: Block; set: (b: Block) => void }) {
         </div>
       );
     }
+    case 'video':
+      return <label>شناسهٔ ویدیوی منتشرشده<input type="number" className="input" min={1} value={b.video_id||''} onChange={e=>set({...b,video_id:Number(e.target.value)})}/></label>;
     case 'product':
       return (
         <div className="stack" style={{ gap: 6 }}>

@@ -219,3 +219,7 @@ def notifications(db: Session = Depends(get_db), user=Depends(creator)):
     return [view(event) for event in db.scalars(select(Decision).where(
         ((Decision.entity == Profile.__tablename__) & (Decision.entity_id == profile.id)) |
         ((Decision.entity == Article.__tablename__) & Decision.entity_id.in_(ids))).order_by(Decision.id.desc()).limit(50))]
+
+
+from app.video_api import router as video_router
+app.include_router(video_router)

@@ -891,6 +891,8 @@ def _apply_article(db: Session, a: Article, body: ArticleIn):
 
 
 def _set_article_products(db: Session, article_id: int, ids: list[int]):
+    from app.creator_videos import article_placements
+    article_placements(db, db.get(Article, article_id))
     db.query(ArticleProduct).filter(ArticleProduct.article_id == article_id).delete()
     valid = {p.id for p in db.query(Product).filter(Product.id.in_(ids or [-1]), not_deleted())}
     for pid in dict.fromkeys(ids):

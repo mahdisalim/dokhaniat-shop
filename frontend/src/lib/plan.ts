@@ -23,6 +23,7 @@ export type Block =
   | { type: 'image'; src: string; srcset?: string; alt?: string; caption?: string; width?: number }
   | { type: 'table'; header?: boolean; rows: string[][] }
   | { type: 'callout'; tone?: 'tip' | 'info' | 'warn'; html: string }
+  | {type:'video';video_id:number}
   | { type: 'product'; product_id: number; note?: string }
   | { type: 'cta'; title?: string; text?: string; label?: string; href?: string };
 export type Article = ArticleCard & {

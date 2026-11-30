@@ -19,7 +19,7 @@ import math
 import re
 from html.parser import HTMLParser
 
-BLOCK_TYPES = ("heading", "paragraph", "list", "quote", "image", "table", "callout", "product", "cta")
+BLOCK_TYPES = ("heading", "paragraph", "list", "quote", "image", "table", "callout", "product", "video", "cta")
 INLINE_TAGS = {"b": "b", "strong": "b", "i": "i", "em": "i", "a": "a", "br": "br"}
 MAX_BLOCKS = 300
 
@@ -156,6 +156,10 @@ def clean_blocks(raw) -> list[dict]:
             if strip_tags(h):
                 tone = b.get("tone") if b.get("tone") in ("info", "tip", "warn") else "info"
                 out.append({"type": t, "tone": tone, "html": h})
+        elif t == "video":
+            value = b.get("video_id")
+            if type(value) is int and value > 0:
+                out.append({"type": t, "video_id": value})
         elif t == "product":
             try:
                 pid = int(b.get("product_id") or 0)

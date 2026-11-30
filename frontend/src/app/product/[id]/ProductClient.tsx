@@ -21,6 +21,7 @@ import SmartMirrorWidget from '@/components/shop/SmartMirrorWidget';
 import { addRetailItem } from '@/lib/addRetailItem';
 import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
+import {ProductVideos} from '@/components/blog/CreatorVideos';
 import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
 import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
@@ -282,6 +283,7 @@ export default function ProductClient({
         </section>
       )}
 
+      <ProductVideos id={Number(id)}/>
       <ProductSections content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
 
       <div className="row product-tabs" role="tablist">

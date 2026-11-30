@@ -540,3 +540,28 @@ class CommissionRule(Base):
     updated_by: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProductVideo(Base):
+    __tablename__ = "product_videos"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    revision_id: Mapped[int]
+    author_id: Mapped[int] = mapped_column(ForeignKey("authors.id"), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    summary: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16))
+    duration_ms: Mapped[int]
+    width: Mapped[int]
+    height: Mapped[int]
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    views: Mapped[int] = mapped_column(default=0)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+
+
+class VideoPlacement(Base):
+    __tablename__ = "video_placements"
+    video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(20),primary_key=True)
+    target_id: Mapped[int] = mapped_column(primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(20))

@@ -40,3 +40,60 @@ class Decision(Base):
     action: Mapped[str] = mapped_column(String(24))
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Video(Base):
+    __tablename__ = "videos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    primary_product_id: Mapped[int]
+    tagged: Mapped[list] = mapped_column(JSON)
+    title: Mapped[str] = mapped_column(String(180))
+    summary: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    revision: Mapped[int] = mapped_column(default=1)
+    revision_of: Mapped[int | None] = mapped_column(ForeignKey("videos.id"))
+    public_id: Mapped[int | None]
+    duration_ms: Mapped[int | None]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UploadSession(Base):
+    __tablename__ = "upload_sessions"
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), primary_key=True)
+    total: Mapped[int]
+    offset: Mapped[int] = mapped_column(default=0)
+    chunks: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MediaObject(Base):
+    __tablename__ = "media_objects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(256), unique=True)
+    storage_backend: Mapped[str] = mapped_column(String(12))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    role: Mapped[str] = mapped_column(String(12))
+    mime: Mapped[str] = mapped_column(String(64))
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class Variant(Base):
+    __tablename__ = "video_variants"
+    from sqlalchemy import UniqueConstraint
+    __table_args__ = (UniqueConstraint("video_id", "label"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
+    media_id: Mapped[int] = mapped_column(ForeignKey("media_objects.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(16))
+    width: Mapped[int]
+    height: Mapped[int]

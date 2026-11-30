@@ -38,6 +38,16 @@ services:
     build: ./services/creator
     command: ["migrate"]
     environment: &creator_environment
+      MEDIA_STORAGE: ${MEDIA_STORAGE:-local}
+      MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
+      MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-}
+      MEDIA_S3_REGION: ${MEDIA_S3_REGION:-us-east-1}
+      CREATOR_VIDEO_MAX_MB: ${CREATOR_VIDEO_MAX_MB:-128}
+      CREATOR_VIDEO_MAX_SECONDS: ${CREATOR_VIDEO_MAX_SECONDS:-300}
+      CREATOR_STORAGE_QUOTA_GB: ${CREATOR_STORAGE_QUOTA_GB:-1}
+      CREATOR_GLOBAL_QUOTA_GB: ${CREATOR_GLOBAL_QUOTA_GB:-10}
+      MEDIA_PURGE_GRACE_DAYS: ${MEDIA_PURGE_GRACE_DAYS:-7}
+      MEDIA_RAW_KEEP_DAYS: ${MEDIA_RAW_KEEP_DAYS:-7}
       DATABASE_URL: postgresql+psycopg://creator:${CREATOR_POSTGRES_PASSWORD:-}@creator-postgres:5432/creator
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -54,6 +64,18 @@ services:
     depends_on:
       creator-migrate: {condition: service_completed_successfully}
     volumes: [creator_media:/data/creator-media]
+
+  creator-worker:
+    <<: *service-common
+    profiles: [creators]
+    build: ./services/creator
+    command: ["python", "-m", "app.worker", "serve"]
+    environment: *creator_environment
+    volumes: [creator_media:/data/creator-media]
+    depends_on:
+      creator-migrate: {condition: service_completed_successfully}
+    cpus: 1
+    mem_limit: 768m
 
   creator-panel:
     <<: *service-common

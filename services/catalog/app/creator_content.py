@@ -72,6 +72,8 @@ def sync_article(ref: int, body: Submission, db: Session = Depends(get_db)):
     row.reading_minutes = reading_minutes(blocks)
     row.published_at = row.published_at or datetime.now(timezone.utc)
     db.flush()
+    from app.creator_videos import article_placements
+    article_placements(db,row)
     db.execute(delete(ArticleProduct).where(ArticleProduct.article_id == row.id))
     ids = {b["product_id"] for b in blocks if b["type"]=="product"}
     for pid in db.scalars(select(Product.id).where(Product.id.in_(ids), Product.deleted_at.is_(None))):
@@ -87,5 +89,6 @@ def public_creator(slug: str, db: Session = Depends(get_db)):
         raise HTTPException(404)
     rows = db.scalars(select(Article).where(Article.author_id == author.id, Article.status == "published",
                                            Article.source == "creator").order_by(Article.published_at.desc()))
-    return {"id":author.id,"name":author.display_name_fa,"bio":author.bio_fa,
+    from app.creator_videos import for_target
+    return {"videos":for_target(db,"creator_profile",author.id),"id":author.id,"name":author.display_name_fa,"bio":author.bio_fa,
             "articles":[{"slug":a.slug,"title":a.title_fa} for a in rows]}
