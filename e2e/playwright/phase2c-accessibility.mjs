@@ -11,7 +11,7 @@ for (const origin of Object.values(origins)) {
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname), 'use disposable loopback origins');
 }
 const pages = {
-  shop: ['/', '/login', '/register', '/login-required?reason=wishlist', '/account', '/account/profile',
+  shop: ['/', '/shop', '/shop?q=QA', '/cart?channel=retail', '/checkout?channel=retail', '/login', '/register', '/login-required?reason=wishlist', '/account', '/account/profile',
     '/account/business', '/account/wholesale', '/account/orders', '/account/orders/' + fixture.orderId,
     '/account/notifications', '/cart?channel=wholesale', '/checkout?channel=wholesale',
     '/product/' + encodeURIComponent(fixture.productSlug || fixture.wholesale), '/vendors/' + fixture.vendorSlug,
