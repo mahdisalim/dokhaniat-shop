@@ -737,6 +737,10 @@ def internal_get_vendor(vendor_id: int, db: Session = Depends(get_db)):
     v = _vendor_or_404(db, vendor_id)
     from app.delivery import read_delivery
     d = vendor_out(v, private=True)
+    from app.models import VendorMembership
+    d["rating_memberships"] = [{"user_id":m.user_id,"start":m.valid_from.isoformat(),"end":m.valid_until.isoformat() if m.valid_until else None}
+                               for m in db.query(VendorMembership).filter_by(vendor_id=v.id)]
+
     d["delivery_private"] = read_delivery(v.delivery_json)
     return d
 

@@ -162,3 +162,20 @@ def test_review_burst_holds_new_accounts_and_repeated_source(monkeypatch):
         if expected == "held":
             edited = base.client.patch(path, headers=headers, json={"stars": 5})
             assert edited.json()["score_status"] == "held"
+
+
+def test_identity_evidence_owner_member_mobile_and_no_evidence():
+    from types import SimpleNamespace
+    stamp=datetime.now(timezone.utc)
+    vo=SimpleNamespace(vendor_id=725,rating_owner_user_id=314,created_at=stamp)
+    vendor={"owner_user_id":999,"contact":{"phone":"09121234567"},"rating_memberships":[
+        {"user_id":412,"start":(stamp-timedelta(days=1)).isoformat(),"end":(stamp+timedelta(days=1)).isoformat()},
+        {"user_id":415,"start":(stamp+timedelta(days=1)).isoformat(),"end":None}]}
+    def lookup(_,path):
+        return vendor if "/vendors/" in path else {"phone":None}
+    assert seller_reviews.identity_match(vo,314,{},lookup)
+    assert seller_reviews.identity_match(vo,412,{},lookup)
+    assert not seller_reviews.identity_match(vo,415,{},lookup)
+    assert seller_reviews.identity_match(vo,555,{"phone":"+989121234567","phone_verified":True},lookup)
+    assert not seller_reviews.identity_match(vo,555,{"phone":"+989121234567","phone_verified":False},lookup)
+    assert not seller_reviews.identity_match(vo,555,{},lookup)

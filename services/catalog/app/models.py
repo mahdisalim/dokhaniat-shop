@@ -538,3 +538,15 @@ class CommissionRule(Base):
     updated_by: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorMembership(Base):
+    """Documented membership interval for rating eligibility; grants no panel privileges."""
+    __tablename__ = "vendor_memberships"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[int]
+    evidence: Mapped[str] = mapped_column(String(240))

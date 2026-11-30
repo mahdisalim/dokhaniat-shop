@@ -385,3 +385,21 @@ def test_wholesale_shipping_weights_and_all_four_modes(monkeypatch):
             for mode in ("platform_fulfilment","platform_warehouse","in_person_pickup"):
                 option=quote_options(vendor,mode,100000,"تهران",weight)[0]
                 assert option["mode"]==mode and option["available"]
+
+
+def test_membership_evidence_is_private_and_date_bounded():
+    from datetime import datetime, timezone, timedelta
+    from app.rating_membership import active_members
+    c=_c()
+    vid=c.post("/internal/vendors",json={"slug":"member-qa","name_fa":"فروشنده"},headers=H).json()["id"]
+    now=datetime.now(timezone.utc)
+    evidence={"user_id":912,"valid_from":(now-timedelta(days=1)).isoformat(),
+              "valid_until":(now+timedelta(days=1)).isoformat(),"evidence":"سند آزمایشی"}
+    path=f"/admin/vendors/{vid}/rating-memberships"
+    assert c.post(path,json=evidence,headers=tok("customer")).status_code==403
+    assert c.post(path,json=evidence,headers=tok("super_admin")).status_code==200
+    assert c.get(f"/internal/vendors/{vid}",headers=H).json()["rating_memberships"][0]["user_id"]==912
+    assert "rating_memberships" not in c.get("/vendors/member-qa").json()
+    with S() as db:
+        assert active_members(db,[vid],now)=={vid:[912]}
+        assert active_members(db,[vid],now-timedelta(days=2))=={}
