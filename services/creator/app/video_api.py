@@ -4,8 +4,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -99,7 +99,8 @@ def quota(db, p, total):
 def offset(vid:int,db:Session=Depends(get_db),user=Depends(creator)):
     v=owned(db,user,vid)
     s=db.get(UploadSession,v.id)
-    return {"offset":s.offset if s else 0,"total":s.total if s else 0,"status":v.status}
+    return {"offset":s.offset if s else 0,"total":s.total if s else 0,"status":v.status,
+            "chunks":[{"offset":int(key.rsplit("/",1)[1].split("-",1)[0]),"sha":key.rsplit("-",1)[1]} for key in s.chunks] if s else []}
 
 
 @router.post("/videos/{vid}/upload")
@@ -150,6 +151,9 @@ def serve(m):
     store=storage(m.storage_backend)
     if isinstance(store,LocalStorage):
         if not store.path(m.storage_key).is_file(): raise HTTPException(404)
+        if settings.media_accel_redirect:
+            return Response(media_type=m.mime,headers={"X-Accel-Redirect":"/__creator_private/"+m.storage_key,
+                            "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
         return FileResponse(store.path(m.storage_key),media_type=m.mime,headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
     return RedirectResponse(store.signed(m.storage_key),headers={"Cache-Control":"no-store"})
 
@@ -213,7 +217,13 @@ def review(vid:int,action:Literal["approve","reject","unpublish"],body:Note,db:S
 @router.get("/videos/{vid}/placements")
 def placements(vid:int,db:Session=Depends(get_db),user=Depends(creator)):
     v=owned(db,user,vid)
-    if v.status=="approved": return catalog("GET",f"/internal/videos/{v.public_id}/placements")
+    if v.status=="approved":
+        rows=catalog("GET",f"/internal/videos/{v.public_id}/placements")
+        present={p["target_id"] for p in rows if p["target_type"]=="product"}
+        for pid in {v.primary_product_id,*v.tagged}-present:
+            rows.append({"target_type":"product","target_id":pid,"role":"primary" if pid==v.primary_product_id else "tagged",
+                         "title":"حذف شد","deleted":True,"href":None})
+        return rows
     return [{"target_type":"product","target_id":p,"role":"primary" if p==v.primary_product_id else "tagged"} for p in [v.primary_product_id,*v.tagged]]
 
 
@@ -239,3 +249,25 @@ def restore(vid:int,db:Session=Depends(get_db),user=Depends(creator)):
     for m in db.scalars(select(MediaObject).where(MediaObject.video_id==vid)): m.purge_after=None
     db.commit()
     return view(v)
+
+
+@router.put("/videos/{vid}/cover")
+def set_cover(vid:int,file:UploadFile,db:Session=Depends(get_db),user=Depends(creator)):
+    from PIL import Image,ImageOps,UnidentifiedImageError
+    v=owned(db,user,vid);editable(v)
+    m=media(db,v,"poster")
+    if not m: raise HTTPException(409,"ابتدا پردازش ویدیو باید کامل شود")
+    data=file.file.read(4*1024*1024+1)
+    if len(data)>4*1024*1024: raise HTTPException(413)
+    try:
+        with Image.open(io.BytesIO(data),formats=["JPEG","PNG","WEBP"]) as src:
+            if src.width*src.height>16_000_000: raise HTTPException(413)
+            image=ImageOps.exif_transpose(src).convert("RGB")
+            image.thumbnail((1280,720))
+    except (OSError,UnidentifiedImageError,Image.DecompressionBombError): raise HTTPException(422,"تصویر معتبر نیست")
+    buf=io.BytesIO();image.save(buf,"WEBP",quality=85);buf.seek(0)
+    m.size_bytes,m.sha256=storage(m.storage_backend).put(m.storage_key,buf,"image/webp")
+    variant=db.scalar(select(Variant).where(Variant.media_id==m.id))
+    variant.width,variant.height=image.size
+    db.commit()
+    return {"ok":True}

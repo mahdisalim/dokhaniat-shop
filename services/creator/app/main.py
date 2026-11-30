@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import Article, Decision, Profile, ProductRequest
+from app.models import Article, Decision, Profile, ProductRequest, Video
 from app.security import require_admin, require_roles
 
 app = FastAPI(title="Creator")
@@ -228,7 +228,9 @@ def notifications(db: Session = Depends(get_db), user=Depends(creator)):
     if not profile:
         return []
     ids = select(Article.id).where(Article.profile_id == profile.id)
+    vids=select(Video.id).where(Video.profile_id==profile.id)
     return [view(event) for event in db.scalars(select(Decision).where(
+        ((Decision.entity=="videos") & Decision.entity_id.in_(vids)) |
         ((Decision.entity == Profile.__tablename__) & (Decision.entity_id == profile.id)) |
         ((Decision.entity == Article.__tablename__) & Decision.entity_id.in_(ids))).order_by(Decision.id.desc()).limit(50))]
 
@@ -303,3 +305,6 @@ def resolve_product(rid:int,action:Literal["approve","reject"],body:ProductDecis
     decide(db,request,action,body.reason,admin,{"approve":{"submitted":"approved"},"reject":{"submitted":"rejected"}})
     db.commit()
     return view(request)
+
+from app.placement_events import router as placement_router
+app.include_router(placement_router)

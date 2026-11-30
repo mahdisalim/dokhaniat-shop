@@ -283,8 +283,7 @@ export default function ProductClient({
         </section>
       )}
 
-      <ProductVideos id={Number(id)}/>
-      <ProductSections content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
+      <ProductSections videoSlot={<ProductVideos id={Number(id)}/>} content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
 
       <div className="row product-tabs" role="tablist">
         {([['specs', 'مشخصات'], ['guide', 'راهنما'], ['reviews', 'نظرات']] as const)

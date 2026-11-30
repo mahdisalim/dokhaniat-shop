@@ -1,7 +1,7 @@
 import os
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import BaseModel
-from sqlalchemy import delete,select
+from sqlalchemy import delete,func,select
 from sqlalchemy.orm import Session
 from app.creator_content import enabled
 from app.db import get_db
@@ -38,8 +38,9 @@ def place(db,vid,target,ident,role,source):
 
 def article_placements(db,article):
     db.execute(delete(VideoPlacement).where(VideoPlacement.target_type=="article",VideoPlacement.target_id==article.id))
+    if article.status!="published": return
     ids={b["video_id"] for b in clean_blocks(article.blocks_json) if b["type"]=="video"}
-    for vid in db.scalars(select(ProductVideo.id).where(ProductVideo.id.in_(ids))):
+    for vid in db.scalars(select(ProductVideo.id).where(ProductVideo.id.in_(ids),ProductVideo.active.is_(True))):
         place(db,vid,"article",article.id,"embedded","article_block")
 
 
@@ -77,6 +78,7 @@ def sync(vid:int,body:Projection,db:Session=Depends(get_db)):
         if not prod or prod.deleted_at or not prod.is_active: raise HTTPException(422,"کالا در دسترس نیست")
         place(db,vid,"product",pid,"primary" if pid==body.primary_product_id else "tagged","creator")
     place(db,vid,"creator_profile",author.id,"profile","auto_profile")
+    sync_embeds(db,vid)
     db.commit()
     return card(row)
 
@@ -84,7 +86,10 @@ def sync(vid:int,body:Projection,db:Session=Depends(get_db)):
 @router.delete("/internal/videos/{vid}")
 def hide(vid:int,db:Session=Depends(get_db)):
     v=db.get(ProductVideo,vid,with_for_update=True)
-    if v: v.active=False;db.commit()
+    if v:
+        v.active=False
+        db.execute(delete(VideoPlacement).where(VideoPlacement.video_id==vid))
+        db.commit()
     return {"ok":True}
 
 
@@ -98,7 +103,7 @@ def public_query():
 
 def for_target(db,kind,target):
     q=public_query().join(VideoPlacement).where(VideoPlacement.target_type==kind,VideoPlacement.target_id==target)
-    return [card(v) for v in db.scalars(q.order_by(ProductVideo.id.desc()))]
+    return [card(v) for v in db.scalars(q.order_by((VideoPlacement.role=="primary").desc(),ProductVideo.published_at.desc()).limit(12) if kind=="product" else q.order_by(ProductVideo.published_at.desc()))]
 
 
 @router.get("/products/{pid}/videos")
@@ -160,3 +165,48 @@ def count(vid:int,request:Request,db:Session=Depends(get_db)):
             daily.views+=1;v.views+=1;db.commit()
             _seen[key]=now
     return {"ok":True}
+
+
+def product_removed(db,pid):
+    from app.models import PlacementNotice
+    q=select(VideoPlacement).where(VideoPlacement.target_type=="product",VideoPlacement.target_id==pid)
+    for row in db.scalars(q):
+        if row.role=="primary":
+            db.merge(PlacementNotice(video_id=row.video_id,product_id=pid))
+        db.delete(row)
+
+
+def sync_embeds(db,vid):
+    q=select(Article).where(Article.status=="published")
+    for a in db.scalars(q):
+        if any(b["type"]=="video" and b["video_id"]==vid for b in clean_blocks(a.blocks_json)):
+            db.merge(VideoPlacement(video_id=vid,target_type="article",target_id=a.id,role="embedded",source="article_block"))
+
+
+@router.post("/internal/placements/reconcile")
+def reconcile(db:Session=Depends(get_db)):
+    from app.models import PlacementNotice
+    import httpx
+    old=db.scalar(select(func.count()).select_from(VideoPlacement))
+    for row in db.scalars(select(VideoPlacement)):
+        if row.target_type=="product":
+            p=db.get(Product,row.target_id)
+            if not p or p.deleted_at: product_removed(db,row.target_id)
+        elif row.target_type=="article":
+            a=db.get(Article,row.target_id)
+            if not a or a.status!="published": db.delete(row)
+    for a in db.scalars(select(Article).where(Article.status=="published")):
+        article_placements(db,a)
+    db.commit()
+    new=db.scalar(select(func.count()).select_from(VideoPlacement))
+    delivered=0
+    for msg in db.scalars(select(PlacementNotice).limit(100).with_for_update(skip_locked=True)):
+        url=os.getenv("CREATOR_SERVICE_URL","http://creator:8000").rstrip("/")+"/internal/placements/changed"
+        try:
+            r=httpx.post(url,headers={"X-Internal-Token":os.environ["INTERNAL_API_TOKEN"]},
+                         json={"video_id":msg.video_id,"product_id":msg.product_id},timeout=4)
+            r.raise_for_status()
+        except httpx.HTTPError: continue
+        db.delete(msg);delivered+=1
+    db.commit()
+    return {"before":old,"after":new,"delivered":delivered}

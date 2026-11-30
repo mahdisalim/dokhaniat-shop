@@ -67,6 +67,8 @@ def run(stack, fail):
         api.call("creator",f"/published/{pid}/{pid}/720p",status=404)
         api.call("catalog",f"/admin/products/{product}","DELETE",headers=admin,status=(200,204))
         assert not api.call("catalog",f"/videos/{pid}")["placements"][0].get("deleted")
+        api.call("catalog","/internal/placements/reconcile","POST",headers={"X-Internal-Token":stack[1]["INTERNAL_API_TOKEN"]})
+        assert any(n["action"]=="product_removed" for n in api.call("creator","/me/notifications",headers=creator))
         assert any(p.get("deleted") for p in api.call("creator",f"/videos/{rev}/placements",headers=creator))
         api.call("creator",f"/videos/{rev}","DELETE",headers=creator)
         api.call("catalog",f"/videos/{pid}",status=404)

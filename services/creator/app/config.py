@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     auth_service_url: str = "http://auth:8000"
     catalog_service_url: str = "http://catalog:8000"
     internal_api_token: str = ""
+    media_accel_redirect: bool = False
     media_storage: str = "local"
     media_s3_endpoint: str = ""
     media_s3_region: str = "us-east-1"

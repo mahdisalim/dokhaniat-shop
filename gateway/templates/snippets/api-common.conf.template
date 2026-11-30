@@ -6,6 +6,13 @@ location = /health {
   return 200 "ok";
 }
 
+location /__creator_private/ {
+  internal;
+  alias /data/creator-private/;
+  add_header X-Content-Type-Options nosniff always;
+  add_header Cache-Control "private, no-store" always;
+}
+
 location ~ ^/media/creator/([0-9]+)/([0-9]+)/(720p|poster)$ {
   set $up ${UPSTREAM_CREATOR};
   rewrite ^/media/creator/(.*)$ /published/$1 break;

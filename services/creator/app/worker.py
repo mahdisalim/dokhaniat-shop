@@ -147,5 +147,11 @@ if __name__=="__main__":
         last_gc=0
         while True:
             if time.monotonic()-last_gc>=86400 or last_gc==0:
-                media_gc();last_gc=time.monotonic()
+                media_gc()
+                from app.main import catalog
+                try:
+                    log.info("placement_reconcile %s",catalog("POST","/internal/placements/reconcile"))
+                except Exception:
+                    log.exception("placement reconciliation will retry")
+                last_gc=time.monotonic()
             if not process_one(): time.sleep(2)

@@ -38,6 +38,7 @@ services:
     build: ./services/creator
     command: ["migrate"]
     environment: &creator_environment
+      MEDIA_ACCEL_REDIRECT: "true"
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/creator-s3
       MEDIA_LOCAL_DIR: ${MEDIA_LOCAL_DIR:-/data/creator-media}
       MEDIA_STORAGE: ${MEDIA_STORAGE:-local}
@@ -209,6 +210,7 @@ services:
       auth:
         condition: service_healthy
     environment: &catalog-env
+      CREATOR_SERVICE_URL: ${CREATOR_SERVICE_URL:-http://creator:8000}
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-/media/creator}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
@@ -658,6 +660,7 @@ services:
     volumes:
       - ./gateway/templates:/etc/nginx/templates:ro
       - shop_media:/data/media:ro
+      - creator_media:/data/creator-private:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
       interval: 10s

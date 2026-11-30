@@ -19,13 +19,17 @@ export default function Videos(){
  async function select(v:Video){setSelected(v);setForm({...v});setFile(undefined);setProgress(0);try{setPlaces(await creatorApi<Placement[]>('/videos/'+v.id+'/placements'))}catch(e){setMsg((e as Error).message)}}
  async function upload(id:number,source:File){
   const path='/videos/'+id+'/upload';
-  const session=await creatorApi<{total:number;offset:number}>(path);
+  const session=await creatorApi<{total:number;offset:number;chunks:{offset:number;sha:string}[]}>(path);
   if(session.total&&session.total!==source.size)throw Error('برای ادامه همان فایل قبلی را انتخاب کنید');
+  const digestOf=async(blob:Blob)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
+  for(const [i,previous] of session.chunks.entries()){
+   const end=session.chunks[i+1]?.offset??session.offset;
+   if(await digestOf(source.slice(previous.offset,end))!==previous.sha)throw Error('محتوای فایل با بخش بارگذاری‌شده متفاوت است');
+  }
   let offset=session.offset;
   while(offset<source.size){
    const part=source.slice(offset,offset+4*1024*1024);
-   const digest=await crypto.subtle.digest('SHA-256',await part.arrayBuffer());
-   const sha=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+   const sha=await digestOf(part);
    const res=await fetch('/api/creator'+path+'?offset='+offset+'&total='+source.size,{method:'POST',headers:{Authorization:'Bearer '+getAuth()?.access_token,'Content-Type':'application/octet-stream','X-Chunk-SHA256':sha},body:part});
    if(!res.ok)throw Error('بارگذاری کامل نشد. همان فایل را انتخاب کنید و ادامه دهید.');
    offset=(await res.json()).offset;setProgress(Math.round(offset/source.size*100));
@@ -42,6 +46,9 @@ export default function Videos(){
  {!rows.length&&<p>اولین ویدیوی خود را برای یک کالا بسازید.</p>}
  <ul>{rows.map(v=><li key={v.id}><button className="btn ghost" onClick={()=>select(v)}>{v.title}</button> {v.deleted_at?'حذف شد':stateName[v.status]||v.status} {v.reason}
  {v.status==='approved'&&!v.deleted_at&&<a href={BRAND.shopUrl+'/videos/'+v.public_id}>مشاهده در فروشگاه</a>}
+ {!!v.duration_ms&&['draft','rejected'].includes(v.status)&&!v.deleted_at&&<label>کاور سفارشی (اختیاری)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
+ const file=e.target.files?.[0];if(!file)return;const data=new FormData();data.set('file',file);try{const res=await fetch('/api/creator/videos/'+v.id+'/cover',{method:'PUT',body:data,headers:{Authorization:'Bearer '+getAuth()?.access_token}});setMsg(res.ok?'کاور ذخیره شد':'کاور ذخیره نشد')}catch{setMsg('ارتباط برقرار نشد')}
+ }}/></label>}
  {v.duration_ms&&['draft','rejected'].includes(v.status)&&!v.deleted_at&&<button className="btn" onClick={()=>action(v,'submit')}>ارسال برای بررسی</button>}
  {v.deleted_at&&<button onClick={()=>action(v,'restore')}>بازیابی</button>}</li>)}</ul>
  {selected&&<section className="card"><h2>کجاها نمایش داده می‌شود</h2>{places.map(p=><p key={p.target_type+p.target_id}>{p.href?<a href={BRAND.shopUrl+p.href}>{p.title}</a>:p.deleted?'کالای اصلی حذف شد؛ کالای دیگری انتخاب کنید':(p.title||'کالا '+p.target_id)}</p>)}

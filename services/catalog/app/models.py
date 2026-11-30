@@ -586,3 +586,9 @@ class VendorMembership(Base):
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_by: Mapped[int]
     evidence: Mapped[str] = mapped_column(String(240))
+
+
+class PlacementNotice(Base):
+    __tablename__="creator_placement_notices"
+    video_id:Mapped[int]=mapped_column(primary_key=True)
+    product_id:Mapped[int]=mapped_column(primary_key=True)
