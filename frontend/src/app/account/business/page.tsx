@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, Me } from '@/lib/api';
@@ -8,6 +8,23 @@ import { FEATURES } from '@/lib/features';
 import { safeNext } from '@/lib/loginRequired';
 import { useToast } from '@/context/ToastContext';
 import WholesaleRequest, { BusinessDocument, DocumentKind } from '@/components/account/WholesaleRequest';
+
+import JalaliDate from '@/components/account/JalaliDate';
+import { toAsciiDigits } from '@/lib/display';
+
+function validNationalId(raw: string, company: boolean) {
+  if (!raw) return true;
+  const value = toAsciiDigits(raw);
+  if (!(company ? /^\d{11}$/ : /^\d{10}$/).test(value) || /^(.)\1+$/.test(value)) return false;
+  const digits = Array.from(value, Number);
+  if (company) {
+    const weights = [29, 27, 23, 19, 17];
+    const sum = digits.slice(0, 10).reduce((n, d, i) => n + (d + digits[9] + 2) * weights[i % 5], 0);
+    return sum % 11 % 10 === digits[10];
+  }
+  const sum = digits.slice(0, 9).reduce((n, d, i) => n + d * (10 - i), 0) % 11;
+  return (sum < 2 ? sum : 11 - sum) === digits[9];
+}
 
 const blank = { business_name: '', business_type: '', city: '', address: '', entity_type: 'person',
   company_name: '', national_id: '', registration_no: '', economic_code: '', province: '',
@@ -36,15 +53,21 @@ function BusinessForm() {
   const [error, setError] = useState('');
   const [showRequest, setShowRequest] = useState(false);
 
+  const lastSaved = useRef('');
+  const queue = useRef(Promise.resolve());
+  const idValid = validNationalId(fields.national_id.trim(), fields.entity_type === 'company');
+
   function load() {
     setError('');
     Promise.all([api<Profile | null>('/orders/b2b/me'), api<Config>('/orders/b2b/config', { auth: false }), api<Me>('/auth/me')])
       .then(([saved, config, account]) => {
         setProfile(saved); setConfig(config); setUser(account);
         if (!saved) return;
-        setFields(Object.fromEntries(Object.entries(blank).map(([field, value]) => [
+        const initial = Object.fromEntries(Object.entries(blank).map(([field, value]) => [
           field, saved[field as keyof Fields] ?? value,
-        ])) as Fields);
+        ])) as Fields;
+        lastSaved.current = JSON.stringify(initial);
+        setFields(initial);
         setConsent(Boolean(saved.consent_at));
       }).catch((err: Error) => setError(err.message));
   }
@@ -60,26 +83,44 @@ function BusinessForm() {
     </label>;
   }
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const { national_id, license_expires_at, ...values } = fields;
+  function persist(submitted: Fields) {
+    const fingerprint = JSON.stringify(submitted);
+    const write = queue.current.then(async () => {
+      if (fingerprint === lastSaved.current) return;
+      const { national_id, license_expires_at, ...values } = submitted;
       const saved = await api<Profile>('/orders/b2b/me', {
-        method: 'PUT', body: JSON.stringify({ ...values, consent,
+        method: 'PUT', body: JSON.stringify({ ...values, consent: true,
           license_expires_at: license_expires_at || null, ...(national_id.trim() ? { national_id } : {}),
         }),
       });
       setProfile(saved);
-      setFields((current) => ({ ...current, national_id: '' }));
+      lastSaved.current = fingerprint;
       toast.push('ذخیره شد', 'ok');
+    });
+    queue.current = write.catch(() => {});
+    return write;
+  }
+
+  useEffect(() => {
+    if (!user?.phone_verified || !consent || !idValid || !fields.business_name.trim() ||
+        !fields.city.trim() || !fields.address.trim() || !fields.business_type) return;
+    const timer = setTimeout(() => {
+      persist(fields).then(() => setError('')).catch((err: Error) => setError(err.message));
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [fields, user, consent, idValid]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!idValid) return;
+    setBusy(true);
+    try {
+      await persist(fields);
+      setError('');
       if (Number.isSafeInteger(vendorId) && vendorId > 0) setShowRequest(true);
     } catch (err) {
       setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
 
   if (!FEATURES.wholesale) return <p>فروش عمده فعال نیست</p>;
@@ -114,13 +155,15 @@ function BusinessForm() {
           {optionalFields.map(([name, label]) => field(name, label))}
           {field('national_id', fields.entity_type === 'company' ? 'شناسهٔ ملی' : 'کد ملی')}
           {profile?.national_id_last4 && <p>چهار رقم آخر {profile.national_id_last4}</p>}
-          {field('license_expires_at', 'تاریخ انقضای مجوز', false, 'date')}
+          {!idValid && <p role="status">کد ملی یا شناسهٔ ملی معتبر نیست</p>}
+          <JalaliDate id="license-expiry" label="تاریخ انقضای مجوز" value={fields.license_expires_at}
+            onChange={(value) => setFields((current) => current.license_expires_at === value ? current : { ...current, license_expires_at: value })} />
         </div>
       </details>
       <label className="row"><input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} />
         قوانین خرید عمده ⚖
       </label>
-      <button className="btn" disabled={busy || !user?.phone_verified}>
+      <button className="btn" disabled={busy || !user?.phone_verified || !idValid}>
         {vendorId > 0 ? 'ذخیره و ادامهٔ درخواست' : 'ذخیره'}
       </button>
     </form>}

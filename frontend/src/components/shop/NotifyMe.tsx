@@ -4,7 +4,10 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 
-export default function NotifyMe({ productId, compact = false, onDone }: { productId: number; compact?: boolean; onDone?: () => void }) {
+type Target = { productId: number; categoryId?: never } | { categoryId: number; productId?: never };
+
+export default function NotifyMe({ productId, categoryId, compact = false, onDone }: Target & { compact?: boolean; onDone?: () => void }) {
+  const target = categoryId === undefined ? `products/${productId}` : `categories/${categoryId}`;
   const toast = useToast();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -17,7 +20,7 @@ export default function NotifyMe({ productId, compact = false, onDone }: { produ
     setBusy(true);
     try {
       const body = v.includes('@') ? { email: v } : { phone: v };
-      const r = await api<{ ok: boolean; message_fa?: string }>(`/catalog/products/${productId}/notify-me`, {
+      const r = await api<{ ok: boolean; message_fa?: string }>(`/catalog/${target}/notify-me`, {
         method: 'POST', body: JSON.stringify(body), auth: false,
       });
       const msg = r.message_fa || 'ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم.';
@@ -37,8 +40,8 @@ export default function NotifyMe({ productId, compact = false, onDone }: { produ
       {!compact && <strong>موجود شد خبرم کن</strong>}
       {!compact && <span className="muted" style={{ fontSize: 13 }}>ایمیل یا شماره موبایل‌تان را بگذارید تا به‌محض موجود شدن خبرتان کنیم.</span>}
       <form onSubmit={submit}>
-        <label className="sr-only" htmlFor={`notify-${productId}`}>ایمیل یا شماره موبایل</label>
-        <input id={`notify-${productId}`} className="input" dir="ltr" inputMode="email" autoComplete="email"
+        <label className="sr-only" htmlFor={`notify-${target}`}>ایمیل یا شماره موبایل</label>
+        <input id={`notify-${target}`} className="input" dir="ltr" inputMode="email" autoComplete="email"
           placeholder="ایمیل یا ۰۹۱۲…" value={value} onChange={(e) => setValue(e.target.value)} maxLength={254} />
         <button type="submit" className="btn sm" disabled={busy}>{busy ? '…' : 'خبرم کن'}</button>
       </form>

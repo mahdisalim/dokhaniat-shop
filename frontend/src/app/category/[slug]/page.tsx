@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import NotifyMe from '@/components/shop/NotifyMe';
 import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -69,6 +70,8 @@ export default async function SectionPage({ params }: { params: { slug: string }
         moreHref={`/shop?category_slug=${s.slug}`}
         consultHref={cHref}
       />
+
+      {channel === 'retail' && products.length === 0 && <NotifyMe categoryId={s.id} />}
 
       {FEATURES.projects && <ProjectsBlock projects={s.projects || []} moreHref={`/projects?section=${s.slug}`} />}
 
