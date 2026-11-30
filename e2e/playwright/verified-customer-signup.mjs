@@ -85,38 +85,43 @@ try {
   await page.waitForURL('**/account');
   console.log('PASS email verification before password');
 
-  const legacyEmail = `qa.signup.legacy.${randomUUID()}@example.com`;
-  const legacy = await context.request.post(auth + '/register', {
-    data: { email: legacyEmail, password },
+  const direct = await context.request.post(auth + '/register', {
+    data: { email: `qa.signup.legacy.${randomUUID()}@example.com`, password },
   });
-  assert.equal(legacy.status(), 200);
-  const legacyCode = (await legacy.json()).dev_code;
-  assert.match(legacyCode ?? '', /^\d{6}$/);
+  assert.equal(direct.status(), 422);
+  assert.equal((await direct.json()).detail.code, 'verified_signup_required');
+  console.log('PASS the retired registration route cannot create a fresh account');
 
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${shop}/login`);
-  await page.locator('#ident').fill(legacyEmail);
-  await page.locator('#pass').fill(password);
-  const denied = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login');
-  const resent = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/register/resend');
-  await page.locator('form:has(#ident) button[type=submit]').click();
-  assert.equal((await denied).status(), 403);
-  const resendResponse = await resent;
-  assert.ok([200, 429].includes(resendResponse.status()));
-  const code = resendResponse.ok() ? (await resendResponse.json()).dev_code : legacyCode;
-  await page.locator('#otp-code').fill(code);
-  const legacyAccount = await submit('/register/verify', page.locator('form:has(#otp-code) button[type=submit]').first());
-  await page.waitForURL('**/account');
+  const legacyEmail = process.env.LEGACY_CUSTOMER_EMAIL;
+  const legacyPassword = process.env.LEGACY_CUSTOMER_PASSWORD;
+  if (legacyEmail && legacyPassword) {
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${shop}/login`);
+    await page.locator('#ident').fill(legacyEmail);
+    await page.locator('#pass').fill(legacyPassword);
+    const denied = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login');
+    const resent = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/register/resend');
+    await page.locator('form:has(#ident) button[type=submit]').click();
+    assert.equal((await denied).status(), 403);
+    const resendResponse = await resent;
+    assert.equal(resendResponse.status(), 200);
+    const code = (await resendResponse.json()).dev_code;
+    assert.match(code ?? '', /^\d{6}$/);
+    await page.locator('#otp-code').fill(code);
+    const legacyAccount = await submit('/register/verify', page.locator('form:has(#otp-code) button[type=submit]').first());
+    await page.waitForURL('**/account');
 
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${shop}/login`);
-  await page.locator('#ident').fill(legacyEmail);
-  await page.locator('#pass').fill(password);
-  const legacyLogin = await submit('/login', page.locator('form:has(#ident) button[type=submit]'));
-  assert.equal(legacyLogin.user_id, legacyAccount.user_id);
-  await page.waitForURL('**/account');
-  console.log('PASS pending legacy email verification and subsequent password login');
-
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${shop}/login`);
+    await page.locator('#ident').fill(legacyEmail);
+    await page.locator('#pass').fill(legacyPassword);
+    const legacyLogin = await submit('/login', page.locator('form:has(#ident) button[type=submit]'));
+    assert.equal(legacyLogin.user_id, legacyAccount.user_id);
+    await page.waitForURL('**/account');
+    console.log('PASS pending legacy email verification and subsequent password login');
+  } else {
+    console.log('SKIP legacy account browser case: provide an unverified legacy email account in the disposable auth database');
+  }
 } finally {
   await browser.close();
 }

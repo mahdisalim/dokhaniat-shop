@@ -220,11 +220,10 @@ def _customer_signup_target(identifier: str) -> tuple[str, str]:
     return channel, target
 
 
-@router.post("/register", response_model=RegisterPendingOut)
-def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
-    if body.phone and not body.email and phone_signup_enabled():
-        raise HTTPException(422, "ابتدا شماره موبایل خود را تأیید کنید")
-    return register_core(body, request, db)
+@router.post("/register", response_model=RegisterPendingOut, deprecated=True)
+def register(body: RegisterIn):
+    message = "ابتدا کد تأیید ایمیل یا شماره موبایل خود را وارد کنید"
+    raise HTTPException(422, {"code": "verified_signup_required", "message_fa": message})
 
 
 def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
