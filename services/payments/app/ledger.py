@@ -149,13 +149,14 @@ def sync_order(db: Session, o: dict, now: datetime | None = None) -> int:
     """Bring the ledger of one order in line with the feed. Returns rows written."""
     now = now or _now()
     want = desired(o)
+    channel = "wholesale" if o.get("channel") == "wholesale" else "retail"
     refunded = {f"o{o['order_id']}:r{r['id']}:refund": r.get("refund_reference") or "" for r in o.get("returns") or [] if r.get("refund_status") == "refunded"}
     have = {e.ref_key: e for e in db.query(LedgerEntry).filter(LedgerEntry.order_id == o["order_id"])}
     n = 0
     for key, row in want.items():
         e = have.get(key)
         if e is None:
-            e = LedgerEntry(ref_key=key, order_id=o["order_id"], vendor_order_id=row["vendor_order_id"], return_id=row["return_id"],
+            e = LedgerEntry(ref_key=key, order_id=o["order_id"], channel=channel, vendor_order_id=row["vendor_order_id"], return_id=row["return_id"],
                             party=row["party"], vendor_id=row["vendor_id"], kind=row["kind"], amount_toman=row["amount"],
                             status=_status_for(row, now), payable_at=row["payable_at"], note_fa=KIND_FA.get(row["kind"], ""))
             if key in refunded:
@@ -201,7 +202,7 @@ def _settled_amount(db: Session, e: LedgerEntry) -> int:
 
 def _adjust(db: Session, e: LedgerEntry, diff: int, now: datetime) -> None:
     k = db.query(func.count(LedgerEntry.id)).filter(LedgerEntry.ref_key.like(f"{e.ref_key}:adj%")).scalar() or 0
-    db.add(LedgerEntry(ref_key=f"{e.ref_key}:adj{k + 1}", order_id=e.order_id, vendor_order_id=e.vendor_order_id, return_id=e.return_id,
+    db.add(LedgerEntry(ref_key=f"{e.ref_key}:adj{k + 1}", order_id=e.order_id, channel=e.channel, vendor_order_id=e.vendor_order_id, return_id=e.return_id,
                        party=e.party, vendor_id=e.vendor_id, kind="adjustment", amount_toman=diff,
                        status="payable", payable_at=now, note_fa=f"اصلاحیهٔ {KIND_FA.get(e.kind, e.kind)} پس از تسویه"))
 

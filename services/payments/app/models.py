@@ -50,6 +50,7 @@ class LedgerEntry(Base):
     Σ vendor + Σ platform + Σ customer refunds = amount paid (tests/test_phase3b_ledger.py).
     Vendor rows carry the seller's balance: pending → payable → in_payout → paid (void = cancelled before payout)."""
     __tablename__ = "ledger_entries"
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail", index=True)
     __table_args__ = (UniqueConstraint("ref_key", name="uq_ledger_ref"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ref_key: Mapped[str] = mapped_column(String(96))

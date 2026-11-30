@@ -14,9 +14,17 @@ type Settings = {
   vat: { enabled: boolean; percent: number; apply_to_shipping: boolean; label_fa: string };
   official_invoice: { enabled: boolean; seller: Seller };
   compliance?: { age_confirm_required: boolean; age_confirm_text_fa: string };
-  platform_fees?: { platform_warehouse_toman: number; platform_fulfilment_toman: number };
+  platform_fees?: {
+    platform_warehouse_toman: number; platform_fulfilment_toman: number;
+    wholesale?: { platform_warehouse_toman?: number | null; platform_fulfilment_toman?: number | null };
+  };
 };
 const NO_FEES = { platform_warehouse_toman: 0, platform_fulfilment_toman: 0 };
+const WHOLESALE_FEES = [
+  ['platform_warehouse_toman', 'ارسال از انبار فروشگاه'],
+  ['platform_fulfilment_toman', 'ارسال یکجا توسط فروشگاه'],
+] as const;
+
 const NO_AGE = { age_confirm_required: false, age_confirm_text_fa: '' };
 
 const EMPTY_METHOD: Method = { code: '', label_fa: '', fee_toman: 0, free_over_toman: null, note_fa: '', active: true };
@@ -58,6 +66,7 @@ export default function CommerceSettings() {
         },
         vat: { ...s.vat, percent: Number(s.vat.percent) || 0 },
         platform_fees: {
+          wholesale: s.platform_fees?.wholesale,
           platform_warehouse_toman: Math.max(0, Math.round(Number(s.platform_fees?.platform_warehouse_toman) || 0)),
           platform_fulfilment_toman: Math.max(0, Math.round(Number(s.platform_fees?.platform_fulfilment_toman) || 0)),
         },
@@ -165,6 +174,18 @@ export default function CommerceSettings() {
               <input className="input" type="number" min={0} step={1000} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_fulfilment_toman ?? 0}
                 onChange={(e) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_fulfilment_toman: Number(e.target.value) } })} /></label>
           </div>
+          {process.env.NEXT_PUBLIC_FEATURE_WHOLESALE === 'true' && <fieldset className="stack">
+            <legend>کارمزد فروش عمده</legend>
+            <p className="muted">اگر مبلغ را خالی بگذارید، کارمزد خرده اعمال می‌شود.</p>
+            {WHOLESALE_FEES.map(([key, label]) => <label className="stack" key={key}>{label} (تومان)
+              <input className="input" type="number" step={1} min={0} value={s.platform_fees?.wholesale?.[key] ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value === '' ? null : Number(event.target.value);
+                  setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES),
+                    wholesale: { ...s.platform_fees?.wholesale, [key]: value } } });
+                }} />
+            </label>)}
+          </fieldset>}
         </fieldset>
         <button className="btn" type="submit" disabled={busy} style={{ alignSelf: 'flex-start' }}>{busy ? '…' : 'ذخیره تنظیمات ارسال، مالیات و کارمزد'}</button>
       </form>

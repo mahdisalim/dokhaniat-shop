@@ -530,9 +530,12 @@ def my_order_invoice(order_id: int, db: Session = Depends(get_db), payload: dict
     order = _owned_order(order_id, db, payload)
     return HTMLResponse(render_invoice_html(order))
 
-def _admin_orders_query(db: Session, q: str | None, status: str | None, date_from: str | None, date_to: str | None):
+def _admin_orders_query(db: Session, q: str | None, status: str | None, date_from: str | None, date_to: str | None,
+                        channel: WC.Channel | None = None):
     query = db.query(Order)
     query = filter_dates(query, Order.created_at, date_from, date_to)
+    if channel:
+        query = query.filter(Order.channel == channel)
     if status:
         query = query.filter(Order.status == normalize(status))
     if q and q.strip():
@@ -555,13 +558,14 @@ def admin_orders(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    channel: WC.Channel | None = None,
     before_id: int | None = None,
     limit: int | None = None,
     db: Session = Depends(get_db),
     _: dict = Depends(require_admin),
 ):
     """Newest first; #36 date filters + cursor paging (X-Total-Count / X-Next-Cursor headers)."""
-    query = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items))
+    query = _admin_orders_query(db, q, status, date_from, date_to, channel).options(joinedload(Order.items))
     return page(query, Order.id, before_id=before_id, limit=limit, default_limit=200, response=response)
 
 
@@ -571,12 +575,13 @@ def admin_orders_export(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    channel: WC.Channel | None = None,
     db: Session = Depends(get_db),
     _: dict = Depends(require_admin),
 ):
     """#37: CSV (Excel-friendly, UTF-8 BOM) of the filtered orders for accounting."""
     from app.lifecycle import STATUS_FA
-    rows = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
+    rows = _admin_orders_query(db, q, status, date_from, date_to, channel).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
     header = ["شماره سفارش", "تاریخ ثبت", "تاریخ پرداخت", "کاربر", "وضعیت", "تعداد اقلام", "جمع اقلام (تومان)",
               "تخفیف (تومان)", "هزینه ارسال (تومان)", "مالیات (تومان)", "مبلغ کل (تومان)", "روش ارسال", "کد رهگیری", "آدرس"]
     def gen():
@@ -836,12 +841,13 @@ def remove_wishlist(product_id: int, db: Session = Depends(get_db), payload: dic
     return {"ok": True}
 
 @app.get("/admin/stats")
-def admin_order_stats(days: int = 14, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+def admin_order_stats(days: int = 14, channel: WC.Channel | None = None, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     from datetime import datetime, timedelta, timezone
     from collections import Counter
     from app.models import ConsultationRequest
     days = max(1, min(int(days or 14), 90))
-    orders = db.query(Order).all()
+    query = db.query(Order)
+    orders = (query.filter(Order.channel == channel) if channel else query).all()
     paid_exact = [o for o in orders if is_paid(o)]
     pipeline = ("accepted", "preparing", "packing", "shipped", "delivered", "paid", "processing", "completed")
     fulfilled = [o for o in orders if normalize(o.status) in ("accepted", "preparing", "packing", "shipped", "delivered") or is_paid(o)]

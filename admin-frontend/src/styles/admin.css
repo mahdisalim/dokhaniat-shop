@@ -400,3 +400,5 @@ label.row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
   .chart-labels { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .chart-tooltip { display: none; }
 }
+
+.admin-bell-group { list-style: none; margin: 0; padding: 0; }

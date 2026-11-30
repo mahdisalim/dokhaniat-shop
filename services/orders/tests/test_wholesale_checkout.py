@@ -76,3 +76,34 @@ def test_separate_wholesale_cart_checks_access_and_snapshots_pack_price(monkeypa
         assert saved.total_toman == 9000 and saved.vendor_orders[0].commission_toman == 450
         assert json.loads(saved.vendor_orders[0].commission_json)["channel"] == "wholesale"
         assert inventory_client._line(saved.items[0])["qty"] == 100
+
+
+def test_wholesale_fixed_fee_inherits_and_platform_store_is_exempt():
+    from app.commerce import PlatformFeeSettings, WholesalePlatformFees
+    from app.models import OrderItem, VendorOrder
+
+    cfg = PlatformFeeSettings(
+        platform_warehouse_toman=3000, platform_fulfilment_toman=9000,
+        wholesale=WholesalePlatformFees(platform_fulfilment_toman=1000),
+    )
+    assert cfg.for_mode("platform_warehouse", "wholesale") == 3000
+    assert cfg.for_mode("platform_fulfilment", "wholesale") == 1000
+    assert cfg.for_mode("platform_fulfilment", "retail") == 9000
+    with base.TestingSession() as db:
+        order = Order(channel="wholesale", user_id=203, total_toman=2000)
+        db.add(order)
+        db.flush()
+        for vendor_id in (91, 92):
+            sub = VendorOrder(order_id=order.id, vendor_id=vendor_id, channel=order.channel,
+                              fulfillment_mode="platform_fulfilment")
+            db.add(sub)
+            db.flush()
+            db.add(OrderItem(order_id=order.id, product_id=vendor_id, vendor_id=vendor_id, vendor_order_id=sub.id,
+                             name_fa="آزمون", sku="QA", qty=1, unit_price_toman=1000, channel=order.channel))
+        commission.apply(db, order, {"lines": [
+            {"product_id": 91, "vendor_id": 91, "rate_bp": 500, "is_platform_store": True},
+            {"product_id": 92, "vendor_id": 92, "rate_bp": 500},
+        ]}, fees=cfg)
+        db.flush()
+        actual = [(sub.vendor_id, sub.service_fee_toman, sub.commission_toman) for sub in order.vendor_orders]
+        assert actual == [(91, 0, 50), (92, 1000, 50)]

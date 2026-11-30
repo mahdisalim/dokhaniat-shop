@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.branding import BRAND_FA
 import json
 from collections import Counter
+from typing import Literal
 from datetime import datetime, timedelta, timezone
 from html import escape
 
@@ -254,13 +255,10 @@ def orders_audit(
 
 
 @router.get("/admin/reports/best-sellers")
-def best_sellers(days: int = 90, limit: int = 20, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+def best_sellers(days: int = 90, limit: int = 20, channel: Literal["retail", "wholesale"] | None = None, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     since = _now() - timedelta(days=days)
-    orders = (
-        db.query(Order).options(joinedload(Order.items))
-        .filter(Order.paid_at.isnot(None), Order.created_at >= since)
-        .all()
-    )
+    query = db.query(Order).options(joinedload(Order.items)).filter(Order.paid_at.isnot(None), Order.created_at >= since)
+    orders = (query.filter(Order.channel == channel) if channel else query).all()
     counter: Counter = Counter()
     names: dict[int, str] = {}
     revenue: Counter = Counter()

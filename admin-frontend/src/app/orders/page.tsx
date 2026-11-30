@@ -39,6 +39,7 @@ function OrdersPage() {
   const [invoiceHtml, setInvoiceHtml] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatusFilter] = useState('');
+  const [channel, setChannel] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [total, setTotal] = useState<number | null>(null);
@@ -55,7 +56,7 @@ function OrdersPage() {
     if (s) setStatusFilter(normalizeOrderStatus(s));
   }, [search]);
 
-  const filters = () => ({ q: q.trim(), status, date_from: dateFrom, date_to: dateTo });
+  const filters = () => ({ q: q.trim(), status, channel, date_from: dateFrom, date_to: dateTo });
 
   async function refresh() {
     const r = await apiPage<Order>(`/orders/admin/orders${buildQs({ ...filters(), limit: 100 })}`);
@@ -115,7 +116,7 @@ function OrdersPage() {
     if (!ready) return;
     const tmr = setTimeout(() => { refresh().catch((e) => toast.push(String(e.message || e), 'danger')); }, 250);
     return () => clearTimeout(tmr);
-  }, [ready, q, status, dateFrom, dateTo]); // eslint-disable-line
+  }, [ready, q, status, channel, dateFrom, dateTo]); // eslint-disable-line
 
   async function openInvoice(id: number) {
     setInvoiceId(id);
@@ -165,6 +166,10 @@ function OrdersPage() {
       <div className="row list-filters" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="stack" style={{ gap: 2 }}>
           <span className="label">از تاریخ</span>
+          <select className="input" style={{ width: 'auto' }} value={channel} aria-label="کانال فروش"
+            onChange={(event) => setChannel(event.target.value)}>
+            <option value="">همهٔ کانال‌ها</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+          </select>
           <input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="از تاریخ" />
         </label>
         <label className="stack" style={{ gap: 2 }}>

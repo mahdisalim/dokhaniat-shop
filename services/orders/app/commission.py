@@ -69,7 +69,8 @@ def apply(db: Session, order: Order, rules: dict, fees=None) -> None:
         lines = per_vo.get(vo.id, [])
         vo.commission_toman = sum(int(it.commission_toman or 0) for it, _ in lines)
         own = int(vo.vendor_id or settings.platform_vendor_id) == int(settings.platform_vendor_id)
-        vo.service_fee_toman = 0 if own or fees is None else max(0, int(fees.for_mode(vo.fulfillment_mode)))
+        platform_store = own or any(x.get("is_platform_store") is True for _, x in lines)
+        vo.service_fee_toman = 0 if platform_store or fees is None else fees.for_mode(vo.fulfillment_mode, order.channel)
         vo.commission_json = json.dumps({
             "basis": "items", "rounding": "per_line_half_up", "channel": order.channel,
             "lines": [{"product_id": it.product_id, "rate_bp": int(it.commission_rate_bp or 0), "rule_id": it.commission_rule_id,

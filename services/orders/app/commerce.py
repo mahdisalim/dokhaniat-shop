@@ -77,6 +77,11 @@ class ComplianceSettings(BaseModel):
     age_confirm_text_fa: str = Field("", max_length=300)
 
 
+class WholesalePlatformFees(BaseModel):
+    platform_warehouse_toman: int | None = Field(None, ge=0, le=100_000_000)
+    platform_fulfilment_toman: int | None = Field(None, ge=0, le=100_000_000)
+
+
 class PlatformFeeSettings(BaseModel):
     """Phase 3a: fixed platform service fee charged to the SELLER per sub-order (not a % of sales) for the
     platform delivery modes. Snapshotted on the sub-order at checkout; deducted from the seller's share
@@ -84,9 +89,14 @@ class PlatformFeeSettings(BaseModel):
     platform_warehouse_toman: int = Field(0, ge=0, le=100_000_000)
     platform_fulfilment_toman: int = Field(0, ge=0, le=100_000_000)
 
-    def for_mode(self, mode: str | None) -> int:
-        return int({"platform_warehouse": self.platform_warehouse_toman,
-                    "platform_fulfilment": self.platform_fulfilment_toman}.get(mode or "", 0))
+    wholesale: WholesalePlatformFees = Field(default_factory=WholesalePlatformFees)
+
+    def for_mode(self, mode: str | None, channel: str = "retail") -> int:
+        if mode not in ("platform_warehouse", "platform_fulfilment"):
+            return 0
+        field = f"{mode}_toman"
+        wholesale_fee = getattr(self.wholesale, field) if channel == "wholesale" else None
+        return wholesale_fee if wholesale_fee is not None else getattr(self, field)
 
 
 class CommerceSettings(BaseModel):

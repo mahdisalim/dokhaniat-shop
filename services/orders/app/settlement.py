@@ -62,7 +62,7 @@ def order_feed(db: Session, o: Order) -> dict:
     for vo in db.query(VendorOrder).filter(VendorOrder.order_id == o.id).order_by(VendorOrder.id):
         lines = by_vo.get(vo.id, [])
         vos.append({
-            "id": vo.id, "vendor_id": int(vo.vendor_id), "vendor_name_fa": vo.vendor_name_fa or "", "status": vo.status,
+            "id": vo.id, "channel": vo.channel, "vendor_id": int(vo.vendor_id), "vendor_name_fa": vo.vendor_name_fa or "", "status": vo.status,
             "fulfillment_mode": vo.fulfillment_mode, "own": int(vo.vendor_id) == int(settings.platform_vendor_id),
             "vendor_delivers": vo.fulfillment_mode in VENDOR_DELIVERS,
             "items_toman": sum(int(i.unit_price_toman or 0) * int(i.qty or 0) for i in lines),
@@ -80,7 +80,7 @@ def order_feed(db: Session, o: Order) -> dict:
                        "commission_rate_bp": rate.get(ri.order_item_id, (0, 0))[0]} for ri in r.items],
         })
     return {
-        "order_id": o.id, "user_id": o.user_id, "status": o.status, "paid_at": _iso(o.paid_at),
+        "order_id": o.id, "channel": o.channel, "user_id": o.user_id, "status": o.status, "paid_at": _iso(o.paid_at),
         "total_toman": int(o.total_toman or 0), "discount_toman": int(o.discount_toman or 0),
         "shipping_toman": int(o.shipping_toman or 0), "vat_toman": int(o.vat_toman or 0),
         "touched_at": _iso(o.settlement_touched_at), "vendor_orders": vos, "returns": rets,

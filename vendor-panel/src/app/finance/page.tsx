@@ -6,7 +6,7 @@ import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
 
-type Entry = { id: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number;
+type Entry = { channel?: 'retail' | 'wholesale'; id: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number;
   status: string; payable_at: string | null; payout_id: number | null; note_fa: string; created_at: string | null };
 type Payout = { id: number; amount_toman: number; status: string; bank_reference: string; paid_at: string | null; created_at: string | null;
   breakdown: Record<string, number> };
@@ -26,16 +26,28 @@ export default function FinancePage() {
   const { profile } = useVendor({ needApproved: true });
   const [fin, setFin] = useState<Fin | null>(null);
   const [err, setErr] = useState('');
+  const [channel, setChannel] = useState('');
   useEffect(() => {
     if (profile?.status !== 'approved') return;
-    vapi<Fin>('/finance').then(setFin).catch((e) => setErr((e as Error).message));
-  }, [profile]);
+    let current = true;
+    setErr('');
+    vapi<Fin>(`/finance${channel ? '?channel=' + channel : ''}`)
+      .then((result) => { if (current) setFin(result); })
+      .catch((e: Error) => { if (current) setErr(e.message); });
+    return () => { current = false; };
+  }, [profile, channel]);
   if (!profile || (!fin && !err)) return <Loading />;
   if (!fin) return <div className="stack"><h1 style={{ margin: 0 }}>مالی</h1><Msg kind="err" text={err} /></div>;
   const b = fin.balances, t = fin.totals;
   return (
     <div className="stack">
       <h1 style={{ margin: 0 }}>مالی</h1>
+      {profile.wholesale_enabled && <label className="row">کانال فروش
+        <select className="input" value={channel} onChange={(event) => setChannel(event.target.value)}>
+          <option value="">همه</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+        </select>
+      </label>}
+      <Msg kind="err" text={err} />
       <p className="muted" style={{ margin: 0 }}>موجودی و وضعیت تسویهٔ فروشگاه را ببینید.</p>
       <details className="muted"><summary>بیشتر بدانید</summary><p>{fin.rules.note_fa}</p></details>
       <div className="vp-grid" role="list" aria-label="موجودی">
@@ -87,10 +99,11 @@ export default function FinancePage() {
         <h2 id="fin-ent" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>گردش حساب</h2>
         {fin.entries.length === 0 ? <Empty title="هنوز گردشی ثبت نشده است" body="پس از پرداخت اولین سفارش، سهم شما این‌جا نمایش داده می‌شود." /> : (
           <div className="vp-table-wrap"><table className="table vp-rtable">
-            <thead><tr><th scope="col">سفارش</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
+            <thead><tr><th scope="col">سفارش</th><th scope="col">کانال</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
             <tbody>{fin.entries.map((e) => (
               <tr key={e.id}>
                 <td data-label="سفارش">{e.vendor_order_id ? <Link href={`/orders/${e.vendor_order_id}`}>#{faNum(e.vendor_order_id)}</Link> : `#${faNum(e.order_id)}`}</td>
+                <td data-label="کانال">{e.channel === 'wholesale' ? 'عمده' : 'خرده'}</td>
                 <td data-label="شرح">{e.kind_fa}{e.note_fa && e.note_fa !== e.kind_fa ? <span className="muted"> — {e.note_fa}</span> : null}</td>
                 <td data-label="مبلغ" className={e.amount_toman < 0 ? 'vp-neg' : ''}>{signed(e.amount_toman)}</td>
                 <td data-label="وضعیت"><span className={`vp-pill ${e.status === 'payable' || e.status === 'paid' ? 'delivered' : ''}`}>{STATUS_FA[e.status] || e.status}</span></td>

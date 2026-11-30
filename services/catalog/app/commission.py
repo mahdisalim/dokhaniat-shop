@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.wholesale import enabled as wholesale_enabled, require_enabled
 from app.db import get_db
-from app.models import Category, CommissionRule, Product, Subcategory
+from app.models import Category, CommissionRule, Product, Subcategory, Vendor
 from app.security import require_admin
 
 router = APIRouter()
@@ -185,6 +185,10 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
     subs = {s.id: s for s in db.query(Subcategory).filter(Subcategory.id.in_(sub_ids))} if sub_ids else {}
     cat_ids = {s.category_id for s in subs.values()}
     cats = {c.id: c for c in db.query(Category).filter(Category.id.in_(cat_ids))} if cat_ids else {}
+    vendor_ids = {line.vendor_id for line in body.lines}
+    platform_store_ids = {vendor_id for (vendor_id,) in db.query(Vendor.id).filter(
+        Vendor.id.in_(vendor_ids), Vendor.is_platform_store.is_(True),
+    )}
     rates = Rates(db, ch)
     lines, per_cat = [], {}
     for ln in body.lines:
@@ -194,7 +198,8 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
         bp, rid, src = rates.resolve(cat.id if cat else None, sub.id if sub else None)
         lines.append({"product_id": ln.product_id, "vendor_id": ln.vendor_id, "category_id": cat.id if cat else None,
                       "subcategory_id": sub.id if sub else None, "rule_id": rid, "rate_bp": bp, "scope": src,
-                      "channel": ch, "restricted": bool(cat and cat.restricted)})
+                      "channel": ch, "restricted": bool(cat and cat.restricted),
+                      "is_platform_store": ln.vendor_id in platform_store_ids})
         if cat:
             per_cat[cat.id] = per_cat.get(cat.id, 0) + int(ln.qty or 0)
     violations = []

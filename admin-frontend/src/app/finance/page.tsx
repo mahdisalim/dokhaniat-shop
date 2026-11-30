@@ -17,13 +17,13 @@ export default function FinancePage() {
   const toast = useToast();
   const [sum, setSum] = useState<Summary | null>(null);
   const [rows, setRows] = useState<Entry[]>([]);
-  const [f, setF] = useState({ vendor_id: '', order_id: '', party: '', status: '' });
+  const [f, setF] = useState({ vendor_id: '', order_id: '', party: '', status: '', channel: '' });
   const [alloc, setAlloc] = useState<Alloc | null>(null);
   const [busy, setBusy] = useState(false);
   const err = (e: unknown) => toast.push(String((e as Error).message || e), 'danger');
 
   async function load(ff = f) {
-    setSum(await api<Summary>('/payments/admin/finance/summary'));
+    setSum(await api<Summary>(`/payments/admin/finance/summary${ff.channel ? '?channel=' + ff.channel : ''}`));
     const q = new URLSearchParams(Object.entries(ff).filter(([, v]) => v) as [string, string][]);
     setRows((await api<{ entries: Entry[] }>(`/payments/admin/finance/entries?${q}`)).entries);
   }
@@ -52,10 +52,10 @@ export default function FinancePage() {
           <button type="button" className="btn sm" disabled={busy} onClick={sync}>{busy ? '…' : 'همگام‌سازی با سفارش‌ها'}</button>
         </div>
       </div>
-      <p className="muted" style={{ margin: 0 }}>
+      <details className="muted"><summary>بیشتر بدانید</summary><p>
         سهم فروشنده {sum.rules.payable_after_days.toLocaleString('fa-IR')} روز پس از تحویل (بدون مرجوعی باز) قابل تسویه می‌شود؛ حداقل مبلغ واریز {signedToman(sum.rules.min_payout_toman)} (پیش‌فرض‌های محیط توسعه).
         کمیسیون فقط روی مبلغ کالاست و کارمزد ثابت خدمات به ازای هر سفارش انبار/ارسال فروشگاه کسر می‌شود.
-      </p>
+      </p></details>
       <div className="grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
         <div className="card"><div className="muted">سهم فروشگاه (کل)</div><b>{signedToman(sum.platform_total_toman)}</b></div>
         <div className="card"><div className="muted">قابل تسویهٔ فروشندگان</div><b>{signedToman(sum.vendors.reduce((a, v) => a + v.payable, 0))}</b></div>
@@ -86,15 +86,21 @@ export default function FinancePage() {
           <label className="stack" style={{ gap: 2 }}><span className="label">وضعیت</span>
             <select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
               <option value="">همه</option>{['pending', 'payable', 'in_payout', 'paid', 'booked', 'refund_due', 'refunded', 'void'].map((k) => <option key={k} value={k}>{STATUS_FA[k]}</option>)}</select></label>
+          <label className="stack"><span className="label">کانال فروش</span>
+            <select className="input" value={f.channel} onChange={(event) => setF({ ...f, channel: event.target.value })}>
+              <option value="">همه</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+            </select>
+          </label>
           <button className="btn secondary" type="submit">نمایش</button>
         </form>
         <div className="table-wrap">
           <table className="table" tabIndex={0} aria-labelledby="fin-e">
-            <thead><tr><th scope="col">سفارش</th><th scope="col">طرف</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
+            <thead><tr><th scope="col">سفارش</th><th scope="col">طرف</th><th scope="col">کانال</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
             <tbody>{rows.map((e) => (
               <tr key={e.id}>
                 <td><button type="button" className="linklike" onClick={() => openOrder(e.order_id)}>#{e.order_id.toLocaleString('fa-IR')}</button></td>
                 <td>{PARTY_FA[e.party]}{e.vendor_id && e.party === 'vendor' ? ` #${e.vendor_id.toLocaleString('fa-IR')}` : ''}</td>
+                <td>{e.channel === 'wholesale' ? 'عمده' : 'خرده'}</td>
                 <td>{e.kind_fa}{e.reference ? <span className="muted"> · {e.reference}</span> : null}</td>
                 <td dir="ltr" style={{ textAlign: 'right' }}>{signedToman(e.amount_toman)}</td>
                 <td><span className={badgeOf(e.status)}>{STATUS_FA[e.status] || e.status}</span></td>
