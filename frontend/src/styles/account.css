@@ -354,4 +354,7 @@
 }
 
 /* dark mode: the soft-tint active chip needs light text (WCAG AA) */
-html[data-theme="dark"] .chip.active { color: var(--primary); }
+html[data-theme="dark"] .chip.active {
+  background: var(--primary-soft);
+  color: var(--text);
+}
