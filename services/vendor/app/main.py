@@ -734,6 +734,8 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
     elif ev.type == "return.upsert":
         from app.delivery_api import upsert_return
         applied = upsert_return(db, ev.data) is not None
+    elif ev.type == "vendor_score.upsert":
+        applied = apply_score_snapshot(db, ev.sequence, ev.data)
     elif ev.type == "wholesale_access.upsert":
         applied = apply_wholesale_snapshot(db, ev.sequence, ev.data)
     db.add(ProcessedEvent(event_id=ev.event_id, event_type=ev.type))
@@ -760,3 +762,7 @@ app.include_router(finance_router)
 from app.wholesale_requests import apply_snapshot as apply_wholesale_snapshot, router as wholesale_requests_router  # noqa: E402
 
 app.include_router(wholesale_requests_router)
+
+from app.rating_api import apply_snapshot as apply_score_snapshot, router as rating_router  # noqa: E402
+
+app.include_router(rating_router)

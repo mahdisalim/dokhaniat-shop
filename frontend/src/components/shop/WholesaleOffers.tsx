@@ -8,12 +8,13 @@ import { changeBuyMode } from '@/lib/buyMode';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 import WholesaleRequest, { ACCESS_LABEL, AccessStatus, BusinessDocument, DocumentKind } from '@/components/account/WholesaleRequest';
 
 export const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 'بسته', box: 'جعبه', piece: 'عدد' };
 type Offer = {
-  id: number; vendor: { id: number; slug: string; name_fa: string; city?: string; is_platform_store?: boolean };
+  id: number; vendor: RatingVendor & { city?: string; is_platform_store?: boolean };
   in_stock: boolean; remaining?: number; pack_unit: string; units_per_pack: number; min_order_qty: number;
   price_toman: number | null; min_order_toman: number | null; access: AccessStatus | null;
   tiers: { min_qty: number; price_toman: number }[];
@@ -48,6 +49,7 @@ function OfferRow({ offer, productId, request }: { offer: Offer; productId: numb
       {offer.vendor.is_platform_store && <PlatformStoreMark />}
       {offer.vendor.city && <small className="muted">{offer.vendor.city}</small>}
     </div>
+    <SellerRating vendor={offer.vendor} />
     <p>{unit} {offer.units_per_pack.toLocaleString('fa-IR')}تایی · حداقل {offer.min_order_qty.toLocaleString('fa-IR')} {unit}
       {offer.min_order_toman && <> · حداقل خرید {formatToman(offer.min_order_toman)} تومان</>}</p>
     {offer.access && <p className={`badge ${offer.access === 'approved' ? 'ok' : 'muted'}`}>{ACCESS_LABEL[offer.access]}</p>}

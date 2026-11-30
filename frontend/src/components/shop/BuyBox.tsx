@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { etaText, MODE_FA } from '@/lib/delivery';
+import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 
 type Shipping = { pricing?: string; flat_toman?: number | null; free_over_toman?: number | null;
@@ -12,7 +13,7 @@ type Shipping = { pricing?: string; flat_toman?: number | null; free_over_toman?
 export type PublicOffer = {
   id: number; product_id: number; price_toman: number | null; in_stock: boolean; sale_mode: string; min_order_qty: number;
   fulfillment_modes: string[];
-  vendor: { id: number; slug: string; name_fa: string; kind: string; city?: string; logo_url?: string | null;
+  vendor: RatingVendor & { kind: string; city?: string; logo_url?: string | null;
     is_platform_store?: boolean; delivery?: Record<string, Shipping & { methods?: Shipping[] }> };
 };
 
@@ -54,6 +55,7 @@ export default function BuyBox({ productId, onSelect, onAdd, busy }: {
         {offer.vendor.is_platform_store && <PlatformStoreMark />}
         {offer.vendor.city && <small className="muted">{offer.vendor.city}</small>}
       </div>
+      <SellerRating vendor={offer.vendor} />
       <p className="muted">{deliverySummary(offer)}</p>
       <div className="row">
         <strong>{offer.price_toman != null && `${formatToman(offer.price_toman)} تومان`}</strong>

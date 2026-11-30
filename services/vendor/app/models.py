@@ -258,3 +258,11 @@ class VendorWholesaleRequest(Base):
     status: Mapped[str] = mapped_column(String(16))
     event_sequence: Mapped[int]
     snapshot_json: Mapped[str] = mapped_column(Text)
+
+
+class VendorScoreSnapshot(Base):
+    __tablename__ = "vendor_score_snapshot"
+
+    vendor_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    event_sequence: Mapped[int]
+    payload_json: Mapped[str] = mapped_column(Text)

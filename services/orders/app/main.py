@@ -98,6 +98,8 @@ app.include_router(b2b_router)
 app.include_router(b2b_files_router)
 from app import wholesale_cart as WC  # noqa: E402
 app.include_router(WC.router)
+from app.seller_reviews import router as seller_reviews_router  # noqa: E402
+app.include_router(seller_reviews_router)
 app.include_router(_returns_admin(require_admin))
 
 def _user_id(payload: dict) -> int:

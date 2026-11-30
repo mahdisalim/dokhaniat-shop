@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import SellerReviews from '@/components/admin/SellerReviews';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
@@ -10,6 +11,7 @@ type Review = { id: number; product_id: number; user_name: string; rating: numbe
 export default function ReviewsPage() {
   const { ready } = useRequireAdmin();
   const toast = useToast();
+  const [seller, setSeller] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
 
   async function refresh() {
@@ -30,7 +32,11 @@ export default function ReviewsPage() {
   return (
     <div className="stack fade-up">
       <h1 style={{ margin: 0 }}>نظرات</h1>
-      <div className="stack">
+      <div className="row" role="group" aria-label="نوع نظر">
+        <button className="btn secondary" aria-pressed={!seller} onClick={() => setSeller(false)}>نظر دربارهٔ کالا</button>
+        <button className="btn secondary" aria-pressed={seller} onClick={() => setSeller(true)}>نظر دربارهٔ فروشنده</button>
+      </div>
+      {seller ? <SellerReviews /> : <div className="stack">
         {reviews.map((r) => (
           <div key={r.id} className="card stack">
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -45,7 +51,7 @@ export default function ReviewsPage() {
           </div>
         ))}
         {!reviews.length && <p className="muted">نظری نیست</p>}
-      </div>
+      </div>}
     </div>
   );
 }

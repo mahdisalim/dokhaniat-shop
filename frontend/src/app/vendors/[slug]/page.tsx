@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { FEATURES } from '@/lib/features';
 import WholesaleVendor from '@/components/shop/WholesaleVendor';
+import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
@@ -17,7 +18,7 @@ type ShipMethodPub = { id: string; name_fa: string; pricing: 'flat' | 'weight'; 
   free_over_toman: number | null; eta_days_min: number | null; eta_days_max: number | null; coverage: 'vendor_city' | 'nationwide' };
 
 type VendorPage = {
-  vendor: { has_wholesale?: boolean; is_platform_store?: boolean; id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null; delivery?: Record<string, ModeTerms> };
+  vendor: RatingVendor & { has_wholesale?: boolean; is_platform_store?: boolean; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null; delivery?: Record<string, ModeTerms> };
   products: (ProductCardData & { offer_id: number; in_stock: boolean })[];
 };
 
@@ -46,6 +47,7 @@ export default async function VendorPublicPage({ params }: { params: { slug: str
           <h1 style={{ margin: 0 }}>{v.name_fa}</h1>
           {v.is_platform_store && <PlatformStoreMark />}
         </div>
+        <SellerRating vendor={v} />
         <div className="row" style={{ gap: 8 }}>
           {v.city && <span className="badge muted">{v.city}</span>}
           {v.fulfillment_modes.map((m) => <span key={m} className="badge">{MODE_FA[m] || m}</span>)}

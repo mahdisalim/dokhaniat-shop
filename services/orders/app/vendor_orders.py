@@ -8,6 +8,8 @@ at-least-once, deduped by event_id) and calls ``POST /internal/vendor-orders/{id
 """
 from __future__ import annotations
 
+from typing import Literal
+
 import json
 import logging
 import threading
@@ -232,6 +234,7 @@ class VendorStatusIn(BaseModel):
     note: str = Field(default="", max_length=500)
     actor: str = Field(default="", max_length=128)
     handover: HandoverIn | None = None
+    cancel_fault: Literal["vendor", "customer", "platform", "system"] | None = None
 
 
 def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind: str = "vendor") -> VendorOrder:
@@ -272,6 +275,8 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
         if carrier:
             vo.carrier = carrier
         F.apply_timestamps(vo, target)
+        from app.seller_rating import record_transition
+        record_transition(vo, target, actor_kind, body.cancel_fault)
         vo.status = target
         vo.liability_leg = F.liability_after(mode, target, vo.liability_leg or "")
         if body.note:

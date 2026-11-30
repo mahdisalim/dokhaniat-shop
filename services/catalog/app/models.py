@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import false as sa_false, String, Boolean, Integer, BigInteger, CheckConstraint, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint
+from sqlalchemy import false as sa_false, String, Boolean, Integer, BigInteger, CheckConstraint, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint, SmallInteger, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
@@ -443,6 +443,13 @@ class Vendor(Base):
     wholesale_required_docs_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     wholesale_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     wholesale_suspended_reason: Mapped[str | None] = mapped_column(Text)
+    rating_score: Mapped[float | None] = mapped_column(Numeric(2, 1, asdecimal=False))
+    rating_is_new: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    rating_on_time_pct: Mapped[int | None] = mapped_column(SmallInteger)
+    rating_reviews_n: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    sales_n_bucket: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rating_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rating_active_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_platform_store: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     platform_fulfilment_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")

@@ -67,6 +67,19 @@ def deliver_once() -> int:
         db.close()
 
 
+def rate_sellers_once() -> None:
+    from datetime import datetime, timezone
+    from app.db import SessionLocal
+    from app.seller_rating import run_batch
+
+    with SessionLocal() as db:
+        try:
+            run_batch(db, datetime.now(timezone.utc), limit=12)
+        except Exception:
+            db.rollback()
+            log.exception("seller rating run failed")
+
+
 def _beat() -> None:
     try:
         HEARTBEAT.write_text(str(int(time.time())))
@@ -81,9 +94,13 @@ def main() -> None:
     interval = max(10, int(settings.quote_sweep_interval_sec))
     log.info("quote-hold sweep worker started, every %ss", interval)
     next_run = 0.0
+    next_scores = 0.0
     while not _stop.is_set():
         _beat()
         deliver_once()
+        if time.monotonic() >= next_scores:
+            rate_sellers_once()
+            next_scores = time.monotonic() + 300
         if time.monotonic() >= next_run:
             n = sweep_once()
             if n:

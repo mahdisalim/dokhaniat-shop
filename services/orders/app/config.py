@@ -43,4 +43,9 @@ class Settings(BaseSettings):
     b2b_data_key: str = ""
     b2b_rerequest_hours: int = 0
 
+    seller_score_config_json: str = "{}"
+    seller_score_min_orders: int = 10
+    seller_score_min_window: int = 5
+    review_window_days: int = 30
+
 settings = Settings()

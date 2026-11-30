@@ -150,6 +150,10 @@ class VendorOrder(Base):
     sla_kind: Mapped[str] = mapped_column(String(16), default="", server_default="")
     sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     handover_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_fault: Mapped[str | None] = mapped_column(String(16))
+    handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    on_time: Mapped[bool | None]
+    self_dealing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     at_hub_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

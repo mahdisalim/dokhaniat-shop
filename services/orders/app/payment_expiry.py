@@ -34,7 +34,7 @@ def expire_unpaid(db: Session, now: datetime | None = None, limit: int = 100) ->
         for vo in list(o.vendor_orders or []):
             if (vo.status or "new") in ("new", "pending"):
                 try:
-                    change_status(db, vo, VendorStatusIn(vendor_id=vo.vendor_id, status="cancelled", note=NOTE, actor="سیستم"), actor_kind="ops")
+                    change_status(db, vo, VendorStatusIn(vendor_id=vo.vendor_id, status="cancelled", note=NOTE, actor="سیستم", cancel_fault="system"), actor_kind="ops")
                 except Exception:  # a mode that refuses ops cancel keeps its state; the parent is cancelled anyway
                     log.warning("expiry: sub-order %s not cancelled", vo.id)
     if rows:

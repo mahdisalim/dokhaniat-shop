@@ -12,6 +12,7 @@ import StatusChip from '@/components/account/StatusChip';
 import OrderFulfilment from '@/components/account/OrderFulfilment';
 import OrderReturns from '@/components/account/OrderReturns';
 import PayAgain from '@/components/account/PayAgain';
+import SellerReviewForm from '@/components/account/SellerReviewForm';
 import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } from '@/lib/delivery';
 
 type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; vendor_order_id?: number | null };
@@ -126,6 +127,9 @@ export default function OrderDetailPage() {
           ))}
         </ul>
       </section>
+      {order.vendor_orders?.filter((shipment) => shipment.status === 'delivered').map((shipment) =>
+        <SellerReviewForm key={shipment.id} orderId={order.id} shipmentId={shipment.id}
+          sellerName={shipment.vendor_name_fa || 'فروشنده'} />)}
     </div>
   );
 }

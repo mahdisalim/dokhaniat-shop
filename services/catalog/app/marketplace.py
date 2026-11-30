@@ -10,6 +10,7 @@ Internal: GET /internal/products/{id}/offers   (orders service: resolve vendor p
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import re
 from typing import Any, Literal
@@ -17,7 +18,7 @@ from typing import Any, Literal
 import secrets
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.orm import Session
 
@@ -106,7 +107,8 @@ def _offer_modes(offer: Offer) -> list[str]:
 def vendor_brief(v: Vendor) -> dict[str, Any]:
     """Public vendor identity on an offer: name, city, logo only (no contact details)."""
     full = vendor_out(v, include_wholesale=False)
-    return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url", "is_platform_store", "delivery")}
+    return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url", "is_platform_store", "delivery",
+        "rating_score", "rating_is_new", "rating_on_time_pct", "rating_reviews_n", "sales_n_bucket", "active_since")}
 
 
 def _channel_price(offer: Offer, channel: Channel) -> int | None:
@@ -191,7 +193,7 @@ def _sellable(db: Session, product_id: int, channel: Channel = "retail") -> list
     def rank(offer: Offer):
         minimum = offer.min_order_qty if channel == "wholesale" else 1
         price = _channel_price(offer, channel)
-        return (_channel_stock(offer, channel) < minimum, price or float("inf"), offer.id)
+        return (_channel_stock(offer, channel) < minimum, price or float("inf"), -(offer.vendor.rating_score or 0), offer.id)
 
     return sorted(rows, key=rank)
 
@@ -208,6 +210,13 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
         "returns_policy_fa": v.returns_policy_fa or "",
         "delivery": public_delivery(v),
         "is_platform_store": bool(v.is_platform_store),
+        "rating_score": None if v.rating_is_new else v.rating_score,
+        "rating_is_new": bool(v.rating_is_new),
+        "rating_on_time_pct": None if v.rating_is_new else v.rating_on_time_pct,
+        "rating_reviews_n": v.rating_reviews_n if not v.rating_is_new else 0,
+        "sales_n_bucket": v.sales_n_bucket,
+        "active_since": v.rating_active_since,
+
     }
     # Phase 1: public city / pickup point (set by the vendor service on approval).
     try:
@@ -950,3 +959,32 @@ def internal_wholesale_offers(product_ids: str = "", db: Session = Depends(get_d
         channel_offer("wholesale"),
     ).all()
     return [offer_internal(offer) for offer in rows]
+
+
+class RatingProjection(BaseModel):
+    score: float | None = Field(default=None, ge=1, le=5)
+    is_new: bool
+    on_time_pct: int | None = Field(default=None, ge=0, le=100)
+    reviews_n: int = Field(default=0, ge=0)
+    sales_n_bucket: int = Field(default=0, ge=0)
+    active_since: AwareDatetime | None = None
+    updated_at: AwareDatetime
+
+
+@router.put("/internal/vendors/{vendor_id}/rating")
+def internal_update_rating(vendor_id: int, body: RatingProjection, db: Session = Depends(get_db)):
+    vendor = db.get(Vendor, vendor_id, with_for_update=True)
+    if not vendor:
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    updated = vendor.rating_updated_at
+    if updated is not None and (updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)) >= body.updated_at:
+        return {"ok": True}
+    vendor.rating_score = None if body.is_new else body.score
+    vendor.rating_is_new = body.is_new
+    vendor.rating_on_time_pct = None if body.is_new else body.on_time_pct
+    vendor.rating_reviews_n = 0 if body.is_new else body.reviews_n
+    vendor.sales_n_bucket = body.sales_n_bucket
+    vendor.rating_active_since = body.active_since
+    vendor.rating_updated_at = body.updated_at
+    db.commit()
+    return {"ok": True}

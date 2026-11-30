@@ -16,6 +16,12 @@ type Dash = {
 
 export default function Dashboard() {
   const { profile, loading, error } = useVendor({ needApproved: true });
+  const [rating, setRating] = useState<number | null>(null);
+  useEffect(() => {
+    if (profile?.status === 'approved') vapi<{ score?: number } | null>('/me/score')
+      .then((result) => setRating(result?.score ?? null)).catch(() => {});
+  }, [profile?.status]);
+
   const [d, setD] = useState<Dash | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -39,6 +45,9 @@ export default function Dashboard() {
     <div className="stack">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h1 style={{ margin: 0 }}>سلام، {profile.shop_name_fa}</h1>
+      <Link href="/onboarding/score" className="card stack">
+        {rating == null ? 'امتیاز و نظرها' : `امتیاز شما ★ ${rating.toLocaleString('fa-IR', { minimumFractionDigits: 1 })}`}
+      </Link>
         <span className={`vp-pill ${profile.status}`}>{profile.status_fa}</span>
       </div>
       {profile.selling_blocked_reason && (

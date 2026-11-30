@@ -189,6 +189,9 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
     platform_store_ids = {vendor_id for (vendor_id,) in db.query(Vendor.id).filter(
         Vendor.id.in_(vendor_ids), Vendor.is_platform_store.is_(True),
     )}
+    owners = {vendor_id: owner_id for vendor_id, owner_id in db.query(Vendor.id, Vendor.owner_user_id).filter(
+        Vendor.id.in_(vendor_ids), Vendor.owner_user_id.is_not(None),
+    )}
     rates = Rates(db, ch)
     lines, per_cat = [], {}
     for ln in body.lines:
@@ -199,7 +202,7 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
         lines.append({"product_id": ln.product_id, "vendor_id": ln.vendor_id, "category_id": cat.id if cat else None,
                       "subcategory_id": sub.id if sub else None, "rule_id": rid, "rate_bp": bp, "scope": src,
                       "channel": ch, "restricted": bool(cat and cat.restricted),
-                      "is_platform_store": ln.vendor_id in platform_store_ids})
+                      "is_platform_store": ln.vendor_id in platform_store_ids, "owner_user_id": owners.get(ln.vendor_id)})
         if cat:
             per_cat[cat.id] = per_cat.get(cat.id, 0) + int(ln.qty or 0)
     violations = []
