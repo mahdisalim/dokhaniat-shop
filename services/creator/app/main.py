@@ -1,0 +1,221 @@
+from typing import Literal
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field, HttpUrl, field_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db import get_db
+from app.models import Article, Decision, Profile
+from app.security import require_admin, require_roles
+
+app = FastAPI(title="Creator")
+creator = require_roles("content_creator")
+
+
+def catalog(method, path, **kwargs):
+    try:
+        response = httpx.request(method, settings.catalog_service_url.rstrip("/") + path,
+                                 headers={"X-Internal-Token": settings.internal_api_token}, timeout=8, **kwargs)
+    except httpx.RequestError:
+        raise HTTPException(503, "ارتباط با کاتالوگ برقرار نشد")
+    if not response.is_success:
+        raise HTTPException(response.status_code if response.is_client_error else 503, "درخواست کاتالوگ انجام نشد")
+    return response.json()
+
+
+def view(row):
+    return {col.name: getattr(row, col.name) for col in row.__table__.columns}
+
+
+def own(db, user, approved=False):
+    row = db.scalar(select(Profile).where(Profile.user_id == int(user["sub"])).with_for_update())
+    if approved and (not row or row.status != "approved"):
+        raise HTTPException(403, {"code": "creator_not_approved", "message_fa": "ابتدا پروفایل باید تأیید شود"})
+    return row
+
+
+class ProfileForm(BaseModel):
+    display_name: str = Field(min_length=1, max_length=128)
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
+    bio: str = Field(max_length=1800)
+    topics: list[int] = Field(max_length=40)
+    content_kinds: list[Literal["article", "video"]] = Field(min_length=1, max_length=2)
+    links: list[HttpUrl] = Field(min_length=1, max_length=5)
+    consent: Literal[True]
+
+    @field_validator("links")
+    @classmethod
+    def https_only(cls, values):
+        if any(v.scheme != "https" or v.username or v.password for v in values):
+            raise ValueError("پیوند باید HTTPS باشد")
+        return values
+
+
+class ArticleForm(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    excerpt: str = Field(max_length=1600)
+    blocks_json: list[dict] = Field(min_length=1, max_length=100)
+
+
+class Note(BaseModel):
+    reason: str = Field(default="", max_length=1200)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service": "creator"}
+
+
+@app.get("/me/profile")
+def get_profile(db: Session = Depends(get_db), user=Depends(creator)):
+    row = own(db, user)
+    return view(row) if row else None
+
+
+@app.put("/me/profile")
+def save_profile(body: ProfileForm, db: Session = Depends(get_db), user=Depends(creator)):
+    row = own(db, user)
+    if row and row.status not in {"draft", "needs_changes", "rejected"}:
+        raise HTTPException(409, "پروفایل در این وضعیت قابل ویرایش نیست")
+    values = body.model_dump(mode="json", exclude={"consent"})
+    if row is None:
+        row = Profile(user_id=int(user["sub"]), **values)
+        db.add(row)
+    else:
+        for key, value in values.items():
+            setattr(row, key, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "نشانی پروفایل قبلاً ثبت شده است")
+    return view(row)
+
+
+@app.post("/me/submit")
+def submit_profile(db: Session = Depends(get_db), user=Depends(creator)):
+    row = own(db, user)
+    if not row or row.status not in {"draft", "needs_changes", "rejected"}:
+        raise HTTPException(409, "پروفایل قابل ارسال نیست")
+    row.status = "submitted"
+    db.commit()
+    return view(row)
+
+
+@app.get("/categories")
+def categories(user=Depends(creator)):
+    return catalog("GET", "/categories")
+
+
+@app.get("/products/search")
+def products(q: str = Query(min_length=1, max_length=150), user=Depends(creator)):
+    return catalog("GET", "/internal/reference-products/search", params={"q": q})
+
+
+@app.get("/articles")
+def articles(db: Session = Depends(get_db), user=Depends(creator)):
+    profile = own(db, user, True)
+    return [view(a) for a in db.scalars(select(Article).where(Article.profile_id == profile.id).order_by(Article.id.desc()))]
+
+
+@app.post("/articles")
+def create_article(body: ArticleForm, db: Session = Depends(get_db), user=Depends(creator)):
+    profile = own(db, user, True)
+    row = Article(profile_id=profile.id, **body.model_dump())
+    db.add(row)
+    db.commit()
+    return view(row)
+
+
+def editable(db, user, article_id):
+    profile = own(db, user, True)
+    row = db.scalar(select(Article).where(Article.id == article_id, Article.profile_id == profile.id).with_for_update())
+    if not row:
+        raise HTTPException(404)
+    if row.status not in {"draft", "needs_changes", "rejected"}:
+        raise HTTPException(409)
+    return row
+
+
+@app.put("/articles/{article_id}")
+def edit(article_id: int, body: ArticleForm, db: Session = Depends(get_db), user=Depends(creator)):
+    row = editable(db, user, article_id)
+    for k, v in body.model_dump().items():
+        setattr(row, k, v)
+    db.commit()
+    return view(row)
+
+
+@app.post("/articles/{article_id}/submit")
+def submit_article(article_id: int, db: Session = Depends(get_db), user=Depends(creator)):
+    row = editable(db, user, article_id)
+    row.status = "submitted"
+    db.commit()
+    return view(row)
+
+
+@app.get("/admin/creators")
+def profiles(status: str | None = None, db: Session = Depends(get_db), admin=Depends(require_admin)):
+    query = select(Profile).order_by(Profile.id.desc())
+    return [view(p) for p in db.scalars(query.where(Profile.status == status) if status else query)]
+
+
+@app.get("/admin/moderation")
+def moderation(db: Session = Depends(get_db), admin=Depends(require_admin)):
+    return [{**view(a), "submitter": name} for a, name in db.execute(
+        select(Article, Profile.display_name).join(Profile).order_by(Article.id.desc()))]
+
+
+def decide(db, row, action, reason, actor, transitions):
+    targets = transitions.get(action, {})
+    if not row or row.status not in targets:
+        raise HTTPException(409, "این تصمیم در وضعیت کنونی ممکن نیست")
+    if action in {"reject", "request-changes", "suspend", "unpublish"} and not reason.strip():
+        raise HTTPException(422, "ثبت دلیل الزامی است")
+    row.status, row.review_note = targets[row.status], reason
+    db.add(Decision(entity=row.__tablename__, entity_id=row.id, actor=int(actor["sub"]), action=action, reason=reason))
+
+
+@app.post("/admin/creators/{profile_id}/{action}")
+def review_profile(profile_id: int, action: str, body: Note, db: Session = Depends(get_db), admin=Depends(require_admin)):
+    row = db.get(Profile, profile_id, with_for_update=True)
+    decide(db, row, action, body.reason, admin, {"approve":{"submitted":"approved"},
+           "request-changes":{"submitted":"needs_changes"}, "reject":{"submitted":"rejected"},
+           "suspend":{"approved":"suspended"}, "reactivate":{"suspended":"approved"}})
+    if action in {"approve", "reactivate", "suspend"}:
+        catalog("PUT", f"/internal/creator-authors/{row.user_id}", json={
+            "slug":row.slug, "display_name":row.display_name, "bio":row.bio, "active":row.status=="approved"})
+    db.commit()
+    return view(row)
+
+
+@app.post("/admin/moderation/article/{article_id}/{action}")
+def review_article(article_id: int, action: str, body: Note, db: Session = Depends(get_db), admin=Depends(require_admin)):
+    row = db.get(Article, article_id, with_for_update=True)
+    if not row:
+        raise HTTPException(404)
+    profile = db.get(Profile, row.profile_id, with_for_update=True)
+    if action == "approve" and profile.status != "approved":
+        raise HTTPException(409)
+    decide(db, row, action, body.reason, admin, {"approve":{"submitted":"published"},
+           "reject":{"submitted":"rejected"}, "request-changes":{"submitted":"needs_changes"},
+           "unpublish":{"published":"draft"}})
+    if action in {"approve","unpublish"}:
+        catalog("PUT", f"/internal/creator-articles/{row.id}", json={"user_id":profile.user_id, "title":row.title,
+                "excerpt":row.excerpt,"blocks":row.blocks_json,"published":action=="approve"})
+    db.commit()
+    return view(row)
+
+
+@app.get("/me/notifications")
+def notifications(db: Session = Depends(get_db), user=Depends(creator)):
+    profile = own(db, user)
+    if not profile:
+        return []
+    ids = select(Article.id).where(Article.profile_id == profile.id)
+    return [view(event) for event in db.scalars(select(Decision).where(
+        ((Decision.entity == Profile.__tablename__) & (Decision.entity_id == profile.id)) |
+        ((Decision.entity == Article.__tablename__) & Decision.entity_id.in_(ids))).order_by(Decision.id.desc()).limit(50))]

@@ -36,7 +36,8 @@ def stop(process):
 
 
 @contextmanager
-def development_stack():
+def development_stack(*, creators=False):
+    services = SERVICES + (("creator",) if creators else ())
     with ExitStack() as cleanup:
         work = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="shop-2c-")))
         name = "shop-2c-" + secrets.token_hex(8)
@@ -57,7 +58,7 @@ def development_stack():
             raise RuntimeError("PostgreSQL startup timed out")
 
         listeners, urls = {}, {}
-        for service in SERVICES:
+        for service in services:
             sock = cleanup.enter_context(socket.socket())
             sock.bind(("127.0.0.1", 0))
             sock.listen()
@@ -72,13 +73,13 @@ def development_stack():
                    B2B_DOC_TYPES_JSON='[{"code":"license","label_fa":"مجوز"}]',
                    B2B_BUSINESS_TYPES_JSON='[{"code":"shop","label_fa":"فروشگاه"}]',
                    B2B_MEDIA_DIR=str(work/"b2b"), MEDIA_ROOT=str(work/"catalog"), VENDOR_MEDIA_DIR=str(work/"vendor"),
-                   FEATURE_WHOLESALE="true", B2B_DOC_MAX_MB="1", PHONE_SIGNUP_MODE="on", VENDOR_PHONE_SIGNUP_MODE="on",
+                   FEATURE_CREATORS=str(creators).lower(), MEDIA_LOCAL_DIR=str(work/"creator-media"), FEATURE_WHOLESALE="true", B2B_DOC_MAX_MB="1", PHONE_SIGNUP_MODE="on", VENDOR_PHONE_SIGNUP_MODE="on",
                    SMS_PROVIDER="devlog", MAIL_PROVIDER="devlog", OTP_DEV_ECHO="1",
                    OTP_DEV_ECHO_ALLOWLIST="+989121230001,+989121230002,09121230001,09121230002,*@smoke.test",
                    PAYMENT_GATEWAY="fake", PAYABLE_AFTER_DAYS="0", SELLER_SCORE_MIN_ORDERS="2",
                    LEDGER_AUTO="false", RECON_AUTO="false", QUOTE_SWEEP_IN_API="false")
         per_service = {}
-        for service in SERVICES:
+        for service in services:
             subprocess.run(docker + ["createdb", "-U", "postgres", service], check=True)
             cwd = ROOT/"services"/service
             service_env = {**env, "DATABASE_URL": f"postgresql+psycopg://postgres:{password}@127.0.0.1:{port}/{service}"}

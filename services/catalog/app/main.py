@@ -35,6 +35,8 @@ from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
 
 app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Catalog Service", version="0.1.0", **docs_kwargs())
+from app.creator_content import router as creator_content_router
+app.include_router(creator_content_router)
 install_internal_guard(app)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 from app.plan import router as plan_router, enrich_public_product, apply_spec_filters, spec_filters_from_query

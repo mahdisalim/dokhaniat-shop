@@ -18,7 +18,7 @@ import ProductCard from '@/components/ui/ProductCard';
 import StickyAtcBar from '@/components/shop/StickyAtcBar';
 import FbtBundle from '@/components/shop/FbtBundle';
 import SmartMirrorWidget from '@/components/shop/SmartMirrorWidget';
-import { getGuestToken, setGuestToken, guestHeaders } from '@/lib/guest';
+import { addRetailItem } from '@/lib/addRetailItem';
 import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
 import ProductSections from '@/components/shop/ProductSections';
@@ -118,20 +118,7 @@ export default function ProductClient({
   async function add(selected: PublicOffer | null = offer) {
     setBusy(true);
     try {
-      const authed = !!(await ensureAccessToken());
-      if (authed) {
-        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: selected?.id ?? null }) });
-      } else {
-        let token = getGuestToken();
-        if (!token) {
-          const g = await api<{ guest_token: string }>('/orders/guest/cart', { method: 'POST', auth: false });
-          token = g.guest_token; setGuestToken(token);
-        }
-        await api('/orders/guest/cart/items', {
-          method: 'POST', auth: false, headers: guestHeaders(),
-          body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: selected?.id ?? null }),
-        });
-      }
+      await addRetailItem(Number(id), selected?.id ?? null);
       flyFrom(addBtn.current);
       if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');
       else setOpen(true);

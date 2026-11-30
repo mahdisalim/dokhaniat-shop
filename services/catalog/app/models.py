@@ -394,6 +394,8 @@ class Article(Base):
     """Blog / guide article (/guides)."""
     __tablename__ = "articles"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    creator_ref: Mapped[int | None] = mapped_column(Integer, unique=True)
+    source: Mapped[str] = mapped_column(String(16), default="team", server_default="team")
     slug: Mapped[str] = mapped_column(String(128), unique=True)
     title_fa: Mapped[str] = mapped_column(String(255))
     excerpt_fa: Mapped[str] = mapped_column(Text, default="")

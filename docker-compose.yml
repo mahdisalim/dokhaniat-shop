@@ -16,6 +16,56 @@ x-service-common: &service-common
       max-file: "3"
 
 services:
+  creator-postgres:
+    <<: *service-common
+    profiles: [creators]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: creator
+      POSTGRES_USER: creator
+      POSTGRES_PASSWORD: ${CREATOR_POSTGRES_PASSWORD:-}
+    volumes: [creator_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "creator"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  creator-migrate:
+    <<: *service-common
+    profiles: [creators]
+    restart: "no"
+    build: ./services/creator
+    command: ["migrate"]
+    environment: &creator_environment
+      DATABASE_URL: postgresql+psycopg://creator:${CREATOR_POSTGRES_PASSWORD:-}@creator-postgres:5432/creator
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
+    depends_on:
+      creator-postgres: {condition: service_healthy}
+
+  creator:
+    <<: *service-common
+    profiles: [creators]
+    build: ./services/creator
+    environment: *creator_environment
+    depends_on:
+      creator-migrate: {condition: service_completed_successfully}
+    volumes: [creator_media:/data/creator-media]
+
+  creator-panel:
+    <<: *service-common
+    profiles: [creators]
+    build:
+      context: ./creator-panel
+      args:
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME:-}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_SHOP_URL: ${SHOP_URL:-}
+    depends_on: [creator]
+
   postgres:
     <<: *service-common
     image: postgres:16-alpine
@@ -478,6 +528,8 @@ services:
       payments:
         condition: service_healthy
     environment:
+      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
+      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
       CATALOG_INTERNAL_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
@@ -509,6 +561,7 @@ services:
         NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
         NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
         NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
+        NEXT_PUBLIC_FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
         NEXT_PUBLIC_FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
         NEXT_PUBLIC_FEATURE_SMART_PLANNER: ${FEATURE_SMART_PLANNER:-false}
         NEXT_PUBLIC_FEATURE_PROJECTS: ${FEATURE_PROJECTS:-false}
@@ -560,6 +613,9 @@ services:
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
       UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
       # Phase 1: vendor ecosystem (compose.vendor.yml); unreachable default = admin vendor pages show an error.
+      CREATOR_DOMAIN: ${CREATOR_DOMAIN:-creator.local}
+      UPSTREAM_CREATOR: ${UPSTREAM_CREATOR:-http://creator:8000}
+      UPSTREAM_CREATOR_PANEL: ${UPSTREAM_CREATOR_PANEL:-http://creator-panel:3000}
       UPSTREAM_VENDOR: ${UPSTREAM_VENDOR:-http://127.0.0.1:9}
     depends_on:
       - frontend
@@ -589,6 +645,8 @@ services:
 # Volume / network names are config so an existing install keeps its data when re-branded
 # (set PGDATA_VOLUME / MEDIA_VOLUME to the names you already have).
 volumes:
+  creator_pgdata:
+  creator_media:
   orders_b2b_media:
   shop_pgdata:
     name: ${PGDATA_VOLUME:-marketplace_pgdata}

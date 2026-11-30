@@ -26,7 +26,7 @@ location ~ ^/api/[^/]+/(docs|redoc|openapi\.json)(/|$) {
 }
 
 # Seller signup/SMS login lives only on the vendor gateway (customers keep their own signup).
-location ~ ^/api/auth/vendor(/|$) {
+location ~ ^/api/auth/(vendor|creator)(/|$) {
   return 404;
 }
 

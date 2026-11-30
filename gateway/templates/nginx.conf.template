@@ -161,6 +161,32 @@ http {
     }
   }
 
+  server {
+    listen 80;
+    server_name ${CREATOR_DOMAIN};
+    include /etc/nginx/snippets/security-headers.conf;
+    location ~ ^/api/auth/(creator/register(?:/verify|/resend)?|login|refresh)$ {
+      limit_req zone=auth_rl burst=20 nodelay;
+      set $up ${UPSTREAM_AUTH};
+      rewrite ^/api/auth/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location ~ ^/api/creator/(internal|admin)(/|$) { return 404; }
+    location /api/creator/ {
+      set $up ${UPSTREAM_CREATOR};
+      rewrite ^/api/creator/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location /api/ { return 404; }
+    location / {
+      set $up ${UPSTREAM_CREATOR_PANEL};
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+  }
+
   # ---- Admin panel ----
   server {
     listen 80;
@@ -173,6 +199,12 @@ http {
 
     # Phase 1: super-admin pages of the vendor ecosystem (separate deploy unit, UPSTREAM_VENDOR).
     # Only /admin/* of the vendor service is exposed on the admin host.
+    location /api/creator/admin/ {
+      set $up ${UPSTREAM_CREATOR};
+      rewrite ^/api/creator/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
     location /api/vendor/admin/ {
       set $u_vendor ${UPSTREAM_VENDOR};
       rewrite ^/api/vendor/(.*)$ /$1 break;

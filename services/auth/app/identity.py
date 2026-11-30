@@ -226,12 +226,12 @@ def register(body: RegisterIn):
     raise HTTPException(422, {"code": "verified_signup_required", "message_fa": message})
 
 
-def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
+def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None, *, signup_role: str = "customer") -> RegisterPendingOut:
     channel, target, extra_phone = _channel_target_from_register(body, phone_enabled)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
     existing = find_user_by_target(db, channel, target)
-    if existing and identifier_verified(existing, channel):
+    if existing and (identifier_verified(existing, channel) or existing.role != signup_role):
         raise HTTPException(400, MSG_ALREADY)
     if existing:
         # Unverified in-progress signup: refresh password and resend code.
@@ -246,7 +246,7 @@ def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled
             phone=target if channel == "sms" else None,
             password_hash=hash_password(body.password),
             full_name=body.full_name or "",
-            role="customer",
+            role=signup_role,
         )
         db.add(user)
         db.commit()

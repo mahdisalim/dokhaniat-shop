@@ -47,6 +47,7 @@ const NAV_GROUPS = [
   ] },
   { label: 'محتوا', links: [
     { href: '/site', label: 'محتوای سایت' },
+    { href: '/creators', label: 'تولیدکنندگان', enabled: FEATURES.creators },
     { href: '/blog', label: 'بلاگ و راهنماها' },
     { href: '/blog/authors', label: 'نویسندگان' },
     { href: '/projects', label: 'پروژه‌ها', enabled: FEATURES.projects },
