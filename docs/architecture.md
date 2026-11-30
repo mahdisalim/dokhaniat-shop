@@ -1137,8 +1137,8 @@ sets the catalogue and checkout channel. It grants no wholesale access.
 Carts are unique per customer and channel. Wholesale cart quantities and prices
 refer to packs. Checkout converts packs to retail units for stock and category
 caps, then saves the approved pack and pricing data on the order lines.
-Wholesale checkout rejects missing approval, stale prices and insufficient
-stock through the existing order validation flow.
+Wholesale checkout uses current tier prices and rejects missing approval or
+insufficient stock through the existing order validation flow.
 
 Orders snapshots the commission and per-shipment service fee at checkout.
 Wholesale settings inherit the retail service fee when no wholesale amount is
