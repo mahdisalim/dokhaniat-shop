@@ -1,7 +1,7 @@
 """foundation
 
 Revision ID: 001
-Revises: 
+Revises:
 Create Date: 2026-12-01 02:49:22.043844
 """
 from typing import Sequence, Union

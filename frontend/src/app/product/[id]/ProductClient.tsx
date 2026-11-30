@@ -118,7 +118,7 @@ export default function ProductClient({
   async function add(selected: PublicOffer | null = offer) {
     setBusy(true);
     try {
-      await addRetailItem(Number(id), selected?.id ?? null);
+      const authed = await addRetailItem(Number(id), selected?.id ?? null);
       flyFrom(addBtn.current);
       if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');
       else setOpen(true);
