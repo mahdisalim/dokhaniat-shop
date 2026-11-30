@@ -60,7 +60,9 @@ try {
   for (const [label, identifier] of [['phone', phone], ['email', email]]) {
     for (const method of ['password', 'otp']) {
       await page.evaluate(() => localStorage.clear());
-      await page.goto(`${shop}/login`);
+      const inline = label === 'email';
+      const target = inline ? '/consult?topic=qa' : '/login';
+      await page.goto(shop + target);
       let tokens;
       if (method === 'password') {
         await page.locator('#ident').fill(identifier);
@@ -74,7 +76,12 @@ try {
         tokens = await submit('/otp/verify', page.locator('form:has(#otp-code) button[type=submit]'));
       }
       assert.equal(tokens.user_id, account.user_id);
-      await page.waitForURL('**/account');
+      if (inline) {
+        await page.locator('#gate-title').waitFor({ state: 'hidden' });
+        assert.equal(page.url(), shop + target, 'Inline email login must preserve the page and query');
+      } else {
+        await page.waitForURL('**/account');
+      }
       console.log(`PASS ${label} + ${method}`);
     }
   }
