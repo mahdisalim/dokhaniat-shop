@@ -164,31 +164,43 @@ class VerifiedSignupCompleteIn(BaseModel):
 
 @router.post("/register/verified/request", response_model=RegisterPendingOut)
 def verified_signup_request(body: VerifiedSignupIn, request: Request, db: Session = Depends(get_db)):
+    return signup_request_core(body, request, db, CUSTOMER_SIGNUP)
+
+
+def signup_request_core(body, request, db, purpose):
     channel, target = _customer_signup_target(body.identifier)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
     if find_user_by_target(db, channel, target):
         raise HTTPException(400, MSG_ALREADY)
-    issued = issue_otp(db, channel=channel, target=target, purpose=CUSTOMER_SIGNUP, ip=_client_ip(request))
+    issued = issue_otp(db, channel=channel, target=target, purpose=purpose, ip=_client_ip(request))
     return RegisterPendingOut(**issued, message="کد تأیید ارسال شد")
 
 
 @router.post("/register/verified/verify")
 def verified_signup_verify(body: VerifiedSignupCodeIn, request: Request, db: Session = Depends(get_db)):
+    return signup_verify_core(body, request, db, CUSTOMER_SIGNUP, "customer")
+
+
+def signup_verify_core(body, request, db, purpose, role):
     channel, target = _customer_signup_target(body.identifier)
     ratelimit.hit("otp_verify", "ip", _client_ip(request))
     ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
-    challenge = verify_otp(db, channel=channel, target=target, purpose=CUSTOMER_SIGNUP, code=body.code)
-    return {"ticket": create_token(str(challenge.id), "customer", CUSTOMER_SIGNUP)}
+    challenge = verify_otp(db, channel=channel, target=target, purpose=purpose, code=body.code)
+    return {"ticket": create_token(str(challenge.id), role, purpose)}
 
 
 @router.post("/register/verified/complete", response_model=TokenOut)
 def verified_signup_complete(body: VerifiedSignupCompleteIn, db: Session = Depends(get_db)):
+    return signup_complete_core(body, db, CUSTOMER_SIGNUP, "customer")
+
+
+def signup_complete_core(body, db, purpose, role):
     payload = decode_token(body.ticket)
-    if payload.get("type") != CUSTOMER_SIGNUP:
+    if payload.get("type") != purpose:
         raise HTTPException(400, MSG_BAD_CODE)
     challenge = db.query(OtpChallenge).filter_by(
-        id=int(payload["sub"]), purpose=CUSTOMER_SIGNUP,
+        id=int(payload["sub"]), purpose=purpose,
     ).with_for_update().first()
     if not challenge or not challenge.consumed_at or challenge.user_id is not None:
         raise HTTPException(400, MSG_BAD_CODE)
@@ -197,7 +209,7 @@ def verified_signup_complete(body: VerifiedSignupCompleteIn, db: Session = Depen
     channel, target = _customer_signup_target(challenge.target)
     if find_user_by_target(db, channel, target):
         raise HTTPException(400, MSG_ALREADY)
-    user = User(password_hash=hash_password(body.password), role="customer")
+    user = User(password_hash=hash_password(body.password), role=role)
     if channel == "sms":
         user.phone, user.phone_verified_at = target, now_utc()
     else:
@@ -226,12 +238,12 @@ def register(body: RegisterIn):
     raise HTTPException(422, {"code": "verified_signup_required", "message_fa": message})
 
 
-def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None, *, signup_role: str = "customer") -> RegisterPendingOut:
+def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
     channel, target, extra_phone = _channel_target_from_register(body, phone_enabled)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
     existing = find_user_by_target(db, channel, target)
-    if existing and (identifier_verified(existing, channel) or existing.role != signup_role):
+    if existing and identifier_verified(existing, channel):
         raise HTTPException(400, MSG_ALREADY)
     if existing:
         # Unverified in-progress signup: refresh password and resend code.
@@ -246,7 +258,7 @@ def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled
             phone=target if channel == "sms" else None,
             password_hash=hash_password(body.password),
             full_name=body.full_name or "",
-            role=signup_role,
+            role="customer",
         )
         db.add(user)
         db.commit()

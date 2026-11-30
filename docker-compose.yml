@@ -38,6 +38,7 @@ services:
     build: ./services/creator
     command: ["migrate"]
     environment: &creator_environment
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth:8000}
       DATABASE_URL: postgresql+psycopg://creator:${CREATOR_POSTGRES_PASSWORD:-}@creator-postgres:5432/creator
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}

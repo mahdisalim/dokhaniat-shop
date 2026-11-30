@@ -75,7 +75,7 @@ def development_stack(*, creators=False):
                    B2B_MEDIA_DIR=str(work/"b2b"), MEDIA_ROOT=str(work/"catalog"), VENDOR_MEDIA_DIR=str(work/"vendor"),
                    FEATURE_CREATORS=str(creators).lower(), MEDIA_LOCAL_DIR=str(work/"creator-media"), FEATURE_WHOLESALE="true", B2B_DOC_MAX_MB="1", PHONE_SIGNUP_MODE="on", VENDOR_PHONE_SIGNUP_MODE="on",
                    SMS_PROVIDER="devlog", MAIL_PROVIDER="devlog", OTP_DEV_ECHO="1",
-                   OTP_DEV_ECHO_ALLOWLIST="+989121230001,+989121230002,09121230001,09121230002,*@smoke.test",
+                   OTP_DEV_ECHO_ALLOWLIST="+989121230001,+989121230002,09121230001,09121230002,*@smoke.test,portfolio@example.com",
                    PAYMENT_GATEWAY="fake", PAYABLE_AFTER_DAYS="0", SELLER_SCORE_MIN_ORDERS="2",
                    LEDGER_AUTO="false", RECON_AUTO="false", QUOTE_SWEEP_IN_API="false")
         per_service = {}
