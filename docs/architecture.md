@@ -1125,3 +1125,44 @@ Configure matching `B2B_DOC_TYPES_JSON` in the core and seller stacks. Each docu
 `B2B_DATA_KEY` is a private Fernet key. Keep it with the orders database backups so encrypted
 identifiers stay recoverable. Uploads and identifiers are available through audited role-scoped
 endpoints, and no document bytes or national identifiers are included in seller inbox events.
+
+### Wholesale purchase and settlement
+
+Catalog owns the offer sales channel, pack size, MOQ and price tiers. Public
+Catalog responses leave approved-only wholesale tier prices out. Orders checks
+access for the buyer and the specific seller and reads the seller's latest
+wholesale settings before exposing a private price. A storefront preference
+sets the catalogue and checkout channel. It grants no wholesale access.
+
+Carts are unique per customer and channel. Wholesale cart quantities and prices
+refer to packs. Checkout converts packs to retail units for stock and category
+caps, then saves the approved pack and pricing data on the order lines.
+Wholesale checkout uses current tier prices and rejects missing approval or
+insufficient stock through the existing order validation flow.
+
+Orders snapshots the commission and per-shipment service fee at checkout.
+Wholesale settings inherit the retail service fee when no wholesale amount is
+configured. The platform-store flag provides the fee exemption. Payments
+consumes the immutable snapshot and carries the order channel to its ledger
+and adjustments. Payout CSV lists the contributing channels for a transfer.
+Merchant reconciliation continues to use the existing single bank transfer
+per payout row.
+
+### Seller scores and verified customer reviews
+
+Orders derives each seller score from vendor sub-orders, returns and verified
+reviews. Each wholesale shipment contributes once regardless of pack
+quantity. A seller-owned order is excluded when current ownership data
+identifies it. Shipment transitions record the first handover, preserve the
+applicable due time for scoring and record cancellation fault separately.
+Reviews are limited to the buyer of a delivered shipment within
+`REVIEW_WINDOW_DAYS`. Star scores and comment approval have separate states.
+
+The Orders worker marks and recomputes affected sellers, then publishes
+versioned projections to Catalog and Vendor. Catalog serves the public
+summary for storefront and seller history. Vendor serves the seller's own
+details. The public summary shows a new-seller state until
+`SELLER_SCORE_MIN_ORDERS` is met. `SELLER_SCORE_MIN_WINDOW` controls when the
+calculation falls back from the recent window. The optional
+`SELLER_SCORE_CONFIG_JSON` overrides the default scoring settings. Scores
+do not modify checkout, settlement or the ranking of offers.
