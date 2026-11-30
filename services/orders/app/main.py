@@ -104,14 +104,8 @@ def _user_id(payload: dict) -> int:
     return int(payload["sub"])
 
 def _get_or_create_cart(db: Session, user_id: int) -> Cart:
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == user_id, Cart.channel == "retail").first()
-    if not cart:
-        cart = Cart(user_id=user_id)
-        db.add(cart)
-        db.commit()
-        db.refresh(cart)
-        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.id == cart.id).first()
-    return cart
+    return WC.get_cart(db, user_id)
+
 
 def _cart_out(cart: Cart, changes=None) -> dict:
     return cart_payload(cart, changes)
