@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, ensureAccessToken } from '@/lib/api';
@@ -8,6 +8,7 @@ import { changeBuyMode } from '@/lib/buyMode';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import StickyAtcBar from '@/components/shop/StickyAtcBar';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 import WholesaleRequest, { ACCESS_LABEL, AccessStatus, BusinessDocument, DocumentKind } from '@/components/account/WholesaleRequest';
 
@@ -19,8 +20,9 @@ type Offer = {
   tiers: { min_qty: number; price_toman: number }[];
 };
 
-function OfferRow({ offer, productId, request, refresh }: { offer: Offer; productId: number; request: () => void; refresh: () => void }) {
+function OfferRow({ offer, productId, request, refresh, active, select }: { active: boolean; select: () => void; offer: Offer; productId: number; request: () => void; refresh: () => void }) {
   const toast = useToast();
+  const form = useRef<HTMLFormElement>(null);
   const unit = PACK_LABEL[offer.pack_unit] || PACK_LABEL.piece;
   const [qty, setQty] = useState(offer.min_order_qty);
   const [busy, setBusy] = useState(false);
@@ -55,7 +57,7 @@ function OfferRow({ offer, productId, request, refresh }: { offer: Offer; produc
     {price && offer.units_per_pack > 1 && <small className="muted">
       معادل {formatToman(Math.round(price / offer.units_per_pack))} تومان برای هر عدد
     </small>}
-    {offer.access === 'approved' && offer.in_stock && <form className="stack" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+    {offer.access === 'approved' && offer.in_stock && <form className="stack" ref={form} onFocus={select} onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <label className="row">تعداد {unit}
         <input className="input" type="number" inputMode="numeric" min={offer.min_order_qty} step={1} required
           max={offer.remaining ?? undefined} value={qty || ''} onChange={(event) => setQty(event.target.valueAsNumber || 0)} />
@@ -64,6 +66,9 @@ function OfferRow({ offer, productId, request, refresh }: { offer: Offer; produc
       {next && <small>{(next.min_qty - qty).toLocaleString('fa-IR')} {unit} دیگر تا قیمت {formatToman(next.price_toman)} تومان</small>}
       <button className="btn" disabled={busy || qty < offer.min_order_qty}>افزودن به سبد عمده</button>
     </form>}
+    {active && offer.access === 'approved' && offer.in_stock && price !== null && <StickyAtcBar
+      visibleWhenRef={form} price={price * qty} busy={busy} disabled={qty < offer.min_order_qty}
+      label={`افزودن به سبد عمده — ${formatToman(price * qty)} تومان`} onAdd={() => form.current?.requestSubmit()} />}
     {offer.tiers.length > 1 && <div className="table-wrap" tabIndex={0} role="region" aria-label="قیمت پله‌ای">
       <table className="table">
         <caption>قیمت پله‌ای</caption>
@@ -89,6 +94,7 @@ function OfferRow({ offer, productId, request, refresh }: { offer: Offer; produc
 export default function WholesaleOffers({ productId }: { productId: number }) {
   const router = useRouter();
   const [data, setData] = useState<{ has_profile: boolean; items: Offer[] } | null>(null);
+  const [activeOffer, setActiveOffer] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [documents, setDocuments] = useState<BusinessDocument[]>([]);
@@ -124,6 +130,8 @@ export default function WholesaleOffers({ productId }: { productId: number }) {
     }
   }
 
+  const approved = data?.items.filter(offer => offer.access === 'approved' && offer.in_stock) || [];
+  const activeId = approved.find(offer => offer.id === activeOffer)?.id ?? approved[0]?.id;
   return <section className="stack">
     <h2>فروشندگان این کالا</h2>
     {!data && !error && <div className="skeleton" style={{ height: 150 }} />}
@@ -133,7 +141,7 @@ export default function WholesaleOffers({ productId }: { productId: number }) {
       <button className="btn secondary" onClick={() => changeBuyMode('retail')}>خرید خرده</button>
     </div>}
     {data?.items.slice(0, expanded ? undefined : 4).map((offer) => <OfferRow key={offer.id} offer={offer} productId={productId}
-      refresh={load} request={() => void request(offer.vendor.id)} />)}
+      active={offer.id === activeId} select={() => setActiveOffer(offer.id)} refresh={load} request={() => void request(offer.vendor.id)} />)}
     {data && data.items.length > 4 && <button className="btn ghost" aria-expanded={expanded}
       onClick={() => setExpanded(!expanded)}>{expanded ? 'کمتر' : 'همهٔ فروشندگان'}</button>}
     {selected && <WholesaleRequest vendorId={selected} documents={documents} kinds={kinds}
