@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, ensureAccessToken } from '@/lib/api';
-import { loginRequiredPath } from '@/lib/loginRequired';
 import { formatToman } from '@/lib/i18n';
 import { useCartUI } from '@/context/CartUIContext';
 
@@ -64,7 +63,7 @@ export default function MiniCart() {
         <div className="mini-cart-foot stack">
           {cart && <div className="row" style={{ justifyContent: 'space-between' }}><span>جمع</span><strong>{formatToman(cart.total_toman)}</strong></div>}
           <Link className="btn" href="/cart" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>مشاهده سبد</Link>
-          <Link className="btn secondary" href={authed ? "/checkout" : loginRequiredPath("/checkout", "checkout")} onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>تسویه حساب</Link>
+          <Link className="btn secondary" href="/checkout" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>تسویه حساب</Link>
         </div>
       </aside>
     </>
