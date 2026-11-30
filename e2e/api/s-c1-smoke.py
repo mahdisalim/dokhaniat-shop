@@ -1,6 +1,8 @@
 """Real mobile OTP, profile decisions and creator-to-catalog article publication on disposable databases."""
 import argparse
 import secrets
+import subprocess
+from pathlib import Path
 
 import phase2c_journey as api
 from phase2c_stack import development_stack
@@ -80,8 +82,12 @@ if __name__ == "__main__":
     args = opts.parse_args()
     try:
         with development_stack(creators=True) as stack:
+            container=stack[2][-1]
+            directory=Path(stack[1]["MEDIA_LOCAL_DIR"]).parent
             journey(stack, args.exercise_failure)
     except RuntimeError as exc:
         if not args.exercise_failure or str(exc) != "injected fixture failure":
             raise
+    assert not directory.exists()
+    assert not subprocess.check_output(["docker","ps","-aq","--filter",f"name=^{container}$"],text=True).strip()
     print("PASS creator registration and article smoke" if not args.exercise_failure else "PASS injected failure cleanup")
