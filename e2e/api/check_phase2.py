@@ -13,7 +13,7 @@ import re
 import sys
 import uuid
 import zipfile
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, os.path.dirname(__file__))
 from qa_lib import ADMIN_HOST, SHOP_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
@@ -112,10 +112,12 @@ def main() -> int:
     rec("#19 /shop has its own title", t and "فروشگاه" in t.group(1), t.group(1)[:60] if t else "")
     c, body, _ = html("/faq")
     rec("#20 /faq server-renders questions + FAQPage JSON-LD", c == 200 and "<summary" in (body or "") and "FAQPage" in (body or ""))
-    c, body, _ = html("/projects")
     if os.environ.get("QA_EXPECT_PROJECTS", "1") == "0":
-        rec("#20 disabled projects feature returns 404", c == 404, f"http {c}")
+        c, _, headers = req("/projects", headers={"Accept": "text/html"}, follow=False)
+        destination = urlsplit(hdr(headers, "Location")).path
+        rec("#20 disabled projects redirect to shop", c == 307 and destination == "/shop", f"http {c} to {destination}")
     else:
+        c, body, _ = html("/projects")
         rec("#20 /projects server-renders h1", c == 200 and "<h1" in (body or "") and "پروژه‌های اجراشده" in (body or ""))
     c, body, _ = html("/login")
     rec("#19 login is noindex", 'name="robots" content="noindex' in (body or ""))
