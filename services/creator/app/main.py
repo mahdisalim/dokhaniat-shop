@@ -168,8 +168,10 @@ def submit_article(article_id: int, db: Session = Depends(get_db), user=Depends(
 
 @app.get("/admin/creators")
 def profiles(status: str | None = None, db: Session = Depends(get_db), admin=Depends(require_admin)):
-    query = select(Profile).order_by(Profile.id.desc())
-    return [view(p) for p in db.scalars(query.where(Profile.status == status) if status else query)]
+    from app.models import Sample
+    query=select(Profile,Sample.id).outerjoin(Sample).order_by(Profile.id.desc())
+    if status: query=query.where(Profile.status==status)
+    return [{**view(profile),"has_sample":sample_id is not None} for profile,sample_id in db.execute(query)]
 
 
 @app.get("/admin/moderation")
@@ -301,3 +303,40 @@ def resolve_product(rid:int,action:Literal["approve","reject"],body:ProductDecis
     decide(db,request,action,body.reason,admin,{"approve":{"submitted":"approved"},"reject":{"submitted":"rejected"}})
     db.commit()
     return view(request)
+
+
+@app.post("/me/sample")
+def save_sample(file:UploadFile,db:Session=Depends(get_db),user=Depends(creator)):
+    from app.models import Sample
+    profile=own(db,user)
+    if not profile or profile.status not in {"draft","rejected","needs_changes"}:
+        raise HTTPException(409)
+    raw=file.file.read(4*1024*1024+1)
+    if len(raw)>4*1024*1024: raise HTTPException(413)
+    if not raw.startswith(b"%PDF-") or b"%%EOF" not in raw[-1024:]:
+        raise HTTPException(422,"نمونه‌کار باید فایل PDF باشد")
+    parent=Path(settings.media_local_dir)/"samples"
+    parent.mkdir(parents=True,exist_ok=True)
+    key=uuid.uuid4().hex+".pdf"
+    sample=db.scalar(select(Sample).where(Sample.profile_id==profile.id))
+    old=sample.storage_key if sample else None
+    if not sample:
+        sample=Sample(profile_id=profile.id,mime="application/pdf");db.add(sample)
+    sample.storage_key=key
+    (parent/key).write_bytes(raw)
+    try:db.commit()
+    except Exception:
+        (parent/key).unlink(missing_ok=True)
+        raise
+    if old:(parent/old).unlink(missing_ok=True)
+    return {"ok":True}
+
+
+@app.get("/admin/creators/{pid}/sample")
+def get_sample(pid:int,db:Session=Depends(get_db),admin=Depends(require_admin)):
+    from app.models import Sample
+    from fastapi.responses import FileResponse
+    row=db.scalar(select(Sample).where(Sample.profile_id==pid))
+    if not row:raise HTTPException(404)
+    return FileResponse(Path(settings.media_local_dir)/"samples"/row.storage_key,media_type=row.mime,filename="portfolio.pdf",
+                        headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
