@@ -221,6 +221,11 @@ def process_one():
 
 def media_gc(dry=False):
     now = datetime.now(timezone.utc)
+    media_dir = Path(settings.media_local_dir)
+    media_dir.mkdir(parents=True, exist_ok=True)
+    capacity = shutil.disk_usage(media_dir)
+    if capacity.used >= capacity.total * 0.8:
+        log.warning("Creator media volume at %.1f%% capacity", 100 * capacity.used / capacity.total)
     counts = {"expired_media": 0, "expired_uploads": 0, "orphans": 0, "missing": 0}
     with SessionLocal.begin() as db:
         for obj in db.scalars(

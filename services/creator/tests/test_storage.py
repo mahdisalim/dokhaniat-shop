@@ -86,3 +86,4 @@ def test_only_renditions_are_readable_by_the_gateway_uid(tmp_path):
         key = "videos/2026/01/test/" + leaf
         store.put(key, io.BytesIO(b"QA"), "application/octet-stream")
         assert store.path(key).stat().st_mode & 0o777 == mode
+    assert all(path.stat().st_mode & 0o001 for path in (tmp_path, store.path(key).parent))
