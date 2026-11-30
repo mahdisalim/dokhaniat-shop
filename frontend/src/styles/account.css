@@ -240,7 +240,7 @@
 }
 .account-sidebar-nav a.is-active {
   background: var(--primary-soft);
-  color: var(--color-brand-700);
+  color: var(--text);
   font-weight: 600;
 }
 .account-sidebar-foot {

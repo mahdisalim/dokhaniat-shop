@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -18,6 +18,8 @@ const pages = {
     '/orders/wholesale-buyers', '/returns', '/delivery', '/finance'],
   admin: ['/', '/products', '/wholesale-buyers', '/finance', '/orders', '/reviews', '/settings', '/hub'],
 };
+const shots = process.env.AUDIT_SHOTS_DIR;
+if (shots) await mkdir(shots, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 let failures = 0;
 try {
@@ -60,6 +62,10 @@ try {
                 return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                   duplicates: [...groups.values()].filter(names => names.length > 1) };
               });
+              if (shots) {
+                const slug = path.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'home';
+                await page.screenshot({ path: `${shots}/${site}-${slug}-${theme}-${width}.png` });
+              }
               const audit = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
               const issues = audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) }));
               assert.ok(!issues.length && layout.overflow === 0 && !layout.duplicates.length,
