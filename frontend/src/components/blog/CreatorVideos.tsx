@@ -13,8 +13,13 @@ export function ProductVideos({id}:{id:number}){
  useEffect(()=>{let active=true;setRows([]);api<VideoCard[]>('/catalog/products/'+id+'/videos',{auth:false}).then(r=>{if(active)setRows(r)}).catch(()=>{});return ()=>{active=false}},[id]);
  return <VideoCards videos={rows}/>
 }
+export function VideoPlayer({v}:{v:VideoCard}){
+ const [seen,setSeen]=useState(false);
+ return <video controls playsInline preload="none" style={{width:'100%'}} src={v.src} poster={v.cover} aria-label={v.title}
+ onPlay={()=>{if(!seen){setSeen(true);api('/catalog/videos/'+v.id+'/view',{auth:false,method:'POST'}).catch(()=>{})}}}/>;
+}
 export function EmbeddedVideo({id}:{id:number}){
  const [v,setV]=useState<VideoCard>();
  useEffect(()=>{let active=true;setV(undefined);api<VideoCard>('/catalog/videos/'+id,{auth:false}).then(r=>{if(active)setV(r)}).catch(()=>{});return ()=>{active=false}},[id]);
- return v?<figure><video controls playsInline preload="none" style={{width:'100%'}} src={v.src} poster={v.cover} aria-label={v.title}/><figcaption><Link href={'/videos/'+v.id}>{v.title}</Link></figcaption></figure>:null
+ return v?<figure><VideoPlayer v={v}/><figcaption><Link href={'/videos/'+v.id}>{v.title}</Link></figcaption></figure>:null
 }

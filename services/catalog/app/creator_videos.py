@@ -113,3 +113,50 @@ def public(vid:int,db:Session=Depends(get_db)):
     v=db.scalar(public_query().where(ProductVideo.id==vid))
     if not v: raise HTTPException(404)
     return {**card(v),"placements":[p for p in targets(db,vid) if not p.get("deleted")]}
+
+
+@router.get("/creator-sitemap")
+def sitemap(db:Session=Depends(get_db)):
+    return {"videos":list(db.scalars(public_query().with_only_columns(ProductVideo.id))),
+            "creators":list(db.scalars(select(Author.slug).where(Author.kind=="creator",Author.is_active.is_(True))))}
+
+
+from collections import OrderedDict, deque
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import threading
+import time
+from fastapi import Request
+
+_seen=OrderedDict()
+_rate=OrderedDict()
+_view_lock=threading.Lock()
+
+
+@router.post("/videos/{vid}/view")
+def count(vid:int,request:Request,db:Session=Depends(get_db)):
+    from app.models import VideoViewsDaily
+    from app.config import settings
+    peer=request.headers.get("X-Real-IP") or (request.client.host if request.client else "")
+    secret=settings.jwt_secret.encode()
+    rate_key=hmac.digest(secret,peer.encode(),"sha256")
+    session=hmac.digest(secret,rate_key+request.headers.get("user-agent","").encode()[:400],"sha256")
+    key=(vid,session)
+    now=time.monotonic()
+    with _view_lock:
+        while _seen and (next(iter(_seen.values()))<=now-86400 or len(_seen)>100000): _seen.popitem(last=False)
+        while _rate and (next(iter(_rate.values()))[-1]<=now-60 or len(_rate)>20000): _rate.popitem(last=False)
+        bucket=_rate.setdefault(rate_key,deque())
+        while bucket and bucket[0]<=now-60: bucket.popleft()
+        if len(bucket)>=30: raise HTTPException(429)
+        bucket.append(now);_rate.move_to_end(rate_key)
+        v=db.scalar(public_query().where(ProductVideo.id==vid).with_for_update(of=ProductVideo))
+        if not v: raise HTTPException(404)
+        if key not in _seen:
+            day=datetime.now(timezone.utc).date()
+            daily=db.get(VideoViewsDaily,(vid,day))
+            if not daily: daily=VideoViewsDaily(video_id=vid,day=day,views=0);db.add(daily)
+            daily.views+=1;v.views+=1;db.commit()
+            _seen[key]=now
+    return {"ok":True}

@@ -565,3 +565,12 @@ class VideoPlacement(Base):
     target_id: Mapped[int] = mapped_column(primary_key=True)
     role: Mapped[str] = mapped_column(String(16))
     source: Mapped[str] = mapped_column(String(20))
+
+
+class VideoViewsDaily(Base):
+    __tablename__ = "video_views_daily"
+    from sqlalchemy import Date
+    from datetime import date
+    video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
+    day = mapped_column(Date,primary_key=True)
+    views: Mapped[int] = mapped_column(default=0)

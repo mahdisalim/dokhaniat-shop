@@ -50,6 +50,9 @@ def run(stack, fail):
         api.call("creator",f"/admin/videos/{pid}/approve","POST",{},admin)
         assert api.call("catalog",f"/products/{product}/videos")[0]["id"]==pid
         assert api.call("catalog","/creators/qa-author")["videos"][0]["id"]==pid
+        for _ in range(2): api.call("catalog",f"/videos/{pid}/view","POST")
+        assert api.call("catalog",f"/videos/{pid}")["views"]==1
+        assert pid in api.call("catalog","/creator-sitemap")["videos"]
         article=api.call("creator","/articles","POST",{"title":"ویدیو","excerpt":"","blocks_json":[{"type":"video","video_id":pid}]},creator)
         api.call("creator",f"/articles/{article['id']}/submit","POST",headers=creator)
         api.call("creator",f"/admin/moderation/article/{article['id']}/approve","POST",{},admin)

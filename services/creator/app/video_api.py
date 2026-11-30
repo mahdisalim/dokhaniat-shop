@@ -180,14 +180,15 @@ def publish(db,v):
     p=db.get(Profile,v.profile_id,with_for_update=True)
     if p.status!="approved": raise HTTPException(409)
     pid=v.public_id or v.id
+    if v.revision_of:
+        prev=db.get(Video,v.revision_of,with_for_update=True)
+        if prev.status!="approved":
+            raise HTTPException(409,"نسخهٔ منتشرشده تغییر کرده است")
     catalog("PUT",f"/internal/videos/{pid}",json={"user_id":p.user_id,"revision_id":v.id,"title":v.title,
             "summary":v.summary,"kind":v.kind,"duration_ms":v.duration_ms,"width":v.width,"height":v.height,
             "primary_product_id":v.primary_product_id,"tagged":v.tagged})
     v.public_id=pid
     if v.revision_of:
-        prev=db.get(Video,v.revision_of,with_for_update=True)
-        if prev.status!="approved":
-            raise HTTPException(409,"نسخهٔ منتشرشده تغییر کرده است")
         prev.status="superseded"
 
 

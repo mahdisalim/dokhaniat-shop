@@ -1166,3 +1166,11 @@ details. The public summary shows a new-seller state until
 calculation falls back from the recent window. The optional
 `SELLER_SCORE_CONFIG_JSON` overrides the default scoring settings. Scores
 do not modify checkout, settlement or the ranking of offers.
+
+### Creator content and media
+
+The creator service owns membership, drafts, editorial decisions and media metadata in a separate PostgreSQL database. The creator panel uses mobile verification before password selection. An authenticated email challenge in the panel unlocks application submission. A moderator approves the person and each article or video separately. Catalog projects approved content onto products and public author pages. The shop reads catalog for public metadata.
+
+Run the optional Compose profile `creators` with `FEATURE_CREATORS=true`. Configure the creator domain and the separate database password. Upload sessions store checksummed fragment references on the private volume. The worker produces an MP4 and a WebP poster. Public media URLs resolve the currently approved revision and active author before serving that rendition. Raw files have no public media route.
+
+Set S3 endpoint, region and bucket for S3-compatible path-style storage. The worker and creator API need the same credentials, supplied by a workload role or externally mounted credentials file. Run `python -m app.worker media-migrate --target s3` against the source configuration to copy objects, read back and verify the digest, and update the per-object backend. Set the default backend for new writes after verification. Inspect collection using `python -m app.worker media-gc --dry-run`.

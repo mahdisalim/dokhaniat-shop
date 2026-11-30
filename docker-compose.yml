@@ -551,6 +551,7 @@ services:
       payments:
         condition: service_healthy
     environment:
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-/media/creator}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
