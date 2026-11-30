@@ -574,3 +574,15 @@ class VideoViewsDaily(Base):
     video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
     day = mapped_column(Date,primary_key=True)
     views: Mapped[int] = mapped_column(default=0)
+
+
+class VendorMembership(Base):
+    """Documented membership interval for rating eligibility; grants no panel privileges."""
+    __tablename__ = "vendor_memberships"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[int]
+    evidence: Mapped[str] = mapped_column(String(240))

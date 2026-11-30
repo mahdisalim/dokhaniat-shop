@@ -1,7 +1,7 @@
 """media
 
 Revision ID: 002
-Revises: 001b_profile
+Revises: 001c_requests
 Create Date: 2026-12-01 02:58:07.968715
 """
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 revision: str = '002'
-down_revision: Union[str, None] = '001b_profile'
+down_revision: Union[str, None] = '001c_requests'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

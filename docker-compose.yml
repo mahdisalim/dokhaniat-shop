@@ -139,6 +139,7 @@ services:
       redis:
         condition: service_healthy
     environment: &auth-env
+      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
       # Phone/SMS is off until Kavenegar is wired up (off also forces phone signup off).
@@ -202,6 +203,8 @@ services:
       auth:
         condition: service_healthy
     environment: &catalog-env
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-/media/creator}
+      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
       DATABASE_URL: ${CATALOG_DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET}
@@ -551,9 +554,6 @@ services:
       payments:
         condition: service_healthy
     environment:
-      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-/media/creator}
-      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
-      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-/api}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
       CATALOG_INTERNAL_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
@@ -637,6 +637,7 @@ services:
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
       UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
       # Phase 1: vendor ecosystem (compose.vendor.yml); unreachable default = admin vendor pages show an error.
+      FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       CREATOR_DOMAIN: ${CREATOR_DOMAIN:-creator.local}
       UPSTREAM_CREATOR: ${UPSTREAM_CREATOR:-http://creator:8000}
       UPSTREAM_CREATOR_PANEL: ${UPSTREAM_CREATOR_PANEL:-http://creator-panel:3000}

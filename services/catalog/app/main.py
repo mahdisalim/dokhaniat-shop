@@ -899,3 +899,5 @@ def admin_stats(db: Session = Depends(get_db), _: dict = Depends(require_admin))
 
 from app.creator_videos import router as creator_video_router
 app.include_router(creator_video_router)
+from app.rating_membership import router as rating_membership_router
+app.include_router(rating_membership_router)

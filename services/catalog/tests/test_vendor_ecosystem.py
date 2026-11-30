@@ -1,5 +1,6 @@
 """Phase 1: internal vendor / offer APIs used by the vendor service, offer-level inventory, vendor page."""
 import os
+import json
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
@@ -349,3 +350,56 @@ def test_hidden_wholesale_prices_do_not_affect_public_offer_order(monkeypatch):
     public_offers = c.get(f"/products/{product_id}/offers?channel=wholesale").json()
     assert [offer["id"] for offer in public_offers] == offer_ids
     assert all(offer["price_toman"] is None for offer in public_offers)
+
+
+def test_wholesale_shipping_weights_and_all_four_modes(monkeypatch):
+    from app.marketplace import QuoteItem, package_weight
+    from app.delivery import quote_options
+    from app.models import Vendor
+    monkeypatch.setenv("FEATURE_WHOLESALE","true")
+    c=_c()
+    pid=_product(c,"PACK-DELIVERY")
+    with S() as db:
+        offer=db.query(Offer).filter_by(product_id=pid,mirrors_product=True).one()
+        vendor=db.get(Vendor,offer.vendor_id)
+        vendor.delivery_json=json.dumps({"vendor_direct":{"origin_city":"تهران","methods":[
+            {"id":"courier","name_fa":"پیک","pricing":"flat","flat_toman":10000,"coverage":"vendor_city","eta_days_min":0,"eta_days_max":1},
+            {"id":"post","name_fa":"پست","pricing":"weight","bands":[{"max_grams":2000,"fee_toman":30000},{"max_grams":None,"fee_toman":45000}],"coverage":"nationwide","eta_days_min":2,"eta_days_max":5}]},
+            "in_person_pickup":{"address":"انبار","handling_days":1}})
+        product=db.get(Product,pid)
+        product.weight_grams=80
+        offer.units_per_pack=10
+        items=[QuoteItem(product_id=pid,offer_id=offer.id,qty=2,channel="wholesale")]
+        for pack,unit,weight,fee in [(1100,80,2200,45000),(None,80,1600,30000),(None,None,None,None)]:
+            offer.pack_weight_grams=pack;product.weight_grams=unit; db.flush()
+            assert package_weight(db,items)==weight
+            opts=quote_options(vendor,"vendor_direct",100000,"شیراز",weight)
+            courier,post=opts
+            assert not courier["available"]
+            assert post["available"] is (weight is not None)
+            if weight is None:
+                assert "وزن" in post["reason_fa"]
+            else:
+                assert post["fee_toman"]==fee and (post["eta_days_min"],post["eta_days_max"])==(2,5)
+            assert quote_options(vendor,"vendor_direct",100000,"تهران",weight)[0]["available"]
+            for mode in ("platform_fulfilment","platform_warehouse","in_person_pickup"):
+                option=quote_options(vendor,mode,100000,"تهران",weight)[0]
+                assert option["mode"]==mode and option["available"]
+
+
+def test_membership_evidence_is_private_and_date_bounded():
+    from datetime import datetime, timezone, timedelta
+    from app.rating_membership import active_members
+    c=_c()
+    vid=c.post("/internal/vendors",json={"slug":"member-qa","name_fa":"فروشنده"},headers=H).json()["id"]
+    now=datetime.now(timezone.utc)
+    evidence={"user_id":912,"valid_from":(now-timedelta(days=1)).isoformat(),
+              "valid_until":(now+timedelta(days=1)).isoformat(),"evidence":"سند آزمایشی"}
+    path=f"/admin/vendors/{vid}/rating-memberships"
+    assert c.post(path,json=evidence,headers=tok("customer")).status_code==403
+    assert c.post(path,json=evidence,headers=tok("super_admin")).status_code==200
+    assert c.get(f"/internal/vendors/{vid}",headers=H).json()["rating_memberships"][0]["user_id"]==912
+    assert "rating_memberships" not in c.get("/vendors/member-qa").json()
+    with S() as db:
+        assert active_members(db,[vid],now)=={vid:[912]}
+        assert active_members(db,[vid],now-timedelta(days=2))=={}

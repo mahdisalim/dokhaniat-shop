@@ -70,7 +70,8 @@ def apply(db: Session, order: Order, rules: dict, fees=None) -> None:
         vo.commission_toman = sum(int(it.commission_toman or 0) for it, _ in lines)
         own = int(vo.vendor_id or settings.platform_vendor_id) == int(settings.platform_vendor_id)
         vo.rating_owner_user_id = next((x["owner_user_id"] for _, x in lines if x.get("owner_user_id")), None)
-        vo.self_dealing = order.user_id is not None and vo.rating_owner_user_id == order.user_id
+        members = {uid for _, x in lines for uid in x.get("rating_members", [])}
+        vo.self_dealing = order.user_id is not None and (vo.rating_owner_user_id == order.user_id or order.user_id in members)
         platform_store = own or any(x.get("is_platform_store") is True for _, x in lines)
         vo.service_fee_toman = 0 if platform_store or fees is None else fees.for_mode(vo.fulfillment_mode, order.channel)
         vo.commission_json = json.dumps({

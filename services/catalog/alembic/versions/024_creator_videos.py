@@ -2,7 +2,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision="024_creator_videos"
-down_revision="023_creator_articles"
+down_revision="023b_merge_creator_membership"
 branch_labels=depends_on=None
 
 

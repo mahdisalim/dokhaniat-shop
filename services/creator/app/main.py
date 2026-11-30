@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import Article, Decision, Profile
+from app.models import Article, Decision, Profile, ProductRequest
 from app.security import require_admin, require_roles
 
 app = FastAPI(title="Creator")
@@ -266,3 +266,40 @@ def avatar(file: UploadFile, db: Session=Depends(get_db), user=Depends(creator))
         raise
     if old: (root/old).unlink(missing_ok=True)
     return view(profile)
+
+
+class RequestedProduct(BaseModel):
+    name: str = Field(min_length=1,max_length=160)
+    details: str = Field(default="",max_length=1200)
+
+
+class ProductDecision(Note):
+    product_id: int | None = Field(default=None,gt=0)
+
+
+@app.post("/product-requests")
+def request_product(body:RequestedProduct,db:Session=Depends(get_db),user=Depends(creator)):
+    profile=own(db,user,True)
+    request=ProductRequest(profile_id=profile.id,**body.model_dump())
+    db.add(request);db.commit()
+    return view(request)
+
+
+@app.get("/admin/product-requests")
+def product_requests(db:Session=Depends(get_db),admin=Depends(require_admin)):
+    return [{**view(row),"title":row.name,"submitter":name,"excerpt":row.details}
+            for row,name in db.execute(select(ProductRequest,Profile.display_name).join(Profile).order_by(ProductRequest.id.desc()))]
+
+
+@app.post("/admin/product-requests/{rid}/{action}")
+def resolve_product(rid:int,action:Literal["approve","reject"],body:ProductDecision,
+                    db:Session=Depends(get_db),admin=Depends(require_admin)):
+    request=db.get(ProductRequest,rid,with_for_update=True)
+    if not request or request.status!="submitted": raise HTTPException(409)
+    if action=="approve":
+        if not body.product_id: raise HTTPException(422,"شناسهٔ کالای مرجع لازم است")
+        catalog("GET",f"/internal/products/{body.product_id}")
+        request.product_id=body.product_id
+    decide(db,request,action,body.reason,admin,{"approve":{"submitted":"approved"},"reject":{"submitted":"rejected"}})
+    db.commit()
+    return view(request)

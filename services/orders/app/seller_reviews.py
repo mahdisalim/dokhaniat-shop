@@ -66,7 +66,16 @@ def identity_match(vo, customer, contact, lookup):
     owner = vo.rating_owner_user_id or vendor.get("owner_user_id")
     if owner == customer:
         return True
-    buyer_phone = mobile_key(contact.get("phone"))
+    if vo.created_at:
+        at = aware(vo.created_at)
+        for membership in vendor.get("rating_memberships", []):
+            if membership["user_id"] != customer:
+                continue
+            start = aware(datetime.fromisoformat(membership["start"]))
+            end = aware(datetime.fromisoformat(membership["end"])) if membership.get("end") else None
+            if start <= at and (end is None or at < end):
+                return True
+    buyer_phone = mobile_key(contact.get("phone")) if contact.get("phone_verified", True) else None
     if not buyer_phone:
         return False
     if owner:

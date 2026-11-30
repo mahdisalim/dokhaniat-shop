@@ -8,6 +8,8 @@ export type PickedProduct = { id: number; name_fa: string; sku: string };
 export default function ProductPicker({ onPick, exclude = [], placeholder = 'جستجوی نام یا SKU محصول…' }: {
   onPick: (p: PickedProduct) => void; exclude?: number[]; placeholder?: string;
 }) {
+  const [requestMsg,setRequestMsg]=useState('');
+  const [sending,setSending]=useState(false);
   const [q, setQ] = useState('');
   const [items, setItems] = useState<PickedProduct[]>([]);
   const [open, setOpen] = useState(false);
@@ -33,6 +35,10 @@ export default function ProductPicker({ onPick, exclude = [], placeholder = 'ج�
       {open && (
         <div className="card stack" style={{ gap: 4, padding: 8 }}>
           {items.length === 0 && <span className="muted" style={{ fontSize: 13 }}>محصولی پیدا نشد.</span>}
+          {q.trim() && !items.length && <button type="button" className="btn ghost" disabled={sending} onClick={async()=>{
+            setSending(true);try{await api('/creator/product-requests',{method:'POST',body:JSON.stringify({name:q})});setRequestMsg('درخواست برای ادمین فرستاده شد')}
+            catch(e){setRequestMsg((e as Error).message)}finally{setSending(false)}
+          }}>درخواست افزودن کالا</button>}<span role="status">{requestMsg}</span>
           {items.map((it) => (
             <button key={it.id} type="button" className="btn sm ghost" style={{ justifyContent: 'space-between' }}
               onClick={() => { onPick(it); setOpen(false); setQ(''); }}>
