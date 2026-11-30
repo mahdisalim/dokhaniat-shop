@@ -1,4 +1,5 @@
 """Backend-neutral object keys. Incoming fragments and unpublished originals are always private."""
+
 import contextlib
 import hashlib
 import os
@@ -62,27 +63,39 @@ class LocalStorage:
         self.path(key).unlink(missing_ok=True)
 
     def list(self, prefix):
-        return (str(p.relative_to(self.root)) for p in self.path(prefix).rglob("*") if p.is_file())
+        return (
+            str(p.relative_to(self.root))
+            for p in self.path(prefix).rglob("*")
+            if p.is_file()
+        )
 
 
 class S3Storage:
     def __init__(self):
         import boto3
         from botocore.config import Config
-        self.client = boto3.client("s3", endpoint_url=settings.media_s3_endpoint or None,
-                                   region_name=settings.media_s3_region,
-                                   config=Config(s3={"addressing_style":"path"}))
+
+        self.client = boto3.client(
+            "s3",
+            endpoint_url=settings.media_s3_endpoint or None,
+            region_name=settings.media_s3_region,
+            config=Config(s3={"addressing_style": "path"}),
+        )
         self.bucket = settings.media_s3_bucket
 
     def put(self, key, stream, mime):
         with tempfile.TemporaryFile() as staging:
             result = copy_digest(stream, staging)
             staging.seek(0)
-            self.client.upload_fileobj(staging, self.bucket, key, ExtraArgs={"ContentType":mime})
+            self.client.upload_fileobj(
+                staging, self.bucket, key, ExtraArgs={"ContentType": mime}
+            )
         return result
 
     def open(self, key):
-        return contextlib.closing(self.client.get_object(Bucket=self.bucket, Key=key)["Body"])
+        return contextlib.closing(
+            self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+        )
 
     def stat(self, key):
         r = self.client.head_object(Bucket=self.bucket, Key=key)
@@ -92,11 +105,15 @@ class S3Storage:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def list(self, prefix):
-        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+        pages = self.client.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=prefix
+        )
         return (item["Key"] for page in pages for item in page.get("Contents", []))
 
     def signed(self, key):
-        return self.client.generate_presigned_url("get_object", Params={"Bucket":self.bucket,"Key":key}, ExpiresIn=60)
+        return self.client.generate_presigned_url(
+            "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=60
+        )
 
 
 def storage(backend=None):

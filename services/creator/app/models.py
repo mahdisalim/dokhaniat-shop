@@ -56,7 +56,9 @@ class Video(Base):
     __tablename__ = "videos"
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(String(36), unique=True)
-    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     primary_product_id: Mapped[int]
     tagged: Mapped[list] = mapped_column(JSON)
     title: Mapped[str] = mapped_column(String(180))
@@ -70,7 +72,9 @@ class Video(Base):
     duration_ms: Mapped[int | None]
     width: Mapped[int | None]
     height: Mapped[int | None]
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -80,13 +84,17 @@ class UploadSession(Base):
     total: Mapped[int]
     offset: Mapped[int] = mapped_column(default=0)
     chunks: Mapped[list] = mapped_column(JSON, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class MediaObject(Base):
     __tablename__ = "media_objects"
     id: Mapped[int] = mapped_column(primary_key=True)
-    owner_profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"), index=True)
+    owner_profile_id: Mapped[int] = mapped_column(
+        ForeignKey("creator_profiles.id"), index=True
+    )
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
     storage_key: Mapped[str] = mapped_column(String(256), unique=True)
     storage_backend: Mapped[str] = mapped_column(String(12))
@@ -94,7 +102,9 @@ class MediaObject(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     role: Mapped[str] = mapped_column(String(12))
     mime: Mapped[str] = mapped_column(String(64))
-    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    purge_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class Variant(Base):
@@ -102,7 +112,9 @@ class Variant(Base):
     __table_args__ = (UniqueConstraint("video_id", "label"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id"), index=True)
-    media_id: Mapped[int] = mapped_column(ForeignKey("media_objects.id", ondelete="CASCADE"))
+    media_id: Mapped[int] = mapped_column(
+        ForeignKey("media_objects.id", ondelete="CASCADE")
+    )
     label: Mapped[str] = mapped_column(String(16))
     width: Mapped[int]
     height: Mapped[int]
