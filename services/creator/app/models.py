@@ -42,3 +42,16 @@ class Decision(Base):
     action: Mapped[str] = mapped_column(String(24))
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductRequest(Base):
+    __tablename__ = "creator_product_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id"),index=True)
+    requester_kind: Mapped[str] = mapped_column(String(16),default="creator")
+    name: Mapped[str] = mapped_column(String(160))
+    details: Mapped[str] = mapped_column(Text,default="")
+    status: Mapped[str] = mapped_column(String(16),default="submitted")
+    product_id: Mapped[int | None]
+    review_note: Mapped[str] = mapped_column(Text,default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
