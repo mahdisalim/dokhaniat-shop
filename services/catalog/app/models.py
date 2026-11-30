@@ -293,6 +293,15 @@ class InventoryQuoteState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class CategoryStockAlert(Base):
+    __tablename__ = "category_stock_alerts"
+    __table_args__ = (UniqueConstraint("category_id", "contact", name="uq_category_stock_contact"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    contact: Mapped[str] = mapped_column(String(254), index=True)
+    channel: Mapped[str] = mapped_column(String(16))
+
+
 class StockAlert(Base):
     """Back-in-stock request (خبرم کن). notified_at is set once the alert was sent."""
     __tablename__ = "stock_alerts"

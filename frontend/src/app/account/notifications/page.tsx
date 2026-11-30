@@ -7,7 +7,7 @@ import { FEATURES } from '@/lib/features';
 import { formatJalali } from '@/lib/i18n';
 import { ACCESS_LABEL, AccessStatus } from '@/components/account/WholesaleRequest';
 
-type Notice = { id: number; status: AccessStatus; at: string; reason?: string };
+type Notice = { id: number | string; status: AccessStatus | 'b2b_license_expiring'; days?: number; at: string; reason?: string };
 
 export default function NotificationsPage() {
   const [rows, setRows] = useState<Notice[] | null>(null);
@@ -25,7 +25,9 @@ export default function NotificationsPage() {
     {FEATURES.wholesale && !rows && !error && <div className="card skeleton" style={{ height: 110 }} />}
     {rows?.length === 0 && <p>هنوز اعلانی ندارید.</p>}
     {rows?.map((row) => <article key={row.id} className="card stack">
-      <Link href="/account/wholesale">{ACCESS_LABEL[row.status]}</Link>
+      {row.status === 'b2b_license_expiring'
+        ? <Link href="/account/business">تمدید مجوز کسب‌وکار · {row.days?.toLocaleString('fa-IR')} روز تا انقضا</Link>
+        : <Link href="/account/wholesale">{ACCESS_LABEL[row.status]}</Link>}
       {row.reason && <span>{row.reason}</span>}
       <span className="muted">{formatJalali(row.at)}</span>
     </article>)}
