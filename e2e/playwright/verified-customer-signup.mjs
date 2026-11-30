@@ -79,6 +79,20 @@ try {
     }
   }
 
+  for (const [channel, identifier] of [['phone', phone], ['email', email]]) {
+    const passwordLogin = await context.request.post(auth + '/login', { data: { identifier, password } });
+    assert.equal(passwordLogin.status(), 200);
+    assert.equal((await passwordLogin.json()).user_id, account.user_id);
+    const requested = await context.request.post(auth + '/otp/request', { data: { identifier, purpose: 'login' } });
+    assert.equal(requested.status(), 200);
+    const code = (await requested.json()).dev_code;
+    assert.match(code, /^\d{6}$/);
+    const verified = await context.request.post(auth + '/otp/verify', { data: { identifier, purpose: 'login', code } });
+    assert.equal(verified.status(), 200);
+    assert.equal((await verified.json()).user_id, account.user_id);
+    console.log(`PASS direct API ${channel} plus password and OTP return the same customer`);
+  }
+
   // The integration job supplies a stocked retail SKU from its disposable catalog.
   const retailProduct = Number(process.env.SIGNUP_CHECKOUT_PRODUCT_ID);
   if (retailProduct) {
