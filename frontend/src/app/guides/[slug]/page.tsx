@@ -6,10 +6,10 @@ import type { Article } from '@/lib/plan';
 import ArticleView from '@/components/blog/ArticleView';
 import '@/styles/sections.css';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 async function load(slug: string) {
-  return fetchJson<Article>(`/articles/${encodeURIComponent(decodeURIComponent(slug))}`, 60);
+  return fetchJson<Article>(`/articles/${encodeURIComponent(decodeURIComponent(slug))}`);
 }
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {

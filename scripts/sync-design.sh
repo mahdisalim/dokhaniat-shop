@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for app in frontend admin-frontend vendor-panel; do
+for app in frontend admin-frontend vendor-panel creator-panel; do
   for asset in tokens.css status.json; do
     target="$app/src/design/$asset"
     if [[ ${1:-} == --check ]]; then
