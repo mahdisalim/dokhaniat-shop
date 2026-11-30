@@ -88,7 +88,7 @@ export default function ReturnsPage() {
         <button className="btn secondary sm" onClick={resync}>به‌روزرسانی از سرور</button>
       </div>
       <p className="muted" style={{ margin: 0 }}>درخواست‌های مرجوعی فروشگاه را بررسی کنید.</p>
-      <details className="muted"><summary>بیشتر بدانید</summary><p>مرجوعی فقط برای کالای آسیب‌دیده، اشتباه، ناقص، تاریخ‌گذشته یا غیراصل و در مهلت پس از تحویل پذیرفته می‌شود. اگر درخواستی را رد کنید، مشتری می‌تواند یک بار آن را به پشتیبانی فروشگاه ارجاع دهد. (⚖ در انتظار بررسی حقوقی)</p></details>
+      <details className="muted"><summary>بیشتر بدانید</summary><p>مرجوعی فقط برای کالای آسیب‌دیده، اشتباه، ناقص، تاریخ‌گذشته یا غیراصل و در مهلت پس از تحویل پذیرفته می‌شود. اگر درخواستی را رد کنید، مشتری می‌تواند یک بار آن را به پشتیبانی فروشگاه ارجاع دهد.</p></details>
       <div className="row" role="group" aria-label="فیلتر">
         {[['open', 'باز'], ['', 'همه']].map(([v, l]) => <button key={v} className={`chip ${filter === v ? 'active' : ''}`} aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>)}
       </div>

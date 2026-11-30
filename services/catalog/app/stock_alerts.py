@@ -23,7 +23,7 @@ from sqlalchemy import event, func
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Product, StockAlert
+from app.models import Category, CategoryStockAlert, Offer, Product, ProductSubcategoryLink, StockAlert, Subcategory, Vendor
 from app.security import optional_auth, require_admin
 
 log = logging.getLogger("catalog.stock_alerts")
@@ -81,21 +81,7 @@ class NotifyIn(BaseModel):
     phone: str | None = Field(None, max_length=20)
 
 
-def _available(p: Product) -> int:
-    return int(p.stock or 0) - int(getattr(p, "reserved", 0) or 0)
-
-
-@router.post("/products/{product_id}/notify-me")
-def notify_me(product_id: int, body: NotifyIn, request: Request, db: Session = Depends(get_db), user: dict | None = Depends(optional_auth)):
-    return subscribe(db, product_id, body.email, body.phone, user, request)
-
-
-def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str | None, user: dict | None, request: Request) -> dict:
-    _ip_limit(request.headers.get("x-real-ip") or (request.client.host if request.client else "?"))
-    body = NotifyIn(email=email_in, phone=phone_in)
-    p = db.query(Product).filter(Product.id == product_id).first()
-    if not p or not p.is_active or getattr(p, "deleted_at", None):
-        raise HTTPException(404, "محصول پیدا نشد")
+def alert_contact(body: NotifyIn, user: dict | None) -> tuple[str, str]:
     email = (body.email or "").strip().lower() or None
     phone = (body.phone or "").strip() or None
     if not email and not phone and user and user.get("email"):
@@ -111,6 +97,69 @@ def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str 
         contact, channel = norm, "sms"
     else:
         raise HTTPException(422, "ایمیل یا شماره موبایل را وارد کنید")
+    return contact, channel
+
+
+def available_category_product(db: Session, category_id: int) -> Product | None:
+    from app.sections import product_ids_in_subs
+    from app.marketplace import sellable_in_stock_clause
+
+    sub_ids = [row.id for row in db.query(Subcategory.id).filter_by(category_id=category_id, is_active=True)]
+    return db.query(Product).filter(
+        Product.is_active.is_(True), Product.deleted_at.is_(None), product_ids_in_subs(sub_ids),
+        ((Product.stock - Product.reserved) > 0) | sellable_in_stock_clause(),
+    ).first()
+
+
+@router.post("/categories/{category_id}/notify-me")
+def notify_category(category_id: int, body: NotifyIn, request: Request,
+                    db: Session = Depends(get_db), user: dict | None = Depends(optional_auth)):
+    _ip_limit(request.headers.get("x-real-ip") or (request.client.host if request.client else "?"))
+    contact, channel = alert_contact(body, user)
+    category = db.query(Category).filter_by(id=category_id, is_active=True).with_for_update().first()
+    if not category:
+        raise HTTPException(404, "دسته پیدا نشد")
+    if available_category_product(db, category.id):
+        return {"ok": True, "already_in_stock": True, "message_fa": "در این دسته کالا موجود است."}
+    pending = db.query(CategoryStockAlert).filter_by(contact=contact)
+    if pending.filter_by(category_id=category.id).first():
+        return {"ok": True, "duplicate": True, "message_fa": "درخواست شما قبلاً ثبت شده است."}
+    if pending.count() >= MAX_PENDING_PER_CONTACT:
+        raise HTTPException(429, "برای این تماس، درخواست‌های زیادی ثبت شده است.")
+    db.add(CategoryStockAlert(category_id=category.id, contact=contact, channel=channel))
+    db.commit()
+    return {"ok": True, "message_fa": "با موجود شدن کالا در این دسته خبرتان می‌کنیم."}
+
+
+def notify_categories(db: Session) -> None:
+    categories = db.query(Category.id).join(CategoryStockAlert).filter(Category.is_active.is_(True)).distinct()
+    for (category_id,) in categories.all():
+        product = available_category_product(db, category_id)
+        if product is None:
+            continue
+        pending = db.query(CategoryStockAlert).filter_by(category_id=category_id).with_for_update()
+        for alert in pending.all():
+            if _send(alert, product):
+                db.delete(alert)
+    db.commit()
+
+
+def _available(p: Product) -> int:
+    return int(p.stock or 0) - int(getattr(p, "reserved", 0) or 0)
+
+
+@router.post("/products/{product_id}/notify-me")
+def notify_me(product_id: int, body: NotifyIn, request: Request, db: Session = Depends(get_db), user: dict | None = Depends(optional_auth)):
+    return subscribe(db, product_id, body.email, body.phone, user, request)
+
+
+def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str | None, user: dict | None, request: Request) -> dict:
+    _ip_limit(request.headers.get("x-real-ip") or (request.client.host if request.client else "?"))
+    body = NotifyIn(email=email_in, phone=phone_in)
+    p = db.query(Product).filter(Product.id == product_id).first()
+    if not p or not p.is_active or getattr(p, "deleted_at", None):
+        raise HTTPException(404, "محصول پیدا نشد")
+    contact, channel = alert_contact(body, user)
     if _available(p) > 0:
         return {"ok": True, "already_in_stock": True, "message_fa": "این کالا هم‌اکنون موجود است."}
     existing = (
@@ -174,7 +223,7 @@ def admin_delete_alert(alert_id: int, db: Session = Depends(get_db), _: dict = D
 
 
 # ---------- notifier ----------
-def _send(alert: StockAlert, product: Product) -> bool:
+def _send(alert: StockAlert | CategoryStockAlert, product: Product) -> bool:
     """devlog provider: log only (contact masked). Replace with SMS/SMTP once live."""
     log.info("BACK_IN_STOCK devlog channel=%s to=%s product=%s sku=%s", alert.channel, _mask(alert.contact), product.id, product.sku)
     return True
@@ -208,6 +257,8 @@ def install() -> None:
     @event.listens_for(Session, "before_flush")
     def _collect(session, _ctx, _inst):
         for obj in list(session.dirty) + list(session.new):
+            if isinstance(obj, (Product, Offer, Vendor, Category, Subcategory, ProductSubcategoryLink, CategoryStockAlert)):
+                session.info["check_category_stock"] = True
             if isinstance(obj, Product):
                 from sqlalchemy import inspect as sa_inspect
                 st = sa_inspect(obj)
@@ -230,14 +281,17 @@ def install() -> None:
     @event.listens_for(Session, "after_commit")
     def _after_commit(session):
         ids = session.info.pop(_PENDING_KEY, None)
-        if not ids or session.info.get("stock_alert_notifier"):
+        categories = session.info.pop("check_category_stock", False)
+        if (not ids and not categories) or session.info.get("stock_alert_notifier"):
             return
         bind = session.get_bind()
         s2 = Session(bind=bind, autoflush=False)
         s2.info["stock_alert_notifier"] = True
         try:
             # Only bother if somebody is waiting for one of these products.
-            if s2.query(StockAlert.id).filter(StockAlert.product_id.in_(list(ids)), StockAlert.notified_at.is_(None)).first():
+            if categories:
+                notify_categories(s2)
+            if ids and s2.query(StockAlert.id).filter(StockAlert.product_id.in_(list(ids)), StockAlert.notified_at.is_(None)).first():
                 notify_products(s2, ids)
         except Exception:
             log.exception("back-in-stock notify failed")
@@ -248,3 +302,4 @@ def install() -> None:
     @event.listens_for(Session, "after_rollback")
     def _after_rollback(session):
         session.info.pop(_PENDING_KEY, None)
+        session.info.pop("check_category_stock", None)
