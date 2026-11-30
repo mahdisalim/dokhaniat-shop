@@ -158,7 +158,7 @@ export default function ProductsPage() {
           <thead>
             <tr>
               <th><input type="checkbox" aria-label="انتخاب همهٔ کالاهای این صفحه" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
-              <th>SKU</th><th>نام</th><th>قیمت</th><th>موجودی انبار</th><th>رزروشده</th><th>قابل فروش</th><th>بازدید</th><th></th>
+              <th>SKU</th><th>نام</th><th>قیمت</th><th>موجودی انبار</th><th>رزروشده</th><th>قابل فروش</th><th>بازدید</th><th scope="col">عملیات</th>
             </tr>
           </thead>
           <tbody>

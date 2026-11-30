@@ -247,16 +247,16 @@ export default function QuoteBuilderPage() {
           )}
           <div className="card table-wrap">
             <ResponsiveTable>
-              <thead><tr><th>شرح</th><th>تعداد</th><th>موجودی قابل فروش</th><th>قیمت</th><th>تخفیف خط</th><th>یادداشت</th><th></th></tr></thead>
+              <thead><tr><th>شرح</th><th>تعداد</th><th>موجودی قابل فروش</th><th>قیمت</th><th>تخفیف خط</th><th>یادداشت</th><th scope="col">عملیات</th></tr></thead>
               <tbody>
                 {q.lines.map((ln, i) => (
                   <tr key={ln.id || i}>
                     <td>
                       {draft && ln.kind === 'service' ? (
-                        <input className="input" value={ln.name_fa} onChange={(e) => updateLine(i, { name_fa: e.target.value })} />
+                        <input className="input" aria-label="شرح خدمت" value={ln.name_fa} onChange={(e) => updateLine(i, { name_fa: e.target.value })} />
                       ) : <>{ln.name_fa}{ln.kind === 'service' ? ' (خدمات)' : ''}</>}
                     </td>
-                    <td>{draft ? <input className="input" type="number" min={1} style={{ width: 72 }} value={ln.qty} onChange={(e) => updateLine(i, { qty: Number(e.target.value) || 1 })} /> : ln.qty}</td>
+                    <td>{draft ? <input className="input" type="number" min={1} style={{ width: 72 }} aria-label="تعداد" value={ln.qty} onChange={(e) => updateLine(i, { qty: Number(e.target.value) || 1 })} /> : ln.qty}</td>
                     <td>
                       {ln.kind === 'service' || !ln.product_id ? '—' : (
                         ln.available_stock == null ? '…' : (
@@ -268,24 +268,24 @@ export default function QuoteBuilderPage() {
                     </td>
                     <td>
                       {draft && ln.kind === 'service' ? (
-                        <input className="input" type="number" min={0} style={{ width: 110 }} value={ln.unit_price_toman} onChange={(e) => updateLine(i, { unit_price_toman: Number(e.target.value) || 0 })} />
+                        <input className="input" type="number" min={0} style={{ width: 110 }} aria-label="قیمت واحد" value={ln.unit_price_toman} onChange={(e) => updateLine(i, { unit_price_toman: Number(e.target.value) || 0 })} />
                       ) : formatToman(ln.unit_price_toman)}
                     </td>
                     <td>
                       {draft ? (
                         <div className="row" style={{ gap: 4 }}>
-                          <select className="input" style={{ width: 90 }} value={ln.discount_kind} onChange={(e) => updateLine(i, { discount_kind: e.target.value })}>
+                          <select className="input" style={{ width: 90 }} aria-label="نوع تخفیف ردیف" value={ln.discount_kind} onChange={(e) => updateLine(i, { discount_kind: e.target.value })}>
                             <option value="none">بدون</option>
                             <option value="percent">٪</option>
                             <option value="amount">مبلغ</option>
                           </select>
                           {ln.discount_kind !== 'none' && (
-                            <input className="input" type="number" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(e) => updateLine(i, { discount_value: Number(e.target.value) || 0 })} />
+                            <input className="input" type="number" min={0} style={{ width: 80 }} aria-label="مقدار تخفیف ردیف" value={ln.discount_value} onChange={(e) => updateLine(i, { discount_value: Number(e.target.value) || 0 })} />
                           )}
                         </div>
                       ) : (ln.discount_kind === 'none' ? '—' : `${ln.discount_kind === 'percent' ? `${ln.discount_value}٪` : formatToman(ln.discount_value)}`)}
                     </td>
-                    <td>{draft ? <input className="input" value={ln.note} onChange={(e) => updateLine(i, { note: e.target.value })} /> : (ln.note || '—')}</td>
+                    <td>{draft ? <input className="input" aria-label="یادداشت ردیف" value={ln.note} onChange={(e) => updateLine(i, { note: e.target.value })} /> : (ln.note || '—')}</td>
                     <td>
                       {draft && (
                         <div className="row" style={{ gap: 4 }}>
@@ -303,7 +303,7 @@ export default function QuoteBuilderPage() {
           <div className="card stack">
             <h2 style={{ margin: 0, fontSize: 16 }}>تخفیف دستی کل پیش‌فاکتور</h2>
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              <select className="input" style={{ width: 140 }} disabled={!draft} value={q.manual_discount_kind}
+              <select className="input" style={{ width: 140 }} disabled={!draft} aria-label="نوع تخفیف کل" value={q.manual_discount_kind}
                 onChange={(e) => scheduleSave({ ...q, manual_discount_kind: e.target.value })}>
                 <option value="none">بدون تخفیف</option>
                 <option value="percent">درصد</option>
@@ -311,7 +311,7 @@ export default function QuoteBuilderPage() {
               </select>
               {q.manual_discount_kind !== 'none' && (
                 <input className="input" type="number" min={0} disabled={!draft} style={{ width: 120 }}
-                  value={q.manual_discount_value} onChange={(e) => scheduleSave({ ...q, manual_discount_value: Number(e.target.value) || 0 })} />
+                  aria-label="مقدار تخفیف کل" value={q.manual_discount_value} onChange={(e) => scheduleSave({ ...q, manual_discount_value: Number(e.target.value) || 0 })} />
               )}
               <input className="input" placeholder="دلیل تخفیف" disabled={!draft} value={q.manual_discount_reason}
                 onChange={(e) => scheduleSave({ ...q, manual_discount_reason: e.target.value })} />
@@ -336,7 +336,7 @@ export default function QuoteBuilderPage() {
                 ))}
               </div>
               {validity === 'custom' && (
-                <input className="input" type="datetime-local" value={customUntil} onChange={(e) => setCustomUntil(e.target.value)} />
+                <input className="input" type="datetime-local" aria-label="پایان اعتبار" value={customUntil} onChange={(e) => setCustomUntil(e.target.value)} />
               )}
               <button type="button" className="btn lg" disabled={busy || !q.lines.length} onClick={send}>ارسال پیش‌فاکتور</button>
             </div>
