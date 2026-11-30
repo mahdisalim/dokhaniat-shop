@@ -138,12 +138,12 @@ export default function ProductsPage() {
 
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <strong>عملیات گروهی ({selected.length})</strong>
-        <button type="button" className="btn sm" onClick={() => bulk('activate')}>فعال</button>
+        <button type="button" className="btn sm secondary" onClick={() => bulk('activate')}>فعال</button>
         <button type="button" className="btn sm secondary" onClick={() => bulk('deactivate')}>غیرفعال</button>
         <input className="input" type="number" value={pct} onChange={(e) => setPct(Number(e.target.value))} style={{ width: 90 }} title="درصد" />
-        <button type="button" className="btn sm" onClick={() => bulk('price_percent', { percent: pct })}>اعمال ٪ قیمت</button>
+        <button type="button" className="btn sm secondary" onClick={() => bulk('price_percent', { percent: pct })}>اعمال ٪ قیمت</button>
         {trash ? (
-          <button type="button" className="btn sm" onClick={() => bulk('restore')}>بازگردانی</button>
+          <button type="button" className="btn sm secondary" onClick={() => bulk('restore')}>بازگردانی</button>
         ) : (
           <>
             <button type="button" className="btn danger sm"
@@ -173,7 +173,7 @@ export default function ProductsPage() {
                 <td>{p.stock}</td>
                 <td>{p.view_count ?? 0}</td>
                 <td className="row" style={{ gap: 4 }}>
-                  <button className="btn sm" onClick={() => saveInline(p.id)}>{t.common.save}</button>
+                  <button className="btn sm secondary" onClick={() => saveInline(p.id)}>{t.common.save}</button>
                   <button type="button" className="btn sm secondary" onClick={() => duplicate(p.id)}>کپی</button>
                   <Link className="btn sm ghost" href={`/products/${p.id}`}>ویرایش</Link>
                 </td>
@@ -183,9 +183,9 @@ export default function ProductsPage() {
         </ResponsiveTable>
       </div>
       <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
-        <button type="button" className="btn sm" disabled={page <= 1} onClick={() => { const n = page - 1; setPage(n); refresh(n); }}>قبلی</button>
+        <button type="button" className="btn sm secondary" disabled={page <= 1} onClick={() => { const n = page - 1; setPage(n); refresh(n); }}>قبلی</button>
         <span className="muted">{page} / {data.pages}</span>
-        <button type="button" className="btn sm" disabled={page >= data.pages} onClick={() => { const n = page + 1; setPage(n); refresh(n); }}>بعدی</button>
+        <button type="button" className="btn sm secondary" disabled={page >= data.pages} onClick={() => { const n = page + 1; setPage(n); refresh(n); }}>بعدی</button>
       </div>
       {!data.items.length && <p className="muted">محصولی نیست</p>}
     </div>

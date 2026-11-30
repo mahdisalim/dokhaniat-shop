@@ -13,7 +13,7 @@ for (const origin of Object.values(origins)) {
 const pages = {
   shop: ['/', '/login', '/account', '/account/profile', '/account/business', '/account/wholesale',
     '/account/orders', '/account/orders/' + fixture.orderId, '/account/notifications', '/cart?channel=wholesale',
-    '/checkout?channel=wholesale', '/product/' + fixture.wholesale, '/vendors/' + fixture.vendorSlug],
+    '/checkout?channel=wholesale', '/product/' + encodeURIComponent(fixture.productSlug || fixture.wholesale), '/vendors/' + fixture.vendorSlug],
   vendor: ['/', '/offers', '/onboarding', '/onboarding/score', '/orders', '/orders/' + fixture.sellerOrderId,
     '/orders/wholesale-buyers', '/returns', '/delivery', '/finance'],
   admin: ['/', '/products', '/wholesale-buyers', '/finance', '/orders', '/reviews', '/settings', '/hub'],

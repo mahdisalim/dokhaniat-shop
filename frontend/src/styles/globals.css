@@ -652,6 +652,7 @@ body { overflow-x: clip; text-size-adjust: 100%; }
 .zoom-overlay img { max-width: min(960px, 94vw); max-height: 80vh; object-fit: contain; border-radius: 12px; }
 
 .badge.trust { background: rgba(166, 119, 48,.12); color: var(--brand, #a67730); }
+.wholesale-mode .badge.trust { color: var(--header-text); background: transparent; }
 .product-tabs { flex-wrap: wrap; }
 .checkout-progress { display: flex; gap: 8px; flex-wrap: wrap; }
 .cp-step { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: var(--surface-2, #faf6f3); opacity: .7; }

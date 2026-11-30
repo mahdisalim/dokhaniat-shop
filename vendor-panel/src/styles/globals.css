@@ -395,6 +395,7 @@ html[data-theme="dark"] .more-panel a { color: #f0e9e2; }
 }
 
 .chip {
+  color: var(--text);
   border: 1px solid var(--color-border); background: var(--bg-elevated);
   border-radius: var(--radius-full); padding: 0.45rem 0.9rem; cursor: pointer;
   transition: all var(--dur-fast) var(--ease); font-size: var(--text-sm); font-weight: 500;
