@@ -26,6 +26,7 @@ RATE_WINDOW_MIN = 60
 RATE_MAX_PER_TARGET = 5
 
 PURPOSE_SIGNUP = "signup"
+CUSTOMER_PHONE_SIGNUP = "customer_phone_signup"
 PURPOSE_LOGIN = "login"
 PURPOSE_ADD = "add_identifier"
 PURPOSE_RESET = "reset"
@@ -34,10 +35,6 @@ MSG_BAD_PHONE = "شماره موبایل معتبر نیست"
 MSG_BAD_CODE = "کد نامعتبر یا منقضی است"
 MSG_TOO_MANY_TRIES = "تعداد تلاش بیش از حد"
 MSG_RATE = "تعداد درخواست بیش از حد؛ بعداً تلاش کنید"
-MSG_OTP_REQUEST_GENERIC = (
-    "اگر این شماره در حسابی تأیید شده باشد کد برایتان ارسال می‌شود. "
-    "حساب ندارید؟ از صفحه ثبت‌نام حساب بسازید."
-)
 
 
 def normalize_phone(raw: str) -> str:
@@ -254,6 +251,8 @@ def issue_otp(
 
 def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: int | None = None) -> None:
     from app.notify_client import send_otp
+    if purpose == CUSTOMER_PHONE_SIGNUP:
+        purpose = PURPOSE_SIGNUP
     if send_otp(channel=channel, target=target, code=code, purpose=purpose,
                 challenge_id=challenge_id, ttl_min=OTP_TTL_MIN):
         return
@@ -290,7 +289,7 @@ def verify_otp(
     )
     if user_id is not None:
         q = q.filter(OtpChallenge.user_id == user_id)
-    ch = q.order_by(OtpChallenge.id.desc()).first()
+    ch = q.order_by(OtpChallenge.id.desc()).with_for_update().first()
     if not ch or _as_utc(ch.expires_at) < now_utc():
         raise HTTPException(400, MSG_BAD_CODE)
     if ch.attempts >= OTP_MAX_ATTEMPTS:
@@ -322,20 +321,19 @@ def identifier_verified(user: User, channel: str) -> bool:
 
 
 class OtpRequestIn(BaseModel):
-    phone: str
+    phone: str | None = None
+    identifier: str | None = None
     purpose: str = PURPOSE_LOGIN
 
 
-class OtpVerifyIn(BaseModel):
-    phone: str
+class OtpVerifyIn(OtpRequestIn):
     code: str
-    purpose: str = PURPOSE_LOGIN
     full_name: str = ""
 
 
 @router.post("/otp/request")
 def otp_request(body: OtpRequestIn, request: Request, db: Session = Depends(get_db)):
-    """SMS OTP login. Never auto-creates accounts. Response is generic."""
+    """OTP login with a verified identifier. Never auto-creates accounts. Response is generic."""
     return otp_request_core(body, request, db)
 
 
@@ -345,31 +343,29 @@ def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled:
     if purpose != PURPOSE_LOGIN:
         # login OTP only on this public endpoint; other purposes have dedicated routes
         raise HTTPException(400, "این مسیر فقط برای ورود با پیامک است")
-    if not (phone_signup_enabled() if enabled is None else enabled):
+    channel, target = parse_identifier(body.identifier, phone=body.phone)
+    if channel == "sms" and not (phone_signup_enabled() if enabled is None else enabled):
         msg = "ورود با پیامک به‌زودی فعال می‌شود؛ لطفاً با ایمیل و رمز عبور وارد شوید"
         raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
-    try:
-        phone = normalize_phone(body.phone)
-    except ValueError:
-        raise HTTPException(422, MSG_BAD_PHONE)
     ip = ratelimit.client_ip(request)
     # Count per IP even when no account exists, so number rotation is throttled too.
-    if not (user_exists := find_user_by_target(db, "sms", phone)) or not (
-        user_exists.is_active and user_exists.phone_verified_at is not None
+    if not (user_exists := find_user_by_target(db, channel, target)) or not (
+        user_exists.is_active and identifier_verified(user_exists, channel)
     ):
         ratelimit.hit("otp_send", "ip", ip)
     user = user_exists
     out = {
         "ok": True,
         "expires_in_sec": OTP_TTL_MIN * 60,
-        "channel": "sms",
-        "message": MSG_OTP_REQUEST_GENERIC,
+        "channel": channel,
+        "message": "اگر این شناسه در حسابی تأیید شده باشد، کد ارسال می‌شود. حساب ندارید؟ ابتدا ثبت‌نام کنید.",
     }
-    if user and user.is_active and user.phone_verified_at is not None:
+    if user and user.is_active and identifier_verified(user, channel):
         issued = issue_otp(
-            db, channel="sms", target=phone, purpose=PURPOSE_LOGIN, ip=ip, user_id=user.id
+            db, channel=channel, target=target, purpose=PURPOSE_LOGIN, ip=ip, user_id=user.id
         )
         out["expires_in_sec"] = issued["expires_in_sec"]
+        out["resend_after_sec"] = issued["resend_after_sec"]
         if "dev_code" in issued:
             out["dev_code"] = issued["dev_code"]
     return out
@@ -377,7 +373,7 @@ def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled:
 
 @router.post("/otp/verify")
 def otp_verify(body: OtpVerifyIn, request: Request, db: Session = Depends(get_db)):
-    """Verify SMS login OTP. Does not create a user."""
+    """Verify a login OTP. Does not create a user."""
     return otp_verify_core(body, request, db)
 
 
@@ -385,22 +381,20 @@ def otp_verify_core(body: OtpVerifyIn, request: Request, db: Session, enabled: b
     purpose = body.purpose or PURPOSE_LOGIN
     if purpose != PURPOSE_LOGIN:
         raise HTTPException(400, "این مسیر فقط برای ورود با پیامک است")
-    if not (phone_signup_enabled() if enabled is None else enabled):
+    channel, target = parse_identifier(body.identifier, phone=body.phone)
+    if channel == "sms" and not (phone_signup_enabled() if enabled is None else enabled):
         msg = "ورود با پیامک به‌زودی فعال می‌شود؛ لطفاً با ایمیل و رمز عبور وارد شوید"
         raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
-    try:
-        phone = normalize_phone(body.phone)
-    except ValueError:
-        raise HTTPException(422, MSG_BAD_PHONE)
     ratelimit.hit("otp_verify", "ip", ratelimit.client_ip(request))
-    ratelimit.hit("otp_verify", "id", f"sms:{phone}")
-    ch = verify_otp(db, channel="sms", target=phone, purpose=PURPOSE_LOGIN, code=body.code)
-    user = find_user_by_target(db, "sms", phone)
-    if not user or not user.is_active or user.phone_verified_at is None:
+    ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
+    ch = verify_otp(db, channel=channel, target=target, purpose=PURPOSE_LOGIN, code=body.code)
+    user = find_user_by_target(db, channel, target)
+    if not user or not user.is_active or not identifier_verified(user, channel):
         raise HTTPException(400, MSG_BAD_CODE)
     if ch.user_id and ch.user_id != user.id:
         raise HTTPException(400, MSG_BAD_CODE)
-    user.phone_verified_at = now_utc()
+    if channel == "sms":
+        user.phone_verified_at = now_utc()
     if body.full_name and not user.full_name:
         user.full_name = body.full_name
     db.commit()

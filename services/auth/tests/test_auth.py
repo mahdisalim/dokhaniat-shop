@@ -107,14 +107,33 @@ def test_signup_phone_then_password_login():
     phone = "0912001" + unique("x")[:4]
     # ensure valid iran mobile: 0912xxxxxxx (11 digits)
     phone = "0912" + f"{abs(hash(phone)) % 10**7:07d}"
-    r = client.post("/register", json={"phone": phone, "password": "password123", "full_name": "علی"})
-    assert r.status_code == 200, r.text
-    assert r.json()["channel"] == "sms"
+    password = "password123"
+    assert client.post("/register", json={"phone": phone, "password": password}).status_code == 422
+    r = client.post("/register/phone/request", json={"phone": phone})
+    assert r.status_code == 200 and r.json()["channel"] == "sms"
     code = r.json()["dev_code"]
-    denied = client.post("/login", json={"identifier": phone, "password": "password123"})
-    assert denied.status_code == 403
-    v = client.post("/register/verify", json={"phone": phone, "code": code})
-    assert v.status_code == 200, v.text
+    assert client.post("/login", json={"identifier": phone, "password": password}).status_code == 401
+    v = client.post("/register/phone/verify", json={"phone": phone, "code": code})
+    assert v.status_code == 200 and "access_token" not in v.json()
+    assert client.post("/login", json={"identifier": phone, "password": password}).status_code == 401
+    body = {"ticket": v.json()["ticket"], "password": password}
+    created = client.post("/register/phone/complete", json=body)
+    assert created.status_code == 200, created.text
+    user_id = created.json()["user_id"]
+    assert client.post("/register/phone/complete", json=body).status_code == 400
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    email = f"{unique()}@example.com"
+    attach = client.post("/account/identifiers/request", json={"email": email}, headers=headers)
+    email_code = attach.json()["dev_code"]
+    assert client.post("/otp/request", json={"identifier": email}).json().get("dev_code") is None
+    confirmed = client.post("/account/identifiers/verify", json={"email": email, "code": email_code}, headers=headers)
+    assert confirmed.status_code == 200 and confirmed.json()["email_verified"]
+    for identifier in (phone, email):
+        via_password = client.post("/login", json={"identifier": identifier, "password": password})
+        assert via_password.status_code == 200 and via_password.json()["user_id"] == user_id
+        response = client.post("/otp/request", json={"identifier": identifier})
+        via_code = client.post("/otp/verify", json={"identifier": identifier, "code": response.json()["dev_code"]})
+        assert via_code.status_code == 200 and via_code.json()["user_id"] == user_id
     login = client.post("/login", json={"identifier": phone, "password": "password123"})
     assert login.status_code == 200
     me = client.get("/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
@@ -331,8 +350,9 @@ def test_login_wrong_password_and_missing_identifier():
 def test_otp_rate_limit_and_expiry_and_attempts():
     email = f"{unique()}@example.com"
     phone = "0918" + f"{abs(hash(email)) % 10**7:07d}"
-    r = client.post("/register", json={"phone": phone, "password": "password123"})
-    client.post("/register/verify", json={"phone": phone, "code": r.json()["dev_code"]})
+    r = client.post("/register/phone/request", json={"phone": phone})
+    ticket = client.post("/register/phone/verify", json={"phone": phone, "code": r.json()["dev_code"]}).json()["ticket"]
+    assert client.post("/register/phone/complete", json={"ticket": ticket, "password": "password123"}).status_code == 200
 
     # remaining room in rate window: signup used 1. Request login OTPs.
     codes = []
@@ -657,12 +677,14 @@ def test_sms_paths_go_live_with_kavenegar_key(monkeypatch):
     phone = "0912" + str(int(unique("")[0:6], 16) % 10_000_000).zfill(7)
     norm = "+98" + phone[1:]
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "60")
-    r = client.post("/register", json={"phone": phone, "password": "password123"})
+    r = client.post("/register/phone/request", json={"phone": phone})
     assert r.status_code == 200 and not r.json().get("dev_code")
-    again = client.post("/register/resend", json={"phone": phone})
+    again = client.post("/register/phone/request", json={"phone": phone})
     assert again.status_code == 429  # cooldown kept
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "0")
-    tok = client.post("/register/verify", json={"phone": phone, "code": sent_code(norm, "signup")})
+    code = sent_code(norm, "customer_phone_signup")
+    verified = client.post("/register/phone/verify", json={"phone": phone, "code": code})
+    tok = client.post("/register/phone/complete", json={"ticket": verified.json()["ticket"], "password": "password123"})
     assert tok.status_code == 200
     assert client.post("/login", json={"identifier": phone, "password": "password123"}).status_code == 200
     o = client.post("/otp/request", json={"phone": phone})

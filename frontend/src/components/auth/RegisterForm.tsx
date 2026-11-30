@@ -17,17 +17,17 @@ export default function RegisterForm() {
   const router = useRouter();
   const nextPath = safeNext(useSearchParams().get('next'), '/account');
   const toast = useToast();
-  const [channel, setChannel] = useState<Channel>('phone');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [ticket, setTicket] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const { left, setLeft } = useCountdown(0);
   // Phone signup waits for SMS delivery (Kavenegar); until then the page is email-only (no phone UI at all).
   const { phoneOk } = usePhoneConfig();
-  const via: Channel = phoneOk ? channel : 'email';
+  const via: Channel = phoneOk ? 'phone' : 'email';
 
   async function mergeGuest() {
     const token = getGuestToken();
@@ -41,8 +41,8 @@ export default function RegisterForm() {
     try {
       const body = via === 'email'
         ? { email, password }
-        : { phone, password };
-      const r = await api<Pending>('/auth/register', { method: 'POST', auth: false, body: JSON.stringify(body) });
+        : { phone };
+      const r = await api<Pending>(via === 'phone' ? '/auth/register/phone/request' : '/auth/register', { method: 'POST', auth: false, body: JSON.stringify(body) });
       const p: Pending = { ...r, channel: via, email: via === 'email' ? email : undefined, phone: via === 'phone' ? phone : undefined };
       setPending(p);
       setLeft(r.resend_after_sec ?? 60);
@@ -59,7 +59,7 @@ export default function RegisterForm() {
     if (!pending) return;
     setBusy(true);
     try {
-      const r = await api<Pending>('/auth/register/resend', {
+      const r = await api<Pending>(pending.channel === 'phone' ? '/auth/register/phone/request' : '/auth/register/resend', {
         method: 'POST', auth: false,
         body: JSON.stringify(pending.channel === 'email' ? { email: pending.email } : { phone: pending.phone }),
       });
@@ -80,16 +80,21 @@ export default function RegisterForm() {
     if (!pending) return;
     setBusy(true);
     try {
+      if (pending.channel === 'phone') {
+        const { ticket } = await api<{ ticket: string }>('/auth/register/phone/verify', {
+          method: 'POST', auth: false, body: JSON.stringify({ phone: pending.phone, code }),
+        });
+        setPassword('');
+        setTicket(ticket);
+        return;
+      }
       const tokens = await api<TokenBundle>('/auth/register/verify', {
         method: 'POST', auth: false,
         body: JSON.stringify({
           email: pending.email, phone: pending.phone, code,
         }),
       });
-      saveAuth(tokens);
-      await mergeGuest();
-      toast.push('حساب تأیید شد', 'ok');
-      router.push(nextPath);
+      await finish(tokens);
     } catch (ex: any) {
       toast.push(String(ex.message || ex), 'danger');
     } finally {
@@ -97,19 +102,57 @@ export default function RegisterForm() {
     }
   }
 
+  async function finish(tokens: TokenBundle) {
+    saveAuth(tokens);
+    await mergeGuest();
+    toast.push('حساب تأیید شد', 'ok');
+    router.push(nextPath);
+  }
+
+  async function complete(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await finish(await api<TokenBundle>('/auth/register/phone/complete', {
+        method: 'POST', auth: false, body: JSON.stringify({ ticket, password }),
+      }));
+    } catch (ex: any) {
+      toast.push(String(ex.message || ex), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function restart() {
+    setPending(null);
+    setTicket('');
+    setCode('');
+    setPassword('');
+    setLeft(0);
+  }
+
+  const passwordField = (
+    <>
+      <label className="label" htmlFor="pass">{t.auth.password}</label>
+      <input id="pass" className="input" type="password" autoComplete="new-password" value={password}
+        onChange={(e) => setPassword(e.target.value)} required minLength={8} maxLength={128} />
+      <p className="muted" style={{ fontSize: 12, margin: 0 }}>{t.auth.min8}</p>
+    </>
+  );
+
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{phoneOk
-        ? 'با ایمیل یا شماره موبایل ثبت‌نام کنید، رمز بگذارید و کد تأیید را وارد کنید.'
+        ? 'شماره موبایل را تأیید کنید و سپس برای حساب خود رمز بگذارید.'
         : 'با ایمیل ثبت‌نام کنید، رمز بگذارید و کد تأییدی را که به ایمیلتان می‌رسد وارد کنید.'}</p>
-      {!pending ? (
+      {ticket ? (
+        <form className="stack" onSubmit={complete}>
+          {passwordField}
+          <button className="btn lg block" type="submit" disabled={busy}>ساخت حساب</button>
+          <button className="chip" type="button" onClick={restart} disabled={busy}>شروع دوباره</button>
+        </form>
+      ) : !pending ? (
         <form className="stack" onSubmit={start}>
-          {phoneOk && (
-            <div className="row" style={{ gap: 6 }}>
-              <button type="button" className={`chip ${channel === 'email' ? 'active' : ''}`} onClick={() => setChannel('email')}>{t.auth.via_email}</button>
-              <button type="button" className={`chip ${channel === 'phone' ? 'active' : ''}`} onClick={() => setChannel('phone')}>{t.auth.via_phone}</button>
-            </div>
-          )}
           {via === 'email' ? (
             <>
               <label className="label" htmlFor="email">{t.auth.email}</label>
@@ -121,10 +164,8 @@ export default function RegisterForm() {
               <input id="phone" className="input" dir="ltr" inputMode="tel" autoComplete="tel" placeholder="09xxxxxxxxx" value={phone} onChange={(e) => setPhone(e.target.value)} required />
             </>
           )}
-          <label className="label" htmlFor="pass">{t.auth.password}</label>
-          <input id="pass" className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>{t.auth.min8}</p>
-          <button className="btn lg block" type="submit" disabled={busy}>{t.auth.submit_register}</button>
+          {via === 'email' && passwordField}
+          <button className="btn lg block" type="submit" disabled={busy}>{via === 'phone' ? 'دریافت کد' : t.auth.submit_register}</button>
         </form>
       ) : (
         <>
@@ -133,8 +174,9 @@ export default function RegisterForm() {
           </p>
           <CodeForm
             code={code} setCode={setCode} devCode={pending.dev_code} left={left}
-            onResend={resend} onSubmit={verify} busy={busy} submitLabel={t.auth.verify}
+            onResend={resend} onSubmit={verify} busy={busy} submitLabel={pending.channel === 'phone' ? 'تأیید شماره' : t.auth.verify}
           />
+          <button className="chip" type="button" onClick={restart} disabled={busy}>تغییر شماره یا ایمیل</button>
         </>
       )}
     </div>

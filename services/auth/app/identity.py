@@ -1,13 +1,20 @@
 """Register, password login, forgot/reset, and account identifier/password APIs."""
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.roles import is_super_admin
 from app.db import get_db
-from app.models import User
+from app.models import OtpChallenge, User
 from app.otp import (
+    CUSTOMER_PHONE_SIGNUP,
+    MSG_BAD_CODE,
+    OTP_TTL_MIN,
     PURPOSE_ADD,
     PURPOSE_RESET,
     PURPOSE_SIGNUP,
@@ -38,6 +45,7 @@ from app.schemas import (
 from app import ratelimit
 from app.security import (
     create_token,
+    decode_token,
     tokens_pair,
     revoke_all_sessions,
     get_current_user,
@@ -141,8 +149,76 @@ def signup_config():
             "phone_message_fa": "" if phone_signup_enabled() else MSG_PHONE_SIGNUP_SOON}
 
 
+class PhoneSignupIn(BaseModel):
+    phone: str
+
+
+class PhoneSignupCodeIn(PhoneSignupIn):
+    code: str
+
+
+class PhoneSignupCompleteIn(BaseModel):
+    ticket: str
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/register/phone/request", response_model=RegisterPendingOut)
+def phone_signup_request(body: PhoneSignupIn, request: Request, db: Session = Depends(get_db)):
+    if not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_SIGNUP_SOON)
+    _, phone = parse_identifier(None, phone=body.phone)
+    ratelimit.hit("register", "ip", _client_ip(request))
+    ratelimit.hit("register", "id", f"sms:{phone}")
+    if find_user_by_target(db, "sms", phone):
+        raise HTTPException(400, MSG_ALREADY)
+    issued = issue_otp(db, channel="sms", target=phone, purpose=CUSTOMER_PHONE_SIGNUP, ip=_client_ip(request))
+    return RegisterPendingOut(**issued, message="کد تأیید ارسال شد")
+
+
+@router.post("/register/phone/verify")
+def phone_signup_verify(body: PhoneSignupCodeIn, request: Request, db: Session = Depends(get_db)):
+    if not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_SIGNUP_SOON)
+    _, phone = parse_identifier(None, phone=body.phone)
+    ratelimit.hit("otp_verify", "ip", _client_ip(request))
+    ratelimit.hit("otp_verify", "id", f"sms:{phone}")
+    challenge = verify_otp(db, channel="sms", target=phone, purpose=CUSTOMER_PHONE_SIGNUP, code=body.code)
+    return {"ticket": create_token(str(challenge.id), "customer", CUSTOMER_PHONE_SIGNUP)}
+
+
+@router.post("/register/phone/complete", response_model=TokenOut)
+def phone_signup_complete(body: PhoneSignupCompleteIn, db: Session = Depends(get_db)):
+    if not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_SIGNUP_SOON)
+    payload = decode_token(body.ticket)
+    if payload["type"] != CUSTOMER_PHONE_SIGNUP:
+        raise HTTPException(400, MSG_BAD_CODE)
+    challenge = db.query(OtpChallenge).filter_by(
+        id=int(payload["sub"]), channel="sms", purpose=CUSTOMER_PHONE_SIGNUP,
+    ).with_for_update().first()
+    if not challenge or not challenge.consumed_at or challenge.user_id is not None:
+        raise HTTPException(400, MSG_BAD_CODE)
+    if challenge.consumed_at.replace(tzinfo=timezone.utc) + timedelta(minutes=OTP_TTL_MIN) <= now_utc():
+        raise HTTPException(400, MSG_BAD_CODE)
+    if find_user_by_target(db, "sms", challenge.target):
+        raise HTTPException(400, MSG_ALREADY)
+    user = User(phone=challenge.target, phone_verified_at=now_utc(),
+                password_hash=hash_password(body.password), role="customer")
+    db.add(user)
+    try:
+        db.flush()
+        challenge.user_id = user.id
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(400, MSG_ALREADY) from exc
+    return tokens_for(user)
+
+
 @router.post("/register", response_model=RegisterPendingOut)
 def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    if body.phone and not body.email and phone_signup_enabled():
+        raise HTTPException(422, "ابتدا شماره موبایل خود را تأیید کنید")
     return register_core(body, request, db)
 
 

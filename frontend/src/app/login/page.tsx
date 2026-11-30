@@ -19,7 +19,7 @@ function LoginInner() {
   const sp = useSearchParams();
   const nextPath = safeNext(sp.get('next'), '/account');
   const toast = useToast();
-  const [tab, setTab] = useState<'password' | 'otp'>('otp');
+  const [tab, setTab] = useState<'password' | 'otp'>('password');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,16 +113,14 @@ function LoginInner() {
         </>
       ) : (
         <>
-          {phoneOk && (
-            <div className="row" style={{ gap: 6 }}>
-              <button type="button" className={`chip ${tab === 'password' ? 'active' : ''}`} onClick={() => setTab('password')}>{t.auth.tab_password}</button>
-              <button type="button" className={`chip ${tab === 'otp' ? 'active' : ''}`} onClick={() => setTab('otp')}>{t.auth.tab_otp}</button>
-            </div>
-          )}
-          {phoneOk && tab === 'otp' ? (
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className={`chip ${tab === 'password' ? 'active' : ''}`} onClick={() => setTab('password')}>{t.auth.tab_password}</button>
+            <button type="button" className={`chip ${tab === 'otp' ? 'active' : ''}`} onClick={() => setTab('otp')}>{t.auth.tab_otp}</button>
+          </div>
+          {tab === 'otp' ? (
             <>
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t.auth.otp_hint}</p>
-              <OtpForm onSuccess={() => router.push(nextPath)} />
+              <OtpForm phoneOk={phoneOk} onSuccess={() => router.push(nextPath)} />
             </>
           ) : (
             <form className="stack" onSubmit={submit}>
