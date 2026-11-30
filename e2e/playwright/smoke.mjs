@@ -11,7 +11,7 @@ const want = (g) => !ONLY.length || ONLY.includes(g);
 const results = [];
 const rec = (name, ok, note = '') => { results.push([name, !!ok, note]); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${note ? '  - ' + note : ''}`); };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 
 async function open(width, height = 900, mobile = false) {
   const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'fa-IR' });
@@ -108,8 +108,9 @@ if (want('admin') && fs.existsSync(ADMIN_FILE)) {
   const adm = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
   const { ctx, page, errors } = await open(1366);
   await page.goto(ADMIN + '/login', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(([b]) => localStorage.setItem('isense_auth', JSON.stringify(b)),
-    [{ access_token: adm.access_token, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name }]);
+  await page.evaluate(({ key, bundle }) => localStorage.setItem(key, JSON.stringify(bundle)), {
+    key: process.env.QA_AUTH_STORAGE_KEY || 'mkt_auth', bundle: adm,
+  });
   const pages = ['/', '/orders', '/products', '/categories', '/quotes', '/consultations', '/reviews', '/users', '/settings', '/site', '/import', '/reports', '/audit', '/discount-codes', '/projects', '/payments', '/alerts', '/builder-rules', '/gateways'];
   const bad = [];
   for (const p of pages) {
