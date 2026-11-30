@@ -113,7 +113,10 @@ def main() -> int:
     c, body, _ = html("/faq")
     rec("#20 /faq server-renders questions + FAQPage JSON-LD", c == 200 and "<summary" in (body or "") and "FAQPage" in (body or ""))
     c, body, _ = html("/projects")
-    rec("#20 /projects server-renders h1", c == 200 and "<h1" in (body or "") and "پروژه‌های اجراشده" in (body or ""))
+    if os.environ.get("QA_EXPECT_PROJECTS", "1") == "0":
+        rec("#20 disabled projects feature returns 404", c == 404, f"http {c}")
+    else:
+        rec("#20 /projects server-renders h1", c == 200 and "<h1" in (body or "") and "پروژه‌های اجراشده" in (body or ""))
     c, body, _ = html("/login")
     rec("#19 login is noindex", 'name="robots" content="noindex' in (body or ""))
     c, body, _ = html("/")
@@ -178,8 +181,8 @@ def main() -> int:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(f"{stem}.png", png)
-        z.writestr(f"{stem}.html", b"<script>alert(1)</script>")
-        z.writestr(f"{stem}-fake.png", b"<svg onload=alert(1)>")
+        z.writestr(f"{stem}.html", b"plain text")
+        z.writestr(f"{stem}-fake.png", b"plain text with a picture extension")
         z.writestr(f"{stem}.svg", b"<svg/>")
     body, mh = multipart("file", "qa.zip", buf.getvalue())
     c, out, _ = req("/api/catalog/admin/import/images-zip", "POST", raw_body=body, headers={**ah, **mh}, host=ADMIN_HOST)

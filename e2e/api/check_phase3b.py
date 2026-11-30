@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from pathlib import Path
 import sys
 import time
 import uuid
@@ -173,8 +174,12 @@ def main() -> int:
     c, lst, _ = req("/api/catalog/admin/stock-alerts?status=notified", headers=ah, host=ADMIN_HOST)
     sent = [a for a in (lst or {}).get("items", []) if a.get("product_id") == pid]
     rec("خبرم کن: restock (order cancel) marks all 3 notified", len(sent) == 3, f"n={len(sent)}")
-    logs = subprocess.run(["docker", "logs", "--since", since, "shop-catalog"], capture_output=True, text=True).stderr + \
-        subprocess.run(["docker", "logs", "--since", since, "shop-catalog"], capture_output=True, text=True).stdout
+    catalog_log = os.environ.get("QA_CATALOG_LOG")
+    if catalog_log:
+        logs = Path(catalog_log).read_text()
+    else:
+        logged = subprocess.run(["docker", "logs", "--since", since, "shop-catalog"], capture_output=True, text=True)
+        logs = logged.stdout + logged.stderr
     lines = [ln for ln in logs.splitlines() if "BACK_IN_STOCK" in ln and f"QA-P3B-{TAG}" in ln or ("BACK_IN_STOCK" in ln and f"product={pid}" in ln)]
     rec("خبرم کن: devlog notifier logged, contact masked", len(lines) >= 3 and not any(ae in ln for ln in lines), f"lines={len(lines)}")
 
