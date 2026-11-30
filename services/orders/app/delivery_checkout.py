@@ -71,9 +71,9 @@ def plan(groups: dict[int, dict], city: str, wanted: dict[int, str]) -> dict[str
             o.setdefault("key", o["mode"])
         avail = [o for o in options if o.get("available")]
         raw = (wanted.get(vid) or "").strip()
-        want_key = raw if ":" in raw else norm_mode(raw, vid)
+        want_key = (raw if ":" in raw else norm_mode(raw, vid)) if raw else ""
         pick = (next((o for o in avail if o["key"] == want_key), None)
-                or next((o for o in avail if o["mode"] == want_key.split(":")[0]), None)  # old clients send the mode only
+                or next((o for o in avail if ":" not in raw and o["mode"] == want_key), None)  # old clients send the mode only
                 or min(avail, key=lambda option: option.get("fee_toman") or 0, default=None))
         out_groups.append({"vendor_id": vid, "vendor_name_fa": g.get("name") or "", "items": g.get("items") or [],
                            "subtotal_toman": int(g["subtotal"]), "options": options,

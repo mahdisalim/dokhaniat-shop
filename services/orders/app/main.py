@@ -394,7 +394,12 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid)
         code_id = row.id
     # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
-    buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(body.buyer) if body.buyer and
+    invoice = dict(body.buyer or {})
+    if (profile and cfg.official_invoice.enabled and invoice.pop("use_profile_id", False) is True
+            and invoice.get("buyer_type") == "company" and not invoice.get("national_id") and profile.national_id_enc):
+        from app.b2b import cipher
+        invoice["national_id"] = cipher().decrypt(profile.national_id_enc.encode()).decode()
+    buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(invoice) if invoice and
                                  (not wholesale or cfg.official_invoice.enabled) else None)
     business_snapshot = {}
     if profile:
@@ -402,6 +407,8 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             "business_name": profile.business_name, "company_name": profile.company_name,
             "address": profile.address, "city": profile.city, "postal_code": profile.postal_code,
             "entity_type": profile.entity_type, "profile_version": profile.profile_version,
+            "registration_no": profile.registration_no, "economic_code": profile.economic_code,
+            "national_id_last4": profile.national_id_last4,
         }
     breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
                                  platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
