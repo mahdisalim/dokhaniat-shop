@@ -83,8 +83,8 @@ QA_EMAIL="$EMAIL"
 PASS="$(python3 -c 'import secrets; print("Qa-" + secrets.token_hex(9))')"
 echo "== signup + verify (QA email) =="
 REG=$("${CURL[@]}" -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"full_name\":\"Smoke User\"}" \
-  "$BASE/api/auth/register")
+  -d "{\"identifier\":\"$EMAIL\"}" \
+  "$BASE/api/auth/register/verified/request")
 CODE=$(python3 -c "import json,sys; print((json.loads(sys.argv[1]) or {}).get('dev_code') or '')" "$REG")
 if [[ -z "$CODE" ]]; then
   CODE=$(python3 -c '
@@ -104,9 +104,13 @@ raise SystemExit("otp-code-not-found")
 ' "$EMAIL")
 fi
 [[ -n "$CODE" ]] || { echo "signup code not available for QA email"; exit 1; }
+PROOF=$("${CURL[@]}" -H "Content-Type: application/json" \
+  -d "{\"identifier\":\"$EMAIL\",\"code\":\"$CODE\"}" \
+  "$BASE/api/auth/register/verified/verify")
+TICKET=$(python3 -c "import json,sys; print(json.load(sys.stdin)['ticket'])" <<<"$PROOF")
 TOK=$("${CURL[@]}" -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"code\":\"$CODE\"}" \
-  "$BASE/api/auth/register/verify")
+  -d "{\"ticket\":\"$TICKET\",\"password\":\"$PASS\"}" \
+  "$BASE/api/auth/register/verified/complete")
 ACCESS=$(python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" <<<"$TOK")
 AUTH=( -H "Authorization: Bearer $ACCESS" )
 
