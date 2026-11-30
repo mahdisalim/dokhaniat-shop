@@ -5,12 +5,10 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { validateSession } from '@/lib/api';
 import { loginPath, reasonText } from '@/lib/loginRequired';
-import OtpForm from './OtpForm';
-import { usePhoneConfig } from './usePhoneConfig';
+import LoginMethods from './LoginMethods';
 
 export default function InlineLoginGate({ reason, children }: { reason: string; children: ReactNode }) {
   const pathname = usePathname();
-  const { phoneOk } = usePhoneConfig();
   const [next, setNext] = useState('');
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
@@ -36,8 +34,7 @@ export default function InlineLoginGate({ reason, children }: { reason: string; 
     <section className="card auth-card stack" aria-labelledby="gate-title">
       <h1 id="gate-title">ورود یا ثبت‌نام</h1>
       <p className="muted">{reasonText(notice)}</p>
-      {phoneOk && <OtpForm onSuccess={() => setSignedIn(true)} />}
-      <Link className={phoneOk ? 'btn secondary' : 'btn'} href={href}>{phoneOk ? 'روش‌های دیگر ورود' : 'ورود با رمز عبور'}</Link>
+      <LoginMethods nextPath={next} onSuccess={() => setSignedIn(true)} />
       <Link className="btn ghost" href={`${href}&mode=register`}>حساب ندارید؟ ثبت‌نام</Link>
     </section>
   );
