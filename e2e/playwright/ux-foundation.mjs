@@ -51,7 +51,11 @@ async function assertWidth(page, label) {
 try {
   for (const theme of ['light', 'dark']) {
     for (const width of resolutions) {
-      const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: theme, reducedMotion: 'reduce' });
+      const mobile = width <= 600;
+      const context = await browser.newContext({
+        viewport: { width, height: 850 }, colorScheme: theme, reducedMotion: 'reduce',
+        isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1,
+      });
       try {
         await context.addInitScript(({ adminOrigin, vendorOrigin, key, theme }) => {
           localStorage.setItem(`${key}_theme`, theme);
@@ -107,7 +111,11 @@ try {
         if (width <= 600) {
           const summary = footerColumn.locator('summary');
           assert.equal(await footerColumn.evaluate((node) => node.open), false);
+          await summary.tap();
+          assert.equal(await footerColumn.evaluate((node) => node.open), true);
           await summary.focus();
+          await summary.press('Enter');
+          assert.equal(await footerColumn.evaluate((node) => node.open), false);
           await summary.press('Enter');
           assert.equal(await footerColumn.evaluate((node) => node.open), true);
           await assertWidth(page, `expanded footer ${theme} ${width}`);
