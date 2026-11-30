@@ -31,6 +31,9 @@ def overlay(product: dict | None, offer_id: int | None, offers: dict[int, dict])
         return None
     p = dict(product)
     if not offer_id:
+        if product.get("no_platform_retail_offer"):
+            p.update(stock=0, offer_not_retail=True)
+            return p
         p["vendor_id"] = settings.platform_vendor_id
         p["offer_id"] = product.get("platform_offer_id")
         p["vendor_name_fa"] = product.get("platform_vendor_name_fa") or ""
@@ -39,6 +42,9 @@ def overlay(product: dict | None, offer_id: int | None, offers: dict[int, dict])
     if not o or int(o.get("product_id") or 0) != int(product.get("id") or 0):
         p["stock"] = 0
         p["offer_missing"] = True
+        return p
+    if o.get("sale_mode") == "wholesale":
+        p.update(stock=0, offer_not_retail=True)
         return p
     if o.get("mirrors_product"):
         p["vendor_id"] = int(o["vendor_id"])
@@ -71,3 +77,11 @@ def products_for_items(items) -> dict[int, dict]:
         if pid in products:
             out[pid] = overlay(products[pid], getattr(i, "offer_id", None), offers)
     return out
+
+
+def reject_non_retail(product: dict) -> None:
+    if product.get("offer_not_retail"):
+        raise HTTPException(422, {
+            "code": "offer_not_retail",
+            "message_fa": "این پیشنهاد فقط برای خرید عمده است.",
+        })

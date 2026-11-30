@@ -12,20 +12,21 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 import secrets
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import event
+from sqlalchemy import event, inspect, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import AuditLog, Offer, Product, Vendor
+from app.models import AuditLog, Offer, Product, SiteContent, Vendor
 from app.security import get_auth_payload, require_admin, require_roles
 from app.roles import VENDOR
+from app.wholesale import Channel, PackUnit, TierIn, channel_offer, enabled, has_offer, replace_tiers, require_enabled, tier_price
 
 # Delivery modes only (who moves the goods). Wholesale is a sales channel / pricing model, kept on
 # offers as sale_mode + min_order_qty; quantity price tiers come in Phase 2 (docs/architecture.md §6b).
@@ -104,18 +105,31 @@ def _offer_modes(offer: Offer) -> list[str]:
 
 def vendor_brief(v: Vendor) -> dict[str, Any]:
     """Public vendor identity on an offer: name, city, logo only (no contact details)."""
-    full = vendor_out(v)
+    full = vendor_out(v, include_wholesale=False)
     return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url")}
 
 
-def offer_public(offer: Offer) -> dict[str, Any]:
+def _channel_price(offer: Offer, channel: Channel) -> int | None:
+    if channel == "retail":
+        return effective(offer)["price_toman"]
+    if offer.vendor.wholesale_price_visibility != "everyone":
+        return None
+    return tier_price(offer, offer.min_order_qty)
+
+
+def _channel_stock(offer: Offer, channel: Channel) -> int:
     eff = effective(offer)
+    available = max(0, eff["stock"] - eff["reserved"])
+    return available // offer.units_per_pack if channel == "wholesale" else available
+
+
+def offer_public(offer: Offer, channel: Channel = "retail") -> dict[str, Any]:
     return {
         "id": offer.id,
         "product_id": offer.product_id,
         "vendor": vendor_brief(offer.vendor),
-        "price_toman": eff["price_toman"],
-        "in_stock": eff["stock"] - eff["reserved"] > 0,
+        "price_toman": _channel_price(offer, channel),
+        "in_stock": _channel_stock(offer, channel) >= (offer.min_order_qty if channel == "wholesale" else 1),
         "sale_mode": offer.sale_mode,
         "min_order_qty": int(offer.min_order_qty or 1),
         "fulfillment_modes": _offer_modes(offer),
@@ -128,10 +142,14 @@ def offer_internal(offer: Offer) -> dict[str, Any]:
     d["vendor_id"] = offer.vendor_id
     d["mirrors_product"] = bool(offer.mirrors_product)
     d["is_active"] = bool(offer.is_active)
+    d.update(pack_unit=offer.pack_unit, units_per_pack=offer.units_per_pack,
+             pack_weight_grams=offer.pack_weight_grams,
+             tiers=[{"min_qty": row.min_qty, "price_toman": row.price_toman}
+                    for row in offer.tiers if row.channel == "wholesale"])
     return d
 
 
-def offer_summary(db: Session, product_ids: list[int]) -> dict[int, dict[str, int]]:
+def offer_summary(db: Session, product_ids: list[int], channel: Channel = "retail") -> dict[int, dict[str, int]]:
     """Listing overlay (Phase 1): per product, the buy-box price (cheapest in-stock sellable offer,
     else cheapest), total available units across sellers and the number of sellers."""
     ids = [int(i) for i in product_ids if i is not None]
@@ -139,7 +157,7 @@ def offer_summary(db: Session, product_ids: list[int]) -> dict[int, dict[str, in
         return {}
     rows = (
         db.query(Offer).join(Vendor)
-        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active")
+        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active", channel_offer(channel))
         .all()
     )
     by: dict[int, list[Offer]] = {}
@@ -147,39 +165,40 @@ def offer_summary(db: Session, product_ids: list[int]) -> dict[int, dict[str, in
         by.setdefault(o.product_id, []).append(o)
     out: dict[int, dict[str, int]] = {}
     for pid, offers in by.items():
-        effs = [effective(o) for o in offers]
-        avail = [max(0, e["stock"] - e["reserved"]) for e in effs]
-        priced = [(a <= 0, e["price_toman"]) for e, a in zip(effs, avail) if e["price_toman"] > 0]
+        avail = [_channel_stock(o, channel) for o in offers]
+        if channel == "wholesale":
+            avail = [stock if stock >= o.min_order_qty else 0 for o, stock in zip(offers, avail)]
+        prices = [_channel_price(o, channel) for o in offers]
+        priced = [(a <= 0, price) for price, a in zip(prices, avail) if price and price > 0]
         best = min(priced)[1] if priced else 0
         out[pid] = {"price_toman": best, "available": sum(avail), "seller_count": len(offers)}
     return out
 
 
-def sellable_in_stock_clause():
-    """SQL filter: some active vendor's own (non-mirroring) active offer has free stock."""
-    from sqlalchemy import exists, and_
-    return exists().where(and_(
-        Offer.product_id == Product.id, Offer.is_active.is_(True), Offer.mirrors_product.is_(False),
-        (Offer.stock - Offer.reserved) > 0, Vendor.id == Offer.vendor_id, Vendor.status == "active",
-    ))
+def sellable_in_stock_clause(channel: Channel = "retail"):
+    return has_offer(channel, in_stock=True)
 
-
-def _sellable(db: Session, product_id: int) -> list[Offer]:
+def _sellable(db: Session, product_id: int, channel: Channel = "retail") -> list[Offer]:
     rows = (
         db.query(Offer).join(Vendor)
-        .filter(Offer.product_id == product_id, Offer.is_active.is_(True), Vendor.status == "active")
+        .filter(Offer.product_id == product_id, Offer.is_active.is_(True), Vendor.status == "active", channel_offer(channel))
         .all()
     )
     # Buy-box order (Phase 0): in stock first, then cheapest, then platform first.
-    return sorted(rows, key=lambda o: (effective(o)["stock"] - effective(o)["reserved"] <= 0, effective(o)["price_toman"], o.vendor.kind != "platform", o.id))
+    def rank(offer: Offer):
+        minimum = offer.min_order_qty if channel == "wholesale" else 1
+        price = tier_price(offer, minimum) if channel == "wholesale" else _channel_price(offer, channel)
+        return (_channel_stock(offer, channel) < minimum, price or float("inf"), offer.vendor.kind != "platform", offer.id)
+
+    return sorted(rows, key=rank)
 
 
-def default_offer(db: Session, product_id: int) -> Offer | None:
-    rows = _sellable(db, product_id)
+def default_offer(db: Session, product_id: int, channel: Channel = "retail") -> Offer | None:
+    rows = _sellable(db, product_id, channel)
     return rows[0] if rows else None
 
 
-def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
+def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = True) -> dict[str, Any]:
     d = {
         "id": v.id, "slug": v.slug, "name_fa": v.name_fa, "kind": v.kind,
         "fulfillment_modes": _modes(v.fulfillment_modes_json, v.kind),
@@ -197,9 +216,17 @@ def vendor_out(v: Vendor, *, private: bool = False) -> dict[str, Any]:
     # never depends on the vendor ecosystem being up.
     logo = str(contact.get("logo_url") or "")
     d["logo_url"] = logo if logo.startswith("/media/") else None
+    if include_wholesale and enabled() and not v.wholesale_suspended:
+        d["has_wholesale"] = any(o.is_active and o.sale_mode in ("wholesale", "both") for o in v.offers)
+        if d["has_wholesale"]:
+            d["wholesale_conditions_fa"] = "حداقل تعداد و شرایط خرید به پیشنهاد بستگی دارد."
     if private:
         d.update({
             "status": v.status, "owner_user_id": v.owner_user_id,
+            "wholesale_enabled": enabled(),
+            "wholesale_suspended": v.wholesale_suspended,
+            "wholesale_suspended_reason": v.wholesale_suspended_reason,
+            "wholesale_buyers_count": 0,
             "commission_percent": float(v.commission_percent or 0),
             "contact": json.loads(v.contact_json or "{}"),
             "is_platform_store": v.is_platform_store,
@@ -225,11 +252,13 @@ def get_vendor(slug: str, db: Session = Depends(get_db)):
 
 
 @router.get("/products/{product_id}/offers")
-def product_offers(product_id: int, db: Session = Depends(get_db)):
+def product_offers(product_id: int, db: Session = Depends(get_db), channel: Channel = "retail"):
     p = db.get(Product, product_id)
     if not p or p.deleted_at or not p.is_active:
         raise HTTPException(404, "محصول پیدا نشد")
-    return [offer_public(o) for o in _sellable(db, product_id)]
+    if channel == "wholesale" and not enabled():
+        return []
+    return [offer_public(o, channel) for o in _sellable(db, product_id, channel)]
 
 
 # ---------------------------------------------------------------- vendor (own data only)
@@ -376,6 +405,9 @@ def _product_brief(p: Product | None) -> dict[str, Any]:
 
 def offer_vendor_view(o: Offer) -> dict[str, Any]:
     d = offer_internal(o)
+    first = tier_price(o, o.min_order_qty)
+    if o.sale_mode == "both" and first and first > o.price_toman * o.units_per_pack:
+        d["warning_fa"] = "قیمت عمدهٔ هر بسته از قیمت خرده بیشتر است"
     d["product"] = _product_brief(o.product)
     d["weight_grams"] = o.weight_grams
     d["product_weight_grams"] = o.product.weight_grams if o.product is not None else None
@@ -502,7 +534,12 @@ def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session
 
 class OfferIn(BaseModel):
     product_id: int
-    price_toman: int = Field(gt=0)
+    price_toman: int | None = Field(default=None, gt=0)
+    pack_unit: PackUnit = "piece"
+    units_per_pack: int = Field(default=1, ge=1, le=10_000)
+    min_order_qty: int = Field(default=1, ge=1)
+    tiers: list[TierIn] = Field(default_factory=list)
+    pack_weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
     stock: int = Field(ge=0, default=0)
     fulfillment_modes: list[str] = Field(default_factory=list)
     is_active: bool = True
@@ -511,12 +548,35 @@ class OfferIn(BaseModel):
 
 
 class OfferPatch(BaseModel):
+    pack_unit: PackUnit | None = None
+    units_per_pack: int | None = Field(default=None, ge=1, le=10_000)
+    min_order_qty: int | None = Field(default=None, ge=1)
+    tiers: list[TierIn] | None = None
+    pack_weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
     price_toman: int | None = Field(default=None, gt=0)
     stock: int | None = Field(default=None, ge=0)
     fulfillment_modes: list[str] | None = None
     is_active: bool | None = None
     sale_mode: str | None = None
     weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
+
+
+def _apply_wholesale_offer(o: Offer, vendor: Vendor, tiers: list[TierIn] | None) -> None:
+    if o.sale_mode == "retail":
+        o.tiers = []
+        if not o.price_toman:
+            raise HTTPException(422, {"code": "retail_price_required", "message_fa": "قیمت خرده را وارد کنید"})
+        return
+    require_enabled()
+    if vendor.wholesale_suspended:
+        raise HTTPException(422, {"code": "wholesale_suspended", "message_fa": "فروش عمدهٔ این فروشگاه مسدود است"})
+    if tiers is None:
+        tiers = [TierIn(min_qty=row.min_qty, price_toman=row.price_toman) for row in o.tiers if row.channel == "wholesale"]
+    replace_tiers(o, tiers)
+    if o.sale_mode == "wholesale":
+        o.price_toman = max(1, (tiers[0].price_toman + o.units_per_pack // 2) // o.units_per_pack)
+    elif not o.price_toman:
+        raise HTTPException(422, {"code": "retail_price_required", "message_fa": "قیمت خرده را وارد کنید"})
 
 
 def _vendor_or_404(db: Session, vendor_id: int) -> Vendor:
@@ -545,15 +605,20 @@ def internal_vendor_offers(vendor_id: int, db: Session = Depends(get_db)):
 @router.post("/internal/vendors/{vendor_id}/offers")
 def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(get_db)):
     v = _vendor_or_404(db, vendor_id)
+    db.refresh(v, with_for_update=True)
     p = db.get(Product, body.product_id)
     if not p or p.deleted_at:
         raise HTTPException(404, detail={"message_fa": "کالای مرجع پیدا نشد", "code": "product_not_found"})
     if db.query(Offer).filter(Offer.product_id == p.id, Offer.vendor_id == v.id).first():
         raise HTTPException(409, detail={"message_fa": "برای این کالا قبلاً پیشنهاد ثبت کرده‌اید", "code": "offer_exists"})
-    o = Offer(product_id=p.id, vendor_id=v.id, price_toman=body.price_toman, stock=body.stock, reserved=0,
-              mirrors_product=False, sale_mode=_sale_mode(body.sale_mode), min_order_qty=1,
+    o = Offer(product=p, vendor=v, price_toman=body.price_toman or 0, stock=body.stock, reserved=0,
+              mirrors_product=False, sale_mode=_sale_mode(body.sale_mode), min_order_qty=body.min_order_qty,
+              pack_unit=body.pack_unit, units_per_pack=body.units_per_pack, pack_weight_grams=body.pack_weight_grams,
               fulfillment_modes_json=json.dumps(_check_offer_modes(v, body.fulfillment_modes)), is_active=body.is_active,
               weight_grams=body.weight_grams)
+    if {"pack_unit", "units_per_pack", "min_order_qty", "pack_weight_grams", "tiers"}.intersection(body.model_fields_set):
+        require_enabled()
+    _apply_wholesale_offer(o, v, body.tiers if o.sale_mode != "retail" else None)
     db.add(o)
     db.commit()
     db.refresh(o)
@@ -563,10 +628,14 @@ def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(g
 @router.patch("/internal/vendors/{vendor_id}/offers/{offer_id}")
 def internal_patch_offer(vendor_id: int, offer_id: int, body: OfferPatch, db: Session = Depends(get_db)):
     v = _vendor_or_404(db, vendor_id)
-    o = db.get(Offer, offer_id)
+    db.refresh(v, with_for_update=True)
+    o = db.get(Offer, offer_id, with_for_update=True)
     if not o or o.vendor_id != v.id:
         raise HTTPException(404, "پیشنهاد پیدا نشد")
     data = body.model_dump(exclude_unset=True)
+    new_mode = _sale_mode(body.sale_mode) if body.sale_mode is not None else o.sale_mode
+    if o.sale_mode == "wholesale" and new_mode != "wholesale" and body.price_toman is None:
+        raise HTTPException(422, {"code": "retail_price_required", "message_fa": "قیمت خردهٔ جدید را وارد کنید"})
     if data.get("stock") is not None:
         if int(data["stock"]) < int(o.reserved or 0):
             raise HTTPException(409, detail={"message_fa": "موجودی نمی‌تواند از مقدار رزروشده کمتر باشد", "code": "below_reserved"})
@@ -577,10 +646,17 @@ def internal_patch_offer(vendor_id: int, offer_id: int, body: OfferPatch, db: Se
         o.fulfillment_modes_json = json.dumps(_check_offer_modes(v, data["fulfillment_modes"]))
     if data.get("is_active") is not None:
         o.is_active = bool(data["is_active"])
-    if data.get("sale_mode") is not None:
-        o.sale_mode = _sale_mode(data["sale_mode"])
+    o.sale_mode = new_mode
     if "weight_grams" in data:  # explicit null clears it (falls back to the product's weight)
         o.weight_grams = data["weight_grams"]
+    pack_fields = {"pack_unit", "units_per_pack", "min_order_qty", "pack_weight_grams", "tiers", "sale_mode"}
+    if pack_fields.difference({"sale_mode"}).intersection(data):
+        require_enabled()
+    if pack_fields.intersection(data) or (o.sale_mode == "wholesale" and "price_toman" in data):
+        for key in ("pack_unit", "units_per_pack", "min_order_qty", "pack_weight_grams"):
+            if key in data and (data[key] is not None or key == "pack_weight_grams"):
+                setattr(o, key, data[key])
+        _apply_wholesale_offer(o, v, body.tiers)
     db.commit()
     db.refresh(o)
     return offer_vendor_view(o)
@@ -603,22 +679,24 @@ def internal_offers(ids: str = "", db: Session = Depends(get_db)):
 
 
 @router.get("/vendors/{slug}/products")
-def vendor_products(slug: str, db: Session = Depends(get_db)):
+def vendor_products(slug: str, db: Session = Depends(get_db), channel: Channel = "retail"):
     """Public vendor page: the vendor's active offers as product cards (price = the vendor's price)."""
     v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active").first()
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
-    rows = (db.query(Offer).filter(Offer.vendor_id == v.id, Offer.is_active.is_(True))
+    if channel == "wholesale" and not enabled():
+        return {"vendor": vendor_out(v), "products": []}
+    rows = (db.query(Offer).join(Vendor).filter(Offer.vendor_id == v.id, Offer.is_active.is_(True), channel_offer(channel))
             .order_by(Offer.id.desc()).limit(200).all())
     out = []
     for o in rows:
         p = o.product
         if p is None or p.deleted_at or not p.is_active:
             continue
-        eff = effective(o, p)
+        stock = _channel_stock(o, channel)
         out.append({"id": p.id, "sku": p.sku, "name_fa": p.name_fa, "slug": p.slug, "image_path": p.image_path,
-                    "price_toman": eff["price_toman"], "stock": max(0, eff["stock"] - eff["reserved"]),
-                    "in_stock": eff["stock"] - eff["reserved"] > 0, "offer_id": o.id,
+                    "price_toman": _channel_price(o, channel), "stock": stock,
+                    "in_stock": stock >= (o.min_order_qty if channel == "wholesale" else 1), "offer_id": o.id,
                     "avg_rating": float(p.avg_rating or 0), "review_count": int(p.review_count or 0)})
     return {"vendor": vendor_out(v), "products": out}
 
@@ -732,3 +810,124 @@ def internal_shipping_quote(body: QuoteIn, db: Session = Depends(get_db)):
                     "weight_grams": (w := package_weight(db, g.items)),
                     "options": [o for m in wanted for o in quote_options(v, m, int(g.subtotal_toman), body.city, w)]})
     return {"groups": out}
+
+
+@event.listens_for(Session, "before_flush")
+def _track_channel_changes(session: Session, flush_context, instances) -> None:
+    pending = []
+    for obj in session.new.union(session.dirty).union(session.deleted):
+        if isinstance(obj, Offer):
+            history = inspect(obj).attrs
+            if obj in session.new or obj in session.deleted or any(
+                history[field].history.has_changes() for field in ("sale_mode", "is_active", "vendor_id", "product_id")
+            ):
+                pending.append(obj)
+        elif isinstance(obj, Vendor) and (obj in session.deleted or any(
+            inspect(obj).attrs[field].history.has_changes() for field in ("status", "wholesale_suspended")
+        )):
+            pending.extend(obj.offers)
+    session.info["channel_changes"] = pending
+
+
+@event.listens_for(Session, "after_flush_postexec")
+def _update_channel_flags(session: Session, flush_context) -> None:
+    ids = {offer.product_id for offer in session.info.pop("channel_changes", ()) if offer.product_id}
+    if ids:
+        session.execute(select(Product.id).where(Product.id.in_(ids)).order_by(Product.id).with_for_update()).all()
+        session.execute(update(Product).where(Product.id.in_(ids)).values(
+            has_retail_offer=has_offer("retail"), has_wholesale_offer=has_offer("wholesale"),
+        ).execution_options(synchronize_session=False))
+
+
+class WholesaleSettingsIn(BaseModel):
+    sales_mode: str
+    wholesale_min_order_toman: int | None = Field(default=None, ge=1)
+    wholesale_price_visibility: Literal["approved_only", "everyone"] = "approved_only"
+    wholesale_required_docs: list[str] = Field(default_factory=list, max_length=30)
+    confirm_mode_change: bool = False
+    actor_user_id: int
+
+
+@router.get("/internal/vendors/{vendor_id}/wholesale")
+def internal_wholesale_settings(vendor_id: int, db: Session = Depends(get_db)):
+    vendor = _vendor_or_404(db, vendor_id)
+    retail = db.query(Offer).filter(
+        Offer.vendor_id == vendor.id, Offer.is_active.is_(True), Offer.sale_mode.in_(("retail", "both")),
+    ).count()
+    row = db.query(SiteContent).order_by(SiteContent.id).first()
+    try:
+        labels = (json.loads(row.payload_json).get("site") or {}).get("wholesale_pack_units") if row else None
+    except (AttributeError, ValueError):
+        labels = None
+    return {"wholesale_suspended": vendor.wholesale_suspended,
+            "wholesale_suspended_reason": vendor.wholesale_suspended_reason, "affected_retail_count": retail,
+            "pack_labels": {key: value for key, value in (labels or {}).items() if isinstance(value, str) and value.strip()}
+            if isinstance(labels, dict) else {}}
+
+
+@router.put("/internal/vendors/{vendor_id}/wholesale")
+def internal_update_wholesale(vendor_id: int, body: WholesaleSettingsIn, db: Session = Depends(get_db)):
+    require_enabled()
+    vendor = _vendor_or_404(db, vendor_id)
+    db.refresh(vendor, with_for_update=True)
+    if vendor.wholesale_suspended:
+        raise HTTPException(422, {"code": "wholesale_suspended", "message_fa": "فروش عمدهٔ این فروشگاه مسدود است"})
+    mode = _sale_mode(body.sales_mode)
+    vendor.wholesale_min_order_toman = body.wholesale_min_order_toman
+    vendor.wholesale_price_visibility = body.wholesale_price_visibility
+    vendor.wholesale_required_docs_json = json.dumps(body.wholesale_required_docs, ensure_ascii=False)
+    if mode == "wholesale":
+        offers = db.query(Offer).filter(Offer.vendor_id == vendor.id, Offer.sale_mode.in_(("retail", "both"))).with_for_update().all()
+        if any(o.is_active for o in offers) and not body.confirm_mode_change:
+            raise HTTPException(409, {"code": "confirm_wholesale_mode", "message_fa": "توقف فروش خرده را تأیید کنید"})
+        for offer in offers:
+            before = {"sale_mode": offer.sale_mode, "is_active": offer.is_active}
+            if offer.sale_mode == "both" and (price := tier_price(offer, offer.min_order_qty)):
+                offer.sale_mode = "wholesale"
+                offer.price_toman = max(1, (price + offer.units_per_pack // 2) // offer.units_per_pack)
+            else:
+                offer.is_active = False
+            after = {"sale_mode": offer.sale_mode, "is_active": offer.is_active}
+            if before != after:
+                db.add(AuditLog(actor_user_id=body.actor_user_id, action="wholesale_mode_changed", entity_type="offer",
+                                entity_id=str(offer.id), before_json=json.dumps(before), after_json=json.dumps(after)))
+    db.commit()
+    return internal_wholesale_settings(vendor_id, db)
+
+
+class WholesaleSuspensionIn(BaseModel):
+    suspended: bool
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+@router.patch("/admin/vendors/{vendor_id}/wholesale-suspension")
+def admin_wholesale_suspension(vendor_id: int, body: WholesaleSuspensionIn, db: Session = Depends(get_db),
+                              admin: dict = Depends(require_admin)):
+    require_enabled()
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(422, "دلیل تغییر را وارد کنید")
+    vendor = db.get(Vendor, vendor_id, with_for_update=True)
+    if not vendor:
+        raise HTTPException(404, "فروشنده پیدا نشد")
+    before = {"suspended": vendor.wholesale_suspended, "reason": vendor.wholesale_suspended_reason}
+    vendor.wholesale_suspended = body.suspended
+    vendor.wholesale_suspended_reason = reason if body.suspended else None
+    db.add(AuditLog(actor_user_id=int(admin["sub"]), actor_email=str(admin.get("email") or ""),
+                    action="set_wholesale_suspension", entity_type="vendor", entity_id=str(vendor.id),
+                    before_json=json.dumps(before, ensure_ascii=False),
+                    after_json=json.dumps(body.model_dump(), ensure_ascii=False)))
+    db.commit()
+    return vendor_out(vendor, private=True)
+
+
+@router.get("/internal/wholesale/offers")
+def internal_wholesale_offers(product_ids: str = "", db: Session = Depends(get_db)):
+    if not enabled():
+        return []
+    ids = {int(value) for value in product_ids.split(",") if value.strip().isdigit()}
+    rows = db.query(Offer).join(Vendor).filter(
+        Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active",
+        channel_offer("wholesale"),
+    ).all()
+    return [offer_internal(offer) for offer in rows]

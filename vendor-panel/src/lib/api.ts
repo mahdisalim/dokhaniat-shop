@@ -8,10 +8,12 @@ export type TokenBundle = { access_token: string; refresh_token: string; role: s
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  detail?: unknown;
+  constructor(message: string, status: number, code?: string, detail?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -85,7 +87,7 @@ export async function api<T = unknown>(path: string, opts: Opts = {}, retried = 
   if (!r.ok) {
     const detail = data && typeof data === 'object' ? data.detail : data;
     const code = detail && typeof detail === 'object' ? detail.code : undefined;
-    throw new ApiError(messageOf(detail, r.status >= 500 ? 'خطای سرور؛ کمی بعد دوباره تلاش کنید' : 'درخواست ناموفق بود'), r.status, code);
+    throw new ApiError(messageOf(detail, r.status >= 500 ? 'خطای سرور؛ کمی بعد دوباره تلاش کنید' : 'درخواست ناموفق بود'), r.status, code, detail);
   }
   return data as T;
 }
@@ -107,7 +109,7 @@ export async function vupload<T = unknown>(path: string, fd: FormData, retried =
     const detail = data && typeof data === 'object' ? data.detail : data;
     const code = detail && typeof detail === 'object' ? detail.code : undefined;
     const fallback = r.status === 413 ? 'حجم فایل بیش از حد مجاز است' : 'بارگذاری ناموفق بود';
-    throw new ApiError(messageOf(detail, fallback), r.status, code);
+    throw new ApiError(messageOf(detail, fallback), r.status, code, detail);
   }
   return data as T;
 }
@@ -128,7 +130,7 @@ export const faNum = (n: number | null | undefined) => Number(n || 0).toLocaleSt
 
 export type Profile = {
   id: number; user_id: number; shop_name_fa: string; slug: string; contact_name: string; phone: string; email: string;
-  city: string; address: string; description_fa: string; sales_mode: string; delivery_modes: string[];
+  city: string; address: string; description_fa: string; sales_mode: string; wholesale_enabled?: boolean; delivery_modes: string[];
   pickup_address: string; status: VendorStatus; status_fa: string;
   catalog_vendor_id: number | null; admin_note?: string; logo_url?: string | null;
   selling_blocked_reason?: string; can_sell?: boolean; review_round?: number; submitted_at?: string | null;

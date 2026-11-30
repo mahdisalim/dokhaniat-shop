@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +27,7 @@ from app.cors import cors_kwargs
 from app.db import get_db
 from app.internal_auth import install as install_internal_guard
 from app.models import (
-    DELIVERY_MODES, LEGACY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorProfile,
+    DELIVERY_MODES, LEGACY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorLicense, VendorProfile, VendorReturn,
 )
 from app.kyc import license_types
 from app.security import get_auth_payload, require_admin
@@ -79,7 +80,7 @@ def profile_out(p: VendorProfile, *, admin: bool = False) -> dict:
     d = {
         "id": p.id, "user_id": p.user_id, "shop_name_fa": p.shop_name_fa, "slug": p.slug,
         "contact_name": p.contact_name, "phone": p.phone, "email": p.email, "city": p.city,
-        "address": p.address, "description_fa": p.description_fa, "sales_mode": p.sales_mode,
+        "address": p.address, "description_fa": p.description_fa, "sales_mode": p.sales_mode, "wholesale_enabled": wholesale_enabled(),
         "delivery_modes": _modes(p.delivery_modes_json), "pickup_address": p.pickup_address,
         "status": p.status, "status_fa": STATUS_FA.get(p.status, p.status),
         "catalog_vendor_id": p.catalog_vendor_id, "approved_at": _iso(p.approved_at),
@@ -258,6 +259,8 @@ def patch_me(body: ProfilePatch, p: VendorProfile = Depends(require_profile), db
     if not editable(db, p, "store"):
         raise HTTPException(409, detail={"message_fa": "در این وضعیت پروفایل قابل ویرایش نیست", "code": "section_locked"})
     data = _validate(body.model_dump(exclude_unset=True))
+    if p.status == "approved" and wholesale_enabled() and data.get("sales_mode") not in (None, p.sales_mode):
+        raise HTTPException(422, {"code": "use_wholesale_settings", "message_fa": "نوع فروش را در تنظیمات فروشگاه تغییر دهید"})
     for k, v in data.items():
         if v is not None:
             setattr(p, k, v)
@@ -276,7 +279,7 @@ def product_search(q: str = Query("", max_length=100), p: VendorProfile = Depend
     q = q.strip()
     if len(q) < 2:
         return []
-    rows = core.catalog("GET", "/products", params={"q": q, "active_only": "true"})
+    rows = core.catalog("GET", "/internal/reference-products/search", params={"q": q})
     out = []
     for r in (rows or [])[:30]:
         out.append({"id": r.get("id"), "sku": r.get("sku"), "name_fa": r.get("name_fa"), "slug": r.get("slug"),
@@ -286,10 +289,10 @@ def product_search(q: str = Query("", max_length=100), p: VendorProfile = Depend
 
 
 @app.get("/commission-rates")
-def commission_rates(p: VendorProfile = Depends(require_approved)):
+def commission_rates(p: VendorProfile = Depends(require_approved), channel: Literal["retail", "wholesale"] = "retail"):
     """Phase 3a: what the seller pays — % per category (item price only, inherited values resolved)
     plus the fixed per-sub-order service fee of the platform delivery modes."""
-    tree = core.catalog("GET", "/internal/commission-tree", params={"channel": "retail"}) or {}
+    tree = core.catalog("GET", "/internal/commission-tree", params={"channel": channel}) or {}
     code, fees = core.request("GET", settings.orders_service_url, "/internal/platform-fees")
     cats = []
     for c in tree.get("categories") or []:
@@ -298,7 +301,7 @@ def commission_rates(p: VendorProfile = Depends(require_approved)):
                      "subcategories": [{"id": s.get("id"), "name_fa": s.get("name_fa"), "effective_bp": int(s.get("effective_bp") or 0),
                                         "inherited": s.get("rate_bp") is None} for s in c.get("subcategories") or []]})
     f = fees if code == 200 and isinstance(fees, dict) else {}
-    return {"channel": "retail", "default_bp": int(tree.get("default_bp") or 0), "categories": cats,
+    return {"channel": channel, "default_bp": int(tree.get("default_bp") or 0), "categories": cats,
             "note_fa": tree.get("note_fa") or "کمیسیون فقط روی مبلغ کالا محاسبه می‌شود، نه هزینهٔ ارسال.",
             "service_fees": {"platform_warehouse_toman": int(f.get("platform_warehouse_toman") or 0),
                              "platform_fulfilment_toman": int(f.get("platform_fulfilment_toman") or 0),
@@ -306,16 +309,93 @@ def commission_rates(p: VendorProfile = Depends(require_approved)):
                              "note_fa": f.get("note_fa") or "کارمزد خدمات پلتفرم مبلغی ثابت به ازای هر سفارش است، نه درصدی از فروش."}}
 
 
-class OfferIn(BaseModel):
+def wholesale_enabled() -> bool:
+    return os.getenv("FEATURE_WHOLESALE", "").lower() in {"1", "on", "true", "yes"}
+
+
+PackUnit = Literal["piece", "pack", "carton", "box"]
+OfferChannel = Literal["retail", "wholesale", "both"]
+
+
+class WholesaleSettingsIn(BaseModel):
+    sales_mode: Literal["retail_only", "wholesale_only", "both"]
+    wholesale_min_order_toman: int | None = Field(default=None, ge=1)
+    wholesale_price_visibility: Literal["approved_only", "everyone"] = "approved_only"
+    wholesale_required_docs: list[str] = Field(default_factory=list, max_length=30)
+    default_pack_unit: PackUnit = "piece"
+    default_units_per_pack: int = Field(default=1, ge=1, le=10_000)
+    confirm_mode_change: bool = False
+
+
+def wholesale_documents() -> list[dict]:
+    try:
+        docs = json.loads(os.getenv("WHOLESALE_DOCUMENTS_JSON", "[]"))
+    except ValueError:
+        return []
+    return [doc for doc in docs if isinstance(doc, dict) and doc.get("key") and doc.get("label_fa")] if isinstance(docs, list) else []
+
+
+@app.get("/me/wholesale")
+def wholesale_settings(p: VendorProfile = Depends(require_approved)):
+    return {
+        "sales_mode": p.sales_mode,
+        "wholesale_min_order_toman": p.wholesale_min_order_toman,
+        "wholesale_price_visibility": p.wholesale_price_visibility,
+        "wholesale_required_docs": json.loads(p.wholesale_required_docs_json),
+        "default_pack_unit": p.default_pack_unit,
+        "default_units_per_pack": p.default_units_per_pack,
+        "document_options": wholesale_documents(),
+        **(core.catalog("GET", f"/internal/vendors/{p.catalog_vendor_id}/wholesale") if wholesale_enabled() else {}),
+    }
+
+
+@app.put("/me/wholesale")
+def update_wholesale(body: WholesaleSettingsIn, db: Session = Depends(get_db),
+                     p: VendorProfile = Depends(require_selling)):
+    if not wholesale_enabled():
+        raise HTTPException(422, {"code": "wholesale_disabled", "message_fa": "فروش عمده فعال نیست"})
+    db.refresh(p, with_for_update=True)
+    documents = wholesale_documents()
+    allow = {d["key"] for d in documents}
+    required = {d["key"] for d in documents if d.get("required")}
+    selected = sorted((set(body.wholesale_required_docs) & allow) | required)
+    core.catalog("PUT", f"/internal/vendors/{p.catalog_vendor_id}/wholesale", json={
+        **body.model_dump(exclude={"default_pack_unit", "default_units_per_pack"}),
+        "wholesale_required_docs": selected,
+        "actor_user_id": p.user_id,
+    })
+    for name in ("sales_mode", "wholesale_min_order_toman", "wholesale_price_visibility",
+                 "default_pack_unit", "default_units_per_pack"):
+        setattr(p, name, getattr(body, name))
+    p.wholesale_required_docs_json = json.dumps(selected)
+    db.commit()
+    return wholesale_settings(p)
+
+
+class TierIn(BaseModel):
+    min_qty: int
+    price_toman: int
+
+
+class OfferWholesaleFields(BaseModel):
+    sale_mode: OfferChannel | None = None
+    pack_unit: PackUnit | None = None
+    units_per_pack: int | None = Field(default=None, ge=1, le=10_000)
+    min_order_qty: int | None = Field(default=None, ge=1)
+    pack_weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
+    tiers: list[TierIn] | None = None
+
+
+class OfferIn(OfferWholesaleFields):
     product_id: int
-    price_toman: int = Field(gt=0, le=10_000_000_000)
+    price_toman: int | None = Field(default=None, gt=0, le=10_000_000_000)
     stock: int = Field(ge=0, le=1_000_000, default=0)
     fulfillment_modes: list[str] = Field(default_factory=list)
     is_active: bool = True
     weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)  # Phase 2b.1: packed weight
 
 
-class OfferPatch(BaseModel):
+class OfferPatch(OfferWholesaleFields):
     price_toman: int | None = Field(default=None, gt=0, le=10_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
     fulfillment_modes: list[str] | None = None
@@ -323,9 +403,14 @@ class OfferPatch(BaseModel):
     weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
-def _sale_mode(p: VendorProfile) -> str:
-    # Phase 1 stores the vendor's sales channel on its offers; tiers / MOQ come in Phase 2.
-    return p.sales_mode
+def _offer_mode(p: VendorProfile, requested: OfferChannel | None) -> str:
+    allowed = {"retail_only": {"retail"}, "wholesale_only": {"wholesale"}, "both": {"retail", "wholesale", "both"}}[p.sales_mode]
+    if requested and requested not in allowed:
+        raise HTTPException(422, {"code": "bad_sale_mode", "message_fa": "این نوع فروش در فروشگاه شما فعال نیست"})
+    mode = requested or ("wholesale" if p.sales_mode == "wholesale_only" else "retail")
+    if mode != "retail" and not wholesale_enabled():
+        raise HTTPException(422, {"code": "wholesale_disabled", "message_fa": "فروش عمده فعال نیست"})
+    return mode
 
 
 @app.get("/offers")
@@ -335,15 +420,17 @@ def list_offers(p: VendorProfile = Depends(require_approved)):
 
 @app.post("/offers")
 def create_offer(body: OfferIn, p: VendorProfile = Depends(require_selling)):
-    modes = body.fulfillment_modes or _modes(p.delivery_modes_json)
-    data = {**body.model_dump(), "fulfillment_modes": modes, "sale_mode": _sale_mode(p)}
+    data = {**body.model_dump(exclude_none=True), "fulfillment_modes": body.fulfillment_modes,
+            "sale_mode": _offer_mode(p, body.sale_mode)}
     return core.catalog("POST", f"/internal/vendors/{p.catalog_vendor_id}/offers", json=data)
 
 
 @app.patch("/offers/{offer_id}")
 def patch_offer(offer_id: int, body: OfferPatch, p: VendorProfile = Depends(require_selling)):
-    return core.catalog("PATCH", f"/internal/vendors/{p.catalog_vendor_id}/offers/{offer_id}",
-                        json=body.model_dump(exclude_unset=True))
+    data = body.model_dump(exclude_unset=True)
+    if body.sale_mode:
+        _offer_mode(p, body.sale_mode)
+    return core.catalog("PATCH", f"/internal/vendors/{p.catalog_vendor_id}/offers/{offer_id}", json=data)
 
 
 # ---------------------------------------------------------------- product requests
@@ -503,6 +590,21 @@ def dashboard(p: VendorProfile = Depends(require_approved), db: Session = Depend
     offers = offers if code == 200 and isinstance(offers, list) else []
     revenue = db.query(func.coalesce(func.sum(SubOrder.subtotal_toman), 0)).filter(
         SubOrder.catalog_vendor_id == p.catalog_vendor_id, SubOrder.status == "delivered").scalar()
+    awaiting = db.query(SubOrder).filter(
+        SubOrder.catalog_vendor_id == p.catalog_vendor_id, SubOrder.status.in_(("new", "pending")),
+    ).all()
+    deadlines = [due for order in awaiting if (due := (suborder_out(order).get("sla") or {}).get("due_at"))]
+    pending_returns = db.query(func.count(VendorReturn.id)).filter(
+        VendorReturn.catalog_vendor_id == p.catalog_vendor_id, VendorReturn.decider == "vendor",
+        VendorReturn.status == "requested",
+    ).scalar()
+    soon = _now().date() + timedelta(days=30)
+    expiry = db.query(func.min(VendorLicense.expires_at)).filter(
+        VendorLicense.profile_id == p.id, VendorLicense.status == "approved",
+        VendorLicense.expires_at >= _now().date(), VendorLicense.expires_at <= soon,
+    ).scalar()
+    finance_status, finance = core.request("GET", settings.payments_service_url, f"/internal/vendors/{p.catalog_vendor_id}/finance")
+    payable = (finance.get("balances") or {}).get("payable") if finance_status == 200 and isinstance(finance, dict) else None
     return {
         "profile": profile_out(p),
         "suborders": {"open": sum(counts.get(s, 0) for s in OPEN_STATUSES),
@@ -514,6 +616,10 @@ def dashboard(p: VendorProfile = Depends(require_approved), db: Session = Depend
             ProductRequest.profile_id == p.id, ProductRequest.status == "pending").scalar(),
         "delivered_revenue_toman": int(revenue or 0),
         "core_reachable": code == 200,
+        "pending_returns": pending_returns,
+        "accept_due_at": min(deadlines) if deadlines else None,
+        "licence_expires_at": expiry.isoformat() if expiry else None,
+        "payable_toman": payable,
     }
 
 

@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 
+from app.wholesale import Channel, enabled as wholesale_enabled, has_wholesale_only_offer
 from sqlalchemy.orm import Session
 
 from app.inventory import available as calc_available
-from app.models import ProductImage, SiteContent
+from app.models import Product, ProductImage, SiteContent
 from app.schemas import ProductOut
 
 DEFAULT_PUBLIC_LOW_STOCK_THRESHOLD = 5
@@ -122,11 +123,16 @@ def to_public_product(p, threshold: int, images: list[dict] | None = None) -> di
     return data
 
 
-def to_public_products(rows, db: Session) -> list[dict]:
+def to_public_products(rows, db: Session, channel: Channel = "retail") -> list[dict]:
     from app.marketplace import offer_summary
     threshold = get_public_low_stock_threshold(db)
     by_id = product_image_map(db, [p.id for p in rows])
-    offers = offer_summary(db, [p.id for p in rows])
+    ids = [p.id for p in rows]
+    offers = offer_summary(db, ids, channel)
+    protected = set()
+    if channel == "retail":
+        protected = {pid for (pid,) in db.query(Product.id).filter(Product.id.in_(ids), has_wholesale_only_offer())}
+    strict = wholesale_enabled()
     out = []
     for p in rows:
         images = by_id.get(p.id)
@@ -135,6 +141,13 @@ def to_public_products(rows, db: Session) -> list[dict]:
             images = [fallback] if fallback else []
         d = to_public_product(p, threshold, images)
         s = offers.get(p.id)
+        d["has_wholesale"] = wholesale_enabled() and bool(p.has_wholesale_offer)
+        if d["has_wholesale"]:
+            d["wholesale_conditions_fa"] = "حداقل تعداد و شرایط خرید به فروشنده بستگی دارد."
+        if channel == "wholesale" or (not s and (strict or p.id in protected)):
+            d["price_toman"] = None
+            if not s:
+                d.update(public_stock_fields(0, threshold))
         if s:
             # Phase 1: cards and listings show what the buy box sells (any seller), not only Vendor #1
             if s["price_toman"] > 0 and not d.get("price_on_request"):

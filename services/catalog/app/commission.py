@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.wholesale import enabled as wholesale_enabled, require_enabled
 from app.db import get_db
 from app.models import Category, CommissionRule, Product, Subcategory
 from app.security import require_admin
@@ -48,6 +49,7 @@ class NodeRateIn(BaseModel):
 
 
 class SaleRulesIn(BaseModel):
+    max_qty_per_order_wholesale: int | None = Field(None, ge=1, le=100000)
     restricted: bool = False
     max_qty_per_order: int | None = Field(None, ge=1, le=100000)
 
@@ -94,8 +96,8 @@ def tree(db: Session, channel: str, admin: bool) -> dict:
                          "effective_bp": eff, "source": src, **({"is_active": s.is_active} if admin else {})})
         out.append({"id": c.id, "name_fa": c.name_fa, "rate_bp": int(own.rate_bp) if own else None, "effective_bp": c_eff,
                     "source": c_src, "subcategories": subs,
-                    **({"is_active": c.is_active, "restricted": bool(c.restricted), "max_qty_per_order": c.max_qty_per_order} if admin else {})})
-    return {"channel": channel, "default_bp": d_bp, "has_default": rates.default is not None, "categories": out,
+                    **({"is_active": c.is_active, "restricted": bool(c.restricted), "max_qty_per_order": c.max_qty_per_order, "max_qty_per_order_wholesale": c.max_qty_per_order_wholesale} if admin else {})})
+    return {"channel": channel, "wholesale_enabled": wholesale_enabled(), "default_bp": d_bp, "has_default": rates.default is not None, "categories": out,
             "note_fa": NOTE_FA, "max_rate_bp": MAX_RATE_BP}
 
 
@@ -111,6 +113,8 @@ def admin_commission_tree(channel: str = "retail", db: Session = Depends(get_db)
 @router.put("/admin/commission-rates")
 def admin_set_rate(body: NodeRateIn, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
     ch = _channel(body.channel)
+    if ch == "wholesale":
+        require_enabled()
     cat, sub = body.category_id, body.subcategory_id
     if sub:
         s = db.query(Subcategory).filter(Subcategory.id == sub).first()
@@ -148,10 +152,16 @@ def admin_category_sale_rules(cat_id: int, body: SaleRulesIn, db: Session = Depe
     c = db.query(Category).filter(Category.id == cat_id).first()
     if not c:
         _err(404, "دسته پیدا نشد", "not_found")
-    c.restricted = bool(body.restricted)
-    c.max_qty_per_order = body.max_qty_per_order
+    if "restricted" in body.model_fields_set:
+        c.restricted = bool(body.restricted)
+    if "max_qty_per_order" in body.model_fields_set:
+        c.max_qty_per_order = body.max_qty_per_order
+    if "max_qty_per_order_wholesale" in body.model_fields_set:
+        require_enabled()
+        c.max_qty_per_order_wholesale = body.max_qty_per_order_wholesale
     db.commit()
-    return {"id": c.id, "restricted": c.restricted, "max_qty_per_order": c.max_qty_per_order}
+    return {"id": c.id, "restricted": c.restricted, "max_qty_per_order": c.max_qty_per_order,
+            "max_qty_per_order_wholesale": c.max_qty_per_order_wholesale}
 
 
 # ------------------------------------------------------------------ resolution at checkout (internal, for orders)
@@ -190,7 +200,8 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
     violations = []
     for cid, qty in per_cat.items():
         c = cats[cid]
-        if c.max_qty_per_order and qty > int(c.max_qty_per_order):
-            violations.append({"category_id": cid, "name_fa": c.name_fa, "max_qty": int(c.max_qty_per_order), "qty": qty,
-                               "message_fa": f"حداکثر {fa(c.max_qty_per_order)} عدد از «{c.name_fa}» در هر سفارش مجاز است (در سبد شما {fa(qty)} عدد)."})
+        cap = c.max_qty_per_order_wholesale if ch == "wholesale" else c.max_qty_per_order
+        if cap and qty > cap:
+            violations.append({"category_id": cid, "name_fa": c.name_fa, "max_qty": cap, "qty": qty,
+                               "message_fa": f"حداکثر {fa(cap)} عدد از «{c.name_fa}» در هر سفارش مجاز است (در سبد شما {fa(qty)} عدد)."})
     return {"lines": lines, "violations": violations, "restricted": any(ln["restricted"] for ln in lines)}

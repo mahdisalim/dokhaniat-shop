@@ -196,7 +196,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert "PUT" in fake.logos
     # sells
     r = client.post("/offers", json={"product_id": 1, "price_toman": 800, "stock": 5}, headers=u)
-    assert r.status_code == 200 and r.json()["sale_mode"] == "both"
+    assert r.status_code == 200 and r.json()["sale_mode"] == "retail"
     # licence expiry blocks selling (admin data correction to yesterday, then the gate runs)
     lic_ids = [x["id"] for x in client.get(f"/admin/vendors/{pid}/onboarding", headers=admin).json()["licenses"]]
     yesterday = (date.today() - timedelta(days=1)).isoformat()

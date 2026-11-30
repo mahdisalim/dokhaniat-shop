@@ -36,7 +36,8 @@ export default function FinancePage() {
   return (
     <div className="stack">
       <h1 style={{ margin: 0 }}>مالی</h1>
-      <p className="muted" style={{ margin: 0 }}>{fin.rules.note_fa}</p>
+      <p className="muted" style={{ margin: 0 }}>موجودی و وضعیت تسویهٔ فروشگاه را ببینید.</p>
+      <details className="muted"><summary>بیشتر بدانید</summary><p>{fin.rules.note_fa}</p></details>
       <div className="vp-grid" role="list" aria-label="موجودی">
         <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.payable)}</b>قابل تسویه</div>
         <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.pending)}</b>در انتظار پایان مهلت مرجوعی</div>

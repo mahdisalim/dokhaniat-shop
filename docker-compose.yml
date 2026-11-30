@@ -129,6 +129,7 @@ services:
       auth:
         condition: service_healthy
     environment: &catalog-env
+      FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
       DATABASE_URL: ${CATALOG_DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM}

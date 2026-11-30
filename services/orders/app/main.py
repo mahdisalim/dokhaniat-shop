@@ -142,6 +142,8 @@ def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict =
         raise HTTPException(400, detail={"message_fa": "محصول پیدا نشد", "code": "product_not_found"})
     if product.get("offer_missing"):
         raise HTTPException(400, detail={"message_fa": "این پیشنهاد فروشنده در دسترس نیست", "code": "offer_not_found"})
+    from app.offers import reject_non_retail
+    reject_non_retail(product)
     from app.cart_reconcile import reject_if_call_for_price
     reject_if_call_for_price(product)
     avail = available_of(product)

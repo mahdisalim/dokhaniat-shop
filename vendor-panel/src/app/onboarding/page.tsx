@@ -4,15 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, getAuth, vapi } from '@/lib/api';
 import Msg from '@/components/Msg';
-import Steps from '@/components/Steps';
+import WholesaleSettings from '@/components/onboarding/WholesaleSettings';
 import { Loading } from '@/components/States';
-import { FinanceStep, IdentityStep, LicensesStep, OperationsStep, ReviewStep, StoreStep } from '@/components/onboarding/Steps';
+import { FinanceStep, IdentityStep, LicensesStep, OperationsStep, SubmitOnboarding, StoreStep } from '@/components/onboarding/Steps';
 import { Onboarding, SECTION_KEYS, SectionKey } from '@/components/onboarding/types';
 
-type StepKey = SectionKey | 'review';
-const ORDER: StepKey[] = [...SECTION_KEYS, 'review'];
+type StepKey = SectionKey;
+const ORDER = SECTION_KEYS;
 const TITLES: Record<StepKey, string> = {
-  identity: 'هویت', store: 'فروشگاه', licenses: 'مجوزها و مدارک', finance: 'اطلاعات مالی', operations: 'شیوهٔ فروش و ارسال', review: 'بازبینی و ارسال',
+  identity: 'هویت', store: 'فروشگاه', licenses: 'مجوزها و مدارک', finance: 'اطلاعات مالی', operations: 'شیوهٔ فروش و ارسال',
 };
 const HINTS: Record<StepKey, string> = {
   identity: 'مشخصات صاحب فروشگاه (حقیقی یا حقوقی).',
@@ -20,7 +20,6 @@ const HINTS: Record<StepKey, string> = {
   licenses: 'مجوزهای لازم برای فروش با تاریخ انقضا و فایل.',
   finance: 'حساب بانکی برای تسویهٔ فروش.',
   operations: 'خرده/عمده، روش‌های تحویل و محدودهٔ ارسال.',
-  review: 'بررسی نهایی و ارسال برای تأیید.',
 };
 
 function Banner({ st }: { st: Onboarding }) {
@@ -54,11 +53,11 @@ export default function OnboardingPage() {
       setSt(s);
       const q = new URLSearchParams(window.location.search).get('step') as StepKey | null;
       if (q && ORDER.includes(q)) { setStep(q); return; }
-      // resume: first rejected section, else first incomplete one, else review
+      // First editable section that needs attention.
       const keys = SECTION_KEYS;
       const first = keys.find((k) => s.sections[k].review === 'rejected' && s.sections[k].editable)
         || keys.find((k) => !s.sections[k].complete && s.sections[k].editable);
-      setStep(first || 'review');
+      setStep(first || 'identity');
     }).catch((e: ApiError) => {
       if (e.status === 401) router.replace('/login');
       else if (e.status === 404) router.replace('/apply');
@@ -70,10 +69,8 @@ export default function OnboardingPage() {
   const p = st.profile;
   const idx = ORDER.indexOf(step);
   const next = () => go(ORDER[Math.min(idx + 1, ORDER.length - 1)]);
-  const macro = p.status === 'approved' ? 3 : p.status === 'submitted' ? 2 : 1;
   const props = { st, onState: setSt, onNext: next };
   const mark = (k: StepKey) => {
-    if (k === 'review') return p.status === 'submitted' || p.status === 'approved' ? 'done' : '';
     const s = st.sections[k];
     if (s.review === 'rejected') return 'bad';
     if (s.review === 'approved' || s.complete) return 'done';
@@ -81,7 +78,6 @@ export default function OnboardingPage() {
   };
   return (
     <div className="stack ob">
-      <Steps current={macro as 0 | 1 | 2 | 3} />
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h1 style={{ margin: 0 }}>{p.status === 'approved' ? 'فروشگاه من' : 'وضعیت فروشگاه'}</h1>
         <span className={`vp-pill ${p.status}`}>{p.status_fa}</span>
@@ -116,9 +112,10 @@ export default function OnboardingPage() {
         {step === 'licenses' && <LicensesStep {...props} />}
         {step === 'finance' && <FinanceStep key={`f${p.review_round}${p.status}`} {...props} />}
         {step === 'operations' && <OperationsStep key={`o${p.review_round}${p.status}`} {...props} />}
-        {step === 'review' && <ReviewStep {...props} go={(k) => go(k)} />}
+        {step === 'operations' && p.status === 'approved' && p.wholesale_enabled && <WholesaleSettings />}
         {idx > 0 && <div><button type="button" className="btn ghost sm" onClick={() => go(ORDER[idx - 1])}>→ مرحلهٔ قبل</button></div>}
       </section>
+      <SubmitOnboarding st={st} onState={setSt} />
     </div>
   );
 }

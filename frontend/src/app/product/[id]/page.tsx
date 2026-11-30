@@ -59,7 +59,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     alternates: { canonical: url },
     openGraph: { type: 'website', title, description, url, images: [{ url: img, alt: p.alt_fa || name }] },
     twitter: { card: 'summary_large_image', title, description, images: [img] },
-    other: { 'product:price:amount': String(p.price_toman ?? ''), 'product:price:currency': 'IRT' },
+    other: p.price_toman == null ? undefined : { 'product:price:amount': String(p.price_toman), 'product:price:currency': 'IRT' },
   };
 }
 

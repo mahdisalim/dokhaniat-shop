@@ -242,3 +242,91 @@ def test_phase2b1_legacy_rate_reads_as_one_default_method():
     assert len(m) == 1 and m[0]["id"] == "default" and m[0]["flat_toman"] == 35000 and m[0]["free_over_toman"] == 900000
     q = c.post("/internal/shipping/quote", json={"city": "", "groups": [{"vendor_id": vid, "subtotal_toman": 100}]}, headers=H).json()
     assert q["groups"][0]["options"][0]["fee_toman"] == 35000 and q["groups"][0]["options"][0]["key"] == "vendor_direct:default"
+
+
+def test_wholesale_channel_visibility_tiers_and_suspension(monkeypatch):
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
+    c = _c()
+    pid = _product(c, "VE-WHOLESALE-PACK")
+    with S() as db:
+        db.query(Offer).filter_by(product_id=pid, mirrors_product=True).one().is_active = False
+        db.commit()
+    vid = c.post("/internal/vendors", json={"slug": "wholesale-qa", "name_fa": "عمده"}, headers=H).json()["id"]
+    path = f"/internal/vendors/{vid}/offers"
+    body = {"product_id": pid, "sale_mode": "wholesale", "stock": 240, "pack_unit": "carton",
+            "units_per_pack": 10, "min_order_qty": 5, "tiers": [{"min_qty": 5, "price_toman": 1200},
+                                                               {"min_qty": 10, "price_toman": 1100}]}
+    invalid = c.post(path, json={**body, "min_order_qty": 4}, headers=H)
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "bad_tiers"
+    created = c.post(path, json=body, headers=H)
+    assert created.status_code == 200, created.text
+    offer = created.json()
+    assert offer["price_toman"] == 120 and offer["tiers"] == body["tiers"]
+    assert c.get("/search", params={"q": "VE-WHOLESALE-PACK"}).json() == []
+    assert c.get("/products", params={"q": "VE-WHOLESALE-PACK"}).json() == []
+    detail = c.get(f"/products/{pid}")
+    assert detail.status_code == 200 and detail.json()["price_toman"] is None
+    assert detail.json()["has_wholesale"]
+    assert c.get(f"/products/{pid}/offers").json() == []
+    assert c.get("/vendors/wholesale-qa/products").json()["products"] == []
+    assert c.get(f"/products/{pid}/offers?channel=wholesale").json()[0]["price_toman"] is None
+    assert c.get("/products?mode=wholesale&q=VE-WHOLESALE-PACK").json()[0]["price_toman"] is None
+    assert c.get("/products?mode=wholesale&q=VE-WHOLESALE-PACK&min_price=1").json() == []
+    settings = f"/internal/vendors/{vid}/wholesale"
+    assert c.put(settings, json={"sales_mode": "wholesale_only", "wholesale_price_visibility": "everyone",
+                                "actor_user_id": 1}, headers=H).status_code == 200
+    assert c.get("/products?mode=wholesale&q=VE-WHOLESALE-PACK&min_price=1").json()[0]["price_toman"] == 1200
+    assert c.get("/vendors/wholesale-qa/products?channel=wholesale").json()["products"][0]["price_toman"] == 1200
+    suspension = c.patch(f"/admin/vendors/{vid}/wholesale-suspension",
+                         json={"suspended": True, "reason": "آزمون"}, headers=tok("super_admin"))
+    assert suspension.status_code == 200 and suspension.json()["wholesale_suspended"]
+    with S() as db:
+        product = db.get(Product, pid)
+        assert not product.has_retail_offer and not product.has_wholesale_offer
+    assert c.get(f"/products/{pid}/offers?channel=wholesale").json() == []
+
+
+def test_wholesale_tier_edits_and_retail_mode_conversion(monkeypatch):
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
+    c = _c()
+    p1 = _product(c, "VE-CONVERT-1")
+    p2 = _product(c, "VE-CONVERT-2")
+    vid = c.post("/internal/vendors", json={"slug": "convert-qa", "name_fa": "تغییر نوع فروش"}, headers=H).json()["id"]
+    path = f"/internal/vendors/{vid}/offers"
+    local = c.post(path, json={"product_id": p1, "price_toman": 100, "stock": 10}, headers=H).json()
+    body = {"product_id": p2, "sale_mode": "both", "price_toman": 100, "stock": 240,
+            "units_per_pack": 10, "min_order_qty": 5, "tiers": [{"min_qty": 5, "price_toman": 1200}]}
+    created = c.post(path, json=body, headers=H)
+    assert created.status_code == 200 and created.json().get("warning_fa")
+    both = created.json()
+    edit = f"{path}/{both['id']}"
+    for tiers in (
+        [{"min_qty": n, "price_toman": 100} for n in range(5, 11)],
+        [{"min_qty": 5, "price_toman": 1200}, {"min_qty": 5, "price_toman": 1100}],
+        [{"min_qty": 5, "price_toman": 1200}, {"min_qty": 6, "price_toman": 1300}],
+    ):
+        r = c.patch(edit, json={"tiers": tiers}, headers=H)
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "bad_tiers"
+    r = c.patch(edit, json={"tiers": [{"min_qty": 5, "price_toman": 900}, {"min_qty": 10, "price_toman": 800}]}, headers=H)
+    assert r.status_code == 200 and "warning_fa" not in r.json()
+    with S() as db:
+        from app.wholesale import tier_price
+        o = db.get(Offer, both["id"])
+        assert [tier_price(o, qty) for qty in (4, 5, 9, 10)] == [None, 900, 900, 800]
+    settings = f"/internal/vendors/{vid}/wholesale"
+    assert c.get(settings, headers=H).json()["affected_retail_count"] == 2
+    mode = {"sales_mode": "wholesale_only", "actor_user_id": 7}
+    assert c.put(settings, json=mode, headers=H).status_code == 409
+    assert c.put(settings, json={**mode, "confirm_mode_change": True}, headers=H).status_code == 200
+    with S() as db:
+        assert db.get(Offer, local["id"]).is_active is False
+        assert db.get(Offer, both["id"]).sale_mode == "wholesale"
+        assert db.get(Offer, both["id"]).price_toman == 90
+        assert db.query(models.AuditLog).filter_by(action="wholesale_mode_changed", actor_user_id=7).count() == 2
+    assert c.put(settings, json={**mode, "sales_mode": "both"}, headers=H).status_code == 200
+    with S() as db:
+        assert db.get(Offer, both["id"]).sale_mode == "wholesale"
+
+    assert c.patch(edit, json={"sale_mode": "both"}, headers=H).json()["detail"]["code"] == "retail_price_required"
+    converted = c.patch(edit, json={"sale_mode": "both", "price_toman": 120}, headers=H)
+    assert converted.status_code == 200 and converted.json()["price_toman"] == 120

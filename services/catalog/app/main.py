@@ -45,6 +45,7 @@ app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts
 app.include_router(stock_alerts_router)
 from app.marketplace import router as marketplace_router, default_offer
+from app.wholesale import Channel, enabled as wholesale_enabled, public_price, visible_product
 from app.authors import router as authors_router  # noqa: E402
 app.include_router(marketplace_router)
 from app.commission import router as commission_router  # noqa: E402  Phase 3a
@@ -124,9 +125,14 @@ def list_products(
     sort: str = "newest",
     product_type: str | None = None,
     gangs: str | None = None,
+    mode: Channel = "retail",
+    min_price: int | None = None,
+    max_price: int | None = None,
 ):
     """Products listing. Section filters include secondary subsection links (round 6)."""
-    query = db.query(Product).filter(not_deleted())
+    if mode == "wholesale" and not wholesale_enabled():
+        return []
+    query = db.query(Product).filter(not_deleted(), visible_product(mode))
     if active_only:
         query = query.filter(Product.is_active.is_(True))
     if subcategory_slug and not subcategory_id:
@@ -145,18 +151,23 @@ def list_products(
         query = query.filter((Product.name_fa.ilike(like)) | (Product.sku.ilike(like)) | (Product.description_fa.ilike(like)))
     if in_stock:
         from app.marketplace import sellable_in_stock_clause
-        query = query.filter(((Product.stock - Product.reserved) > 0) | sellable_in_stock_clause())
+        query = query.filter(sellable_in_stock_clause(mode))
+    price = public_price(mode) if wholesale_enabled() else Product.price_toman
+    if min_price is not None:
+        query = query.filter(price >= min_price)
+    if max_price is not None:
+        query = query.filter(price <= max_price)
     order = {
         "newest": [Product.id.desc()],
-        "price_asc": [Product.price_toman.asc(), Product.id.desc()],
-        "price_desc": [Product.price_toman.desc(), Product.id.desc()],
+        "price_asc": [price.asc().nulls_last(), Product.id.desc()],
+        "price_desc": [price.desc().nulls_last(), Product.id.desc()],
         "rating": [Product.avg_rating.desc(), Product.review_count.desc(), Product.id.desc()],
         "popular": [Product.view_count.desc(), Product.id.desc()],
     }.get(sort, [Product.id.desc()])
     rows = query.order_by(*order).limit(200).all()
     # typed spec filters: ?product_type=a,b&spec.<field>=v1,v2 (legacy ?gangs=)
     rows = apply_spec_filters(rows, product_type, spec_filters_from_query(request.query_params))
-    return to_public_products(rows, db)
+    return to_public_products(rows, db, mode)
 
 @app.get("/products/by-slug/{slug}")
 def get_product_by_slug(slug: str, db: Session = Depends(get_db)):
@@ -254,9 +265,21 @@ def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     if db is not None:
         from app.models import Offer as _Offer
         plat = db.query(_Offer).filter(_Offer.product_id == p.id, _Offer.vendor_id == settings.platform_vendor_id).first()
-        data["platform_offer_id"] = plat.id if plat else None
+        data["platform_offer_id"] = plat.id if plat and plat.is_active and plat.sale_mode != "wholesale" else None
+        data["no_platform_retail_offer"] = bool(plat and (not plat.is_active or plat.sale_mode == "wholesale"))
         data["platform_vendor_name_fa"] = settings.platform_vendor_name_fa
     return data
+
+
+@app.get("/internal/reference-products/search")
+def internal_search_reference_products(q: str, db: Session = Depends(get_db)):
+    like = f"%{q.strip()}%"
+    rows = db.query(Product).filter(
+        live_product(), Product.name_fa.ilike(like) | Product.sku.ilike(like),
+    ).order_by(Product.id.desc()).limit(30)
+    return [{"id": p.id, "sku": p.sku, "name_fa": p.name_fa, "slug": p.slug,
+             "image_path": p.image_path, "price_toman": p.price_toman, "subcategory_id": p.subcategory_id}
+            for p in rows]
 
 
 @app.get("/internal/products/{product_id}")
@@ -384,19 +407,19 @@ from fastapi import Query
 import csv, io, zipfile, re as _re
 
 @app.get("/search")
-def search_products(q: str = Query("", min_length=0), limit: int = 12, db: Session = Depends(get_db)):
+def search_products(q: str = Query("", min_length=0), limit: int = 12, db: Session = Depends(get_db), mode: Channel = "retail"):
     q = (q or "").strip()
-    if not q:
+    if not q or (mode == "wholesale" and not wholesale_enabled()):
         return []
     rows = (
         db.query(Product)
-        .filter(live_product())
+        .filter(live_product(), visible_product(mode))
         .filter((Product.name_fa.ilike(f"%{q}%")) | (Product.sku.ilike(f"%{q}%")))
         .order_by(Product.id.desc())
         .limit(min(limit, 40))
         .all()
     )
-    return to_public_products(rows, db)
+    return to_public_products(rows, db, mode)
 
 @app.get("/mega-menu", response_model=list[MegaCatOut])
 def mega_menu(db: Session = Depends(get_db)):
@@ -415,7 +438,7 @@ def mega_menu(db: Session = Depends(get_db)):
         sub_ids = [s.id for s in active_subs] or [-1]
         prods = (
             db.query(Product)
-            .filter(live_product(), product_ids_in_subs(sub_ids))
+            .filter(live_product(), product_ids_in_subs(sub_ids), visible_product())
             .order_by(Product.avg_rating.desc(), (Product.stock - Product.reserved).desc(), Product.id.desc())
             .limit(2)
             .all()
@@ -432,7 +455,7 @@ def related_products(product_id: int, db: Session = Depends(get_db)):
     p = db.query(Product).filter(Product.id == product_id).first()
     if not p:
         raise HTTPException(404)
-    q = db.query(Product).filter(live_product(), Product.id != product_id)
+    q = db.query(Product).filter(live_product(), Product.id != product_id, visible_product())
     if p.subcategory_id:
         q = q.filter(product_ids_in_subs([p.subcategory_id]))
     return to_public_products(q.limit(8).all(), db)

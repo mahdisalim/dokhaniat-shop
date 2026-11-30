@@ -263,3 +263,6 @@ html[data-theme="dark"] .vp-weight-missing { color: #fca5a5; }
 .vp-money-lines dt, .vp-money-lines dd { margin: 0; }
 .vp-money-lines dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vp-neg { color: var(--color-danger); }
+
+.vp-wholesale-card { min-width: 0; }
+.vp-wholesale-card .vp-form > label { min-width: 0; }

@@ -203,7 +203,7 @@ export default function ProductClient({
     name: storefrontName(p.name_fa),
     sku: p.sku,
     image: img,
-    offers: isPriceOnRequest(p) ? {
+    offers: isPriceOnRequest(p) || p.price_toman == null ? {
       '@type': 'Offer',
       priceCurrency: 'IRR',
       availability: offerAvailability(p),
