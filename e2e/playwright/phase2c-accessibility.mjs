@@ -11,12 +11,17 @@ for (const origin of Object.values(origins)) {
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname), 'use disposable loopback origins');
 }
 const pages = {
-  shop: ['/', '/login', '/account', '/account/profile', '/account/business', '/account/wholesale',
-    '/account/orders', '/account/orders/' + fixture.orderId, '/account/notifications', '/cart?channel=wholesale',
-    '/checkout?channel=wholesale', '/product/' + encodeURIComponent(fixture.productSlug || fixture.wholesale), '/vendors/' + fixture.vendorSlug],
+  shop: ['/', '/login', '/register', '/login-required?reason=wishlist', '/account', '/account/profile',
+    '/account/business', '/account/wholesale', '/account/orders', '/account/orders/' + fixture.orderId,
+    '/account/notifications', '/cart?channel=wholesale', '/checkout?channel=wholesale',
+    '/product/' + encodeURIComponent(fixture.productSlug || fixture.wholesale), '/vendors/' + fixture.vendorSlug,
+    '/category/' + fixture.categorySlug, '/category/' + fixture.categorySlug + '/' + fixture.subSlug, '/consult'],
   vendor: ['/', '/offers', '/onboarding', '/onboarding/score', '/orders', '/orders/' + fixture.sellerOrderId,
     '/orders/wholesale-buyers', '/returns', '/delivery', '/finance'],
-  admin: ['/', '/products', '/wholesale-buyers', '/finance', '/orders', '/reviews', '/settings', '/hub'],
+  admin: ['/', '/products', '/wholesale-buyers', '/finance', '/orders', '/reviews', '/settings', '/hub',
+    '/alerts', '/audit', '/commission', '/discount-codes', '/finance/payouts', '/finance/refunds',
+    '/notifications', '/payments', '/payments/reconciliation', '/quotes', '/quotes/' + fixture.quoteId,
+    '/reports', '/stock-alerts', '/tickets', '/users', '/vendor-requests', '/vendors/' + fixture.sellerProfileId],
 };
 const shots = process.env.AUDIT_SHOTS_DIR;
 if (shots) await mkdir(shots, { recursive: true });
@@ -46,7 +51,10 @@ try {
               await page.locator('h1:visible').first().waitFor({ timeout: 10000 });
               await page.evaluate(() => document.fonts.ready);
               await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
-              assert.equal(new URL(page.url()).pathname, new URL(origin + path).pathname, 'route redirected');
+              const expected = new URL(origin + path).pathname;
+              const legacyLogin = site === 'shop' && ['/register', '/login-required'].includes(expected);
+              assert.equal(new URL(page.url()).pathname, legacyLogin ? '/login' : expected, 'route redirected');
+              if (expected === '/register') assert.equal(new URL(page.url()).searchParams.get('mode'), 'register');
               assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
               const layout = await page.evaluate(() => {
                 const primary = document.querySelectorAll('main .btn:not(.secondary,.ghost,.danger,.outline)');
