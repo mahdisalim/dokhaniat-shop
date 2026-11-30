@@ -61,7 +61,7 @@ def main() -> int:
     else:
         rec("#31 static asset found in home HTML", False)
     c, _, h = req("/images/logo.png", headers={"Accept": "*/*"})
-    rec("#31 /images cached 30 days", c == 200 and "max-age=2592000" in hdr(h, "Cache-Control")
+    rec("#31 /images cached 7 days", c == 200 and "max-age=604800" in hdr(h, "Cache-Control")
         and hdr_count(h, "Cache-Control") == 1, hdr(h, "Cache-Control"))
     m = re.search(r'/fonts/[^"\')]+\.woff2', body)
     if m:

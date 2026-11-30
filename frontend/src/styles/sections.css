@@ -13,10 +13,8 @@
   outline: 3px solid var(--focus, #d1a35f);
   outline-offset: 2px;
 }
-.btn.on-dark { background: #fff; color: var(--color-brand-700); border-color: #fff; }
-.btn.on-dark:hover { background: var(--color-brand-50); color: var(--color-brand-800); }
-.btn.on-dark-ghost { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.45); }
-.btn.on-dark-ghost:hover { background: rgba(255,255,255,.16); }
+.btn.ghost.on-dark-ghost { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.45); }
+.btn.ghost.on-dark-ghost:hover { background: rgba(255,255,255,.16); }
 
 .block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .block-title { margin: 0; font-size: clamp(1.15rem, 2.2vw, 1.5rem); }

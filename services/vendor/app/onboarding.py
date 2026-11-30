@@ -16,6 +16,7 @@ from app import core, files, kyc, selling
 from app.config import settings
 from app.db import get_db
 from app.main import (
+    wholesale_enabled,
     DELIVERY_MODES, SALES_MODES, STATUS_FA, _catalog_sync, _modes, profile_out, require_profile,
 )
 from app.models import (
@@ -371,7 +372,9 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
         if not pf_allowed(p):
             _err(422, "ارسال یکجا توسط فروشگاه را پس از تأیید و فعال‌سازی فروشگاه می‌توانید انتخاب کنید", "platform_fulfilment_not_allowed")
     cities = [c.strip()[:64] for c in body.coverage_cities if c and c.strip()]
-    p.sales_mode, p.delivery_modes_json = body.sales_mode, json.dumps(modes)
+    if p.status != "approved" or not p.catalog_vendor_id or not wholesale_enabled():
+        p.sales_mode = body.sales_mode
+    p.delivery_modes_json = json.dumps(modes)
     p.pickup_address = body.pickup_address.strip() if "in_person_pickup" in modes else ""
     p.coverage_cities_json = json.dumps(list(dict.fromkeys(cities)), ensure_ascii=False)
     p.shipping_note_fa = body.shipping_note_fa.strip()

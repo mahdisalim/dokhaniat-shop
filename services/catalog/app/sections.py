@@ -31,7 +31,8 @@ from app.models import (
     ProjectCategoryLink, ProjectSubcategoryLink, Subcategory,
 )
 from app.schemas import ProductOut
-from app.public_stock import to_public_product, get_public_low_stock_threshold
+from app.public_stock import to_public_products
+from app.wholesale import Channel, visible_product
 from app.product_query import live_product, not_deleted
 from app.security import require_admin
 
@@ -111,18 +112,19 @@ def _cat_out(c: Category, subs: list[dict], *, product_count: int | None = None)
     return d
 
 
-def _count_products(db: Session, sub_ids: list[int]) -> int:
+def _count_products(db: Session, sub_ids: list[int], mode: Channel = "retail", *, public: bool = True) -> int:
     if not sub_ids:
         return 0
-    return db.query(Product.id).filter(live_product(), product_ids_in_subs(sub_ids)).count()
+    query = db.query(Product.id).filter(live_product(), product_ids_in_subs(sub_ids))
+    return (query.filter(visible_product(mode)) if public else query).count()
 
 
-def _products(db: Session, sub_ids: list[int], limit: int = 24) -> list[Product]:
+def _products(db: Session, sub_ids: list[int], limit: int = 24, *, mode: Channel = "retail") -> list[Product]:
     if not sub_ids:
         return []
     return (
         db.query(Product)
-        .filter(live_product(), product_ids_in_subs(sub_ids))
+        .filter(live_product(), product_ids_in_subs(sub_ids), visible_product(mode))
         .order_by(Product.avg_rating.desc(), Product.id.desc())
         .limit(limit)
         .all()
@@ -167,13 +169,9 @@ def _visible_subs(c: Category) -> list[Subcategory]:
     return sorted([s for s in c.subcategories if s.is_active], key=lambda s: (s.sort_order, s.id))
 
 
-def _p(p: Product, threshold: int) -> dict:
-    return to_public_product(p, threshold)
-
-
 # ---------- public ----------
 @router.get("/sections")
-def list_sections(db: Session = Depends(get_db)):
+def list_sections(db: Session = Depends(get_db), mode: Channel = "retail"):
     cats = (
         db.query(Category)
         .options(joinedload(Category.subcategories))
@@ -184,31 +182,31 @@ def list_sections(db: Session = Depends(get_db)):
     out = []
     for c in cats:
         subs = _visible_subs(c)
-        sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id])) for s in subs]
-        out.append(_cat_out(c, sub_dicts, product_count=_count_products(db, [s.id for s in subs])))
+        sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id], mode)) for s in subs]
+        out.append(_cat_out(c, sub_dicts, product_count=_count_products(db, [s.id for s in subs], mode)))
     return out
 
 
 @router.get("/sections/{slug}")
-def get_section(slug: str, db: Session = Depends(get_db)):
+def get_section(slug: str, db: Session = Depends(get_db), mode: Channel = "retail"):
     c = _active_cat(db, slug)
     subs = _visible_subs(c)
     sub_ids = [s.id for s in subs]
-    sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id])) for s in subs]
-    d = _cat_out(c, sub_dicts, product_count=_count_products(db, sub_ids))
-    d["products"] = [_p(p, get_public_low_stock_threshold(db)) for p in _products(db, sub_ids)]
+    sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id], mode)) for s in subs]
+    d = _cat_out(c, sub_dicts, product_count=_count_products(db, sub_ids, mode))
+    d["products"] = to_public_products(_products(db, sub_ids, mode=mode), db, mode)
     d["projects"] = _projects_for(db, category_id=c.id, sub_ids=sub_ids)
     return d
 
 
 @router.get("/sections/{slug}/{sub_slug}")
-def get_subsection(slug: str, sub_slug: str, db: Session = Depends(get_db)):
+def get_subsection(slug: str, sub_slug: str, db: Session = Depends(get_db), mode: Channel = "retail"):
     c = _active_cat(db, slug)
     subs = _visible_subs(c)
     s = next((x for x in subs if x.slug == sub_slug and not x.is_default), None)
     if not s:
         raise HTTPException(404, "زیربخش پیدا نشد")
-    d = _sub_out(s, product_count=_count_products(db, [s.id]))
+    d = _sub_out(s, product_count=_count_products(db, [s.id], mode))
     d["consult_type_effective"] = _effective_consult(s, c)
     d["section"] = {
         "id": c.id, "slug": c.slug, "name_fa": c.name_fa, "tagline_fa": c.tagline_fa or "",
@@ -218,7 +216,7 @@ def get_subsection(slug: str, sub_slug: str, db: Session = Depends(get_db)):
         {"slug": x.slug, "name_fa": x.name_fa, "icon": x.icon or "", "tagline_fa": x.tagline_fa or ""}
         for x in subs if not x.is_default
     ]
-    d["products"] = [_p(p, get_public_low_stock_threshold(db)) for p in _products(db, [s.id])]
+    d["products"] = to_public_products(_products(db, [s.id], mode=mode), db, mode)
     if s.page_kind == "projects":
         # "executed projects" subsection: everything linked to this section or this subsection
         d["projects"] = _projects_for(db, category_id=c.id, sub_ids=[x.id for x in subs], limit=24)
@@ -228,14 +226,14 @@ def get_subsection(slug: str, sub_slug: str, db: Session = Depends(get_db)):
 
 
 @router.get("/search/suggest")
-def search_suggest(q: str = Query("", max_length=80), limit: int = 8, db: Session = Depends(get_db)):
+def search_suggest(q: str = Query("", max_length=80), limit: int = 8, db: Session = Depends(get_db), mode: Channel = "retail"):
     q = (q or "").strip()
     if not q:
         return {"products": [], "sections": []}
     like = f"%{q}%"
     products = (
         db.query(Product)
-        .filter(live_product())
+        .filter(live_product(), visible_product(mode))
         .filter(or_(Product.name_fa.ilike(like), Product.sku.ilike(like), Product.description_fa.ilike(like)))
         .order_by(Product.id.desc())
         .limit(min(max(limit, 1), 20))
@@ -252,7 +250,7 @@ def search_suggest(q: str = Query("", max_length=80), limit: int = 8, db: Sessio
             if q.lower() in f"{s.name_fa} {s.tagline_fa} {s.slug}".lower():
                 sections.append({"kind": "subsection", "name_fa": s.name_fa, "tagline_fa": s.tagline_fa or "",
                                  "parent_fa": c.name_fa, "href": f"/category/{c.slug}/{s.slug}", "icon": s.icon or ""})
-    return {"products": [_p(p, get_public_low_stock_threshold(db)) for p in products], "sections": sections[:6]}
+    return {"products": to_public_products(products, db, mode), "sections": sections[:6]}
 
 
 # ---------- admin ----------
@@ -353,8 +351,8 @@ def _admin_tree(db: Session) -> list[dict]:
     out = []
     for c in cats:
         subs = sorted(c.subcategories, key=lambda s: (s.sort_order, s.id))
-        sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id])) for s in subs]
-        out.append(_cat_out(c, sub_dicts, product_count=_count_products(db, [s.id for s in subs])))
+        sub_dicts = [_sub_out(s, product_count=_count_products(db, [s.id], public=False)) for s in subs]
+        out.append(_cat_out(c, sub_dicts, product_count=_count_products(db, [s.id for s in subs], public=False)))
     return out
 
 

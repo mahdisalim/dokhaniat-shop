@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -93,8 +94,8 @@ export default function DiscountCodesPage() {
         <button className="btn" type="submit" disabled={busy}>ساخت کد</button>
       </form>
       <div className="card table-wrap">
-        <table>
-          <thead><tr><th>کد</th><th>نوع</th><th>مقدار</th><th>فعال</th><th></th></tr></thead>
+        <ResponsiveTable>
+          <thead><tr><th>کد</th><th>نوع</th><th>مقدار</th><th>فعال</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.id}>
@@ -109,7 +110,7 @@ export default function DiscountCodesPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
     </div>
   );

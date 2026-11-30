@@ -1,0 +1,138 @@
+'use client';
+import { bev } from '@/lib/brand';
+import { useState } from 'react';
+import Link from 'next/link';
+import { api, ApiError, saveAuth, TokenBundle } from '@/lib/api';
+import { t } from '@/lib/i18n';
+import { useToast } from '@/context/ToastContext';
+import { getGuestToken } from '@/lib/guest';
+import OtpForm from '@/components/auth/OtpForm';
+import CodeForm from '@/components/auth/CodeForm';
+import { useCountdown } from '@/components/auth/useCountdown';
+import { usePhoneConfig } from '@/components/auth/usePhoneConfig';
+
+export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string; onSuccess: () => void }) {
+  const toast = useToast();
+  const [tab, setTab] = useState<'password' | 'otp'>('password');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ identifier: string; dev_code?: string } | null>(null);
+  const [code, setCode] = useState('');
+  const { left, setLeft } = useCountdown(0);
+  const { phoneOk } = usePhoneConfig();
+
+  const otpProps = { phoneOk, onSuccess };
+
+  async function mergeGuest() {
+    const token = getGuestToken();
+    if (!token) return;
+    try { await api('/orders/cart/merge-guest', { method: 'POST', headers: { 'X-Guest-Token': token } }); } catch {}
+  }
+
+  async function resendVerify(ident: string) {
+    // Show the code form right away; a code sent moments ago (signup) is still valid.
+    setPending((p) => p || { identifier: ident });
+    try {
+      const r = await api<{ dev_code?: string; expires_in_sec: number; resend_after_sec?: number }>('/auth/register/resend', {
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: ident }),
+      });
+      setPending({ identifier: ident, dev_code: r.dev_code });
+      setLeft(r.resend_after_sec ?? 60);
+      if (r.dev_code) setCode(r.dev_code);
+      toast.push(t.auth.unverified_hint, 'ok');
+    } catch (e: any) {
+      if (e instanceof ApiError && e.status === 429) {
+        setLeft(e.retryAfter || 60);
+        toast.push('کدی که به‌تازگی فرستادیم هنوز معتبر است؛ آن را وارد کنید.', 'ok');
+      } else {
+        toast.push(String(e.message || e), 'danger');
+      }
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const tokens = await api<TokenBundle>('/auth/login', {
+        method: 'POST', auth: false,
+        body: JSON.stringify({ identifier, password }),
+      });
+      saveAuth(tokens);
+      window.dispatchEvent(new Event(bev('auth')));
+      await mergeGuest();
+      toast.push('خوش آمدید', 'ok');
+      onSuccess();
+    } catch (ex: any) {
+      if (ex instanceof ApiError && ex.code === 'unverified') {
+        await resendVerify(identifier);
+      } else {
+        toast.push(String(ex.message || ex), 'danger');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyPending(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pending) return;
+    setBusy(true);
+    try {
+      const tokens = await api<TokenBundle>('/auth/register/verify', {
+        method: 'POST', auth: false,
+        body: JSON.stringify({ identifier: pending.identifier, code }),
+      });
+      saveAuth(tokens);
+      window.dispatchEvent(new Event(bev('auth')));
+      await mergeGuest();
+      toast.push('حساب تأیید شد', 'ok');
+      onSuccess();
+    } catch (ex: any) {
+      toast.push(String(ex.message || ex), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      {pending ? (
+        <>
+          <p className="muted" style={{ margin: 0 }}>{t.auth.unverified_hint}</p>
+          <CodeForm
+            code={code} setCode={setCode} devCode={pending.dev_code} left={left}
+            onResend={() => resendVerify(pending.identifier)}
+            onSubmit={verifyPending} busy={busy} submitLabel={t.auth.verify}
+          />
+        </>
+      ) : (
+        <>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className={`chip ${tab === 'password' ? 'active' : ''}`} onClick={() => setTab('password')}>{t.auth.tab_password}</button>
+            <button type="button" className={`chip ${tab === 'otp' ? 'active' : ''}`} onClick={() => setTab('otp')}>{t.auth.tab_otp}</button>
+          </div>
+          {tab === 'otp' ? (
+            <>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t.auth.otp_hint}</p>
+              <OtpForm {...otpProps} />
+            </>
+          ) : (
+            <form className="stack" onSubmit={submit}>
+              <label className="label" htmlFor="ident">{t.auth.identifier}</label>
+              <input id="ident" className="input" dir="ltr" autoComplete="username"
+                placeholder={t.auth.identifier_ph}
+                value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
+              <label className="label" htmlFor="pass">{t.auth.password}</label>
+              <input id="pass" className="input" type="password" autoComplete="current-password" value={password}
+                onChange={(e) => setPassword(e.target.value)} required />
+              <button className="btn lg block" type="submit" disabled={busy}>{t.auth.submit_login}</button>
+              <Link href={`/forgot?next=${encodeURIComponent(nextPath)}`}>{t.auth.forgot}</Link>
+            </form>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

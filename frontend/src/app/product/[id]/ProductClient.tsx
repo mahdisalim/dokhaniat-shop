@@ -18,18 +18,21 @@ import ProductCard from '@/components/ui/ProductCard';
 import StickyAtcBar from '@/components/shop/StickyAtcBar';
 import FbtBundle from '@/components/shop/FbtBundle';
 import SmartMirrorWidget from '@/components/shop/SmartMirrorWidget';
-import { getGuestToken, setGuestToken, guestHeaders } from '@/lib/guest';
+import { addRetailItem } from '@/lib/addRetailItem';
 import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
+import {ProductVideos} from '@/components/blog/CreatorVideos';
 import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
 import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
 import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
+import WholesaleOffers from '@/components/shop/WholesaleOffers';
+import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
-  price_toman: number; price_on_request?: boolean; sku: string; image_path?: string | null;
+  price_toman: number; has_wholesale?: boolean; seller_count?: number; price_on_request?: boolean; sku: string; image_path?: string | null;
   image_original_path?: string | null; images?: MediaImage[] | null; slug?: string | null;
   stock_status?: string; remaining?: number | null;
   gallery_json?: string; avg_rating?: number; review_count?: number; subcategory_id?: number | null;
@@ -44,13 +47,16 @@ export default function ProductClient({
   initialRelated = [],
   initialReviews = [],
   initialError = '',
+  trustBadges,
 }: {
   initialProduct: Product | null;
   initialRelated?: Product[];
   initialReviews?: Review[];
   initialError?: string;
+  trustBadges?: { warranty?: boolean; fast_shipping?: boolean };
 }) {
   const params = useParams();
+  const buyMode = useBuyMode();
   // URL may be /product/<slug> (#20); API calls always use the numeric id.
   const id = String(initialProduct?.id ?? params.id);
   const router = useRouter();
@@ -110,25 +116,13 @@ export default function ProductClient({
     api<Review[]>(`/catalog/products/${id}/reviews`, { auth: false }).then(setReviews).catch(() => {});
   }, [id, p]);
 
-  async function add() {
+  async function add(selected: PublicOffer | null = offer) {
     setBusy(true);
     try {
-      const authed = !!(await ensureAccessToken());
-      if (authed) {
-        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }) });
-      } else {
-        let token = getGuestToken();
-        if (!token) {
-          const g = await api<{ guest_token: string }>('/orders/guest/cart', { method: 'POST', auth: false });
-          token = g.guest_token; setGuestToken(token);
-        }
-        await api('/orders/guest/cart/items', {
-          method: 'POST', auth: false, headers: guestHeaders(),
-          body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }),
-        });
-      }
+      const authed = await addRetailItem(Number(id), selected?.id ?? null);
       flyFrom(addBtn.current);
-      setOpen(true);
+      if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');
+      else setOpen(true);
       toast.push(authed ? 'به سبد اضافه شد' : 'به سبد مهمان اضافه شد', 'ok');
     } catch (e: any) {
       toast.push(String(e.message || e), 'danger');
@@ -194,6 +188,7 @@ export default function ProductClient({
   const img = gallery[0].original_path || gallery[0].path;
   const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);
+  const wholesaleOnly = FEATURES.wholesale && p.has_wholesale && p.price_toman == null && !p.seller_count;
 
   const ld = {
     '@context': 'https://schema.org',
@@ -201,7 +196,7 @@ export default function ProductClient({
     name: storefrontName(p.name_fa),
     sku: p.sku,
     image: img,
-    offers: isPriceOnRequest(p) ? {
+    offers: isPriceOnRequest(p) || p.price_toman == null ? {
       '@type': 'Offer',
       priceCurrency: 'IRR',
       availability: offerAvailability(p),
@@ -233,32 +228,50 @@ export default function ProductClient({
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <span className="badge"><Sku code={p.sku} /></span>
             {p.product_type_label && <span className="badge muted">{p.product_type_label}</span>}
-            <span className="badge trust">گارانتی رسمی</span>
-            <span className="badge trust">ارسال سریع</span>
+            {trustBadges?.warranty === true && <span className="badge trust">گارانتی رسمی</span>}
+            {trustBadges?.fast_shipping === true && <span className="badge trust">ارسال سریع</span>}
             {(p.avg_rating || 0) > 0 && <span className="badge">★ {p.avg_rating?.toFixed(1)} ({p.review_count})</span>}
           </div>
-          <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+            <button type="button" className="btn ghost sm" aria-label="افزودن به علاقه‌مندی‌ها" onClick={wish}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M12 20 4.3 12.5a5 5 0 0 1 7.7-6.3 5 5 0 0 1 7.7 6.3z" />
+              </svg>
+            </button>
+            <button type="button" className="btn ghost sm" aria-label="افزودن به مقایسه" onClick={addCompare}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4" />
+              </svg>
+            </button>
+          </div>
+          {buyMode === 'wholesale' ? <WholesaleOffers productId={p.id} /> : wholesaleOnly ? (
+            <div className="card stack">
+              <p>این کالا فقط به‌صورت عمده فروخته می‌شود</p>
+              <button className="btn" onClick={() => changeBuyMode('wholesale')}>رفتن به حالت عمده</button>
+            </div>
+          ) : <>
           <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
             {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(offer?.price_toman ?? p.price_toman)} {t.shop.toman}</>}
           </div>
-          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} />}
           <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
           {purchaseMode(p) !== 'call' && !offer && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <div ref={addBtn} style={{ display: 'contents' }}>
+            <div ref={addBtn} className="row">
             {purchaseMode(p) === 'call' ? (
               <>
                 <Link className="btn lg" href="/consult">{t.shop.consult}</Link>
                 <Link className="btn secondary" href="/support#contact">{t.shop.call_for_price}</Link>
               </>
             ) : (
-              <button type="button" className="btn lg" onClick={add} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
+              <button type="button" className="btn lg" onClick={() => void add()} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
             )}
             </div>
-            <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
-            <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
+
           </div>
+          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} onAdd={(row) => void add(row)} busy={busy} />}
           {purchaseMode(p) === 'oos' && !offer?.in_stock && <NotifyMe productId={Number(id)} />}
+          </>}
         </div>
       </div>
 
@@ -270,6 +283,7 @@ export default function ProductClient({
         </section>
       )}
 
+      <ProductVideos id={Number(id)}/>
       <ProductSections content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
 
       <div className="row product-tabs" role="tablist">
@@ -323,7 +337,7 @@ export default function ProductClient({
 
       <ConsultCta />
 
-      <div style={{ minHeight: 120 }}><FbtBundle productId={p.id} /></div>
+      {buyMode === 'retail' && !wholesaleOnly && <div style={{ minHeight: 120 }}><FbtBundle productId={p.id} /></div>}
 
       {related.length > 0 && (
         <section className="stack related-section">
@@ -334,16 +348,16 @@ export default function ProductClient({
         </section>
       )}
       <RecentlyViewed exclude={p.id} />
-      <StickyAtcBar
+      {buyMode === 'retail' && !wholesaleOnly && <StickyAtcBar
         visibleWhenRef={addBtn}
         price={offer?.price_toman ?? p.price_toman}
         callForPrice={isPriceOnRequest(p)}
         disabled={purchaseMode(p) === 'call' || !(offer ? offer.in_stock : purchaseMode(p) === 'purchase')}
         busy={busy}
-        onAdd={add}
+        onAdd={() => void add()}
         href={isPriceOnRequest(p) ? '/consult' : undefined}
         label={isPriceOnRequest(p) ? t.shop.consult : undefined}
-      />
+      />}
     </div>
   );
 }

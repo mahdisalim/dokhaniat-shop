@@ -1,5 +1,6 @@
 /** Phase 3b: seller ledger / payouts / refunds (payments service). */
 export type Entry = {
+  channel?: 'retail' | 'wholesale';
   id: number; order_id: number; vendor_order_id: number | null; return_id: number | null; party: 'vendor' | 'platform' | 'customer';
   vendor_id: number | null; kind: string; kind_fa: string; amount_toman: number; status: string; payable_at: string | null;
   payout_id: number | null; reference: string; note_fa: string; created_at: string | null;

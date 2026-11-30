@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { api, loadAuth, validateSession } from '@/lib/api';
 import NotifyMe from '@/components/shop/NotifyMe';
 import { loginRequiredPath } from '@/lib/loginRequired';
@@ -8,12 +9,15 @@ import { t, formatToman } from '@/lib/i18n';
 import { toFaDigits } from '@/lib/display';
 import EmptyState from '@/components/ui/EmptyState';
 import { useToast } from '@/context/ToastContext';
+import { FEATURES } from '@/lib/features';
+import WholesaleCart from '@/components/shop/WholesaleCart';
 
 type Notice = { code: string; message_fa: string; old_price_toman?: number; new_price_toman?: number; available?: number };
 type CartItem = {
   product_id: number; name_fa: string; sku?: string; qty: number; unit_price_toman: number; vendor_name_fa?: string;
   unavailable?: boolean; notices?: Notice[]; old_price_toman?: number | null; available?: number | null;
 };
+
 type Cart = {
   items: CartItem[];
   total_toman: number;
@@ -24,7 +28,38 @@ type Cart = {
 
 // #18: reserve the page height so the footer does not jump when the cart loads.
 export default function CartPage() {
-  return <div className="page-min"><CartView /></div>;
+  return <div className="page-min"><Suspense fallback={<div className="card skeleton" style={{ height: 220 }} />}>
+    <CartWithChannels />
+  </Suspense></div>;
+}
+
+function CartWithChannels() {
+  const search = useSearchParams();
+  const wholesale = FEATURES.wholesale && search.get('channel') === 'wholesale';
+  const [counts, setCounts] = useState<{ retail: number; wholesale: number } | null>(null);
+  useEffect(() => {
+    if (!FEATURES.wholesale || !loadAuth()) return;
+    Promise.all([
+      api<{ item_count: number }>('/orders/cart'),
+      api<{ item_count: number }>('/orders/cart?channel=wholesale'),
+      api<{ blocked_by_admin: boolean; items: { status: string }[] }>('/orders/wholesale/access'),
+    ]).then(([retail, wholesale, access]) => {
+      const approved = !access.blocked_by_admin && access.items.some((item) => item.status === 'approved');
+      if (approved || wholesale.item_count) setCounts({ retail: retail.item_count, wholesale: wholesale.item_count });
+    }).catch(() => {});
+  }, [wholesale]);
+
+  return <>
+    {(counts || wholesale) && <nav className="row" aria-label="سبدهای خرید">
+      <Link className="btn secondary" href="/cart" aria-current={!wholesale ? 'page' : undefined}>
+        سبد خرده {counts && `(${counts.retail.toLocaleString('fa-IR')})`}
+      </Link>
+      <Link className="btn secondary" href="/cart?channel=wholesale" aria-current={wholesale ? 'page' : undefined}>
+        سبد عمده {counts && `(${counts.wholesale.toLocaleString('fa-IR')})`}
+      </Link>
+    </nav>}
+    {wholesale ? <WholesaleCart /> : <CartView />}
+  </>;
 }
 
 function CartView() {

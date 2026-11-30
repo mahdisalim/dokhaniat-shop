@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import WorkQueue from '@/components/admin/WorkQueue';
 import { api } from '@/lib/api';
 import { t, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
@@ -18,7 +19,7 @@ function dayLabel(iso: string) {
 }
 
 export default function AdminDashboard() {
-  const { auth, ready } = useRequireAdmin();
+  const { ready } = useRequireAdmin();
   const toast = useToast();
   const [cStats, setCStats] = useState<CatStats | null>(null);
   const [oStats, setOStats] = useState<OrdStats | null>(null);
@@ -43,32 +44,16 @@ export default function AdminDashboard() {
   return (
     <div className="stack fade-up">
       <h1 style={{ margin: 0 }}>{t.admin.title}</h1>
-      <p className="muted">سلام {auth?.full_name || 'ادمین'} — خلاصه وضعیت فروشگاه</p>
+      <WorkQueue pending={oStats?.orders_pending_acceptance} />
 
-      <div className="grid grid-3">
+      <div className="grid grid-3 admin-dashboard-stats">
         <div className="card stack"><div className="muted">محصولات فعال</div><strong style={{ fontSize: 28 }}>{cStats?.active_products ?? '—'}</strong></div>
         <div className="card stack"><div className="muted">سفارش‌های پرداخت‌شده</div><strong style={{ fontSize: 28 }}>{oStats?.orders_paid ?? '—'}</strong></div>
         <div className="card stack"><div className="muted">درآمد</div><strong style={{ fontSize: 22 }}>{formatToman(oStats?.revenue_toman || 0)}</strong></div>
-        <Link href="/orders?status=pending" className="card stack">
-          <div className="muted">در انتظار پذیرش</div>
-          <strong style={{ fontSize: 28 }}>{oStats?.orders_pending_acceptance ?? '—'}</strong>
-        </Link>
         <Link href="/reviews" className="card stack"><div className="muted">نظرات در انتظار</div><strong style={{ fontSize: 28 }}>{cStats?.pending_reviews ?? '—'}</strong></Link>
         <Link href="/alerts" className="card stack"><div className="muted">کم‌موجودی</div><strong style={{ fontSize: 28 }}>{cStats?.low_stock ?? '—'}</strong></Link>
         <Link href="/categories" className="card stack"><div className="muted">دسته‌ها</div><strong style={{ fontSize: 28 }}>{cStats?.categories ?? '—'}</strong></Link>
       </div>
-
-      <section className="card stack">
-        <strong>اقدامات سریع</strong>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <Link className="btn sm" href="/products/new">افزودن محصول</Link>
-          <Link className="btn sm secondary" href="/categories">بخش‌ها</Link>
-          <Link className="btn sm secondary" href="/orders">سفارش‌ها</Link>
-          <Link className="btn sm secondary" href="/consultations">مشاوره‌ها</Link>
-          <Link className="btn sm secondary" href="/alerts">کم‌موجودی</Link>
-          <Link className="btn sm secondary" href="/reviews">نظرات</Link>
-        </div>
-      </section>
 
       <div className="card stack chart-wrap">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>

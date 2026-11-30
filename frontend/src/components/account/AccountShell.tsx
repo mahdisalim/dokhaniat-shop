@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, validateSession, Me } from '@/lib/api';
 import { loginRequiredPath } from '@/lib/loginRequired';
+import { FEATURES } from '@/lib/features';
 import { initials } from '@/lib/account';
 import AccountLogoutButton from '@/components/account/AccountLogoutButton';
 
@@ -12,7 +13,8 @@ const ITEMS = [
   { href: '/account/orders', label: 'سفارش‌ها', exact: false },
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
-  { href: '/account/profile', label: 'اطلاعات حساب', exact: false },
+  { href: '/account/profile', label: 'تنظیمات حساب', exact: false },
+  ...(FEATURES.wholesale ? [{ href: '/account/wholesale', label: 'خرید عمدهٔ من', exact: false }] : []),
   { href: '/account/consultations', label: 'درخواست‌ها', exact: false },
   { href: '/account/quotes', label: 'پیش‌فاکتورها', exact: false },
   { href: '/account/reviews', label: 'نظرها', exact: false },
@@ -27,7 +29,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {
-    const next = pathname || '/account';
+    const next = (pathname || '/account') + window.location.search;
     const reason = next.startsWith('/account/notifications') ? 'notifications'
       : next.startsWith('/account/orders') ? 'order-tracking'
       : next.startsWith('/account/quotes') ? 'quote'
@@ -78,13 +80,16 @@ export default function AccountShell({ children }: { children: React.ReactNode }
         </div>
       </aside>
       <div className="account-content">
-        <nav className="account-mobile-nav" aria-label="بخش‌های حساب">
+        <details className="account-mobile-nav">
+          <summary>بخش‌های حساب</summary>
+          <nav className="account-sidebar-nav" aria-label="بخش‌های حساب">
           {ITEMS.map((it) => (
             <Link key={it.href} href={it.href} className={`chip ${isActive(it) ? 'active' : ''}`}>
               {it.label}
             </Link>
           ))}
-        </nav>
+          </nav>
+        </details>
         <div className="account-main">{children}</div>
         <div className="account-mobile-logout">
           <AccountLogoutButton />

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import OrderStatusChip from '@/components/OrderStatusChip';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { faNum, toman, vapi } from '@/lib/api';
@@ -58,7 +59,7 @@ export default function SubOrderPage() {
       <Link href="/orders" className="muted vp-back">← بازگشت به صندوق</Link>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h1 style={{ margin: 0 }}>سفارش #{faNum(s.id)}</h1>
-        <span className={`vp-pill ${s.status}`}>{s.status_fa}</span>
+        <OrderStatusChip status={s.status} label={s.status_fa} />
       </div>
       <Msg kind={msg.err ? 'err' : 'ok'} text={msg.t} />
       {s.sla ? (
@@ -81,10 +82,10 @@ export default function SubOrderPage() {
         {direct && s.shipping_toman ? <div><b>هزینهٔ ارسال دریافتی:</b> {toman(s.shipping_toman)}</div> : null}
         {s.ship_to?.address && direct && <div><b>نشانی ارسال:</b> {s.ship_to.address}</div>}
         {s.liability_leg ? <div className="muted">مسئولیت کالا در این مرحله: {LIABILITY_FA[s.liability_leg] || s.liability_leg}</div> : null}
-        <div className="vp-table-wrap">
+        <div className="vp-table-wrap" role="region" aria-label="اقلام سفارش" tabIndex={0}>
           <table className="table">
-            <thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th>{hasCm ? <th>کمیسیون</th> : null}</tr></thead>
-            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td><td>{toman(i.unit_price_toman)}</td>
+            <thead><tr><th>کالا</th><th>{s.channel === 'wholesale' ? 'تعداد بستهٔ عمده' : 'تعداد'}</th>{s.channel === 'wholesale' && <th>تعداد واحد خرده</th>}<th>{s.channel === 'wholesale' ? 'قیمت هر بستهٔ عمده' : 'قیمت واحد'}</th><th>جمع</th>{hasCm ? <th>کمیسیون</th> : null}</tr></thead>
+            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td>{s.channel === 'wholesale' && <td>{faNum(i.qty * (i.units_per_pack || 1))}</td>}<td>{toman(i.unit_price_toman)}</td><td>{toman(i.qty * i.unit_price_toman)}</td>
               {hasCm ? <td>{pct(i.commission_rate_bp || 0)} · {toman(i.commission_toman || 0)}</td> : null}</tr>)}</tbody>
           </table>
         </div>

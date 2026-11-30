@@ -50,6 +50,19 @@ def expire_once() -> int:
         db.close()
 
 
+def remind_licenses() -> None:
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+    from app.b2b import update_license_reminders
+    from app.db import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            update_license_reminders(db, datetime.now(ZoneInfo("Asia/Tehran")).date())
+    except Exception:
+        log.exception("license reminder sweep failed")
+
+
 def deliver_once() -> int:
     """Phase 1: retry pending vendor-ecosystem events from the outbox."""
     if not (settings.vendor_events_url or "").strip():
@@ -67,6 +80,22 @@ def deliver_once() -> int:
         db.close()
 
 
+def rate_sellers_once() -> None:
+    from datetime import datetime, timezone
+    from app.db import SessionLocal
+    from app.seller_rating import run_batch
+    from app.seller_reviews import check_historical_identities
+
+    with SessionLocal() as db:
+        try:
+            stamp = datetime.now(timezone.utc)
+            check_historical_identities(db, stamp, limit=24)
+            run_batch(db, stamp, limit=12)
+        except Exception:
+            db.rollback()
+            log.exception("seller rating run failed")
+
+
 def _beat() -> None:
     try:
         HEARTBEAT.write_text(str(int(time.time())))
@@ -81,10 +110,15 @@ def main() -> None:
     interval = max(10, int(settings.quote_sweep_interval_sec))
     log.info("quote-hold sweep worker started, every %ss", interval)
     next_run = 0.0
+    next_scores = 0.0
     while not _stop.is_set():
         _beat()
         deliver_once()
+        if time.monotonic() >= next_scores:
+            rate_sellers_once()
+            next_scores = time.monotonic() + 300
         if time.monotonic() >= next_run:
+            remind_licenses()
             n = sweep_once()
             if n:
                 log.info("released %s quote hold(s)", n)

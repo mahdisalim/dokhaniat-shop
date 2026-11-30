@@ -47,5 +47,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     out.push({ ...url(`/guides/${encodeURIComponent(a.slug)}`, 0.6, 'monthly'), lastModified: lm ? new Date(lm) : now });
   }
   for (const t of tags || []) out.push(url(`/guides/tag/${encodeURIComponent(t.slug)}`, 0.4, 'weekly'));
+  const content = await fetchJson<{videos:number[]; creators:string[]}>('/creator-sitemap');
+  for (const id of content?.videos || []) out.push(url('/videos/'+id,0.7));
+  for (const slug of content?.creators || []) out.push(url('/creators/'+encodeURIComponent(slug),0.6));
   return out;
 }

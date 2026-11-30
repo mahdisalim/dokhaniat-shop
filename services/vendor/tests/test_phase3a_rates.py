@@ -18,7 +18,7 @@ def test_phase3a_commission_rates_for_seller(monkeypatch):
                                         {"id": 2, "name_fa": "قلیان", "rate_bp": None, "effective_bp": 500, "subcategories": []}]}
         if path == "/internal/platform-fees":
             return 200, {"platform_warehouse_toman": 0, "platform_fulfilment_toman": 7000, "note_fa": "ثابت"}
-        if path == "/products":
+        if path == "/internal/reference-products/search":
             return 200, [{"id": 3, "sku": "S", "name_fa": "کالا", "subcategory_id": 4, "price_toman": 10}]
         return 404, {}
     monkeypatch.setattr(core, "request", fake)

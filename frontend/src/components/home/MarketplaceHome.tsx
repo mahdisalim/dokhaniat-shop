@@ -17,7 +17,6 @@ type HomeCfg = {
   brands?: { title?: string; items?: { name: string; logo?: string; href?: string }[] };
   products?: { new_title?: string; new_body?: string; best_title?: string; best_body?: string; empty?: string };
   why_us?: { title?: string; items?: Item[] };
-  vendor_cta?: { title?: string; body?: string; cta_label?: string; cta_href?: string; image?: string };
   guides?: { title?: string; body?: string; more_label?: string; more_href?: string; fallback_image?: string };
   age_notice?: { title?: string; body?: string };
   empty_image?: string;
@@ -45,8 +44,7 @@ function ProductRail({ id, title, body, items, empty, emptyImage }: {
           <div>
             <strong>{empty || 'به‌زودی'}</strong>
             <div className="mk-empty-actions">
-              <Link href="/shop" className="btn sm secondary">مشاهدهٔ دسته‌بندی‌ها</Link>
-              <Link href="/become-vendor" className="btn sm">فروشنده شوید</Link>
+              <Link href="/#mk-cats" className="btn sm secondary">مشاهدهٔ دسته‌بندی‌ها</Link>
             </div>
           </div>
         </div>
@@ -72,10 +70,12 @@ export default async function MarketplaceHome() {
   const showcase = home.category_showcase || {};
   const brands = (home.brands?.items || []).filter((b) => b && b.name);
   const why = (home.why_us?.items || []).filter((x) => x && x.title);
-  const vendor = home.vendor_cta;
   const guides = home.guides;
   const age = home.age_notice;
   const heroImg = hero.image || '';
+  const heroLinksToSellerSignup = hero.cta_href?.startsWith('/become-vendor');
+  const primaryHref = heroLinksToSellerSignup ? '/shop' : hero.cta_href || '/shop';
+  const primaryLabel = heroLinksToSellerSignup ? 'مشاهدهٔ فروشگاه' : hero.cta_label || 'مشاهدهٔ فروشگاه';
 
   return (
     <div className="stack mk-home">
@@ -86,8 +86,8 @@ export default async function MarketplaceHome() {
           <h1>{storefrontText(hero.title || t.home.hero_title)}</h1>
           {hero.body && <p>{storefrontText(hero.body)}</p>}
           <div className="mk-hero-actions">
-            <Link className="btn lg mk-gold" href={hero.cta_href || '/shop'}>{hero.cta_label || 'مشاهدهٔ فروشگاه'}</Link>
-            {hero.cta2_label && hero.cta2_href && <Link className="btn lg mk-ghost" href={hero.cta2_href}>{hero.cta2_label}</Link>}
+            <Link className="btn lg mk-gold" href={primaryHref}>{primaryLabel}</Link>
+            {hero.cta2_label && hero.cta2_href && !hero.cta2_href.startsWith('/become-vendor') && <Link className="btn lg mk-ghost" href={hero.cta2_href}>{hero.cta2_label}</Link>}
           </div>
           {sections.length > 0 && (
             <ul className="mk-hero-cats" aria-label="دسته‌بندی‌ها">
@@ -175,16 +175,6 @@ export default async function MarketplaceHome() {
 
       {bestItems.length > 0 && newItems.length > 0 && bestItems[0]?.id !== newItems[0]?.id && (
         <ProductRail id="mk-best" title={home.products?.best_title} body={home.products?.best_body} items={bestItems} />
-      )}
-
-      {vendor?.title && (
-        <section className="mk-vendor" aria-labelledby="mk-vendor" style={vendor.image ? { ['--mk-vendor-img' as string]: `url(${vendor.image})` } : undefined}>
-          <div className="mk-vendor-copy">
-            <h2 id="mk-vendor">{vendor.title}</h2>
-            {vendor.body && <p>{vendor.body}</p>}
-            <Link href={vendor.cta_href || '/become-vendor'} className="btn lg mk-gold">{vendor.cta_label || 'همکاری با ما'}</Link>
-          </div>
-        </section>
       )}
 
       {guides?.title && articles.length > 0 && (

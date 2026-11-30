@@ -22,7 +22,7 @@ def test_signup_code_goes_through_notifications(monkeypatch, capsys):
 
     monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications:8000")
     monkeypatch.setattr(notify_client.httpx, "post", fake_post)
-    r = client.post("/register", json={"email": "notif-qa@example.com", "password": "password123", "full_name": "تست"})
+    r = client.post("/_test/legacy-register", json={"email": "notif-qa@example.com", "password": "password123", "full_name": "تست"})
     assert r.status_code in (200, 201), r.text
     assert len(calls) == 1
     url, body, headers = calls[0]
@@ -40,7 +40,7 @@ def test_falls_back_to_devlog_when_notifications_down(monkeypatch, capsys):
 
     monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications:8000")
     monkeypatch.setattr(notify_client.httpx, "post", boom)
-    r = client.post("/register", json={"email": "notif-qa2@example.com", "password": "password123", "full_name": "تست"})
+    r = client.post("/_test/legacy-register", json={"email": "notif-qa2@example.com", "password": "password123", "full_name": "تست"})
     assert r.status_code in (200, 201), r.text
     assert "[MAIL:DevLog] to=notif-qa2@example.com" in capsys.readouterr().out
 

@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { ROLES, ROLE_FA, isSuperAdmin } from '@/lib/roles';
 import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
@@ -88,8 +89,8 @@ export default function UsersPage() {
         <button type="button" className="btn sm secondary" onClick={exportCsv}>خروجی مشتریان (CSV)</button>
       </div>
       <div className="card table-wrap">
-        <table className="table">
-          <thead><tr><th>نام</th><th>ایمیل / موبایل</th><th>نقش</th><th>وضعیت</th><th></th></tr></thead>
+        <ResponsiveTable className="table">
+          <thead><tr><th>نام</th><th>ایمیل / موبایل</th><th>نقش</th><th>وضعیت</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {rows.map((u) => {
               const lastAdmin = isSuperAdmin(u.role) && u.is_active && adminCount <= 1 && !role && !q.trim();
@@ -115,7 +116,7 @@ export default function UsersPage() {
               );
             })}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
       {!rows.length && <p className="muted">کاربری پیدا نشد.</p>}
       {next && (

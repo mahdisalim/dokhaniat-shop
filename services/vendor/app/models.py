@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -33,6 +33,11 @@ class VendorProfile(Base):
     city: Mapped[str] = mapped_column(String(128), default="")
     address: Mapped[str] = mapped_column(Text, default="")
     description_fa: Mapped[str] = mapped_column(Text, default="")
+    wholesale_min_order_toman: Mapped[int | None] = mapped_column(BigInteger)
+    wholesale_price_visibility: Mapped[str] = mapped_column(String(16), default="approved_only", server_default="approved_only")
+    wholesale_required_docs_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    default_pack_unit: Mapped[str] = mapped_column(String(16), default="piece", server_default="piece")
+    default_units_per_pack: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     sales_mode: Mapped[str] = mapped_column(String(16), default="retail_only")
     delivery_modes_json: Mapped[str] = mapped_column(Text, default='["vendor_direct"]')
     # Phase 2b: vendor-written delivery terms per mode (description, terms, rate, ETA, pickup hours…)
@@ -242,3 +247,22 @@ class VendorReturn(Base):
     version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorWholesaleRequest(Base):
+    __tablename__ = "vendor_wholesale_requests"
+    __table_args__ = (Index("ix_vendor_wholesale_requests_inbox", "catalog_vendor_id", "status"),)
+
+    access_id: Mapped[int] = mapped_column(primary_key=True)
+    catalog_vendor_id: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    event_sequence: Mapped[int]
+    snapshot_json: Mapped[str] = mapped_column(Text)
+
+
+class VendorScoreSnapshot(Base):
+    __tablename__ = "vendor_score_snapshot"
+
+    vendor_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    event_sequence: Mapped[int]
+    payload_json: Mapped[str] = mapped_column(Text)

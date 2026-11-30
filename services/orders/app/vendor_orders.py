@@ -8,6 +8,8 @@ at-least-once, deduped by event_id) and calls ``POST /internal/vendor-orders/{id
 """
 from __future__ import annotations
 
+from typing import Literal
+
 import json
 import logging
 import threading
@@ -43,6 +45,7 @@ def snapshot(vo: VendorOrder) -> dict:
         {
             "product_id": i.product_id, "offer_id": i.offer_id, "sku": i.sku, "name_fa": i.name_fa,
             "qty": int(i.qty or 0), "unit_price_toman": int(i.unit_price_toman or 0),
+            "pack_unit": i.pack_unit, "units_per_pack": i.units_per_pack,
             "commission_rate_bp": int(getattr(i, "commission_rate_bp", 0) or 0),
             "commission_toman": int(getattr(i, "commission_toman", 0) or 0),
         }
@@ -52,6 +55,7 @@ def snapshot(vo: VendorOrder) -> dict:
         "id": vo.id,
         "order_id": vo.order_id,
         "vendor_id": vo.vendor_id,
+        "channel": vo.channel,
         "vendor_name_fa": vo.vendor_name_fa or "",
         "status": _norm(vo.status),
         "status_fa": STATUS_FA.get(_norm(vo.status), vo.status),
@@ -176,6 +180,7 @@ def deliver_pending(db: Session, limit: int = 50) -> int:
                 continue
             body = {
                 "event_id": ev.event_id, "type": ev.event_type,
+                "sequence": ev.id,
                 "occurred_at": _aware(ev.created_at).isoformat() if ev.created_at else now.isoformat(),
                 "data": json.loads(ev.payload_json or "{}"),
             }
@@ -229,6 +234,7 @@ class VendorStatusIn(BaseModel):
     note: str = Field(default="", max_length=500)
     actor: str = Field(default="", max_length=128)
     handover: HandoverIn | None = None
+    cancel_fault: Literal["vendor", "customer", "platform", "system"] | None = None
 
 
 def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind: str = "vendor") -> VendorOrder:
@@ -268,6 +274,8 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
             vo.tracking_code = tracking
         if carrier:
             vo.carrier = carrier
+        from app.seller_rating import record_transition
+        record_transition(vo, target, actor_kind, body.cancel_fault)
         F.apply_timestamps(vo, target)
         vo.status = target
         vo.liability_leg = F.liability_after(mode, target, vo.liability_leg or "")

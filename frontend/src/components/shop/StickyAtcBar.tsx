@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { formatToman, t } from '@/lib/i18n';
 
 export default function StickyAtcBar({
@@ -31,7 +32,7 @@ export default function StickyAtcBar({
     return () => io.disconnect();
   }, [visibleWhenRef]);
   if (!show) return null;
-  return (
+  return createPortal(
     <div className="sticky-atc-bar" role="region" aria-label={callForPrice ? t.shop.call_for_price : "افزودن سریع به سبد"}>
       <strong>{callForPrice ? t.shop.call_for_price : formatToman(price)}</strong>
       {callForPrice && href ? (
@@ -39,6 +40,6 @@ export default function StickyAtcBar({
       ) : (
         <button type="button" className="btn" disabled={disabled || busy} onClick={onAdd}>{label}</button>
       )}
-    </div>
+    </div>, document.body,
   );
 }

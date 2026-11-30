@@ -1067,3 +1067,110 @@ ledger rows (proxied by the vendor service `GET /finance` from payments `/intern
 `LEDGER_POLL_SEC=60`, `PLATFORM_VENDOR_ID=1`, `VENDOR_SERVICE_URL` (payments → vendor stack),
 `PAYMENTS_SERVICE_URL` (vendor → payments). Migrations: orders `017_settlement_feed`, payments `003`.
 ⚖ Settlement terms, payout timing and refund rules shown to sellers/customers need legal review.
+
+## 16. Phase 2c-0 — UX foundation
+
+The source files for shared styles and order status vocabulary are in `design/`.
+After changing either, run `bash scripts/sync-design.sh` and commit the app-local
+copies. The GitHub Actions design check verifies that each copy matches the
+source and runs the Jalali date and shipment-summary tests. Each app builds
+with its own copy.
+
+The customer order detail derives its headline status from seller shipments and
+uses the status map for its shipment steps and chips. Seller order chips use the
+seller labels. Admin order pages keep their operational labels and use the
+shared semantic colors where statuses overlap. The customer UI omits raw order history.
+
+Catalog revision `020_platform_store` adds a default-off designation. The catalog
+admin API updates it and records the actor, time and before/after values in the
+catalog audit log. This is a display designation. Existing platform warehouse
+identity and fee rules continue to use their Phase 3 source.
+
+Footer trust badges require `enabled: true` on the corresponding
+`site.trust_badges` entry. To display an accurate product claim across the
+storefront, set the appropriate `site.product_trust_badges` property
+(`warranty` or `fast_shipping`) to `true`. The defaults are off.
+
+Customer login and registration share `/login`. Legacy entry points redirect
+there and retain the safe return path. Available channels follow the existing
+signup configuration. Login by SMS OTP is for verified existing accounts. The
+current signup endpoint accepts a password before issuing its verification
+code. A code-first registration flow and email OTP login require API work.
+
+Run the browser checks against the dev stack with `playwright-core` available
+to Node and `CHROMIUM_PATH` set to the local Chromium binary.
+
+```sh
+LOCAL_COMPOSE=1 node e2e/playwright/ux-foundation.mjs
+RUN_AXE=1 LOCAL_COMPOSE=1 node e2e/playwright/ux-foundation.mjs
+```
+
+The axe run also needs `@axe-core/playwright`. Screens at 320, 360, 390 and 1280
+pixels are exercised in light and dark. Admin chart, product and seller wizard
+data are supplied by browser fixtures. The local API suites cover the persistent
+catalog flag and audit log independently of those fixtures.
+
+### Wholesale buyer profiles and seller decisions
+
+Orders stores each buyer profile once and tracks its relationship with each seller by
+`(profile_id, vendor_id)`. The seller panel reads an order-safe projection of the Orders
+outbox and sends decisions back to Orders with the seller and actor taken from the authenticated
+panel session. Admin can audit, block and unblock buyers. An emergency block applies across
+sellers and leaves paid orders in place.
+
+Configure matching `B2B_DOC_TYPES_JSON` in the core and seller stacks. Each document type needs a
+`code` and `label_fa`. Set `platform_required` only for configured mandatory documents. Set
+`B2B_BUSINESS_TYPES_JSON` in core using the same code and label fields. Set a positive
+`B2B_DOC_MAX_MB` to allow document uploads into the private `orders_b2b_media` volume.
+`B2B_DATA_KEY` is a private Fernet key. Keep it with the orders database backups so encrypted
+identifiers stay recoverable. Uploads and identifiers are available through audited role-scoped
+endpoints, and no document bytes or national identifiers are included in seller inbox events.
+
+### Wholesale purchase and settlement
+
+Catalog owns the offer sales channel, pack size, MOQ and price tiers. Public
+Catalog responses leave approved-only wholesale tier prices out. Orders checks
+access for the buyer and the specific seller and reads the seller's latest
+wholesale settings before exposing a private price. A storefront preference
+sets the catalogue and checkout channel. It grants no wholesale access.
+
+Carts are unique per customer and channel. Wholesale cart quantities and prices
+refer to packs. Checkout converts packs to retail units for stock and category
+caps, then saves the approved pack and pricing data on the order lines.
+Wholesale checkout uses current tier prices and rejects missing approval or
+insufficient stock through the existing order validation flow.
+
+Orders snapshots the commission and per-shipment service fee at checkout.
+Wholesale settings inherit the retail service fee when no wholesale amount is
+configured. The platform-store flag provides the fee exemption. Payments
+consumes the immutable snapshot and carries the order channel to its ledger
+and adjustments. Payout CSV lists the contributing channels for a transfer.
+Merchant reconciliation continues to use the existing single bank transfer
+per payout row.
+
+### Seller scores and verified customer reviews
+
+Orders derives each seller score from vendor sub-orders, returns and verified
+reviews. Each wholesale shipment contributes once regardless of pack
+quantity. A seller-owned order is excluded when current ownership data
+identifies it. Shipment transitions record the first handover, preserve the
+applicable due time for scoring and record cancellation fault separately.
+Reviews are limited to the buyer of a delivered shipment within
+`REVIEW_WINDOW_DAYS`. Star scores and comment approval have separate states.
+
+The Orders worker marks and recomputes affected sellers, then publishes
+versioned projections to Catalog and Vendor. Catalog serves the public
+summary for storefront and seller history. Vendor serves the seller's own
+details. The public summary shows a new-seller state until
+`SELLER_SCORE_MIN_ORDERS` is met. `SELLER_SCORE_MIN_WINDOW` controls when the
+calculation falls back from the recent window. The optional
+`SELLER_SCORE_CONFIG_JSON` overrides the default scoring settings. Scores
+do not modify checkout, settlement or the ranking of offers.
+
+### Creator content and media
+
+The creator service owns membership, drafts, editorial decisions and media metadata in a separate PostgreSQL database. The creator panel uses mobile verification before password selection. An authenticated email challenge in the panel unlocks application submission. A moderator approves the person and each article or video separately. Catalog projects approved content onto products and public author pages. The shop reads catalog for public metadata.
+
+Run the optional Compose profile `creators` with `FEATURE_CREATORS=true`. Configure the creator domain and the separate database password. Upload sessions store checksummed fragment references on the private volume. The worker produces an MP4 and a WebP poster. Public media URLs resolve the currently approved revision and active author before serving that rendition. Raw files have no public media route.
+
+Set S3 endpoint, region and bucket for S3-compatible path-style storage. The worker and creator API need the same credentials, supplied by a workload role or externally mounted credentials file. Run `python -m app.worker media-migrate --target s3` against the source configuration to copy objects, read back and verify the digest, and update the per-object backend. Set the default backend for new writes after verification. Inspect collection using `python -m app.worker media-gc --dry-run`.

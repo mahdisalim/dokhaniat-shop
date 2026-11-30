@@ -1,3 +1,5 @@
+export { formatJalali } from './jalali-display';
+
 /** Jalali (Persian) <-> Gregorian conversion (standard arithmetic algorithm, no dependencies). */
 const div = (a: number, b: number) => Math.floor(a / b);
 

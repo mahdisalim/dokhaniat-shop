@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 /** Phase 3a: daily reconciliation of verified gateway payments against orders marked paid (Tehran days). */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -71,8 +72,8 @@ export default function ReconciliationPage() {
       </section>
       {runs.length > 0 && (
         <div className="card table-wrap">
-          <table className="table">
-            <thead><tr><th>روز</th><th>نتیجه</th><th>پرداخت‌ها</th><th>سفارش‌ها</th><th>مبلغ درگاه</th><th>مبلغ سفارش‌ها</th><th></th></tr></thead>
+          <ResponsiveTable className="table">
+            <thead><tr><th>روز</th><th>نتیجه</th><th>پرداخت‌ها</th><th>سفارش‌ها</th><th>مبلغ درگاه</th><th>مبلغ سفارش‌ها</th><th scope="col">عملیات</th></tr></thead>
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id} aria-selected={r.id === sel}>
@@ -86,7 +87,7 @@ export default function ReconciliationPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ResponsiveTable>
         </div>
       )}
       {!runs.length && <p className="muted">هنوز تطبیقی اجرا نشده است.</p>}

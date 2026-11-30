@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import false as sa_false, String, Boolean, Integer, BigInteger, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint
+from sqlalchemy import false as sa_false, String, Boolean, Integer, BigInteger, CheckConstraint, Text, DateTime, Date, ForeignKey, Float, func, UniqueConstraint, SmallInteger, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
@@ -22,6 +22,7 @@ class Category(Base):
     # Phase 3a: restricted-sale rules (per-order quantity cap for this category; ⚖ values are admin config)
     restricted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     max_qty_per_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_qty_per_order_wholesale: Mapped[int | None] = mapped_column(Integer, nullable=True)
     subcategories: Mapped[list["Subcategory"]] = relationship(back_populates="category", cascade="all, delete-orphan", order_by="(Subcategory.sort_order, Subcategory.id)")
     spec_attrs: Mapped[list["CategorySpecAttr"]] = relationship(back_populates="category", cascade="all, delete-orphan")
 
@@ -61,6 +62,8 @@ class CategorySpecAttr(Base):
 
 class Product(Base):
     __tablename__ = "products"
+    has_retail_offer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), index=True)
+    has_wholesale_offer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), index=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     subcategory_id: Mapped[int | None] = mapped_column(ForeignKey("subcategories.id", ondelete="SET NULL"), nullable=True)
     sku: Mapped[str] = mapped_column(String(64), unique=True)
@@ -290,6 +293,15 @@ class InventoryQuoteState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class CategoryStockAlert(Base):
+    __tablename__ = "category_stock_alerts"
+    __table_args__ = (UniqueConstraint("category_id", "contact", name="uq_category_stock_contact"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    contact: Mapped[str] = mapped_column(String(254), index=True)
+    channel: Mapped[str] = mapped_column(String(16))
+
+
 class StockAlert(Base):
     """Back-in-stock request (خبرم کن). notified_at is set once the alert was sent."""
     __tablename__ = "stock_alerts"
@@ -382,6 +394,8 @@ class Article(Base):
     """Blog / guide article (/guides)."""
     __tablename__ = "articles"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    creator_ref: Mapped[int | None] = mapped_column(Integer, unique=True)
+    source: Mapped[str] = mapped_column(String(16), default="team", server_default="team")
     slug: Mapped[str] = mapped_column(String(128), unique=True)
     title_fa: Mapped[str] = mapped_column(String(255))
     excerpt_fa: Mapped[str] = mapped_column(Text, default="")
@@ -435,6 +449,19 @@ class Vendor(Base):
     # Phase 2b: vendor-written delivery terms snapshot (pushed by the vendor service) and whether the
     # platform lets this vendor use platform_fulfilment (needs collection capacity; admin toggle).
     delivery_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    wholesale_min_order_toman: Mapped[int | None] = mapped_column(BigInteger)
+    wholesale_price_visibility: Mapped[str] = mapped_column(String(16), default="approved_only", server_default="approved_only")
+    wholesale_required_docs_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    wholesale_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    wholesale_suspended_reason: Mapped[str | None] = mapped_column(Text)
+    rating_score: Mapped[float | None] = mapped_column(Numeric(2, 1, asdecimal=False))
+    rating_is_new: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    rating_on_time_pct: Mapped[int | None] = mapped_column(SmallInteger)
+    rating_reviews_n: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    sales_n_bucket: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rating_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rating_active_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_platform_store: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     platform_fulfilment_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
     contact_json: Mapped[str] = mapped_column(Text, default="{}")
@@ -463,6 +490,12 @@ class Offer(Base):
     # (offer_price_tiers) and B2B-only visibility are Phase 2 — docs/architecture.md §6b.
     sale_mode: Mapped[str] = mapped_column(String(16), default="retail")
     min_order_qty: Mapped[int] = mapped_column(Integer, default=1)
+    pack_unit: Mapped[str] = mapped_column(String(16), default="piece", server_default="piece")
+    units_per_pack: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    pack_weight_grams: Mapped[int | None] = mapped_column(Integer)
+    tiers: Mapped[list["OfferPriceTier"]] = relationship(
+        cascade="all, delete-orphan", order_by="OfferPriceTier.min_qty", lazy="selectin",
+    )
     # Subset of the vendor's modes; empty list = inherit vendor.fulfillment_modes_json
     fulfillment_modes_json: Mapped[str] = mapped_column(Text, default="[]")
     # Phase 2b.1: this seller's packed weight (grams); empty = use the product's weight_grams
@@ -472,6 +505,21 @@ class Offer(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     vendor: Mapped[Vendor] = relationship(back_populates="offers")
     product: Mapped[Product] = relationship(back_populates="offers")
+
+
+class OfferPriceTier(Base):
+    __tablename__ = "offer_price_tiers"
+    __table_args__ = (
+        UniqueConstraint("offer_id", "channel", "min_qty", name="uq_offer_tier_qty"),
+        CheckConstraint("min_qty >= 1 AND price_toman > 0", name="ck_offer_tier_valid"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"))
+    channel: Mapped[str] = mapped_column(String(16), default="wholesale", server_default="wholesale")
+    min_qty: Mapped[int] = mapped_column(Integer)
+    price_toman: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CommissionRule(Base):
@@ -492,3 +540,49 @@ class CommissionRule(Base):
     updated_by: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProductVideo(Base):
+    __tablename__ = "product_videos"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    revision_id: Mapped[int]
+    author_id: Mapped[int] = mapped_column(ForeignKey("authors.id"), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    summary: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16))
+    duration_ms: Mapped[int]
+    width: Mapped[int]
+    height: Mapped[int]
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    views: Mapped[int] = mapped_column(default=0)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+
+
+class VideoPlacement(Base):
+    __tablename__ = "video_placements"
+    video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(20),primary_key=True)
+    target_id: Mapped[int] = mapped_column(primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(20))
+
+
+class VideoViewsDaily(Base):
+    __tablename__ = "video_views_daily"
+    from sqlalchemy import Date
+    from datetime import date
+    video_id: Mapped[int] = mapped_column(ForeignKey("product_videos.id",ondelete="CASCADE"),primary_key=True)
+    day = mapped_column(Date,primary_key=True)
+    views: Mapped[int] = mapped_column(default=0)
+
+
+class VendorMembership(Base):
+    """Documented membership interval for rating eligibility; grants no panel privileges."""
+    __tablename__ = "vendor_memberships"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[int]
+    evidence: Mapped[str] = mapped_column(String(240))

@@ -13,6 +13,7 @@ import AuthSessionGuard from '@/components/AuthSessionGuard';
 import { ToastProvider } from '@/context/ToastContext';
 import { CartUIProvider } from '@/context/CartUIContext';
 import '@/styles/globals.css';
+import '@/design/tokens.css';
 import '@/styles/sections.css';
 import '@/styles/marketplace.css';
 import { t } from '@/lib/i18n';

@@ -16,8 +16,12 @@ export function useVendor(opts: { needApproved?: boolean } = {}): VendorState {
     setLoading(true);
     try {
       const p = await vapi<Profile>('/me');
+      if (opts.needApproved && p.status !== 'approved') {
+        setProfile(null);
+        router.replace('/onboarding');
+        return;
+      }
       setProfile(p);
-      if (opts.needApproved && p.status !== 'approved') router.replace('/onboarding');
     } catch (e) {
       const err = e as ApiError;
       if (err.status === 401) router.replace('/login');

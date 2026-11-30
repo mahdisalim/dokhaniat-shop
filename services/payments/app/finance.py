@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+from typing import Literal
 import io
 import json
 from datetime import datetime, timezone
@@ -40,17 +41,22 @@ def _iso(d):
     return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).isoformat()
 
 
+Channel = Literal["retail", "wholesale"]
+
+
 def entry_out(e: LedgerEntry) -> dict:
-    return {"id": e.id, "order_id": e.order_id, "vendor_order_id": e.vendor_order_id, "return_id": e.return_id, "party": e.party,
+    return {"id": e.id, "channel": e.channel, "order_id": e.order_id, "vendor_order_id": e.vendor_order_id, "return_id": e.return_id, "party": e.party,
             "vendor_id": e.vendor_id, "kind": e.kind, "kind_fa": L.KIND_FA.get(e.kind, e.kind), "amount_toman": int(e.amount_toman),
             "status": e.status, "payable_at": _iso(e.payable_at), "payout_id": e.payout_id, "reference": e.reference,
             "note_fa": e.note_fa, "created_at": _iso(e.created_at)}
 
 
-def balances(db: Session, vendor_id: int | None = None) -> dict[int, dict]:
+def balances(db: Session, vendor_id: int | None = None, channel: Channel | None = None) -> dict[int, dict]:
     q = db.query(LedgerEntry.vendor_id, LedgerEntry.status, func.sum(LedgerEntry.amount_toman)).filter(LedgerEntry.party == "vendor")
     if vendor_id is not None:
         q = q.filter(LedgerEntry.vendor_id == vendor_id)
+    if channel:
+        q = q.filter(LedgerEntry.channel == channel)
     out: dict[int, dict] = {}
     for vid, st, s in q.group_by(LedgerEntry.vendor_id, LedgerEntry.status).all():
         if st in BUCKETS:
@@ -67,12 +73,16 @@ def breakdown(rows: list[LedgerEntry]) -> dict:
 
 # ---------------------------------------------------------------- seller view (vendor service proxies this)
 @router.get("/internal/vendors/{vendor_id}/finance")
-def vendor_finance(vendor_id: int, limit: int = Query(100, ge=1, le=500), db: Session = Depends(get_db)):
-    b = balances(db, vendor_id).get(vendor_id, {k: 0 for k in BUCKETS})
-    rows = (db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.vendor_id == vendor_id, LedgerEntry.status != "void")
-            .order_by(LedgerEntry.id.desc()).limit(limit).all())
+def vendor_finance(vendor_id: int, limit: int = Query(100, ge=1, le=500),
+                   channel: Channel | None = None, db: Session = Depends(get_db)):
+    b = balances(db, vendor_id, channel).get(vendor_id, {k: 0 for k in BUCKETS})
+    entries = db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.vendor_id == vendor_id,
+                                          LedgerEntry.status != "void")
+    if channel:
+        entries = entries.filter(LedgerEntry.channel == channel)
+    rows = entries.order_by(LedgerEntry.id.desc()).limit(limit).all()
     items = db.query(PayoutItem).filter(PayoutItem.vendor_id == vendor_id, PayoutItem.status != "cancelled").order_by(PayoutItem.id.desc()).limit(30).all()
-    allrows = db.query(LedgerEntry).filter(LedgerEntry.party == "vendor", LedgerEntry.vendor_id == vendor_id, LedgerEntry.status != "void").all()
+    allrows = entries.all()
     return {"vendor_id": vendor_id, "balances": b, "totals": breakdown(allrows), "entries": [entry_out(e) for e in rows],
             "payouts": [{"id": i.payout_id, "amount_toman": int(i.amount_toman), "status": i.status, "bank_reference": i.bank_reference,
                          "paid_at": _iso(i.paid_at), "created_at": _iso(i.created_at), "breakdown": json.loads(i.breakdown_json or "{}")} for i in items],
@@ -82,12 +92,20 @@ def vendor_finance(vendor_id: int, limit: int = Query(100, ge=1, le=500), db: Se
 
 # ---------------------------------------------------------------- admin: overview, entries, order allocation
 @router.get("/admin/finance/summary")
-def admin_summary(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
-    b = balances(db)
-    names = dict(db.query(PayoutItem.vendor_id, PayoutItem.vendor_name_fa).all())
-    plat = int(db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0)).filter(LedgerEntry.party == "platform").scalar() or 0)
-    due = db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0), func.count(LedgerEntry.id)).filter(
-        LedgerEntry.party == "customer", LedgerEntry.status == "refund_due").one()
+def admin_summary(channel: Channel | None = None, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    b = balances(db, channel=channel)
+    names = {vid: name for vid, name in db.query(PayoutItem.vendor_id, PayoutItem.vendor_name_fa) if name}
+    missing_names = [vid for vid in b if vid not in names]
+    if missing_names:
+        names.update({vid: str(account.get("shop_name_fa") or "") for vid, account in vendor_accounts(missing_names).items()})
+    platform = db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0)).filter(LedgerEntry.party == "platform")
+    refunds = db.query(func.coalesce(func.sum(LedgerEntry.amount_toman), 0), func.count(LedgerEntry.id)).filter(
+        LedgerEntry.party == "customer", LedgerEntry.status == "refund_due")
+    if channel:
+        platform = platform.filter(LedgerEntry.channel == channel)
+        refunds = refunds.filter(LedgerEntry.channel == channel)
+    plat = int(platform.scalar() or 0)
+    due = refunds.one()
     return {"vendors": [{"vendor_id": k, "vendor_name_fa": names.get(k, ""), **v} for k, v in sorted(b.items())],
             "platform_total_toman": plat, "refunds_due_toman": int(due[0] or 0), "refunds_due_count": int(due[1] or 0),
             "rules": {"payable_after_days": settings.payable_after_days, "min_payout_toman": settings.min_payout_toman}}
@@ -95,7 +113,7 @@ def admin_summary(db: Session = Depends(get_db), _: dict = Depends(require_admin
 
 @router.get("/admin/finance/entries")
 def admin_entries(vendor_id: int | None = None, order_id: int | None = None, party: str | None = None, status: str | None = None,
-                  limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+                  channel: Channel | None = None, limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     q = db.query(LedgerEntry)
     if vendor_id is not None:
         q = q.filter(LedgerEntry.vendor_id == vendor_id)
@@ -105,6 +123,8 @@ def admin_entries(vendor_id: int | None = None, order_id: int | None = None, par
         q = q.filter(LedgerEntry.party == party)
     if status:
         q = q.filter(LedgerEntry.status == status)
+    if channel:
+        q = q.filter(LedgerEntry.channel == channel)
     return {"entries": [entry_out(e) for e in q.order_by(LedgerEntry.id.desc()).limit(limit).all()]}
 
 
@@ -224,15 +244,21 @@ def admin_payout_csv(pid: int, db: Session = Depends(get_db), _: dict = Depends(
     p = db.get(Payout, pid) or _err(404, "not_found", "دستهٔ واریز پیدا نشد.")
     items = db.query(PayoutItem).filter(PayoutItem.payout_id == pid, PayoutItem.status != "cancelled").order_by(PayoutItem.id).all()
     accts = vendor_accounts([i.vendor_id for i in items])
+    channels: dict[int, set[str]] = {}
+    for vendor_id, channel in db.query(LedgerEntry.vendor_id, LedgerEntry.channel).filter(
+        LedgerEntry.payout_id == pid, LedgerEntry.party == "vendor",
+    ).distinct():
+        channels.setdefault(vendor_id, set()).add(channel)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ردیف", "شناسه فروشنده", "فروشگاه", "صاحب حساب", "شبا", "مبلغ (تومان)", "مبلغ (ریال)", "فروش کالا", "کمیسیون",
-                "کارمزد ثابت خدمات", "هزینهٔ ارسال", "مرجوعی", "اصلاحیه", "شمارهٔ پیگیری بانک"])
+                "کارمزد ثابت خدمات", "هزینهٔ ارسال", "مرجوعی", "اصلاحیه", "شمارهٔ پیگیری بانک", "کانال فروش"])
     for n, i in enumerate(items, 1):
         a, b = accts.get(i.vendor_id) or {}, json.loads(i.breakdown_json or "{}")
         w.writerow([n, i.vendor_id, _csv_cell(i.vendor_name_fa or a.get("shop_name_fa", "")), _csv_cell(a.get("holder_name", "")), _csv_cell(a.get("iban", "")),
                     int(i.amount_toman), int(i.amount_toman) * 10, b.get("sales", 0), b.get("commission", 0), b.get("service_fees", 0),
-                    b.get("shipping", 0), b.get("refunds", 0), b.get("adjustments", 0), _csv_cell(i.bank_reference)])
+                    b.get("shipping", 0), b.get("refunds", 0), b.get("adjustments", 0), _csv_cell(i.bank_reference),
+                    "+".join(sorted(channels.get(i.vendor_id) or {"retail"}))])
     p.exported_at = datetime.now(timezone.utc)
     db.commit()
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
