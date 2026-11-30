@@ -135,19 +135,19 @@ echo "== consultation =="
 
 echo "== admin login (email/password from env or skip detailed) =="
 if [[ -n "${SMOKE_ADMIN_EMAIL:-}" && -n "${SMOKE_ADMIN_PASSWORD:-}" ]]; then
-  ATOK=$("${CURL[@]}" -H "Content-Type: application/json" \
+  ATOK=$("${ACURL[@]}" -H "Content-Type: application/json" \
     -d "{\"email\":\"$SMOKE_ADMIN_EMAIL\",\"password\":\"$SMOKE_ADMIN_PASSWORD\"}" \
     "$BASE/api/auth/login")
   AACCESS=$(python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" <<<"$ATOK")
   AAUTH=( -H "Authorization: Bearer $AACCESS" )
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/products?page=1" | grep -q items
-  "${CURL[@]}" "${AAUTH[@]}" -H "Content-Type: application/json" \
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/products?page=1" | grep -q items
+  "${ACURL[@]}" "${AAUTH[@]}" -H "Content-Type: application/json" \
     -d "{\"ids\":[$PID],\"action\":\"activate\"}" "$BASE/api/catalog/admin/products/bulk" >/dev/null
-  "${CURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
+  "${ACURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
     -d "{\"status\":\"processing\"}" "$BASE/api/orders/admin/orders/$OID" >/dev/null
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/audit" | grep -q items
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/orders/admin/consultations" | grep -q phone
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/builder/rules" >/dev/null
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/audit" | grep -q items
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/orders/admin/consultations" | grep -q phone
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/builder/rules" >/dev/null
   echo "ADMIN_SMOKE_OK"
 else
   echo "ADMIN_SMOKE_SKIPPED (set SMOKE_ADMIN_EMAIL/PASSWORD)"
