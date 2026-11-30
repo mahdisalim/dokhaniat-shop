@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(__file__))
 import qa_lib  # noqa: E402
-from qa_lib import ADMIN_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
+from qa_lib import ADMIN_HOST, complete_signup, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
 
 ADMIN_FILE = os.environ.get("ADMIN_FILE", "/tmp/qa-admin.json")
 TAG = uuid.uuid4().hex[:8]
@@ -42,10 +42,10 @@ def raw_get(path, headers, host=ADMIN_HOST):
 def signup(meta, label):
     email = f"qa.p3b{label}.{TAG}@example.com"
     pw = uuid.uuid4().hex + "Aa1!"
-    c, out, _ = req("/api/auth/register", "POST", {"email": email, "password": pw, "full_name": f"QA فاز۳ {label}"})
+    c, out, _ = req("/api/auth/register/verified/request", "POST", {"identifier": email})
     meta["emails"].append(email); save_meta(meta)
     dev = out.get("dev_code") if isinstance(out, dict) else None
-    c, tok, _ = req("/api/auth/register/verify", "POST", {"email": email, "code": dev or "000000"})
+    c, tok, _ = complete_signup(email, dev or "000000", pw)
     if isinstance(tok, dict) and tok.get("user_id"):
         meta["user_ids"].append(tok["user_id"]); save_meta(meta)
     tok = tok if isinstance(tok, dict) else {}
