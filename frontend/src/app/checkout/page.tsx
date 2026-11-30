@@ -380,7 +380,7 @@ function CheckoutInner() {
             <>
               {dlv.groups.map((g) => {
                 const m = vendorModes[String(g.vendor_id)] || g.chosen;
-                const o = g.options.find((x) => x.mode === m);
+                const o = g.options.find((x) => (x.key || x.mode) === m);
                 return o ? (
                   <div key={g.vendor_id} className="row" style={{ justifyContent: 'space-between' }}>
                     <span className="muted">{g.vendor_name_fa || 'فروشنده'}: {o.label_fa}</span>
