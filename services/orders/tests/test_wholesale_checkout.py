@@ -12,6 +12,13 @@ from app.config import settings
 from app.models import Order
 
 
+def test_wholesale_listing_stock_uses_raw_catalog_inventory_when_available_is_omitted():
+    offer = {"stock": 140, "reserved": 25, "units_per_pack": 10}
+    assert wholesale_cart.available_packs(offer) == 11
+    assert wholesale_cart.available_packs({**offer, "available": 0}) == 0
+    assert wholesale_cart.available_packs({**offer, "reserved": 200}) == 0
+
+
 def test_separate_wholesale_cart_checks_access_and_snapshots_pack_price(monkeypatch):
     uid, vendor_id = 278, 41
     with base.TestingSession() as db:
