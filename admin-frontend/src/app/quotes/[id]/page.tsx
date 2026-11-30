@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -245,7 +246,7 @@ export default function QuoteBuilderPage() {
             </div>
           )}
           <div className="card table-wrap">
-            <table>
+            <ResponsiveTable>
               <thead><tr><th>شرح</th><th>تعداد</th><th>موجودی قابل فروش</th><th>قیمت</th><th>تخفیف خط</th><th>یادداشت</th><th></th></tr></thead>
               <tbody>
                 {q.lines.map((ln, i) => (
@@ -297,7 +298,7 @@ export default function QuoteBuilderPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResponsiveTable>
           </div>
           <div className="card stack">
             <h2 style={{ margin: 0, fontSize: 16 }}>تخفیف دستی کل پیش‌فاکتور</h2>

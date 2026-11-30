@@ -46,7 +46,7 @@ export default function AdminDashboard() {
       <h1 style={{ margin: 0 }}>{t.admin.title}</h1>
       <WorkQueue pending={oStats?.orders_pending_acceptance} />
 
-      <div className="grid grid-3">
+      <div className="grid grid-3 admin-dashboard-stats">
         <div className="card stack"><div className="muted">محصولات فعال</div><strong style={{ fontSize: 28 }}>{cStats?.active_products ?? '—'}</strong></div>
         <div className="card stack"><div className="muted">سفارش‌های پرداخت‌شده</div><strong style={{ fontSize: 28 }}>{oStats?.orders_paid ?? '—'}</strong></div>
         <div className="card stack"><div className="muted">درآمد</div><strong style={{ fontSize: 22 }}>{formatToman(oStats?.revenue_toman || 0)}</strong></div>

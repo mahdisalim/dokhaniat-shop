@@ -1269,3 +1269,11 @@ html[data-theme="dark"] .sticky-atc-bar,
 
 .wholesale-mode { align-items: start; gap: var(--space-1); padding-block: var(--space-2); }
 .wholesale-mode .chip { min-height: 44px; }
+
+.auth-card h1, .account-main h1, .product-layout h1 { font-size: var(--type-title); }
+.wholesale-request-dialog h2 { font-size: var(--type-heading); }
+@media (max-width: 600px) {
+  .auth-card h1, .account-main h1, .product-layout h1 { font-size: var(--type-heading); }
+  .account-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-stat { min-inline-size: 0; padding: var(--space-4); }
+}

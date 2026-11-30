@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -54,7 +55,7 @@ export default function StockAlertsPage() {
         ))}
       </div>
       <div className="card table-wrap">
-        <table className="table">
+        <ResponsiveTable className="table">
           <thead><tr><th>کالا</th><th>تماس</th><th>موجودی فعلی</th><th>ثبت</th><th>اطلاع‌رسانی</th><th></th></tr></thead>
           <tbody>
             {data.items.map((a) => (
@@ -68,7 +69,7 @@ export default function StockAlertsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
         {!data.items.length && <p className="muted">موردی نیست</p>}
       </div>
     </div>

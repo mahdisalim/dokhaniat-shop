@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
@@ -278,7 +279,7 @@ export default function NotificationsPage() {
             </form>
           </div>
           <div className="card table-wrap">
-            <table className="table">
+            <ResponsiveTable className="table">
               <thead><tr><th>#</th><th>رویداد</th><th>کانال</th><th>گیرنده</th><th>وضعیت</th><th>تلاش</th><th>زمان</th><th></th></tr></thead>
               <tbody>
                 {items.map((m) => (
@@ -294,7 +295,7 @@ export default function NotificationsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResponsiveTable>
           </div>
           {!items.length && <p className="muted">پیامی ثبت نشده است.</p>}
           {nextBefore && (
@@ -308,7 +309,7 @@ export default function NotificationsPage() {
       {tab === 'templates' && (
         <div className="stack">
           <div className="card table-wrap">
-            <table className="table">
+            <ResponsiveTable className="table">
               <thead><tr><th>رویداد</th><th>کانال</th><th>مخاطب</th><th>وضعیت</th><th></th></tr></thead>
               <tbody>
                 {tpls.filter((t) => t.event !== 'test').map((t) => (
@@ -324,7 +325,7 @@ export default function NotificationsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResponsiveTable>
           </div>
         </div>
       )}
@@ -335,7 +336,7 @@ export default function NotificationsPage() {
             اعلان‌های تیم (سفارش جدید، درخواست مشاوره، تیکت جدید و …) برای این گیرندگان فرستاده می‌شود. شماره‌های «تلفن تیم فروش» در صفحه تنظیمات هم پیامک دریافت می‌کنند.
           </p>
           <div className="table-wrap">
-            <table className="table">
+            <ResponsiveTable className="table">
               <thead><tr><th>کانال</th><th>نشانی</th><th>برچسب</th><th>رویدادها</th><th>وضعیت</th><th></th></tr></thead>
               <tbody>
                 {rcpts.map((r) => (
@@ -361,7 +362,7 @@ export default function NotificationsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </ResponsiveTable>
           </div>
           {!rcpts.length && <p className="muted">هنوز گیرنده‌ای ثبت نشده است.</p>}
           <form className="stack" onSubmit={addRcpt}>
@@ -432,7 +433,7 @@ export default function NotificationsPage() {
             {open.last_error && <div className="muted">آخرین خطا: {open.last_error}</div>}
             {!!open.attempts_log?.length && (
               <div className="table-wrap">
-                <table className="table">
+                <ResponsiveTable className="table">
                   <thead><tr><th>تلاش</th><th>ارسال‌کننده</th><th>نتیجه</th><th>زمان</th></tr></thead>
                   <tbody>
                     {open.attempts_log.map((a) => (
@@ -444,7 +445,7 @@ export default function NotificationsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </ResponsiveTable>
               </div>
             )}
             <div className="row" style={{ justifyContent: 'flex-end' }}>

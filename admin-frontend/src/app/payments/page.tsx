@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
@@ -57,7 +58,7 @@ export default function PaymentsPage() {
         </select>
       </div>
       <div className="card table-wrap">
-        <table className="table">
+        <ResponsiveTable className="table">
           <thead><tr><th>شناسه</th><th>سفارش</th><th>مبلغ</th><th>درگاه</th><th>وضعیت</th><th>مرجع</th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -71,7 +72,7 @@ export default function PaymentsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
       {!rows.length && <p className="muted">پرداختی ثبت نشده است.</p>}
     </div>

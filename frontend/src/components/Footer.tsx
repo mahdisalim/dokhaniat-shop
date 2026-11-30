@@ -2,7 +2,7 @@
 import { BRAND } from '@/lib/brand';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { logoutNow } from '@/lib/account';
@@ -70,14 +70,28 @@ function FooterIcon({ name }: { name: 'phone' | 'mail' | 'clock' }) {
   );
 }
 
+function FooterColumn({ title, children }: { title: string; children: ReactNode }) {
+  const [desktop, setDesktop] = useState(true);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 601px)');
+    const sync = () => setDesktop(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return <details className="footer-col footer-disclosure" open={desktop}>
+    <summary className="ft-col-title" tabIndex={desktop ? -1 : undefined}>{title}</summary>
+    <div className="stack footer-col-links">{children}</div>
+  </details>;
+}
+
 function FooterContactColumn({ contact }: { contact?: SiteContact }) {
   const phones = contactEntries(contact?.phones, contact?.phone);
   const emails = contactEntries(contact?.emails, contact?.email);
   const hours = (contact?.hours || '').trim();
   if (!phones.length && !emails.length && !hours) return null;
   return (
-    <div className="stack footer-col" style={{ gap: '0.5rem' }}>
-      <strong className="ft-col-title">ارتباط با ما</strong>
+    <FooterColumn title="ارتباط با ما">
       {phones.map((p, i) => (
         <Link key={`p-${i}-${p.value}`} href={telHref(p.value)} className="footer-contact-item">
           <FooterIcon name="phone" />
@@ -98,7 +112,7 @@ function FooterContactColumn({ contact }: { contact?: SiteContact }) {
           <span>{hours}</span>
         </div>
       ) : null}
-    </div>
+    </FooterColumn>
   );
 }
 
@@ -122,8 +136,7 @@ function FooterAccountColumn({ title }: { title: string }) {
         ];
 
   return (
-    <div className="stack footer-col" style={{ gap: '0.5rem' }}>
-      <strong className="ft-col-title">{title || 'حساب'}</strong>
+    <FooterColumn title={title || 'حساب'}>
       {/* Reserve logged-in height so «ورود» does not flash, then jump, after hydration. */}
       <div className="footer-account-links" style={{ visibility: ready ? 'visible' : 'hidden', minHeight: '6rem' }}>
         {items.map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}
@@ -137,7 +150,7 @@ function FooterAccountColumn({ title }: { title: string }) {
           </button>
         )}
       </div>
-    </div>
+    </FooterColumn>
   );
 }
 
@@ -240,10 +253,9 @@ export default function Footer({ initialSite }: { initialSite?: Site | null }) {
                 }
                 const c = slot.col!;
                 return (
-                  <div key={c.title} className="stack footer-col" style={{ gap: '0.5rem' }}>
-                    <strong className="ft-col-title">{c.title}</strong>
+                  <FooterColumn key={c.title} title={c.title}>
                     {c.links.map((l) => <Link key={l.href + l.label} href={l.href}>{l.label}</Link>)}
-                  </div>
+                  </FooterColumn>
                 );
               })}
             </div>

@@ -26,8 +26,8 @@ export function SectionHero({
         {body && <p className="sec-body">{storefrontText(body)}</p>}
         {!!actions?.length && (
           <div className="sec-hero-actions">
-            {actions.map((a) => (
-              <Link key={a.href + a.label} href={a.href} className={`btn lg ${a.variant === 'ghost' ? 'on-dark-ghost' : 'on-dark'}`}>
+            {actions.map((a, index) => (
+              <Link key={a.href + a.label} href={a.href} className={`btn lg ${a.variant === 'ghost' || index > 0 ? 'ghost on-dark-ghost' : ''}`}>
                 {a.label}
               </Link>
             ))}

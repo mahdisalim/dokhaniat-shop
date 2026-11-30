@@ -266,3 +266,8 @@ html[data-theme="dark"] .vp-weight-missing { color: #fca5a5; }
 
 .vp-wholesale-card { min-width: 0; }
 .vp-wholesale-card .vp-form > label { min-width: 0; }
+
+.vp-main h1 { font-size: var(--type-title); }
+.vp-main h2 { font-size: var(--type-heading); }
+.vp-main .input { font-size: var(--type-body); }
+@media (max-width: 600px) { .vp-main h1 { font-size: var(--type-heading); } }

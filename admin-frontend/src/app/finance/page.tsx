@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 /** Phase 3b: seller balances, platform share, refunds due, ledger rows and per-order allocation check. */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -64,14 +65,14 @@ export default function FinancePage() {
       <section className="card table-wrap" aria-labelledby="fin-v">
         <h2 id="fin-v" style={{ marginTop: 0, fontSize: '1.05rem' }}>موجودی فروشندگان</h2>
         {sum.vendors.length === 0 ? <p className="muted">هنوز ردیفی ثبت نشده است.</p> : (
-          <table className="table" tabIndex={0} aria-labelledby="fin-v">
+          <ResponsiveTable className="table" tabIndex={0} aria-labelledby="fin-v">
             <thead><tr><th scope="col">فروشنده</th><th scope="col">در انتظار مهلت</th><th scope="col">قابل تسویه</th><th scope="col">در دستهٔ واریز</th><th scope="col">پرداخت‌شده</th></tr></thead>
             <tbody>{sum.vendors.map((v) => (
               <tr key={v.vendor_id}>
                 <td><button type="button" className="linklike" onClick={() => { const nf = { ...f, vendor_id: String(v.vendor_id) }; setF(nf); load(nf).catch(err); }}>{v.vendor_name_fa || `فروشنده #${v.vendor_id.toLocaleString('fa-IR')}`}</button></td>
                 <td>{signedToman(v.pending)}</td><td><b>{signedToman(v.payable)}</b></td><td>{signedToman(v.in_payout)}</td><td>{signedToman(v.paid)}</td>
               </tr>))}</tbody>
-          </table>)}
+          </ResponsiveTable>)}
       </section>
       <section className="card stack" aria-labelledby="fin-e">
         <h2 id="fin-e" style={{ margin: 0, fontSize: '1.05rem' }}>ردیف‌های دفتر</h2>
@@ -94,7 +95,7 @@ export default function FinancePage() {
           <button className="btn secondary" type="submit">نمایش</button>
         </form>
         <div className="table-wrap">
-          <table className="table" tabIndex={0} aria-labelledby="fin-e">
+          <ResponsiveTable className="table" tabIndex={0} aria-labelledby="fin-e">
             <thead><tr><th scope="col">سفارش</th><th scope="col">طرف</th><th scope="col">کانال</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
             <tbody>{rows.map((e) => (
               <tr key={e.id}>
@@ -106,7 +107,7 @@ export default function FinancePage() {
                 <td><span className={badgeOf(e.status)}>{STATUS_FA[e.status] || e.status}</span></td>
                 <td>{e.payable_at ? formatJalali(e.payable_at) : '—'}</td>
               </tr>))}</tbody>
-          </table>
+          </ResponsiveTable>
           {rows.length === 0 && <p className="muted">ردیفی پیدا نشد.</p>}
         </div>
       </section>

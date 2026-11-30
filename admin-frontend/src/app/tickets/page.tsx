@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -47,7 +48,7 @@ export default function AdminTicketsPage() {
         </form>
       </div>
       <div className="table-wrap">
-      <table className="table">
+      <ResponsiveTable className="table">
         <thead>
           <tr><th>شماره</th><th>موضوع</th><th>دسته</th><th>وضعیت</th><th>به‌روزرسانی</th><th></th></tr>
         </thead>
@@ -64,7 +65,7 @@ export default function AdminTicketsPage() {
           ))}
           {items.length === 0 && <tr><td colSpan={6} className="muted">تیکتی نیست</td></tr>}
         </tbody>
-      </table>
+      </ResponsiveTable>
       </div>
     </div>
   );

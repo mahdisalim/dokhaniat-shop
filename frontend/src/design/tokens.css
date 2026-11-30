@@ -1,4 +1,10 @@
 :root {
+  --type-caption: 12px;
+  --type-small: 14px;
+  --type-body: 16px;
+  --type-subtitle: 18px;
+  --type-heading: 22px;
+  --type-title: 28px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
@@ -52,7 +53,7 @@ export default function AuditPage() {
         <button type="button" className={`chip ${src === 'orders' ? 'active' : ''}`} onClick={() => setSrc('orders')}>سفارش</button>
       </div>
       <div className="card table-wrap">
-        <table className="table">
+        <ResponsiveTable className="table">
           <thead><tr><th>#</th><th>چه کسی</th><th>عمل</th><th>موجودیت</th><th>زمان</th></tr></thead>
           <tbody>
             {items.map((r) => (
@@ -65,7 +66,7 @@ export default function AuditPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
       {!items.length && <p className="muted">رکوردی نیست</p>}
       {pages > 1 && (

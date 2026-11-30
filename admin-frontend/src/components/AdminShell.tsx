@@ -109,7 +109,10 @@ export default function AdminShell({ children }: { children: ReactNode }) {
   return (
     <div className="admin-app">
       <header className="admin-topbar">
-        <button type="button" className="admin-menu-btn" aria-label="منو" onClick={() => setDrawer(true)}>☰</button>
+        <button type="button" className="admin-menu-btn" aria-label="منو" onClick={() => setDrawer(true)}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
         <Link className="brand" href="/" aria-label={`پنل ادمین ${BRAND.name}`}>
           <img src="/images/logo.png?v=2" alt="" width={32} height={32} />
           <span className="admin-brand-text">پنل ادمین {BRAND.name}</span>

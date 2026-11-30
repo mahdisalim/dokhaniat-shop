@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { BRAND } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -85,7 +86,7 @@ function Inner() {
         </div>
       </div>
       <div className="card table-wrap">
-        <table className="table">
+        <ResponsiveTable className="table">
           <thead><tr><th>شماره</th><th>نسخه</th><th>وضعیت</th><th>مبلغ</th><th>مشتری</th><th>مشاوره</th><th>تاریخ</th><th></th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -101,7 +102,7 @@ function Inner() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
         {!rows.length && <p className="muted">موردی نیست</p>}
       </div>
       {next && (

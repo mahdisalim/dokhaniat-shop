@@ -80,6 +80,10 @@ try {
           json: route.request().url().endsWith('/onboarding') ? details : seller,
         }));
 
+        await page.route(`${shop}/api/catalog/site`, (route) => route.fulfill({ json: { site: {
+          name: 'فروشگاه آزمون',
+          footer: { columns: [{ title: 'راهنمای خرید', links: [{ label: 'پشتیبانی', href: '/support' }] }] },
+        } } }));
         await page.goto(shop);
         await page.getByRole('main').waitFor();
         await assertWidth(page, `storefront ${theme} ${width}`);
@@ -96,6 +100,18 @@ try {
           await page.keyboard.press('Escape');
         }
 
+        const footerColumn = page.locator('.footer-disclosure').first();
+        await footerColumn.waitFor();
+        const header = page.locator('.site-header');
+        assert.equal(await header.evaluate((node) => /[🌙☀🔔♡⇄🛒]/u.test(node.textContent || '')), false);
+        if (width <= 600) {
+          const summary = footerColumn.locator('summary');
+          assert.equal(await footerColumn.evaluate((node) => node.open), false);
+          await summary.focus();
+          await summary.press('Enter');
+          assert.equal(await footerColumn.evaluate((node) => node.open), true);
+          await assertWidth(page, `expanded footer ${theme} ${width}`);
+        }
         await checkAxe(page, `storefront ${theme}`, width);
         await page.goto(`${shop}/login-required?reason=wishlist&next=%2Fwishlist`);
         await page.getByRole('heading', { name: 'ورود یا ثبت‌نام' }).waitFor();
@@ -114,6 +130,8 @@ try {
         await page.goto(`${admin}/products`);
         await page.getByRole('checkbox', { name: 'انتخاب کالای آزمون' }).waitFor();
         await assertWidth(page, `admin products ${theme} ${width}`);
+        const productTable = page.locator('.admin-products-table').first();
+        assert.equal(await productTable.evaluate((table) => getComputedStyle(table).display), width < 600 ? 'block' : 'table');
         await checkAxe(page, `admin products ${theme}`, width);
         await page.goto(`${vendor}/onboarding`);
         await page.locator('.ob-steps').waitFor();

@@ -12,6 +12,7 @@ import MegaMenu from '@/components/shop/MegaMenu';
 import MobileMenu from '@/components/shop/MobileMenu';
 import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
+import HeaderIcon from '@/components/shop/HeaderIcon';
 import HeaderAccount from '@/components/account/HeaderAccount';
 import { useCartUI } from '@/context/CartUIContext';
 import { storefrontName } from '@/lib/display';
@@ -242,9 +243,9 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         <div className="header-actions">
           <MobileMenu extra={[...primary, ...moreItems].filter((n, i, arr) => n.href !== '/' && arr.findIndex((x) => x.href === n.href) === i)} />
           <LiveSearch />
-          <IconBtn label="تغییر تم" onClick={toggleTheme} className="theme-toggle">{theme === 'light' ? '🌙' : '☀️'}</IconBtn>
-          <IconBtn label="علاقه‌مندی" href={auth ? "/wishlist" : loginRequiredPath("/wishlist", "wishlist")} count={wishCount} className="wishlist-link">♡</IconBtn>
-          <IconBtn label="مقایسه" href="/compare" count={compareCount} className="compare-link">⇄</IconBtn>
+          <IconBtn label="تغییر تم" onClick={toggleTheme} className="theme-toggle"><HeaderIcon name={theme === 'light' ? 'moon' : 'sun'} /></IconBtn>
+          <IconBtn label="علاقه‌مندی" href={auth ? "/wishlist" : loginRequiredPath("/wishlist", "wishlist")} count={wishCount} className="wishlist-link"><HeaderIcon name="heart" /></IconBtn>
+          <IconBtn label="مقایسه" href="/compare" count={compareCount} className="compare-link"><HeaderIcon name="compare" /></IconBtn>
           <IconBtn label={t.nav.cart} onClick={() => {
             if (buyMode === 'wholesale') router.push('/cart?channel=wholesale');
             else if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');

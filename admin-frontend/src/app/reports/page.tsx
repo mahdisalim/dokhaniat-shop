@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
@@ -84,22 +85,22 @@ export default function ReportsPage() {
       </div>
       <div className="card stack">
         <strong>درآمد روزانه ({days} روز)</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>روز</th><th>مبلغ</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>روز</th><th>مبلغ</th></tr></thead>
           <tbody>{(stats?.revenue_by_day || []).map((r) => <tr key={r.day}><td dir="ltr">{r.day}</td><td>{formatToman(r.total)}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
       </div>
       <div className="card stack">
         <strong>پرفروش‌ها ({days} روز)</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>محصول</th><th>تعداد</th><th>درآمد</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>محصول</th><th>تعداد</th><th>درآمد</th></tr></thead>
           <tbody>{best.map((r) => <tr key={r.product_id}><td>{r.name_fa}</td><td>{r.qty_sold}</td><td>{formatToman(r.revenue_toman)}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
         {!best.length && <p className="muted">هنوز فروش کافی نیست</p>}
       </div>
       <div className="card stack">
         <strong>بازدید بالا / تبدیل پایین</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>محصول</th><th>بازدید</th><th>موجودی</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>محصول</th><th>بازدید</th><th>موجودی</th></tr></thead>
           <tbody>{lowConv.map((r) => <tr key={r.id}><td>{r.name_fa}</td><td>{r.view_count}</td><td>{r.stock}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
       </div>
     </div>
   );

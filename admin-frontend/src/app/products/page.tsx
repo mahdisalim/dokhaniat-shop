@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -153,7 +154,7 @@ export default function ProductsPage() {
       </div>
 
       <div className="card table-wrap" role="region" aria-label="جدول کالاها" tabIndex={0}>
-        <table className="table admin-products-table">
+        <ResponsiveTable className="table admin-products-table">
           <thead>
             <tr>
               <th><input type="checkbox" aria-label="انتخاب همهٔ کالاهای این صفحه" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
@@ -179,7 +180,7 @@ export default function ProductsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
       <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
         <button type="button" className="btn sm" disabled={page <= 1} onClick={() => { const n = page - 1; setPage(n); refresh(n); }}>قبلی</button>

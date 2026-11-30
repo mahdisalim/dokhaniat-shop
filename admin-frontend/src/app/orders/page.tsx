@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
@@ -230,7 +231,7 @@ function OrdersPage() {
 
       {view === 'list' && (
         <div className="card table-wrap">
-          <table className="table">
+          <ResponsiveTable className="table">
             <thead><tr>
               <th style={{ width: 36 }}>
                 <input type="checkbox" aria-label="انتخاب همه"
@@ -262,7 +263,7 @@ function OrdersPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ResponsiveTable>
         </div>
       )}
 
