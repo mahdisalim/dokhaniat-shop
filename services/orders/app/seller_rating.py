@@ -210,6 +210,14 @@ def publish(db: Session, score: VendorScore) -> None:
 
 
 def run_batch(db: Session, now: datetime, *, limit: int = 50) -> int:
+    prompt_cutoff = now - timedelta(hours=settings.review_prompt_delay_hours)
+    review_cutoff = now - timedelta(days=settings.review_window_days)
+    from sqlalchemy import update
+    db.execute(update(VendorOrder).where(
+        VendorOrder.status == "delivered", VendorOrder.review_prompt_at.is_(None),
+        VendorOrder.delivered_at.between(review_cutoff, prompt_cutoff), VendorOrder.self_dealing.is_(False),
+        ~select(SellerReview.id).where(SellerReview.vendor_order_id == VendorOrder.id).exists(),
+    ).values(review_prompt_at=now))
     config = ScoreConfig.model_validate_json(settings.seller_score_config_json or "{}")
     version = config_version(config)
     local = now.astimezone(TEHRAN)

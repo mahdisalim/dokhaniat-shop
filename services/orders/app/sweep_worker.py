@@ -50,6 +50,19 @@ def expire_once() -> int:
         db.close()
 
 
+def remind_licenses() -> None:
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+    from app.b2b import update_license_reminders
+    from app.db import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            update_license_reminders(db, datetime.now(ZoneInfo("Asia/Tehran")).date())
+    except Exception:
+        log.exception("license reminder sweep failed")
+
+
 def deliver_once() -> int:
     """Phase 1: retry pending vendor-ecosystem events from the outbox."""
     if not (settings.vendor_events_url or "").strip():
@@ -102,6 +115,7 @@ def main() -> None:
             rate_sellers_once()
             next_scores = time.monotonic() + 300
         if time.monotonic() >= next_run:
+            remind_licenses()
             n = sweep_once()
             if n:
                 log.info("released %s quote hold(s)", n)

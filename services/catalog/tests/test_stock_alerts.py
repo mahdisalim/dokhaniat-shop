@@ -67,3 +67,25 @@ def test_notify_me_flow_and_restock_notifies():
     r = c.post(f"/products/{pid}/notify-me", json={"email": "qa2@example.test"})
     assert r.json().get("already_in_stock") is True
     app.dependency_overrides.pop(get_db, None)
+
+
+def test_empty_category_notifies_once_after_a_product_becomes_available():
+    from app.models import Category, CategoryStockAlert, Subcategory
+
+    c = _client()
+    with TS.begin() as db:
+        category = Category(slug="alert-category", name_fa="آزمون")
+        sub = Subcategory(slug="alert-sub", name_fa="آزمون", category=category)
+        db.add(sub)
+        db.flush()
+        category_id, sub_id = category.id, sub.id
+    path = f"/categories/{category_id}/notify-me"
+    body = {"email": "category@example.test"}
+    assert c.post(path, json=body).json()["ok"]
+    assert c.post(path, json=body).json()["duplicate"]
+    with TS.begin() as db:
+        db.add(Product(sku="CATEGORY-ALERT", name_fa="نمونه", subcategory_id=sub_id, stock=4))
+    with TS() as db:
+        assert db.query(CategoryStockAlert).filter_by(category_id=category_id).count() == 0
+    assert c.post(path, json=body).json()["already_in_stock"]
+    app.dependency_overrides.pop(get_db, None)

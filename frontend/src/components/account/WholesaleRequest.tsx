@@ -28,6 +28,32 @@ export async function showBusinessFile(path: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function DocumentPreview({ file }: { file: BusinessDocument }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let local = '';
+    authFetch(`/orders/b2b/me/documents/${file.id}/file`, { cache: 'no-store' }).then(async (response) => {
+      if (!response.ok) throw new Error('دریافت فایل ناموفق بود');
+      const blob = await response.blob();
+      if (active) { local = URL.createObjectURL(blob); setUrl(local); }
+    }).catch((err: Error) => { if (active) setError(err.message); });
+    return () => { active = false; if (local) URL.revokeObjectURL(local); };
+  }, [open, file.id]);
+  return <div className="stack">
+    <button className="btn ghost sm" type="button" aria-expanded={open} onClick={() => {
+      setOpen(!open); setUrl(''); setError('');
+    }}>{open ? 'بستن پیش‌نمایش' : 'پیش‌نمایش مدرک'}</button>
+    {error && <span role="alert">{error}</span>}
+    {url && (file.mime === 'application/pdf'
+      ? <iframe title="پیش‌نمایش مدرک" sandbox="" src={url} style={{ maxWidth: '100%' }} />
+      : <img alt="پیش‌نمایش مدرک" src={url} style={{ maxWidth: '100%' }} />)}
+  </div>;
+}
+
 export default function WholesaleRequest({ vendorId, documents, kinds, close, onSent }: {
   vendorId: number;
   documents: BusinessDocument[];
@@ -123,6 +149,7 @@ export default function WholesaleRequest({ vendorId, documents, kinds, close, on
                 return <div key={kind} className="stack">
                   <strong>{label}</strong>
                   {current.map((file) => <div key={file.id} className="row">
+                    <DocumentPreview file={file} />
                     <span>✓ {Math.ceil(file.size / 1024).toLocaleString('fa-IR')} کیلوبایت</span>
                     <button className="btn ghost sm" type="button" onClick={() => void showBusinessFile(
                       `/orders/b2b/me/documents/${file.id}/file`,
@@ -132,6 +159,10 @@ export default function WholesaleRequest({ vendorId, documents, kinds, close, on
                   {!current.length && <label className="stack">
                     افزودن فایل {label}
                     <input type="file" className="input" disabled={busy} accept="application/pdf,image/jpeg,image/png,image/webp"
+                      onChange={(event) => void upload(kind, event.currentTarget.files?.[0])} />
+                  </label>}
+                  {!current.length && <label>عکس گرفتن
+                    <input type="file" className="input" disabled={busy} accept="image/jpeg,image/png,image/webp" capture="environment"
                       onChange={(event) => void upload(kind, event.currentTarget.files?.[0])} />
                   </label>}
                   {fileError[kind] && <p role="alert">{fileError[kind]}</p>}

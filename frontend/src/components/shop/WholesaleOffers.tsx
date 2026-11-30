@@ -16,11 +16,11 @@ export const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 
 type Offer = {
   id: number; vendor: RatingVendor & { city?: string; is_platform_store?: boolean };
   in_stock: boolean; remaining?: number; pack_unit: string; units_per_pack: number; min_order_qty: number;
-  price_toman: number | null; min_order_toman: number | null; access: AccessStatus | null;
+  price_toman: number | null; min_order_toman: number | null; access: AccessStatus | null; access_id?: number; reason?: string;
   tiers: { min_qty: number; price_toman: number }[];
 };
 
-function OfferRow({ offer, productId, request }: { offer: Offer; productId: number; request: () => void }) {
+function OfferRow({ offer, productId, request, refresh }: { offer: Offer; productId: number; request: () => void; refresh: () => void }) {
   const toast = useToast();
   const unit = PACK_LABEL[offer.pack_unit] || PACK_LABEL.piece;
   const [qty, setQty] = useState(offer.min_order_qty);
@@ -73,6 +73,13 @@ function OfferRow({ offer, productId, request }: { offer: Offer; productId: numb
     </div>}
     {(!offer.access || offer.access === 'rejected' || offer.access === 'withdrawn') &&
       <button className="btn secondary" onClick={request}>درخواست خرید عمده</button>}
+    {offer.reason && <p>{offer.reason}</p>}
+    {offer.access === 'requested' && offer.access_id && <button className="btn ghost sm" type="button" disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try { await api(`/orders/wholesale/access/${offer.access_id}/withdraw`, { method: 'POST' }); refresh(); }
+        catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+      }}>لغو درخواست</button>}
     {offer.access === 'suspended' && <Link href="/account/support">پشتیبانی</Link>}
     {error && <p role="alert">{error}</p>}
   </article>;
@@ -124,7 +131,7 @@ export default function WholesaleOffers({ productId }: { productId: number }) {
       <button className="btn secondary" onClick={() => changeBuyMode('retail')}>خرید خرده</button>
     </div>}
     {data?.items.map((offer) => <OfferRow key={offer.id} offer={offer} productId={productId}
-      request={() => void request(offer.vendor.id)} />)}
+      refresh={load} request={() => void request(offer.vendor.id)} />)}
     {selected && <WholesaleRequest vendorId={selected} documents={documents} kinds={kinds}
       close={() => setSelected(null)} onSent={load} />}
   </section>;

@@ -99,6 +99,17 @@ function CheckoutInner() {
     } else {
       api<Cart>(`/orders/cart${cartSuffix}`).then(setCart).catch(() => {});
     }
+      if (cartSuffix.includes('wholesale') && !quoteId) {
+        api<Record<string, string> | null>('/orders/b2b/me').then((profile) => {
+          if (cancelled || !profile) return;
+          setBuyer((current) => ({
+            company_name: profile.company_name || profile.business_name || '',
+            registration_no: profile.registration_no || '', economic_code: profile.economic_code || '',
+            postal_code: profile.postal_code || '', address: profile.address || '', ...current,
+          }));
+          if (profile.entity_type === 'company') setBuyerType('company');
+        }).catch(() => {});
+      }
       api<Addr[]>('/orders/addresses').then((a) => {
         setAddrs(a);
         const d = a.find((x) => x.is_default) || a[0];

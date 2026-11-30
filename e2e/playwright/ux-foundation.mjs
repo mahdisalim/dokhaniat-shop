@@ -7,7 +7,7 @@ const AxeBuilder = process.env.RUN_AXE === '1' ? require('@axe-core/playwright')
 const axeFailures = [];
 
 async function checkAxe(page, label, width) {
-  if (!AxeBuilder || width !== 320) return;
+  if (!AxeBuilder) return;
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   for (const issue of violations) {
     const targets = issue.nodes.slice(0, 5).map((node) => `${node.target.join(' ')}: ${node.failureSummary}`);

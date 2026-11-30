@@ -96,7 +96,7 @@ export default function OnboardingPage() {
               <button type="button" onClick={() => go(k, false)} aria-current={k === step ? 'step' : undefined}>
                 <span className="ob-dot" aria-hidden="true">{mark(k) === 'done' ? '✓' : mark(k) === 'bad' ? '!' : (i + 1).toLocaleString('fa-IR')}</span>
                 <span className="ob-label">{TITLES[k]}</span>
-                <span className="sr-only">{mark(k) === 'done' ? ' (کامل)' : mark(k) === 'bad' ? ' (نیاز به اصلاح)' : ''}</span>
+                <small className="muted">{mark(k) === 'done' ? 'کامل' : mark(k) === 'bad' ? 'نیاز به اصلاح' : 'تکمیل نشده'}</small>
               </button>
             </li>
           ))}

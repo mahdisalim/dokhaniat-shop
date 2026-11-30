@@ -618,7 +618,7 @@ def dashboard(p: VendorProfile = Depends(require_approved), db: Session = Depend
         "product_requests_pending": db.query(func.count(ProductRequest.id)).filter(
             ProductRequest.profile_id == p.id, ProductRequest.status == "pending").scalar(),
         "delivered_revenue_toman": int(revenue or 0),
-        "core_reachable": code == 200,
+        "core_reachable": code == 200 and finance_status == 200,
         "pending_returns": pending_returns,
         "accept_due_at": min(deadlines) if deadlines else None,
         "licence_expires_at": expiry.isoformat() if expiry else None,

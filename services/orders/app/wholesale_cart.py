@@ -194,7 +194,9 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
                   auth: dict | None = Depends(optional_auth)):
     profile = buyer_profile(db, int(auth["sub"])) if auth else None
     blocked = bool(profile and profile.blocked_by_admin)
-    statuses = accesses(db, profile)
+    relationships = {row.vendor_id: row for row in db.scalars(select(WholesaleAccess).where(
+        WholesaleAccess.profile_id == profile.id,
+    ))} if profile else {}
     try:
         response = httpx.get(settings.catalog_service_url.rstrip("/") + "/internal/wholesale/offers",
                              params={"product_ids": product_id}, headers=internal_headers(), timeout=4)
@@ -204,7 +206,8 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
         fail(503, "wholesale_service_unavailable", "در حال حاضر دسترسی به اطلاعات فروش عمده ممکن نیست")
     rows = []
     for offer in offers:
-        state = statuses.get(offer["vendor_id"])
+        relationship = relationships.get(offer["vendor_id"])
+        state = relationship.status if relationship else None
         approved = not blocked and state == "approved"
         priced = approved or offer["wholesale_price_visibility"] == "everyone"
         available = available_packs(offer)
@@ -214,6 +217,8 @@ def public_offers(product_id: Annotated[int, Query(gt=0)], db: Session = Depends
             "min_order_toman": offer["wholesale_min_order_toman"], "in_stock": available >= offer["min_order_qty"],
             "remaining": available if 0 < available <= 5 else None,
             "price_toman": tier_price(offer, offer["min_order_qty"]) if priced else None,
+            "access_id": relationship.id if relationship else None,
+            "reason": relationship.reason if relationship and state in ("rejected", "suspended") else None,
             "tiers": offer["tiers"] if priced else [], "access": "suspended" if blocked else state,
         })
     rows.sort(key=lambda row: (row["access"] != "approved", not row["in_stock"],

@@ -84,8 +84,8 @@ export default function SubOrderPage() {
         {s.liability_leg ? <div className="muted">مسئولیت کالا در این مرحله: {LIABILITY_FA[s.liability_leg] || s.liability_leg}</div> : null}
         <div className="vp-table-wrap">
           <table className="table">
-            <thead><tr><th>کالا</th><th>تعداد</th><th>قیمت واحد</th>{hasCm ? <th>کمیسیون</th> : null}</tr></thead>
-            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td><td>{toman(i.unit_price_toman)}</td>
+            <thead><tr><th>کالا</th><th>{s.channel === 'wholesale' ? 'تعداد بستهٔ عمده' : 'تعداد'}</th>{s.channel === 'wholesale' && <th>تعداد واحد خرده</th>}<th>{s.channel === 'wholesale' ? 'قیمت هر بستهٔ عمده' : 'قیمت واحد'}</th><th>جمع</th>{hasCm ? <th>کمیسیون</th> : null}</tr></thead>
+            <tbody>{s.items?.map((i) => <tr key={`${i.product_id}`}><td>{i.name_fa}</td><td>{faNum(i.qty)}</td>{s.channel === 'wholesale' && <td>{faNum(i.qty * (i.units_per_pack || 1))}</td>}<td>{toman(i.unit_price_toman)}</td><td>{toman(i.qty * i.unit_price_toman)}</td>
               {hasCm ? <td>{pct(i.commission_rate_bp || 0)} · {toman(i.commission_toman || 0)}</td> : null}</tr>)}</tbody>
           </table>
         </div>
