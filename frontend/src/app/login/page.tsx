@@ -124,9 +124,9 @@ function LoginInner() {
             </>
           ) : (
             <form className="stack" onSubmit={submit}>
-              <label className="label" htmlFor="ident">{phoneOk ? t.auth.identifier : t.auth.email}</label>
-              <input id="ident" className="input" dir="ltr" autoComplete="username" inputMode={phoneOk ? undefined : 'email'}
-                placeholder={phoneOk ? t.auth.identifier_ph : 'name@example.com'}
+              <label className="label" htmlFor="ident">{t.auth.identifier}</label>
+              <input id="ident" className="input" dir="ltr" autoComplete="username"
+                placeholder={t.auth.identifier_ph}
                 value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
               <label className="label" htmlFor="pass">{t.auth.password}</label>
               <input id="pass" className="input" type="password" autoComplete="current-password" value={password}

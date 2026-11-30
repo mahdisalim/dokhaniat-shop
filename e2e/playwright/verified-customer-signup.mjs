@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { randomInt, randomUUID } from 'node:crypto';
 
+// Run against a disposable dev auth database with OTP echo allowlisted for QA and no resend cooldown.
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const shop = process.env.SHOP_ORIGIN || 'http://127.0.0.1:3100';
 const auth = process.env.AUTH_ORIGIN || 'http://127.0.0.1:3110';
@@ -29,7 +30,8 @@ async function submit(path, locator) {
 async function signUp(identifier, input) {
   await page.locator(input).fill(identifier);
   assert.equal(await page.locator('input[type=password]').count(), 0);
-  await submit('/register/verified/request', page.getByRole('button', { name: 'دریافت کد' }));
+  const issued = await submit('/register/verified/request', page.getByRole('button', { name: 'دریافت کد' }));
+  assert.match(issued.dev_code ?? '', /^\d{6}$/, 'Configure dev OTP echo for the test identifiers');
   await page.locator('#otp-code').waitFor();
   assert.equal(await page.locator('input[type=password]').count(), 0);
   const proof = await submit('/register/verified/verify', page.getByRole('button', { name: 'تأیید کد' }));
@@ -65,7 +67,8 @@ try {
       } else {
         await page.getByRole('button', { name: 'کد یک‌بارمصرف', exact: true }).click();
         await page.locator('#otp-identifier').fill(identifier);
-        await submit('/otp/request', page.getByRole('button', { name: 'دریافت کد' }));
+        const issued = await submit('/otp/request', page.getByRole('button', { name: 'دریافت کد' }));
+        assert.match(issued.dev_code ?? '', /^\d{6}$/, 'Configure dev OTP echo for the test identifiers');
         tokens = await submit('/otp/verify', page.locator('form:has(#otp-code) button[type=submit]'));
       }
       assert.equal(tokens.user_id, account.user_id);
@@ -81,6 +84,39 @@ try {
   assert.notEqual(emailAccount.user_id, account.user_id);
   await page.waitForURL('**/account');
   console.log('PASS email verification before password');
+
+  const legacyEmail = `qa.signup.legacy.${randomUUID()}@example.com`;
+  const legacy = await context.request.post(auth + '/register', {
+    data: { email: legacyEmail, password },
+  });
+  assert.equal(legacy.status(), 200);
+  const legacyCode = (await legacy.json()).dev_code;
+  assert.match(legacyCode ?? '', /^\d{6}$/);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${shop}/login`);
+  await page.locator('#ident').fill(legacyEmail);
+  await page.locator('#pass').fill(password);
+  const denied = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login');
+  const resent = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/register/resend');
+  await page.locator('form:has(#ident) button[type=submit]').click();
+  assert.equal((await denied).status(), 403);
+  const resendResponse = await resent;
+  assert.ok([200, 429].includes(resendResponse.status()));
+  const code = resendResponse.ok() ? (await resendResponse.json()).dev_code : legacyCode;
+  await page.locator('#otp-code').fill(code);
+  const legacyAccount = await submit('/register/verify', page.locator('form:has(#otp-code) button[type=submit]').first());
+  await page.waitForURL('**/account');
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${shop}/login`);
+  await page.locator('#ident').fill(legacyEmail);
+  await page.locator('#pass').fill(password);
+  const legacyLogin = await submit('/login', page.locator('form:has(#ident) button[type=submit]'));
+  assert.equal(legacyLogin.user_id, legacyAccount.user_id);
+  await page.waitForURL('**/account');
+  console.log('PASS pending legacy email verification and subsequent password login');
+
 } finally {
   await browser.close();
 }
