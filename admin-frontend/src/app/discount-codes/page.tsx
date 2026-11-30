@@ -95,7 +95,7 @@ export default function DiscountCodesPage() {
       </form>
       <div className="card table-wrap">
         <ResponsiveTable>
-          <thead><tr><th>کد</th><th>نوع</th><th>مقدار</th><th>فعال</th><th></th></tr></thead>
+          <thead><tr><th>کد</th><th>نوع</th><th>مقدار</th><th>فعال</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.id}>

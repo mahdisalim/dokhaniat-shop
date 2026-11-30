@@ -238,7 +238,7 @@ function OrdersPage() {
                   checked={orders.length > 0 && selected.size === orders.length}
                   onChange={(e) => setSelected(e.target.checked ? new Set(orders.map((o) => o.id)) : new Set())} />
               </th>
-              <th>#</th><th>مشتری</th><th>مبلغ</th><th>وضعیت</th><th>پرداخت</th><th>پیگیری</th><th>تاریخ</th><th></th></tr></thead>
+              <th>#</th><th>مشتری</th><th>مبلغ</th><th>وضعیت</th><th>پرداخت</th><th>پیگیری</th><th>تاریخ</th><th scope="col">عملیات</th></tr></thead>
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id} className={selected.has(o.id) ? 'is-selected' : ''}>

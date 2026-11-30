@@ -280,7 +280,7 @@ export default function NotificationsPage() {
           </div>
           <div className="card table-wrap">
             <ResponsiveTable className="table">
-              <thead><tr><th>#</th><th>رویداد</th><th>کانال</th><th>گیرنده</th><th>وضعیت</th><th>تلاش</th><th>زمان</th><th></th></tr></thead>
+              <thead><tr><th>#</th><th>رویداد</th><th>کانال</th><th>گیرنده</th><th>وضعیت</th><th>تلاش</th><th>زمان</th><th scope="col">عملیات</th></tr></thead>
               <tbody>
                 {items.map((m) => (
                   <tr key={m.id}>
@@ -310,7 +310,7 @@ export default function NotificationsPage() {
         <div className="stack">
           <div className="card table-wrap">
             <ResponsiveTable className="table">
-              <thead><tr><th>رویداد</th><th>کانال</th><th>مخاطب</th><th>وضعیت</th><th></th></tr></thead>
+              <thead><tr><th>رویداد</th><th>کانال</th><th>مخاطب</th><th>وضعیت</th><th scope="col">عملیات</th></tr></thead>
               <tbody>
                 {tpls.filter((t) => t.event !== 'test').map((t) => (
                   <tr key={`${t.event}-${t.channel}`}>
@@ -337,7 +337,7 @@ export default function NotificationsPage() {
           </p>
           <div className="table-wrap">
             <ResponsiveTable className="table">
-              <thead><tr><th>کانال</th><th>نشانی</th><th>برچسب</th><th>رویدادها</th><th>وضعیت</th><th></th></tr></thead>
+              <thead><tr><th>کانال</th><th>نشانی</th><th>برچسب</th><th>رویدادها</th><th>وضعیت</th><th scope="col">عملیات</th></tr></thead>
               <tbody>
                 {rcpts.map((r) => (
                   <tr key={r.id}>

@@ -50,7 +50,7 @@ export default function AdminTicketsPage() {
       <div className="table-wrap">
       <ResponsiveTable className="table">
         <thead>
-          <tr><th>شماره</th><th>موضوع</th><th>دسته</th><th>وضعیت</th><th>به‌روزرسانی</th><th></th></tr>
+          <tr><th>شماره</th><th>موضوع</th><th>دسته</th><th>وضعیت</th><th>به‌روزرسانی</th><th scope="col">عملیات</th></tr>
         </thead>
         <tbody>
           {items.map((it) => (

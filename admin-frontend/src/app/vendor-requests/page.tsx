@@ -48,7 +48,7 @@ export default function VendorRequestsPage() {
         <button key={s || 'all'} className={`chip ${status === s ? 'active' : ''}`} aria-pressed={status === s} onClick={() => setStatus(s)}>{s ? ST[s] : 'همه'}</button>))}</div>
       {err && <div className="card" role="alert" style={{ color: 'var(--color-danger)' }}>{err}</div>}
       <div className="table-wrap"><ResponsiveTable className="table">
-        <thead><tr><th>کالا</th><th>فروشنده</th><th>جزئیات</th><th>قیمت پیشنهادی</th><th>وضعیت</th><th>تاریخ</th><th /></tr></thead>
+        <thead><tr><th>کالا</th><th>فروشنده</th><th>جزئیات</th><th>قیمت پیشنهادی</th><th>وضعیت</th><th>تاریخ</th><th scope="col">عملیات</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.id}>
             <td>{r.name_fa}<div className="muted" style={{ fontSize: 12 }}>{r.brand} {r.category_hint}</div></td>

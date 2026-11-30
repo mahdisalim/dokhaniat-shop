@@ -87,7 +87,7 @@ function Inner() {
       </div>
       <div className="card table-wrap">
         <ResponsiveTable className="table">
-          <thead><tr><th>شماره</th><th>نسخه</th><th>وضعیت</th><th>مبلغ</th><th>مشتری</th><th>مشاوره</th><th>تاریخ</th><th></th></tr></thead>
+          <thead><tr><th>شماره</th><th>نسخه</th><th>وضعیت</th><th>مبلغ</th><th>مشتری</th><th>مشاوره</th><th>تاریخ</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>

@@ -90,7 +90,7 @@ export default function UsersPage() {
       </div>
       <div className="card table-wrap">
         <ResponsiveTable className="table">
-          <thead><tr><th>نام</th><th>ایمیل / موبایل</th><th>نقش</th><th>وضعیت</th><th></th></tr></thead>
+          <thead><tr><th>نام</th><th>ایمیل / موبایل</th><th>نقش</th><th>وضعیت</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {rows.map((u) => {
               const lastAdmin = isSuperAdmin(u.role) && u.is_active && adminCount <= 1 && !role && !q.trim();

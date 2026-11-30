@@ -23,7 +23,7 @@ export default function AlertsPage() {
       <p className="muted">پیش‌فرض آستانه سراسری ۵ (قابل تنظیم per-product).</p>
       <div className="card table-wrap">
         <ResponsiveTable className="table">
-          <thead><tr><th>SKU</th><th>نام</th><th>موجودی</th><th>آستانه</th><th></th></tr></thead>
+          <thead><tr><th>SKU</th><th>نام</th><th>موجودی</th><th>آستانه</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {items.map((p) => (
               <tr key={p.id}>

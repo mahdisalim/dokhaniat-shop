@@ -73,7 +73,7 @@ export default function ReconciliationPage() {
       {runs.length > 0 && (
         <div className="card table-wrap">
           <ResponsiveTable className="table">
-            <thead><tr><th>روز</th><th>نتیجه</th><th>پرداخت‌ها</th><th>سفارش‌ها</th><th>مبلغ درگاه</th><th>مبلغ سفارش‌ها</th><th></th></tr></thead>
+            <thead><tr><th>روز</th><th>نتیجه</th><th>پرداخت‌ها</th><th>سفارش‌ها</th><th>مبلغ درگاه</th><th>مبلغ سفارش‌ها</th><th scope="col">عملیات</th></tr></thead>
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id} aria-selected={r.id === sel}>

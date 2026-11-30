@@ -56,7 +56,7 @@ export default function StockAlertsPage() {
       </div>
       <div className="card table-wrap">
         <ResponsiveTable className="table">
-          <thead><tr><th>کالا</th><th>تماس</th><th>موجودی فعلی</th><th>ثبت</th><th>اطلاع‌رسانی</th><th></th></tr></thead>
+          <thead><tr><th>کالا</th><th>تماس</th><th>موجودی فعلی</th><th>ثبت</th><th>اطلاع‌رسانی</th><th scope="col">عملیات</th></tr></thead>
           <tbody>
             {data.items.map((a) => (
               <tr key={a.id}>
