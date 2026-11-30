@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -247,3 +247,14 @@ class VendorReturn(Base):
     version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorWholesaleRequest(Base):
+    __tablename__ = "vendor_wholesale_requests"
+    __table_args__ = (Index("ix_vendor_wholesale_requests_inbox", "catalog_vendor_id", "status"),)
+
+    access_id: Mapped[int] = mapped_column(primary_key=True)
+    catalog_vendor_id: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    event_sequence: Mapped[int]
+    snapshot_json: Mapped[str] = mapped_column(Text)

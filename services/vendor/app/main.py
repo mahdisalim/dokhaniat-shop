@@ -329,10 +329,13 @@ class WholesaleSettingsIn(BaseModel):
 
 def wholesale_documents() -> list[dict]:
     try:
-        docs = json.loads(os.getenv("WHOLESALE_DOCUMENTS_JSON", "[]"))
+        docs = json.loads(os.getenv("B2B_DOC_TYPES_JSON") or os.getenv("WHOLESALE_DOCUMENTS_JSON") or "[]")
     except ValueError:
         return []
-    return [doc for doc in docs if isinstance(doc, dict) and doc.get("key") and doc.get("label_fa")] if isinstance(docs, list) else []
+    if not isinstance(docs, list):
+        return []
+    return [{**doc, "key": (doc.get("code") or doc["key"]), "required": doc.get("platform_required") is True or doc.get("required") is True} for doc in docs
+            if isinstance(doc, dict) and (doc.get("code") or doc.get("key")) and doc.get("label_fa")]
 
 
 @app.get("/me/wholesale")
@@ -717,6 +720,7 @@ class EventIn(BaseModel):
     event_id: str = Field(min_length=8, max_length=64)
     type: str = Field(max_length=64)
     occurred_at: str | None = None
+    sequence: int = 0
     data: dict = Field(default_factory=dict)
 
 
@@ -730,6 +734,8 @@ def intake(ev: EventIn, db: Session = Depends(get_db)):
     elif ev.type == "return.upsert":
         from app.delivery_api import upsert_return
         applied = upsert_return(db, ev.data) is not None
+    elif ev.type == "wholesale_access.upsert":
+        applied = apply_wholesale_snapshot(db, ev.sequence, ev.data)
     db.add(ProcessedEvent(event_id=ev.event_id, event_type=ev.type))
     try:
         db.commit()
@@ -750,3 +756,7 @@ app.include_router(onboarding_router)
 app.include_router(notify_router)
 app.include_router(delivery_router)
 app.include_router(finance_router)
+
+from app.wholesale_requests import apply_snapshot as apply_wholesale_snapshot, router as wholesale_requests_router  # noqa: E402
+
+app.include_router(wholesale_requests_router)

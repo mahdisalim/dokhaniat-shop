@@ -1109,3 +1109,19 @@ The axe run also needs `@axe-core/playwright`. Screens at 320, 360, 390 and 1280
 pixels are exercised in light and dark. Admin chart, product and seller wizard
 data are supplied by browser fixtures. The local API suites cover the persistent
 catalog flag and audit log independently of those fixtures.
+
+### Wholesale buyer profiles and seller decisions
+
+Orders stores each buyer profile once and tracks its relationship with each seller by
+`(profile_id, vendor_id)`. The seller panel reads an order-safe projection of the Orders
+outbox and sends decisions back to Orders with the seller and actor taken from the authenticated
+panel session. Admin can audit, block and unblock buyers. An emergency block applies across
+sellers and leaves paid orders in place.
+
+Configure matching `B2B_DOC_TYPES_JSON` in the core and seller stacks. Each document type needs a
+`code` and `label_fa`. Set `platform_required` only for configured mandatory documents. Set
+`B2B_BUSINESS_TYPES_JSON` in core using the same code and label fields. Set a positive
+`B2B_DOC_MAX_MB` to allow document uploads into the private `orders_b2b_media` volume.
+`B2B_DATA_KEY` is a private Fernet key. Keep it with the orders database backups so encrypted
+identifiers stay recoverable. Uploads and identifiers are available through audited role-scoped
+endpoints, and no document bytes or national identifiers are included in seller inbox events.

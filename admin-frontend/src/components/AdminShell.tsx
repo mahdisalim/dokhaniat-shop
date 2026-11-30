@@ -29,6 +29,7 @@ const NAV_GROUPS = [
   ] },
   { label: 'فروشندگان و مشتریان', links: [
     { href: '/vendors', label: 'فروشندگان' },
+    ...(FEATURES.wholesale ? [{ href: '/wholesale-buyers', label: 'خریداران عمده' }] : []),
     { href: '/users', label: 'کاربران' },
     { href: '/tickets', label: 'تیکت‌ها' },
     { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها', enabled: FEATURES.consult },

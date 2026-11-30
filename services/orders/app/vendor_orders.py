@@ -176,6 +176,7 @@ def deliver_pending(db: Session, limit: int = 50) -> int:
                 continue
             body = {
                 "event_id": ev.event_id, "type": ev.event_type,
+                "sequence": ev.id,
                 "occurred_at": _aware(ev.created_at).isoformat() if ev.created_at else now.isoformat(),
                 "data": json.loads(ev.payload_json or "{}"),
             }

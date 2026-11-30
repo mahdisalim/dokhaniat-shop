@@ -35,6 +35,7 @@ function Inbox() {
         <button className="btn secondary sm" type="button" onClick={() => setStatus('new')}>جدید</button>
         <button className="btn secondary sm" type="button" onClick={() => setStatus('open')}>در جریان</button>
         <Link className="btn secondary sm" href="/returns">مرجوعی</Link>
+        {profile.wholesale_enabled && <Link className="btn secondary sm" href="/orders/wholesale-buyers">خریداران عمده</Link>}
       </nav>
       <div className="row" role="group" aria-label="فیلتر وضعیت">{FILTERS.map(([v, l]) => <button key={v} className={`chip ${status === v ? 'active' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}</div>
       <Msg kind="err" text={err} />

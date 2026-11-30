@@ -180,6 +180,13 @@ services:
         condition: service_healthy
     environment: &orders-env
       DATABASE_URL: ${ORDERS_DATABASE_URL}
+      FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
+      B2B_DOC_TYPES_JSON: ${B2B_DOC_TYPES_JSON:-[]}
+      B2B_BUSINESS_TYPES_JSON: ${B2B_BUSINESS_TYPES_JSON:-[]}
+      B2B_DATA_KEY: ${B2B_DATA_KEY:-}
+      B2B_DOC_MAX_MB: ${B2B_DOC_MAX_MB:-0}
+      B2B_REREQUEST_HOURS: ${B2B_REREQUEST_HOURS:-0}
+      B2B_MEDIA_DIR: /data/orders-b2b
       # Phase 3a (dev defaults)
       UNPAID_ORDER_TTL_MINUTES: ${UNPAID_ORDER_TTL_MINUTES:-60}
       AGE_CONFIRM_DEFAULT: ${AGE_CONFIRM_DEFAULT:-false}
@@ -214,6 +221,7 @@ services:
       CARRIERS_JSON: ${CARRIERS_JSON:-[]}
     volumes:
       - shop_media:/data/media
+      - orders_b2b_media:/data/orders-b2b
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
@@ -447,6 +455,7 @@ services:
         NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
         NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
         NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
+        NEXT_PUBLIC_FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
         NEXT_PUBLIC_FEATURE_SMART_PLANNER: ${FEATURE_SMART_PLANNER:-false}
         NEXT_PUBLIC_FEATURE_PROJECTS: ${FEATURE_PROJECTS:-false}
         NEXT_PUBLIC_FEATURE_CONSULT: ${FEATURE_CONSULT:-true}
@@ -496,6 +505,7 @@ services:
         NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
         NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
         NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
+        NEXT_PUBLIC_FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
         NEXT_PUBLIC_FEATURE_SMART_PLANNER: ${FEATURE_SMART_PLANNER:-false}
         NEXT_PUBLIC_FEATURE_PROJECTS: ${FEATURE_PROJECTS:-false}
         NEXT_PUBLIC_FEATURE_CONSULT: ${FEATURE_CONSULT:-true}
@@ -575,6 +585,7 @@ services:
 # Volume / network names are config so an existing install keeps its data when re-branded
 # (set PGDATA_VOLUME / MEDIA_VOLUME to the names you already have).
 volumes:
+  orders_b2b_media:
   shop_pgdata:
     name: ${PGDATA_VOLUME:-marketplace_pgdata}
   shop_media:
