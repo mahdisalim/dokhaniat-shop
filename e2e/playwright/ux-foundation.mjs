@@ -10,7 +10,7 @@ async function checkAxe(page, label, width) {
   if (!AxeBuilder || width !== 320) return;
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   for (const issue of violations) {
-    const targets = issue.nodes.slice(0, 5).map((node) => node.target.join(' '));
+    const targets = issue.nodes.slice(0, 5).map((node) => `${node.target.join(' ')}: ${node.failureSummary}`);
     axeFailures.push(`${label}: ${issue.id} (${issue.nodes.length}) ${targets.join(', ')}`);
   }
 }
@@ -51,7 +51,7 @@ async function assertWidth(page, label) {
 try {
   for (const theme of ['light', 'dark']) {
     for (const width of resolutions) {
-      const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: theme });
+      const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: theme, reducedMotion: 'reduce' });
       try {
         await context.addInitScript(({ adminOrigin, vendorOrigin, key, theme }) => {
           localStorage.setItem(`${key}_theme`, theme);
@@ -105,6 +105,7 @@ try {
 
         await page.goto(admin);
         await page.locator('.chart-bar').nth(13).waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
         await assertWidth(page, `admin dashboard ${theme} ${width}`);
         const visibleDays = await page.locator('.chart-labels span:visible').count();
         assert.equal(visibleDays, width < 400 ? 7 : 14, 'chart day labels adapt to the viewport');
