@@ -43,6 +43,17 @@ def req(path, method="GET", data=None, headers=None, host=None, timeout=30, raw_
         return 0, type(e).__name__, {}
 
 
+def complete_signup(identifier, code, password):
+    status, proof, headers = req("/api/auth/register/verified/verify", "POST", {
+        "identifier": identifier, "code": code,
+    })
+    if status != 200 or not isinstance(proof, dict) or not proof.get("ticket"):
+        return status, proof, headers
+    return req("/api/auth/register/verified/complete", "POST", {
+        "ticket": proof["ticket"], "password": password,
+    })
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
