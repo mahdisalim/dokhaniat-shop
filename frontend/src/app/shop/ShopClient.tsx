@@ -1,4 +1,6 @@
 'use client';
+import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
+import { FEATURES } from '@/lib/features';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -171,10 +173,13 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
   const [products, setProducts] = useState<ProductCardData[]>(initial?.products || []);
   const [loading, setLoading] = useState(!initial?.products);
   // Server-rendered first page (#20): skip the first client fetch when it matches.
-  const skipKey = useRef<string | null>(initial?.products ? initial.key : null);
+  const skipKey = useRef<string | null>(initial?.products ? `retail|${initial.key}` : null);
   const [err, setErr] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
+
+  const buyMode = useBuyMode();
+  const [wholesaleOnlyCount, setWholesaleOnlyCount] = useState(0);
 
   const legacyCatId = sp.get('category') ? Number(sp.get('category')) : null;
   const st: State = {
@@ -196,10 +201,10 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
       .catch((e) => setErr(String(e.message || e)));
   }, []);
 
-  const key = `${st.cat}|${st.sub}|${st.q}|${st.sort}|${st.inStock}|${legacyCatId}|${st.type}|${specQs}`;
-  const facetKey = `${st.cat}|${st.sub}|${st.q}|${st.type}`;
+  const key = `${buyMode}|${st.cat}|${st.sub}|${st.q}|${st.sort}|${st.inStock}|${legacyCatId}|${st.type}|${specQs}`;
+  const facetKey = `${buyMode}|${st.cat}|${st.sub}|${st.q}|${st.type}`;
   useEffect(() => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(buyMode === 'wholesale' ? { mode: buyMode } : {});
     if (st.cat) params.set('category_slug', st.cat);
     if (st.sub) params.set('subcategory_slug', st.sub);
     if (st.q.trim()) params.set('q', st.q.trim());
@@ -210,7 +215,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     if (skipKey.current !== null && skipKey.current === key) { skipKey.current = null; return; }
     skipKey.current = null;
     setLoading(true);
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(buyMode === 'wholesale' ? { mode: buyMode } : {});
     if (st.cat) params.set('category_slug', st.cat);
     else if (legacyCatId) params.set('category_id', String(legacyCatId));
     if (st.sub) params.set('subcategory_slug', st.sub);
@@ -220,11 +225,22 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     if (st.type) params.set('product_type', st.type);
     for (const [k, v] of Object.entries(st.spec)) if (v.length) params.set(`spec.${k}`, v.join(','));
     const qs = params.toString() ? `?${params}` : '';
+    let current = true;
     api<ProductCardData[]>(`/catalog/products${qs}`, { auth: false })
-      .then((r) => { setProducts(r); setErr(''); })
-      .catch((e) => setErr(String(e.message || e)))
-      .finally(() => setLoading(false));
+      .then((r) => { if (current) { setProducts(r); setErr(''); } })
+      .catch((e) => { if (current) setErr(String(e.message || e)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setWholesaleOnlyCount(0);
+    if (!FEATURES.wholesale || buyMode !== 'retail' || !st.q.trim()) return;
+    let current = true;
+    api<{ count: number }>(`/catalog/search/wholesale-only-count?q=${encodeURIComponent(st.q.trim())}`, { auth: false })
+      .then(({ count }) => { if (current) setWholesaleOnlyCount(count); }).catch(() => {});
+    return () => { current = false; };
+  }, [st.q, buyMode]);
 
   function update(p: Partial<State>) {
     const next = { ...st, ...p };
@@ -312,13 +328,21 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
         </aside>
 
         <div className="stack">
+          {!!wholesaleOnlyCount && <button className="btn secondary" onClick={() => changeBuyMode('wholesale')}>
+            {wholesaleOnlyCount.toLocaleString('fa-IR')} کالای دیگر فقط به‌صورت عمده فروخته می‌شود — دیدن در حالت عمده
+          </button>}
           {err && <div className="card" style={{ color: 'var(--color-danger)', background: 'var(--color-danger-soft)' }} role="alert">{err}</div>}
           <div className="grid grid-3">
             {loading && Array.from({ length: 6 }).map((_, i) => <ProductCardSkeleton key={i} />)}
-            {!loading && products.map((p) => <ProductCard key={p.id} p={p} />)}
+            {!loading && products.map((p) => <ProductCard key={p.id} p={p} channel={buyMode} />)}
           </div>
           {!loading && !products.length && !err && (
-            activeCat ? (
+            buyMode === 'wholesale' ? (
+              <div className="card stack">
+                <p>هنوز کالای عمده‌ای در این دسته نیست</p>
+                <button className="btn secondary" onClick={() => changeBuyMode('retail')}>دیدن همین دسته در حالت خرده</button>
+              </div>
+            ) : activeCat ? (
               <div className="sec-empty card">
                 <div className="sec-empty-icon" aria-hidden="true"><SectionIcon name={activeCat.icon} size={32} /></div>
                 <div className="stack" style={{ gap: '0.35rem' }}>

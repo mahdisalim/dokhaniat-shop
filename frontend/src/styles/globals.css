@@ -1266,3 +1266,6 @@ html[data-theme="dark"] .sticky-atc-bar,
 [data-theme="dark"] .checkout-block, [data-theme="dark"] .pay-result.bad, [data-theme="dark"] .pay-again.expired { color: var(--color-danger); }
 [data-theme="dark"] .toast.ok, [data-theme="dark"] .toast.danger { color: #140e07; }
 [data-theme="dark"] .badge:not(.ok):not(.danger):not(.accent):not(.muted):not(.trust):not(.discount):not(.stock) { color: var(--text); }
+
+.wholesale-mode { align-items: start; gap: var(--space-1); padding-block: var(--space-2); }
+.wholesale-mode .chip { min-height: 44px; }

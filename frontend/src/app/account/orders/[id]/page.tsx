@@ -17,6 +17,7 @@ import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } fro
 type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number; vendor_order_id?: number | null };
 type SubOrder = { id: number; vendor_id: number; vendor_name_fa?: string; status: string; status_fa?: string; fulfillment_mode: string; tracking_code?: string | null };
 type Order = {
+  channel?: 'retail' | 'wholesale';
   id: number; status: string; total_toman: number; tracking_code?: string | null;
   warranty_note: string; shipping_address: string; shipping_method?: string;
   created_at: string; paid_at?: string | null; payment_expires_at?: string | null; items: Item[];
@@ -65,7 +66,8 @@ export default function OrderDetailPage() {
     <div className="stack fade-up">
       <p className="muted" style={{ margin: 0 }}><Link href="/account/orders">سفارش‌ها</Link> / #{order.id}</p>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0 }}>سفارش #{order.id}</h1>
+        <h1 style={{ margin: 0 }}>سفارش #{order.id.toLocaleString('fa-IR')}</h1>
+        {order.channel === 'wholesale' && <span className="badge trust">عمده</span>}
         <StatusChip status={summary} />
       </div>
       <PayAgain order={order} />

@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { FEATURES } from '@/lib/features';
+import WholesaleVendor from '@/components/shop/WholesaleVendor';
+import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
 import ProductCard, { type ProductCardData } from '@/components/ui/ProductCard';
@@ -13,7 +17,7 @@ type ShipMethodPub = { id: string; name_fa: string; pricing: 'flat' | 'weight'; 
   free_over_toman: number | null; eta_days_min: number | null; eta_days_max: number | null; coverage: 'vendor_city' | 'nationwide' };
 
 type VendorPage = {
-  vendor: { id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null; delivery?: Record<string, ModeTerms> };
+  vendor: { has_wholesale?: boolean; is_platform_store?: boolean; id: number; slug: string; name_fa: string; kind: string; fulfillment_modes: string[]; returns_policy_fa: string; city?: string; pickup_address?: string; logo_url?: string | null; delivery?: Record<string, ModeTerms> };
   products: (ProductCardData & { offer_id: number; in_stock: boolean })[];
 };
 
@@ -26,7 +30,9 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 
 /** Public vendor page: name, logo, city and the vendor's active offers (only approved vendors with valid licences). */
 export default async function VendorPublicPage({ params }: { params: { slug: string } }) {
-  const data = await fetchJson<VendorPage>(`/vendors/${encodeURIComponent(params.slug)}/products`);
+  const wholesale = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale';
+  const channel = wholesale ? 'wholesale' : 'retail';
+  const data = await fetchJson<VendorPage>(`/vendors/${encodeURIComponent(params.slug)}/products?channel=${channel}`);
   if (!data) notFound();
   const v = data.vendor;
   return (
@@ -38,6 +44,7 @@ export default async function VendorPublicPage({ params }: { params: { slug: str
         <div className="row" style={{ gap: 12, flexWrap: 'nowrap' }}>
           {v.logo_url && <img src={v.logo_url} alt={`لوگوی ${v.name_fa}`} width={64} height={64} className="vendor-logo" />}
           <h1 style={{ margin: 0 }}>{v.name_fa}</h1>
+          {v.is_platform_store && <PlatformStoreMark />}
         </div>
         <div className="row" style={{ gap: 8 }}>
           {v.city && <span className="badge muted">{v.city}</span>}
@@ -75,10 +82,12 @@ export default async function VendorPublicPage({ params }: { params: { slug: str
           </details>
         ) : null}
       </section>
+      {FEATURES.wholesale && v.has_wholesale && <WholesaleVendor vendorId={v.id}
+        onlyWholesale={!wholesale && !data.products.length} inWholesale={wholesale} />}
       <h2 style={{ margin: 0 }}>کالاهای این فروشنده ({data.products.length.toLocaleString('fa-IR')})</h2>
-      {data.products.length === 0 ? <p className="muted">این فروشنده هنوز کالای فعالی ندارد.</p> : (
+      {data.products.length === 0 ? v.has_wholesale && !wholesale ? null : <p className="muted">این فروشنده هنوز کالای فعالی ندارد.</p> : (
         <div className="grid grid-3">
-          {data.products.map((p) => <ProductCard key={p.offer_id} p={p} />)}
+          {data.products.map((p) => <ProductCard key={p.offer_id} p={p} channel={channel} />)}
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 'use client';
+import { useBuyMode } from '@/lib/buyMode';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ export default function LiveSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const desktopInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const mode = useBuyMode();
   const goAll = () => { const v = q.trim(); if (!v) return; setOpen(false); router.push(`/shop?q=${encodeURIComponent(v)}`); };
 
   function openSearch() {
@@ -61,14 +63,14 @@ export default function LiveSearch() {
       if (!q.trim()) { setItems([]); setSecs([]); return; }
       setLoading(true);
       try {
-        const r = await api<{ products: P[]; sections: S[] }>(`/catalog/search/suggest?q=${encodeURIComponent(q.trim().slice(0, 80))}&limit=8`, { auth: false });
+        const r = await api<{ products: P[]; sections: S[] }>(`/catalog/search/suggest?q=${encodeURIComponent(q.trim().slice(0, 80))}&limit=8&mode=${mode}`, { auth: false });
         setItems(r?.products || []);
         setSecs(r?.sections || []);
       } catch { setItems([]); setSecs([]); }
       setLoading(false);
     }, 220);
     return () => clearTimeout(t);
-  }, [q, open]);
+  }, [q, open, mode]);
 
   return (
     <>

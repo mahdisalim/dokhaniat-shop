@@ -329,7 +329,7 @@ def merge_guest_cart(
     if not gcart:
         raise HTTPException(404, "سبد خرید مهمان پیدا نشد یا منقضی شده است")
     uid = int(payload["sub"])
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid).first()
+    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
     if not cart:
         cart = Cart(user_id=uid)
         db.add(cart)
@@ -361,7 +361,7 @@ def merge_guest_cart(
     # invalidate guest
     db.delete(gcart)
     db.commit()
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid).first()
+    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
     items = [
         {
             "product_id": i.product_id,
@@ -447,7 +447,7 @@ def package_to_cart(
     added = []
     if payload and payload.get("sub"):
         uid = int(payload["sub"])
-        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid).first()
+        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
         if not cart:
             cart = Cart(user_id=uid)
             db.add(cart)

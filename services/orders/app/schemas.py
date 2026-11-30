@@ -1,13 +1,18 @@
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, Field
 
 class CartItemIn(BaseModel):
     product_id: int
-    qty: int = Field(ge=1, le=100)
+    qty: int = Field(ge=1, le=2147483647, strict=True)
     offer_id: int | None = None
 
 class CartQtyIn(BaseModel):
     qty: int = Field(ge=1, le=100)
+
+class PackCartQtyIn(BaseModel):
+    qty: int = Field(ge=1, le=2147483647, strict=True)
+
 
 class CartItemOut(BaseModel):
     id: int
@@ -24,10 +29,16 @@ class CartItemOut(BaseModel):
     offer_id: int | None = None
     vendor_id: int | None = None
     vendor_name_fa: str = ""
+    pack_unit: str = "piece"
+    units_per_pack: int = 1
+    min_order_qty: int = 1
+    problem: dict | None = None
     class Config:
         from_attributes = True
 
 class CartOut(BaseModel):
+    channel: Literal["retail", "wholesale"] = "retail"
+    seller_totals: list[dict] = Field(default_factory=list)
     id: int
     user_id: int | None = None
     items: list[CartItemOut]
@@ -39,6 +50,7 @@ class CartOut(BaseModel):
     has_changes: bool = False
 
 class CheckoutIn(BaseModel):
+    channel: Literal["retail", "wholesale"] = "retail"
     # warranty_note is intentionally not accepted from customers (#12).
     shipping_address: str = ""
     shipping_method: str = "standard"
@@ -53,6 +65,9 @@ class CheckoutIn(BaseModel):
     age_confirmed: bool = False
 
 class OrderItemOut(BaseModel):
+    channel: str = "retail"
+    pack_unit: str = "piece"
+    units_per_pack: int = 1
     product_id: int
     sku: str
     name_fa: str
@@ -66,6 +81,7 @@ class OrderItemOut(BaseModel):
 
 class VendorOrderOut(BaseModel):
     """Marketplace Phase 0: per-vendor sub-order summary."""
+    channel: str = "retail"
     id: int
     vendor_id: int
     vendor_name_fa: str = ""
@@ -79,6 +95,7 @@ class VendorOrderOut(BaseModel):
         from_attributes = True
 
 class OrderOut(BaseModel):
+    channel: str = "retail"
     id: int
     user_id: int
     status: str

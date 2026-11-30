@@ -67,7 +67,7 @@ def split_order(
             vmode = norm_mode((modes or {}).get(vid) or mode, vid)
             d = (delivery or {}).get(vid) or {}
             vo = VendorOrder(
-                order_id=order.id, vendor_id=vid, status="new",
+                order_id=order.id, vendor_id=vid, status="new", channel=order.channel,
                 fulfillment_mode=vmode if vmode in FULFILLMENT_MODES else mode,
                 vendor_name_fa=(names or {}).get(vid, ""), version=0, status_note="",
                 delivery_json=json.dumps(d, ensure_ascii=False), eta_days_min=d.get("eta_days_min"),

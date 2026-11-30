@@ -48,7 +48,8 @@ def plan(groups: dict[int, dict], city: str, wanted: dict[int, str]) -> dict[str
         vm = [m for m in g["modes"] if m in VENDOR_MODES]
         if vm:
             need_quote.append({"vendor_id": vid, "subtotal_toman": int(g["subtotal"]), "modes": vm,
-                               "items": [{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": max(1, int(i.get("qty") or 1))}
+                               "items": [{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": max(1, int(i.get("qty") or 1)),
+                                          **({"channel": "wholesale"} if i.get("channel") == "wholesale" else {})}
                                          for i in (g.get("items") or []) if i.get("product_id") is not None]})
     quoted = fetch_quote(city, need_quote) if need_quote else {}
     out_groups, chosen, fees, snaps = [], {}, {}, {}
@@ -73,7 +74,7 @@ def plan(groups: dict[int, dict], city: str, wanted: dict[int, str]) -> dict[str
         want_key = raw if ":" in raw else norm_mode(raw, vid)
         pick = (next((o for o in avail if o["key"] == want_key), None)
                 or next((o for o in avail if o["mode"] == want_key.split(":")[0]), None)  # old clients send the mode only
-                or (avail[0] if avail else None))
+                or min(avail, key=lambda option: option.get("fee_toman") or 0, default=None))
         out_groups.append({"vendor_id": vid, "vendor_name_fa": g.get("name") or "", "items": g.get("items") or [],
                            "subtotal_toman": int(g["subtotal"]), "options": options,
                            "weight_grams": next((o.get("weight_grams") for o in options if o.get("weight_grams") is not None), None),

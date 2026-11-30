@@ -14,6 +14,7 @@ const FILTERS = [['', 'همه'], ['open', 'باز'], ['new', 'جدید'], ['acce
 function Inbox() {
   const { profile } = useVendor({ needApproved: true });
   const sp = useSearchParams();
+  const [channel, setChannel] = useState<'all' | 'retail' | 'wholesale'>('all');
   const [status, setStatus] = useState(sp.get('status') || '');
   const [rows, setRows] = useState<SubOrder[] | null>(null);
   const [err, setErr] = useState('');
@@ -25,6 +26,7 @@ function Inbox() {
     try { await vapi('/suborders/resync', { method: 'POST' }); load(); } catch (e) { setErr((e as Error).message); }
   }
   if (!profile) return <Loading />;
+  const displayed = rows?.filter((row) => channel === 'all' || (row.channel || 'retail') === channel);
   return (
     <div className="stack">
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -38,16 +40,24 @@ function Inbox() {
         {profile.wholesale_enabled && <Link className="btn secondary sm" href="/orders/wholesale-buyers">خریداران عمده</Link>}
       </nav>
       <div className="row" role="group" aria-label="فیلتر وضعیت">{FILTERS.map(([v, l]) => <button key={v} className={`chip ${status === v ? 'active' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}</div>
+      {profile.wholesale_enabled && <label className="row">نوع فروش
+        <select className="input" value={channel} onChange={(event) => {
+          const value = event.target.value;
+          if (value === 'all' || value === 'retail' || value === 'wholesale') setChannel(value);
+        }}>
+          <option value="all">همه</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+        </select>
+      </label>}
       <Msg kind="err" text={err} />
       <div className="card vp-table-wrap">
-        {rows === null ? <Loading /> : rows.length === 0 ? <Empty title={status ? 'سفارشی در این وضعیت نیست' : 'هنوز سفارشی ندارید'} body="سفارش‌ها پس از ثبت مشتری اینجا می‌آیند و با پرداخت، قابل پذیرش می‌شوند." href={status ? undefined : '/offers'} cta={status ? undefined : 'افزودن پیشنهاد'} /> : (
+        {!displayed ? <Loading /> : displayed.length === 0 ? <Empty title={status ? 'سفارشی در این وضعیت نیست' : 'هنوز سفارشی ندارید'} body="سفارش‌ها پس از ثبت مشتری اینجا می‌آیند و با پرداخت، قابل پذیرش می‌شوند." href={status ? undefined : '/offers'} cta={status ? undefined : 'افزودن پیشنهاد'} /> : (
           <table className="table vp-rtable">
             <thead><tr><th>شماره</th><th>سفارش مشتری</th><th>اقلام</th><th>مبلغ</th><th>تحویل</th><th>پرداخت</th><th>وضعیت</th></tr></thead>
-            <tbody>{rows.map((s) => (
+            <tbody>{displayed.map((s) => (
               <tr key={s.id}>
                 <td data-label="شماره"><Link href={`/orders/${s.id}`} style={{ textDecoration: 'underline' }}>#{faNum(s.id)}</Link></td>
                 <td data-label="سفارش مشتری">#{faNum(s.order_id)}</td>
-                <td data-label="اقلام">{faNum(s.items?.reduce((a, i) => a + i.qty, 0))}</td>
+                <td data-label="اقلام">{faNum(s.items?.reduce((a, i) => a + i.qty, 0))} {s.channel === 'wholesale' ? 'بستهٔ عمده' : ''}</td>
                 <td data-label="مبلغ">{toman(s.subtotal_toman)}</td>
                 <td data-label="تحویل">{s.fulfillment_fa}</td>
                 <td data-label="پرداخت">{s.payment_status === 'paid' ? <span className="vp-pill approved">پرداخت‌شده</span> : <span className="vp-pill">در انتظار پرداخت</span>}</td>

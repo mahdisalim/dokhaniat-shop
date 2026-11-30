@@ -41,12 +41,12 @@ export async function fetchSections<T = unknown>() {
   return getJson<T>('/sections');
 }
 
-export async function fetchSection<T = unknown>(slug: string) {
-  return getJson<T>(`/sections/${encodeURIComponent(slug)}`);
+export async function fetchSection<T = unknown>(slug: string, mode = "retail") {
+  return getJson<T>(`/sections/${encodeURIComponent(slug)}?mode=${mode}`);
 }
 
-export async function fetchSubsection<T = unknown>(slug: string, sub: string) {
-  return getJson<T>(`/sections/${encodeURIComponent(slug)}/${encodeURIComponent(sub)}`);
+export async function fetchSubsection<T = unknown>(slug: string, sub: string, mode = "retail") {
+  return getJson<T>(`/sections/${encodeURIComponent(slug)}/${encodeURIComponent(sub)}?mode=${mode}`);
 }
 
 export async function fetchProjects<T = unknown>(query = '') {

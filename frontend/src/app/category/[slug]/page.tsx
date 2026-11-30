@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -20,7 +21,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 }
 
 export default async function SectionPage({ params }: { params: { slug: string } }) {
-  const s = await fetchSection<Section>(params.slug);
+  const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
+  const s = await fetchSection<Section>(params.slug, channel);
   if (!s) notFound();
   const subs = visibleSubs(s.subcategories);
   const builderSub = FEATURES.smartPlanner ? subs.find((x) => x.show_builder) : undefined;
@@ -61,7 +63,7 @@ export default async function SectionPage({ params }: { params: { slug: string }
 
       <InfoColumns applications={s.applications} benefits={s.benefits} />
 
-      <ProductsBlock
+      <ProductsBlock channel={channel}
         products={products}
         title={s.has_subsections ? 'کالاهای این بخش' : `انواع ${storefrontName(s.name_fa)}`}
         moreHref={`/shop?category_slug=${s.slug}`}

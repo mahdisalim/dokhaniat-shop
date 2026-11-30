@@ -1,7 +1,7 @@
 'use client';
 import { BRAND, bk, bev } from '@/lib/brand';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/lib/i18n';
 import { api, loadAuth } from '@/lib/api';
@@ -10,6 +10,7 @@ import { loginRequiredPath } from '@/lib/loginRequired';
 import LiveSearch from '@/components/shop/LiveSearch';
 import MegaMenu from '@/components/shop/MegaMenu';
 import MobileMenu from '@/components/shop/MobileMenu';
+import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 import HeaderAccount from '@/components/account/HeaderAccount';
 import { useCartUI } from '@/context/CartUIContext';
@@ -49,6 +50,8 @@ function IconBtn({
 
 export default function Header({ initialSite }: { initialSite?: Site | null }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const buyMode = useBuyMode();
   const auth = useAuth();
   // #18: nav/brand come from the server layout, so the header does not reflow after load.
   const [site, setSite] = useState<Site>(initialSite || { name: t.brand, logo: BRAND.logo, nav: [] });
@@ -145,6 +148,12 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
     return pathname === base || pathname.startsWith(base + '/') ? 'active' : '';
   };
 
+  function selectBuyMode(mode: 'retail' | 'wholesale') {
+    changeBuyMode(mode);
+    if (mode === 'wholesale' && pathname === '/') router.push('/shop');
+    else if (pathname.startsWith('/category/') || pathname.startsWith('/vendors/')) router.refresh();
+  }
+
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
@@ -236,7 +245,11 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
           <IconBtn label="تغییر تم" onClick={toggleTheme} className="theme-toggle">{theme === 'light' ? '🌙' : '☀️'}</IconBtn>
           <IconBtn label="علاقه‌مندی" href={auth ? "/wishlist" : loginRequiredPath("/wishlist", "wishlist")} count={wishCount} className="wishlist-link">♡</IconBtn>
           <IconBtn label="مقایسه" href="/compare" count={compareCount} className="compare-link">⇄</IconBtn>
-          <IconBtn label={t.nav.cart} onClick={() => setOpen(true)} className="header-cart-btn" count={cartCount} attrs={{ 'data-cart-target': '1' }}>
+          <IconBtn label={t.nav.cart} onClick={() => {
+            if (buyMode === 'wholesale') router.push('/cart?channel=wholesale');
+            else if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');
+            else setOpen(true);
+          }} className="header-cart-btn" count={cartCount} attrs={{ 'data-cart-target': '1' }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
               <circle cx="9" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.8a1 1 0 0 0 1-.8L20 8H7" />
             </svg>
@@ -245,6 +258,16 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         </div>
         </div>
       </div>
+      {FEATURES.wholesale && <div className="container wholesale-mode stack">
+        <div className="row" role="group" aria-label="حالت خرید">
+          <button type="button" className={`chip ${buyMode === 'retail' ? 'active' : ''}`}
+            aria-pressed={buyMode === 'retail'} onClick={() => selectBuyMode('retail')}>خرده</button>
+          <button type="button" className={`chip ${buyMode === 'wholesale' ? 'active' : ''}`}
+            aria-pressed={buyMode === 'wholesale'} onClick={() => selectBuyMode('wholesale')}>عمده</button>
+        </div>
+        <small>خرید عمده: تعداد بالا با قیمت کمتر، با تأیید هر فروشنده.</small>
+        {buyMode === 'wholesale' && <span className="badge trust" role="status">حالت خرید عمده</span>}
+      </div>}
     </header>
   );
 }

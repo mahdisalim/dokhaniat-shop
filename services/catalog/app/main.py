@@ -421,6 +421,20 @@ def search_products(q: str = Query("", min_length=0), limit: int = 12, db: Sessi
     )
     return to_public_products(rows, db, mode)
 
+@app.get("/search/wholesale-only-count")
+def wholesale_only_count(q: str = Query("", max_length=160), db: Session = Depends(get_db)):
+    q = q.strip()
+    if not q or not wholesale_enabled():
+        return {"count": 0}
+    from app.wholesale import has_offer
+    term = f"%{q}%"
+    count = db.query(Product.id).filter(
+        live_product(), has_offer("wholesale"), ~has_offer("retail"),
+        (Product.name_fa.ilike(term)) | (Product.sku.ilike(term)) | (Product.description_fa.ilike(term)),
+    ).count()
+    return {"count": count}
+
+
 @app.get("/mega-menu", response_model=list[MegaCatOut])
 def mega_menu(db: Session = Depends(get_db)):
     cats = (

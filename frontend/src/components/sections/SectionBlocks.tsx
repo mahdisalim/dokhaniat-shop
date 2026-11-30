@@ -102,9 +102,9 @@ export function SubsectionGrid({
 }
 
 export function ProductsBlock({
-  products, title = 'محصولات مرتبط', moreHref, emptyTitle, emptyBody, consultHref,
+  products, title = 'محصولات مرتبط', moreHref, emptyTitle, emptyBody, consultHref, channel = 'retail',
 }: {
-  products: ProductCardData[]; title?: string; moreHref?: string;
+  products: ProductCardData[]; title?: string; moreHref?: string; channel?: 'retail' | 'wholesale';
   emptyTitle?: string; emptyBody?: string; consultHref: string;
 }) {
   return (
@@ -115,7 +115,7 @@ export function ProductsBlock({
       </div>
       {products.length > 0 ? (
         <div className="grid grid-3 product-grid">
-          {products.map((p) => <ProductCard key={p.id} p={p} />)}
+          {products.map((p) => <ProductCard key={p.id} p={p} channel={channel} />)}
         </div>
       ) : (
         <div className="sec-empty card" role="status">

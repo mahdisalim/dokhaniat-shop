@@ -1,0 +1,129 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { api, ensureAccessToken } from '@/lib/api';
+import { changeBuyMode } from '@/lib/buyMode';
+import { loginRequiredPath } from '@/lib/loginRequired';
+import { formatToman } from '@/lib/i18n';
+import { useToast } from '@/context/ToastContext';
+import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
+import WholesaleRequest, { ACCESS_LABEL, AccessStatus, BusinessDocument, DocumentKind } from '@/components/account/WholesaleRequest';
+
+export const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 'بسته', box: 'جعبه', piece: 'عدد' };
+type Offer = {
+  id: number; vendor: { id: number; slug: string; name_fa: string; city?: string; is_platform_store?: boolean };
+  in_stock: boolean; remaining?: number; pack_unit: string; units_per_pack: number; min_order_qty: number;
+  price_toman: number | null; min_order_toman: number | null; access: AccessStatus | null;
+  tiers: { min_qty: number; price_toman: number }[];
+};
+
+function OfferRow({ offer, productId, request }: { offer: Offer; productId: number; request: () => void }) {
+  const toast = useToast();
+  const unit = PACK_LABEL[offer.pack_unit] || PACK_LABEL.piece;
+  const [qty, setQty] = useState(offer.min_order_qty);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tier = [...offer.tiers].reverse().find((row) => row.min_qty <= qty);
+  const next = offer.tiers.find((row) => row.min_qty > qty);
+  const price = tier?.price_toman ?? offer.price_toman;
+
+  async function add() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/orders/cart/items?channel=wholesale', {
+        method: 'POST', body: JSON.stringify({ product_id: productId, qty, offer_id: offer.id }),
+      });
+      toast.push('به سبد عمده اضافه شد', 'ok');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally { setBusy(false); }
+  }
+
+  return <article className="card stack">
+    <div className="row">
+      <Link href={`/vendors/${offer.vendor.slug}`}>{offer.vendor.name_fa}</Link>
+      {offer.vendor.is_platform_store && <PlatformStoreMark />}
+      {offer.vendor.city && <small className="muted">{offer.vendor.city}</small>}
+    </div>
+    <p>{unit} {offer.units_per_pack.toLocaleString('fa-IR')}تایی · حداقل {offer.min_order_qty.toLocaleString('fa-IR')} {unit}
+      {offer.min_order_toman && <> · حداقل خرید {formatToman(offer.min_order_toman)} تومان</>}</p>
+    {offer.access && <p className={`badge ${offer.access === 'approved' ? 'ok' : 'muted'}`}>{ACCESS_LABEL[offer.access]}</p>}
+    <p>{price ? `${formatToman(price)} تومان / ${unit}` : 'قیمت عمده پس از تأیید فروشنده'}</p>
+    {offer.access === 'approved' && offer.in_stock && <form className="stack" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+      <label className="row">تعداد {unit}
+        <input className="input" type="number" inputMode="numeric" min={offer.min_order_qty} step={1} required
+          max={offer.remaining ?? undefined} value={qty || ''} onChange={(event) => setQty(event.target.valueAsNumber || 0)} />
+      </label>
+      {offer.remaining && <small>فقط {offer.remaining.toLocaleString('fa-IR')} {unit} باقی مانده</small>}
+      {next && <small>{(next.min_qty - qty).toLocaleString('fa-IR')} {unit} دیگر تا قیمت {formatToman(next.price_toman)} تومان</small>}
+      <button className="btn" disabled={busy || qty < offer.min_order_qty}>افزودن به سبد عمده</button>
+    </form>}
+    {offer.tiers.length > 1 && <div className="table-wrap" tabIndex={0} role="region" aria-label="قیمت پله‌ای">
+      <table className="table">
+        <caption>قیمت پله‌ای</caption>
+        <thead><tr><th scope="col">حداقل {unit}</th><th scope="col">قیمت هر {unit}</th></tr></thead>
+        <tbody>{offer.tiers.map((row) => <tr key={row.min_qty}><td>{row.min_qty.toLocaleString('fa-IR')}</td>
+          <td>{formatToman(row.price_toman)} تومان</td></tr>)}</tbody>
+      </table>
+    </div>}
+    {(!offer.access || offer.access === 'rejected' || offer.access === 'withdrawn') &&
+      <button className="btn secondary" onClick={request}>درخواست خرید عمده</button>}
+    {offer.access === 'suspended' && <Link href="/account/support">پشتیبانی</Link>}
+    {error && <p role="alert">{error}</p>}
+  </article>;
+}
+
+export default function WholesaleOffers({ productId }: { productId: number }) {
+  const router = useRouter();
+  const [data, setData] = useState<{ has_profile: boolean; items: Offer[] } | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [documents, setDocuments] = useState<BusinessDocument[]>([]);
+  const [kinds, setKinds] = useState<DocumentKind[]>([]);
+  const [error, setError] = useState('');
+  function load() {
+    setError('');
+    api<{ has_profile: boolean; items: Offer[] }>(`/orders/wholesale/offers?product_id=${productId}`)
+      .then(setData).catch((err: Error) => setError(err.message));
+  }
+  useEffect(load, [productId]);
+
+  async function request(vendorId: number) {
+    const next = window.location.pathname;
+    try {
+      if (!(await ensureAccessToken())) {
+        router.push(loginRequiredPath(`/account/business?vendor=${vendorId}&next=${encodeURIComponent(next)}`, 'account'));
+        return;
+      }
+      if (!data?.has_profile) {
+        router.push(`/account/business?vendor=${vendorId}&next=${encodeURIComponent(next)}`);
+        return;
+      }
+      const [profile, config] = await Promise.all([
+        api<{ documents: BusinessDocument[] }>('/orders/b2b/me'),
+        api<{ doc_types: DocumentKind[] }>('/orders/b2b/config', { auth: false }),
+      ]);
+      setDocuments(profile.documents);
+      setKinds(config.doc_types);
+      setSelected(vendorId);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return <section className="stack">
+    <h2>فروشندگان این کالا</h2>
+    {!data && !error && <div className="skeleton" style={{ height: 150 }} />}
+    {error && <div role="alert">{error} <button className="btn secondary" onClick={load}>تلاش دوباره</button></div>}
+    {data?.items.length === 0 && <div className="card stack">
+      <p>این کالا فروش عمده ندارد</p>
+      <button className="btn secondary" onClick={() => changeBuyMode('retail')}>خرید خرده</button>
+    </div>}
+    {data?.items.map((offer) => <OfferRow key={offer.id} offer={offer} productId={productId}
+      request={() => void request(offer.vendor.id)} />)}
+    {selected && <WholesaleRequest vendorId={selected} documents={documents} kinds={kinds}
+      close={() => setSelected(null)} onSent={load} />}
+  </section>;
+}

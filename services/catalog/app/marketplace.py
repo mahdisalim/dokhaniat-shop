@@ -106,7 +106,7 @@ def _offer_modes(offer: Offer) -> list[str]:
 def vendor_brief(v: Vendor) -> dict[str, Any]:
     """Public vendor identity on an offer: name, city, logo only (no contact details)."""
     full = vendor_out(v, include_wholesale=False)
-    return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url")}
+    return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url", "is_platform_store", "delivery")}
 
 
 def _channel_price(offer: Offer, channel: Channel) -> int | None:
@@ -144,6 +144,9 @@ def offer_internal(offer: Offer) -> dict[str, Any]:
     d["is_active"] = bool(offer.is_active)
     d.update(pack_unit=offer.pack_unit, units_per_pack=offer.units_per_pack,
              pack_weight_grams=offer.pack_weight_grams,
+             wholesale_suspended=bool(offer.vendor.wholesale_suspended),
+             wholesale_min_order_toman=offer.vendor.wholesale_min_order_toman,
+             wholesale_price_visibility=offer.vendor.wholesale_price_visibility,
              tiers=[{"min_qty": row.min_qty, "price_toman": row.price_toman}
                     for row in offer.tiers if row.channel == "wholesale"])
     return d
@@ -204,6 +207,7 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
         "fulfillment_modes": _modes(v.fulfillment_modes_json, v.kind),
         "returns_policy_fa": v.returns_policy_fa or "",
         "delivery": public_delivery(v),
+        "is_platform_store": bool(v.is_platform_store),
     }
     # Phase 1: public city / pickup point (set by the vendor service on approval).
     try:
@@ -757,6 +761,7 @@ def internal_put_delivery(vendor_id: int, body: DeliveryIn, db: Session = Depend
 
 
 class QuoteItem(BaseModel):
+    channel: Channel = "retail"
     product_id: int
     offer_id: int | None = None
     qty: int = Field(1, ge=1)
@@ -776,12 +781,18 @@ def package_weight(db: Session, items: list[QuoteItem]) -> int | None:
     total = 0
     for it in items:
         w = None
-        if it.offer_id:
-            o = db.get(Offer, it.offer_id)
-            w = o.weight_grams if o is not None and o.product_id == it.product_id else None
+        offer = db.get(Offer, it.offer_id) if it.offer_id else None
+        if offer is not None and offer.product_id != it.product_id:
+            offer = None
+        if it.channel == "wholesale" and offer is None:
+            return None
+        if offer is not None:
+            w = offer.weight_grams
         if not w:
             p = db.get(Product, it.product_id)
             w = p.weight_grams if p is not None else None
+        if it.channel == "wholesale" and offer is not None:
+            w = offer.pack_weight_grams or (w * offer.units_per_pack if w else None)
         if not w:
             return None
         total += int(w) * int(it.qty)

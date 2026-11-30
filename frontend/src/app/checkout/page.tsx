@@ -6,8 +6,13 @@ import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import type { Quote } from '@/lib/quotes';
-import DeliveryStep from '@/components/checkout/DeliveryStep';
+import dynamic from 'next/dynamic';
+import { FEATURES } from '@/lib/features';
 import type { DeliveryOptions } from '@/lib/delivery';
+
+const DeliveryStep = dynamic(() => import('@/components/checkout/DeliveryStep'), {
+  loading: () => <div className="card skeleton" style={{ height: 180 }} />,
+});
 
 type Addr = { id: number; label: string; full_name: string; phone: string; city: string; line1: string; postal_code: string; is_default: boolean };
 type CartItem = { product_id?: number; name_fa: string; qty: number; unit_price_toman: number; unavailable?: boolean; old_price_toman?: number | null; notices?: { message_fa: string }[] };
@@ -38,7 +43,9 @@ const ADDR_AUTOCOMPLETE: Record<string, string> = {
 function CheckoutInner() {
   const router = useRouter();
   const sp = useSearchParams();
-  const quoteId = Number(sp.get('quote_id') || 0) || null;
+  const channel = FEATURES.wholesale && sp.get('channel') === 'wholesale' ? 'wholesale' : 'retail';
+  const cartSuffix = channel === 'wholesale' ? '?channel=wholesale' : '';
+  const quoteId = channel === 'retail' ? Number(sp.get('quote_id') || 0) || null : null;
   const toast = useToast();
   const [step, setStep] = useState(1);
   const [cart, setCart] = useState<Cart | null>(null);
@@ -72,7 +79,7 @@ function CheckoutInner() {
 
   useEffect(() => {
     let cancelled = false;
-    const next = quoteId ? `/checkout?quote_id=${quoteId}` : '/checkout';
+    const next = quoteId ? `/checkout?quote_id=${quoteId}` : `/checkout${cartSuffix}`;
     (async () => {
       const session = await validateSession();
       if (cancelled) return;
@@ -90,7 +97,7 @@ function CheckoutInner() {
         if (q.discount_code) { setCode(q.discount_code); setCodeDisc(q.discount_code_toman || 0); }
       }).catch((e) => toast.push(String(e.message || e), 'danger'));
     } else {
-      api<Cart>('/orders/cart').then(setCart).catch(() => {});
+      api<Cart>(`/orders/cart${cartSuffix}`).then(setCart).catch(() => {});
     }
       api<Addr[]>('/orders/addresses').then((a) => {
         setAddrs(a);
@@ -98,13 +105,13 @@ function CheckoutInner() {
         if (d) setAddrId(d.id);
       }).catch(() => {});
     }
-  }, [router, quoteId, toast]);
+  }, [router, quoteId, toast, cartSuffix]);
 
   useEffect(() => {
     if (quoteId || !cart?.has_changes || acked.current) return;
     acked.current = true;
-    api<Cart>('/orders/cart/ack', { method: 'POST' }).catch(() => {});
-  }, [cart?.has_changes, quoteId]);
+    api<Cart>(`/orders/cart/ack${cartSuffix}`, { method: 'POST' }).catch(() => {});
+  }, [cart?.has_changes, quoteId, cartSuffix]);
 
   const items = quote
     ? quote.lines.map((l) => ({ name_fa: l.name_fa, qty: l.qty, unit_price_toman: l.unit_price_toman, line_total: l.line_total_toman }))
@@ -123,13 +130,13 @@ function CheckoutInner() {
     let cancelled = false;
     api<DeliveryOptions>('/orders/checkout/delivery-options', {
       method: 'POST',
-      body: JSON.stringify({ address_id: addrId, vendor_modes: vendorModes, shipping_method: shipping,
+      body: JSON.stringify({ channel, address_id: addrId, vendor_modes: vendorModes, shipping_method: shipping,
         discount_code: codeDisc > 0 && code.trim() ? code.trim() : undefined }),
     }).then((d) => { if (!cancelled) setDlv(d); })
       .catch((e) => { if (!cancelled) { setDlv(null); toast.push(String(e.message || e), 'danger'); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [multi, step, addrId, vendorModes, shipping, codeDisc, cart?.items.length]);
+  }, [multi, step, addrId, vendorModes, shipping, codeDisc, cart?.items.length, channel]);
 
   // #23: exact totals (shipping + VAT) from the server, same formula as the order.
   useEffect(() => {
@@ -207,7 +214,7 @@ function CheckoutInner() {
       const order = await api<{ id: number }>('/orders/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          shipping_address, shipping_method: shipping, address_id: addrId,
+          channel, shipping_address, shipping_method: shipping, address_id: addrId,
           vendor_modes: multi && dlv ? Object.fromEntries(dlv.groups.filter((g) => g.chosen).map((g) => [String(g.vendor_id), vendorModes[String(g.vendor_id)] || g.chosen])) : undefined,
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
@@ -229,7 +236,7 @@ function CheckoutInner() {
 
   return (
     <div className="stack fade-up checkout">
-      <h1 style={{ margin: 0 }}>{quote ? `تسویه پیش‌فاکتور ${quote.quote_number}` : 'تسویه حساب'}</h1>
+      <h1 style={{ margin: 0 }}>{quote ? `تسویه پیش‌فاکتور ${quote.quote_number}` : 'تکمیل خرید'}</h1>
       {quote && <p className="muted" style={{ margin: 0 }}>قیمت‌ها تا پایان اعتبار قفل شده‌اند{quote.seconds_remaining != null ? ` — ${quote.seconds_remaining > 0 ? 'معتبر' : 'منقضی'}` : ''}.</p>}
       {quote && (quote as any).stock_warning && (
         <div className="card" role="status" style={{ color: 'var(--color-danger)' }}>موجودی فعلی برخی اقلام کمتر از تعداد این پیش‌فاکتور است.</div>
@@ -243,7 +250,7 @@ function CheckoutInner() {
       {!quoteId && cart?.checkout_blocked && (
         <div className="card" role="alert" style={{ color: 'var(--color-danger)' }}>سبد شامل کالای ناموجود است. ابتدا آن را از سبد حذف کنید.</div>
       )}
-      <div className="checkout-progress" role="progressbar" aria-label="مراحل تسویه حساب" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
+      <div className="checkout-progress" role="progressbar" aria-label="مراحل تکمیل خرید" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
         {steps.map((s, i) => (
           <div key={s} className={`cp-step ${step === i + 1 ? 'active' : ''} ${step > i + 1 ? 'done' : ''}`}>
             <span className="cp-num">{i + 1}</span>

@@ -43,6 +43,7 @@ def snapshot(vo: VendorOrder) -> dict:
         {
             "product_id": i.product_id, "offer_id": i.offer_id, "sku": i.sku, "name_fa": i.name_fa,
             "qty": int(i.qty or 0), "unit_price_toman": int(i.unit_price_toman or 0),
+            "pack_unit": i.pack_unit, "units_per_pack": i.units_per_pack,
             "commission_rate_bp": int(getattr(i, "commission_rate_bp", 0) or 0),
             "commission_toman": int(getattr(i, "commission_toman", 0) or 0),
         }
@@ -52,6 +53,7 @@ def snapshot(vo: VendorOrder) -> dict:
         "id": vo.id,
         "order_id": vo.order_id,
         "vendor_id": vo.vendor_id,
+        "channel": vo.channel,
         "vendor_name_fa": vo.vendor_name_fa or "",
         "status": _norm(vo.status),
         "status_fa": STATUS_FA.get(_norm(vo.status), vo.status),

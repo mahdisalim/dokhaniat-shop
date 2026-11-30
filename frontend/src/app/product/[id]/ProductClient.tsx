@@ -25,11 +25,13 @@ import ProductSections from '@/components/shop/ProductSections';
 import ConsultCta from '@/components/shop/ConsultCta';
 import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
 import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
+import WholesaleOffers from '@/components/shop/WholesaleOffers';
+import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
-  price_toman: number; price_on_request?: boolean; sku: string; image_path?: string | null;
+  price_toman: number; has_wholesale?: boolean; seller_count?: number; price_on_request?: boolean; sku: string; image_path?: string | null;
   image_original_path?: string | null; images?: MediaImage[] | null; slug?: string | null;
   stock_status?: string; remaining?: number | null;
   gallery_json?: string; avg_rating?: number; review_count?: number; subcategory_id?: number | null;
@@ -53,6 +55,7 @@ export default function ProductClient({
   trustBadges?: { warranty?: boolean; fast_shipping?: boolean };
 }) {
   const params = useParams();
+  const buyMode = useBuyMode();
   // URL may be /product/<slug> (#20); API calls always use the numeric id.
   const id = String(initialProduct?.id ?? params.id);
   const router = useRouter();
@@ -112,12 +115,12 @@ export default function ProductClient({
     api<Review[]>(`/catalog/products/${id}/reviews`, { auth: false }).then(setReviews).catch(() => {});
   }, [id, p]);
 
-  async function add() {
+  async function add(selected: PublicOffer | null = offer) {
     setBusy(true);
     try {
       const authed = !!(await ensureAccessToken());
       if (authed) {
-        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }) });
+        await api('/orders/cart/items', { method: 'POST', body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: selected?.id ?? null }) });
       } else {
         let token = getGuestToken();
         if (!token) {
@@ -126,11 +129,12 @@ export default function ProductClient({
         }
         await api('/orders/guest/cart/items', {
           method: 'POST', auth: false, headers: guestHeaders(),
-          body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: offer?.id ?? null }),
+          body: JSON.stringify({ product_id: Number(id), qty: 1, offer_id: selected?.id ?? null }),
         });
       }
       flyFrom(addBtn.current);
-      setOpen(true);
+      if (window.matchMedia('(max-width: 767px)').matches) router.push('/cart');
+      else setOpen(true);
       toast.push(authed ? 'به سبد اضافه شد' : 'به سبد مهمان اضافه شد', 'ok');
     } catch (e: any) {
       toast.push(String(e.message || e), 'danger');
@@ -196,6 +200,7 @@ export default function ProductClient({
   const img = gallery[0].original_path || gallery[0].path;
   const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);
+  const wholesaleOnly = FEATURES.wholesale && p.has_wholesale && p.price_toman == null && !p.seller_count;
 
   const ld = {
     '@context': 'https://schema.org',
@@ -240,10 +245,16 @@ export default function ProductClient({
             {(p.avg_rating || 0) > 0 && <span className="badge">★ {p.avg_rating?.toFixed(1)} ({p.review_count})</span>}
           </div>
           <h1 style={{ margin: 0 }}>{storefrontName(p.name_fa)}</h1>
+          {buyMode === 'wholesale' ? <WholesaleOffers productId={p.id} /> : wholesaleOnly ? (
+            <div className="card stack">
+              <p>این کالا فقط به‌صورت عمده فروخته می‌شود</p>
+              <button className="btn" onClick={() => changeBuyMode('wholesale')}>رفتن به حالت عمده</button>
+            </div>
+          ) : <>
           <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
             {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(offer?.price_toman ?? p.price_toman)} {t.shop.toman}</>}
           </div>
-          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} />}
+          {purchaseMode(p) !== 'call' && <BuyBox productId={p.id} onSelect={setOffer} onAdd={(row) => void add(row)} busy={busy} />}
           <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
           {purchaseMode(p) !== 'call' && !offer && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -254,13 +265,14 @@ export default function ProductClient({
                 <Link className="btn secondary" href="/support#contact">{t.shop.call_for_price}</Link>
               </>
             ) : (
-              <button type="button" className="btn lg" onClick={add} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
+              <button type="button" className="btn lg" onClick={() => void add()} disabled={busy || !(offer ? offer.in_stock : stock.inStock)}>{t.shop.add_to_cart}</button>
             )}
             </div>
             <button type="button" className="btn secondary" onClick={wish}>♡ علاقه‌مندی</button>
             <button type="button" className="btn secondary" onClick={addCompare}>مقایسه</button>
           </div>
           {purchaseMode(p) === 'oos' && !offer?.in_stock && <NotifyMe productId={Number(id)} />}
+          </>}
         </div>
       </div>
 
@@ -325,7 +337,7 @@ export default function ProductClient({
 
       <ConsultCta />
 
-      <div style={{ minHeight: 120 }}><FbtBundle productId={p.id} /></div>
+      {buyMode === 'retail' && !wholesaleOnly && <div style={{ minHeight: 120 }}><FbtBundle productId={p.id} /></div>}
 
       {related.length > 0 && (
         <section className="stack related-section">
@@ -336,16 +348,16 @@ export default function ProductClient({
         </section>
       )}
       <RecentlyViewed exclude={p.id} />
-      <StickyAtcBar
+      {buyMode === 'retail' && !wholesaleOnly && <StickyAtcBar
         visibleWhenRef={addBtn}
         price={offer?.price_toman ?? p.price_toman}
         callForPrice={isPriceOnRequest(p)}
         disabled={purchaseMode(p) === 'call' || !(offer ? offer.in_stock : purchaseMode(p) === 'purchase')}
         busy={busy}
-        onAdd={add}
+        onAdd={() => void add()}
         href={isPriceOnRequest(p) ? '/consult' : undefined}
         label={isPriceOnRequest(p) ? t.shop.consult : undefined}
-      />
+      />}
     </div>
   );
 }
