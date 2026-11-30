@@ -34,6 +34,21 @@ def override_db():
         db.close()
 
 app.dependency_overrides[get_db] = override_db
+# Create pre-existing pending accounts without enabling the retired customer signup route.
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+from app.identity import register_core
+from app.otp import phone_signup_enabled
+from app.schemas import RegisterIn
+
+
+@app.post("/_test/legacy-register", include_in_schema=False)
+def legacy_fixture(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    if body.phone and not body.email and phone_signup_enabled():
+        raise HTTPException(422, "ابتدا شماره موبایل خود را تأیید کنید")
+    return register_core(body, request, db)
+
+
 client = TestClient(app)
 
 # Capture delivered codes (devlog) so reset tests never need an API echo.
@@ -70,7 +85,7 @@ def test_health():
 
 def test_signup_email_no_tokens_until_verify_then_login():
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "مینا"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "مینا"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert "access_token" not in body
@@ -107,14 +122,33 @@ def test_signup_phone_then_password_login():
     phone = "0912001" + unique("x")[:4]
     # ensure valid iran mobile: 0912xxxxxxx (11 digits)
     phone = "0912" + f"{abs(hash(phone)) % 10**7:07d}"
-    r = client.post("/register", json={"phone": phone, "password": "password123", "full_name": "علی"})
-    assert r.status_code == 200, r.text
-    assert r.json()["channel"] == "sms"
+    password = "password123"
+    assert client.post("/_test/legacy-register", json={"phone": phone, "password": password}).status_code == 422
+    r = client.post("/register/verified/request", json={"identifier": phone})
+    assert r.status_code == 200 and r.json()["channel"] == "sms"
     code = r.json()["dev_code"]
-    denied = client.post("/login", json={"identifier": phone, "password": "password123"})
-    assert denied.status_code == 403
-    v = client.post("/register/verify", json={"phone": phone, "code": code})
-    assert v.status_code == 200, v.text
+    assert client.post("/login", json={"identifier": phone, "password": password}).status_code == 401
+    v = client.post("/register/verified/verify", json={"identifier": phone, "code": code})
+    assert v.status_code == 200 and "access_token" not in v.json()
+    assert client.post("/login", json={"identifier": phone, "password": password}).status_code == 401
+    body = {"ticket": v.json()["ticket"], "password": password}
+    created = client.post("/register/verified/complete", json=body)
+    assert created.status_code == 200, created.text
+    user_id = created.json()["user_id"]
+    assert client.post("/register/verified/complete", json=body).status_code == 400
+    headers = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    email = f"{unique()}@example.com"
+    attach = client.post("/account/identifiers/request", json={"email": email}, headers=headers)
+    email_code = attach.json()["dev_code"]
+    assert client.post("/otp/request", json={"identifier": email}).json().get("dev_code") is None
+    confirmed = client.post("/account/identifiers/verify", json={"email": email, "code": email_code}, headers=headers)
+    assert confirmed.status_code == 200 and confirmed.json()["email_verified"]
+    for identifier in (phone, email):
+        via_password = client.post("/login", json={"identifier": identifier, "password": password})
+        assert via_password.status_code == 200 and via_password.json()["user_id"] == user_id
+        response = client.post("/otp/request", json={"identifier": identifier})
+        via_code = client.post("/otp/verify", json={"identifier": identifier, "code": response.json()["dev_code"]})
+        assert via_code.status_code == 200 and via_code.json()["user_id"] == user_id
     login = client.post("/login", json={"identifier": phone, "password": "password123"})
     assert login.status_code == 200
     me = client.get("/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
@@ -124,7 +158,7 @@ def test_signup_phone_then_password_login():
 
 def test_resend_signup_code():
     email = f"{unique()}@example.com"
-    first = client.post("/register", json={"email": email, "password": "password123"}).json()
+    first = client.post("/_test/legacy-register", json={"email": email, "password": "password123"}).json()
     nxt = client.post("/register/resend", json={"email": email})
     assert nxt.status_code == 200
     code = nxt.json()["dev_code"]
@@ -134,9 +168,9 @@ def test_resend_signup_code():
 
 def test_duplicate_verified_identifier():
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
-    again = client.post("/register", json={"email": email, "password": "password123"})
+    again = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     assert again.status_code == 400
 
 
@@ -145,11 +179,11 @@ def test_add_second_identifier_and_duplicate_rejection():
     phone = "0913" + f"{abs(hash(email)) % 10**7:07d}"
     other_email = f"{unique()}@example.com"
     # owner account
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     tok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]}).json()
     headers = {"Authorization": f"Bearer {tok['access_token']}"}
     # another account owns other_email
-    r2 = client.post("/register", json={"email": other_email, "password": "password123"})
+    r2 = client.post("/_test/legacy-register", json={"email": other_email, "password": "password123"})
     client.post("/register/verify", json={"email": other_email, "code": r2.json()["dev_code"]})
 
     taken = client.post(
@@ -241,7 +275,7 @@ def test_set_and_change_password_legacy_otp_user():
 def test_forgot_password_email_and_phone_generic_unknown():
     email = f"{unique()}@example.com"
     phone = "0915" + f"{abs(hash(email)) % 10**7:07d}"
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     tok = client.post("/login", json={"email": email, "password": "password123"}).json()
     headers = {"Authorization": f"Bearer {tok['access_token']}"}
@@ -259,7 +293,7 @@ def test_forgot_password_email_and_phone_generic_unknown():
 
     # unverified new account should also be generic (no code)
     pending = f"{unique()}@example.com"
-    client.post("/register", json={"email": pending, "password": "password123"})
+    client.post("/_test/legacy-register", json={"email": pending, "password": "password123"})
     unv = client.post("/password/forgot", json={"identifier": pending})
     assert unv.status_code == 200
     assert "dev_code" not in unv.json()
@@ -319,7 +353,7 @@ def test_legacy_email_user_can_login():
 
 def test_login_wrong_password_and_missing_identifier():
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     bad = client.post("/login", json={"identifier": email, "password": "wrongpass"})
     assert bad.status_code == 401
@@ -331,8 +365,9 @@ def test_login_wrong_password_and_missing_identifier():
 def test_otp_rate_limit_and_expiry_and_attempts():
     email = f"{unique()}@example.com"
     phone = "0918" + f"{abs(hash(email)) % 10**7:07d}"
-    r = client.post("/register", json={"phone": phone, "password": "password123"})
-    client.post("/register/verify", json={"phone": phone, "code": r.json()["dev_code"]})
+    r = client.post("/register/verified/request", json={"identifier": phone})
+    ticket = client.post("/register/verified/verify", json={"identifier": phone, "code": r.json()["dev_code"]}).json()["ticket"]
+    assert client.post("/register/verified/complete", json={"ticket": ticket, "password": "password123"}).status_code == 200
 
     # remaining room in rate window: signup used 1. Request login OTPs.
     codes = []
@@ -346,7 +381,7 @@ def test_otp_rate_limit_and_expiry_and_attempts():
 
     # attempts: use last code's challenge, send 5 wrong then still fail
     email2 = f"{unique()}@example.com"
-    r2 = client.post("/register", json={"email": email2, "password": "password123"})
+    r2 = client.post("/_test/legacy-register", json={"email": email2, "password": "password123"})
     # don't verify; request won't be login. Use register verify attempts.
     for _ in range(5):
         assert client.post("/register/verify", json={"email": email2, "code": "000000"}).status_code == 400
@@ -355,7 +390,7 @@ def test_otp_rate_limit_and_expiry_and_attempts():
 
     # expiry
     email3 = f"{unique()}@example.com"
-    r3 = client.post("/register", json={"email": email3, "password": "password123"})
+    r3 = client.post("/_test/legacy-register", json={"email": email3, "password": "password123"})
     db = TestingSession()
     ch = db.query(OtpChallenge).filter(OtpChallenge.target == email3).order_by(OtpChallenge.id.desc()).first()
     ch.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -366,16 +401,16 @@ def test_otp_rate_limit_and_expiry_and_attempts():
 
 
 def test_register_requires_exactly_one_identifier():
-    assert client.post("/register", json={"password": "password123"}).status_code == 422
+    assert client.post("/_test/legacy-register", json={"password": "password123"}).status_code == 422
     assert client.post(
-        "/register",
+        "/_test/legacy-register",
         json={"email": f"{unique()}@example.com", "phone": "09191234567", "password": "password123"},
     ).status_code == 422
 
 
 def test_account_profile_patch_name():
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "مینا"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "مینا"})
     assert r.status_code == 200, r.text
     ok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     assert ok.status_code == 200, ok.text
@@ -392,7 +427,7 @@ def test_account_profile_patch_name():
 def test_admin_list_users():
     # customer cannot list
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "مشتری جستجو"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "مشتری جستجو"})
     ok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     cust = {"Authorization": f"Bearer {ok.json()['access_token']}"}
     assert client.get("/admin/users", headers=cust).status_code == 403
@@ -429,7 +464,7 @@ def _promote(email):
 
 def test_admin_cannot_demote_last_admin():
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "مدیر تنها"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "مدیر تنها"})
     ok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     assert ok.status_code == 200
     uid = _promote(email)
@@ -447,7 +482,7 @@ def test_admin_cannot_demote_last_admin():
     assert denied2.status_code == 409
     # add a second admin, then first may be demoted
     email2 = f"{unique()}@example.com"
-    r2 = client.post("/register", json={"email": email2, "password": "password123", "full_name": "مدیر دوم"})
+    r2 = client.post("/_test/legacy-register", json={"email": email2, "password": "password123", "full_name": "مدیر دوم"})
     ok2 = client.post("/register/verify", json={"email": email2, "code": r2.json()["dev_code"]})
     uid2 = _promote(email2)
     demote = client.patch(f"/admin/users/{uid2}", json={"role": "customer"}, headers=h)
@@ -467,12 +502,12 @@ def test_internal_and_docs_closed_p1():
 # ---------- Phase 1 security tests ----------
 def test_echo_allowlist_only(monkeypatch):
     monkeypatch.setenv("OTP_DEV_ECHO_ALLOWLIST", "qa.*@example.com,+98900*")
-    ok = client.post("/register", json={"email": f"qa.{unique()}@example.com", "password": "password123"})
+    ok = client.post("/_test/legacy-register", json={"email": f"qa.{unique()}@example.com", "password": "password123"})
     assert ok.status_code == 200 and ok.json().get("dev_code")
-    no = client.post("/register", json={"email": f"real{unique()}@example.com", "password": "password123"})
+    no = client.post("/_test/legacy-register", json={"email": f"real{unique()}@example.com", "password": "password123"})
     assert no.status_code == 200 and not no.json().get("dev_code")
     monkeypatch.setenv("OTP_DEV_ECHO", "0")
-    off = client.post("/register", json={"email": f"qa.{unique()}@example.com", "password": "password123"})
+    off = client.post("/_test/legacy-register", json={"email": f"qa.{unique()}@example.com", "password": "password123"})
     assert off.status_code == 200 and not off.json().get("dev_code")
 
 
@@ -483,7 +518,7 @@ def test_otp_hash_is_hmac_and_legacy_codes_retire():
     assert h.startswith("h2$")
     assert h[3:] == _h.new(os.environ["OTP_PEPPER"].encode(), b"123456", hashlib.sha256).hexdigest()
     email = f"{unique()}@example.com"
-    client.post("/register", json={"email": email, "password": "password123"})
+    client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     db = TestingSession()
     ch = db.query(OtpChallenge).filter(OtpChallenge.target == email).order_by(OtpChallenge.id.desc()).first()
     ch.code_hash = hashlib.sha256(b"isense-dev-pepper:111111").hexdigest()  # old scheme
@@ -510,7 +545,7 @@ def test_login_rate_limit_per_identifier_and_ip(monkeypatch):
     from app import ratelimit
     ratelimit._memory.clear()
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     for _ in range(5):
         assert client.post("/login", json={"identifier": email, "password": "wrong-pass"}).status_code == 401
@@ -604,7 +639,7 @@ def test_otp_resend_cooldown_and_global_cap_p2(monkeypatch):
     from app import ratelimit
     email = f"{unique()}@example.com"
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "60")
-    r1 = client.post("/register", json={"email": email, "password": "password123", "full_name": "خنک"})
+    r1 = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "خنک"})
     assert r1.status_code in (200, 201), r1.text
     r2 = client.post("/register/resend", json={"email": email})
     assert r2.status_code == 429
@@ -613,9 +648,9 @@ def test_otp_resend_cooldown_and_global_cap_p2(monkeypatch):
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "0")
     monkeypatch.setenv("RL_OTP_SEND_DAY_GLOBAL", "1/86400")
     ratelimit.reset("otp_send_day", "global", "all")
-    ok = client.post("/register", json={"email": f"{unique()}@example.com", "password": "password123", "full_name": "سقف"})
+    ok = client.post("/_test/legacy-register", json={"email": f"{unique()}@example.com", "password": "password123", "full_name": "سقف"})
     assert ok.status_code in (200, 201)
-    over = client.post("/register", json={"email": f"{unique()}@example.com", "password": "password123", "full_name": "سقف"})
+    over = client.post("/_test/legacy-register", json={"email": f"{unique()}@example.com", "password": "password123", "full_name": "سقف"})
     assert over.status_code == 429
     ratelimit.reset("otp_send_day", "global", "all")
 
@@ -626,7 +661,7 @@ def test_email_live_never_echoes_code(monkeypatch):
     monkeypatch.setenv("SMTP_USER", "sender@gmail.com")
     monkeypatch.setenv("SMTP_PASSWORD", "x")
     email = f"{unique('live')}@isense.ir"
-    r = client.post("/register", json={"email": email, "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     assert r.status_code == 200, r.text
     assert not r.json().get("dev_code")
     assert client.post("/register/verify", json={"email": email, "code": sent_code(email, "signup")}).status_code == 200
@@ -636,12 +671,12 @@ def test_phone_signup_off_until_kavenegar(monkeypatch):
     monkeypatch.setenv("PHONE_SIGNUP_MODE", "auto")
     monkeypatch.delenv("KAVENEGAR_API_KEY", raising=False)
     assert client.get("/signup-config").json()["phone_signup_enabled"] is False
-    r = client.post("/register", json={"phone": "09121234599", "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"phone": "09121234599", "password": "password123"})
     assert r.status_code == 422 and "به‌زودی" in r.text
     f = client.post("/password/forgot", json={"identifier": "09121234599"})
     assert f.status_code == 422
     email = f"{unique('ph')}@isense.ir"
-    ok = client.post("/register", json={"email": email, "phone": "09121234598", "password": "password123"})
+    ok = client.post("/_test/legacy-register", json={"email": email, "phone": "09121234598", "password": "password123"})
     assert ok.status_code == 200 and ok.json()["channel"] == "email"
     monkeypatch.setenv("KAVENEGAR_API_KEY", "k")
     assert client.get("/signup-config").json()["phone_signup_enabled"] is True
@@ -657,12 +692,14 @@ def test_sms_paths_go_live_with_kavenegar_key(monkeypatch):
     phone = "0912" + str(int(unique("")[0:6], 16) % 10_000_000).zfill(7)
     norm = "+98" + phone[1:]
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "60")
-    r = client.post("/register", json={"phone": phone, "password": "password123"})
+    r = client.post("/register/verified/request", json={"identifier": phone})
     assert r.status_code == 200 and not r.json().get("dev_code")
-    again = client.post("/register/resend", json={"phone": phone})
+    again = client.post("/register/verified/request", json={"identifier": phone})
     assert again.status_code == 429  # cooldown kept
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "0")
-    tok = client.post("/register/verify", json={"phone": phone, "code": sent_code(norm, "signup")})
+    code = sent_code(norm, "customer_verified_signup")
+    verified = client.post("/register/verified/verify", json={"identifier": phone, "code": code})
+    tok = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": "password123"})
     assert tok.status_code == 200
     assert client.post("/login", json={"identifier": phone, "password": "password123"}).status_code == 200
     o = client.post("/otp/request", json={"phone": phone})
@@ -675,7 +712,7 @@ def test_sms_paths_go_live_with_kavenegar_key(monkeypatch):
     assert client.post("/login", json={"identifier": phone, "password": "password456"}).status_code == 200
     # email account adds + verifies a phone
     email = f"{unique('addp')}@isense.ir"
-    reg = client.post("/register", json={"email": email, "password": "password123"})
+    reg = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     t2 = client.post("/register/verify", json={"email": email, "code": sent_code(email, "signup")}).json()
     h = {"Authorization": f"Bearer {t2['access_token']}"}
     phone2 = "0913" + phone[4:]
@@ -703,9 +740,9 @@ def test_refresh_token_is_single_use():
 
 
 def test_validation_errors_are_persian():
-    r = client.post("/register", json={"email": "not-an-email", "password": "password123"})
+    r = client.post("/_test/legacy-register", json={"email": "not-an-email", "password": "password123"})
     assert r.status_code == 422 and r.json()["detail"]["message_fa"] == "ایمیل معتبر نیست"
-    r = client.post("/register", json={"email": f"{unique('v')}@isense.ir", "password": "short"})
+    r = client.post("/_test/legacy-register", json={"email": f"{unique('v')}@isense.ir", "password": "short"})
     assert r.status_code == 422 and "حداقل 8" in r.json()["detail"]["message_fa"]
     r = client.post("/password/reset", json={"identifier": "a@b.ir", "code": "1", "new_password": "x"})
     assert "رمز جدید" in r.json()["detail"]["message_fa"]
@@ -726,7 +763,7 @@ def test_sms_provider_off_keeps_phone_disabled_even_with_key(monkeypatch):
 def test_marketplace_roles_patch_and_normalize():
     """Phase 0 roles: super_admin | vendor | content_creator | customer; 'admin' maps to super_admin."""
     email = f"{unique()}@example.com"
-    r = client.post("/register", json={"email": email, "password": "password123", "full_name": "سوپر"})
+    r = client.post("/_test/legacy-register", json={"email": email, "password": "password123", "full_name": "سوپر"})
     ok = client.post("/register/verify", json={"email": email, "code": r.json()["dev_code"]})
     uid = _promote(email)
     db = TestingSession()
@@ -736,7 +773,7 @@ def test_marketplace_roles_patch_and_normalize():
     db.close()
     h = {"Authorization": f"Bearer {ok.json()['access_token']}"}
     email2 = f"{unique()}@example.com"
-    r2 = client.post("/register", json={"email": email2, "password": "password123", "full_name": "فروشنده"})
+    r2 = client.post("/_test/legacy-register", json={"email": email2, "password": "password123", "full_name": "فروشنده"})
     ok2 = client.post("/register/verify", json={"email": email2, "code": r2.json()["dev_code"]})
     uid2 = ok2.json()["user_id"]
     for role in ("vendor", "content_creator", "customer"):
@@ -778,7 +815,7 @@ def test_vendor_signup_is_phone_only_and_independent_of_customer_switch(monkeypa
     assert cfg["phone_signup_enabled"] is True and cfg["email_signup_enabled"] is False
     assert client.get("/signup-config").json()["phone_signup_enabled"] is False  # customers unchanged
     # customer route still refuses phone; vendor route refuses email
-    assert client.post("/register", json={"phone": phone, "password": "password123"}).status_code == 422
+    assert client.post("/_test/legacy-register", json={"phone": phone, "password": "password123"}).status_code == 422
     bad = client.post("/vendor/register", json={"phone": phone, "email": "a@example.com", "password": "password123"})
     assert bad.status_code == 422 and bad.json()["detail"]["code"] == "vendor_phone_only"
     r = client.post("/vendor/register", json={"phone": phone, "password": "password123", "full_name": "فروشنده"})
@@ -810,3 +847,43 @@ def test_vendor_signup_switch_off_and_auto(monkeypatch):
     assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is False
     monkeypatch.setenv("PHONE_SIGNUP_MODE", "on")
     assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is True
+
+
+def test_email_signup_verifies_before_password(monkeypatch):
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "off")
+    email = f"{unique()}@example.com"
+    password = "password123"
+    requested = client.post("/register/verified/request", json={"identifier": email})
+    assert requested.status_code == 200 and requested.json()["channel"] == "email"
+    db = TestingSession()
+    try:
+        assert db.query(User).filter_by(email=email).first() is None
+    finally:
+        db.close()
+
+    verified = client.post("/register/verified/verify", json={
+        "identifier": email, "code": requested.json()["dev_code"],
+    })
+    assert verified.status_code == 200 and "access_token" not in verified.json()
+    assert client.post("/login", json={"identifier": email, "password": password}).status_code == 401
+    created = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": password})
+    assert created.status_code == 200, created.text
+    me = client.get("/me", headers={"Authorization": f"Bearer {created.json()['access_token']}"})
+    assert me.json()["email"] == email and me.json()["email_verified"]
+    assert client.post("/login", json={"identifier": email, "password": password}).json()["user_id"] == created.json()["user_id"]
+
+
+def test_legacy_registration_cannot_create_or_replace_customer_password():
+    email = f"{unique('legacy_disabled')}@example.com"
+    fresh = client.post("/register", json={"email": email, "password": "password123"})
+    assert fresh.status_code == 422 and fresh.json()["detail"]["code"] == "verified_signup_required"
+    with TestingSession() as db:
+        assert db.query(User).filter_by(email=email).first() is None
+
+    existing = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
+    assert existing.status_code == 200
+    assert client.post("/register", json={"email": email, "password": "otherpassword"}).status_code == 422
+    verified = client.post("/register/verify", json={"email": email, "code": existing.json()["dev_code"]})
+    assert verified.status_code == 200
+    assert client.post("/login", json={"identifier": email, "password": "password123"}).status_code == 200
+    assert client.post("/login", json={"identifier": email, "password": "otherpassword"}).status_code == 401
