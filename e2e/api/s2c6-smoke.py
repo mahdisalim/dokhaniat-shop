@@ -47,13 +47,33 @@ from datetime import datetime, timedelta, timezone
 from app.db import SessionLocal
 from app.seller_rating import run_batch
 from app.vendor_orders import deliver_pending
+from app.models import Order, VendorOrder
+from app.seller_reviews import check_historical_identities
+import os
 with SessionLocal() as db:
+    stamp = datetime.now(timezone.utc)
+    historical = Order(user_id=int(os.environ["QA_OWNER"]), paid_at=stamp - timedelta(days=30))
+    db.add(historical)
+    db.flush()
+    shipment = VendorOrder(order_id=historical.id, vendor_id=int(os.environ["QA_VENDOR"]), status="delivered",
+                          delivered_at=stamp - timedelta(days=21))
+    db.add(shipment)
+    db.commit()
+    assert not shipment.self_dealing
+    check_historical_identities(db, stamp)
+    db.refresh(shipment)
+    assert shipment.self_dealing and not shipment.review_prompt_at
     run_batch(db, datetime.now(timezone.utc) + timedelta(days=8))
     deliver_pending(db)
-"""], env=environments["orders"], cwd=ROOT/"services/orders", check=True)
+"""], env={**environments["orders"], "QA_VENDOR": str(vendor),
+               "QA_OWNER": str(wholesale.jwt.decode(seller["Authorization"][7:], options={"verify_signature": False})["sub"])}, cwd=ROOT/"services/orders", check=True)
     public = call("orders", f"/public/vendors/{vendor}/score")
     assert not public["is_new"] and public["reviews_n"] == 1
     assert public["on_time_pct"] == 50 and public["cancel_pct"] == 33, public
+    prompts = call("orders", "/me/reviews/prompts", headers=buyer)
+    assert [prompt["id"] for prompt in prompts] == [late]
+    assert public["distribution"] == [0, 0, 0, 1, 0]
+    print("PASS historical owner excluded without submitting a review; single review reminder and distribution")
     panel = wholesale.poll(lambda: (call("vendor", "/me/score", headers=seller) or {}).get("score"))
     assert panel == public["score"]
     summary = call("catalog", f"/products/{data['item']['product_id']}/offers?channel=wholesale")

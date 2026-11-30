@@ -84,10 +84,13 @@ def rate_sellers_once() -> None:
     from datetime import datetime, timezone
     from app.db import SessionLocal
     from app.seller_rating import run_batch
+    from app.seller_reviews import check_historical_identities
 
     with SessionLocal() as db:
         try:
-            run_batch(db, datetime.now(timezone.utc), limit=12)
+            stamp = datetime.now(timezone.utc)
+            check_historical_identities(db, stamp, limit=24)
+            run_batch(db, stamp, limit=12)
         except Exception:
             db.rollback()
             log.exception("seller rating run failed")

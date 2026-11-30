@@ -154,6 +154,9 @@ class VendorOrder(Base):
     handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     on_time: Mapped[bool | None]
     review_prompt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rating_owner_user_id: Mapped[int | None] = mapped_column(Integer)
+    identity_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    identity_retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     self_dealing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

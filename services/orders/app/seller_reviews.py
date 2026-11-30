@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,19 +43,60 @@ def reviewable(db: Session, vo: VendorOrder, customer: int, *, for_edit: bool = 
         not for_edit and now() > aware(vo.delivered_at) + timedelta(days=settings.review_window_days)
     ):
         fail(403, "not_eligible", "ثبت نظر برای این مرسوله ممکن نیست")
-    vendor = upstream(settings.catalog_service_url, f"/internal/vendors/{vo.vendor_id}")
     contact = upstream(settings.auth_service_url, f"/internal/users/{customer}/contact")
-    phone = (vendor.get("contact") or {}).get("phone")
-    owner = vendor.get("owner_user_id")
-    if owner and owner != customer:
-        owner_contact = upstream(settings.auth_service_url, f"/internal/users/{owner}/contact")
-        phone = owner_contact.get("phone") or phone
-    same_phone = bool(phone and contact.get("phone") == phone)
-    if vo.self_dealing or customer == owner or same_phone:
+    if vo.self_dealing or identity_match(vo, customer, contact, upstream):
         vo.self_dealing = True
+        enqueue(db, {vo.vendor_id}, now())
         db.commit()
         fail(403, "self_review", "برای سفارش فروشگاه خود نمی‌توانید نظر ثبت کنید")
     return contact
+
+
+def mobile_key(value):
+    phone = re.sub(r"[ +()-]", "", str(value or ""))
+    if phone.startswith("0098"):
+        phone = phone[2:]
+    if phone.startswith("98"):
+        phone = "0" + phone[2:]
+    return phone if re.fullmatch(r"09[0-9]{9}", phone) else None
+
+
+def identity_match(vo, customer, contact, lookup):
+    vendor = lookup(settings.catalog_service_url, f"/internal/vendors/{vo.vendor_id}")
+    owner = vo.rating_owner_user_id or vendor.get("owner_user_id")
+    if owner == customer:
+        return True
+    buyer_phone = mobile_key(contact.get("phone"))
+    if not buyer_phone:
+        return False
+    if owner:
+        seller = lookup(settings.auth_service_url, f"/internal/users/{owner}/contact")
+        if buyer_phone == mobile_key(seller.get("phone")):
+            return True
+    return buyer_phone == mobile_key((vendor.get("contact") or {}).get("phone"))
+
+
+def check_historical_identities(db, stamp, limit=50):
+    from functools import lru_cache
+
+    lookup = lru_cache(maxsize=3 * limit)(upstream)
+    candidates = db.execute(select(VendorOrder, Order.user_id).join(Order).where(
+        Order.paid_at.is_not(None), Order.user_id.is_not(None),
+        VendorOrder.self_dealing.is_(False), VendorOrder.identity_checked_at.is_(None),
+        or_(VendorOrder.identity_retry_after.is_(None), VendorOrder.identity_retry_after <= stamp),
+    ).order_by(VendorOrder.id).limit(limit).with_for_update(of=VendorOrder, skip_locked=True)).all()
+    for vo, customer in candidates:
+        try:
+            contact = lookup(settings.auth_service_url, f"/internal/users/{customer}/contact")
+            if identity_match(vo, customer, contact, lookup):
+                vo.self_dealing = True
+                vo.review_prompt_at = None
+                enqueue(db, {vo.vendor_id}, stamp)
+            vo.identity_checked_at = stamp
+            vo.identity_retry_after = None
+        except HTTPException:
+            vo.identity_retry_after = stamp + timedelta(hours=1)
+    db.commit()
 
 
 def masked_name(value: str) -> str:

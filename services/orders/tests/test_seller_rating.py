@@ -128,3 +128,37 @@ def test_rating_retains_the_handover_deadline_after_the_operational_sla_clears(m
         assert shipment.sla_due_at is None
         assert rating.aware(shipment.handover_due_at) == stamp + timedelta(hours=1)
         assert shipment.on_time is True
+
+
+def test_review_burst_holds_new_accounts_and_repeated_source(monkeypatch):
+    stamp = datetime.now(timezone.utc)
+    monkeypatch.setattr(settings, "review_burst_n", 1)
+
+    def contacts(_, path):
+        if "/vendors/" in path:
+            return {"owner_user_id": None, "contact": {}}
+        user_id = int(path.split("/")[-2])
+        created = stamp - timedelta(days=1 if user_id < 904 else 30)
+        return {"phone": None, "created_at": created.isoformat()}
+
+    monkeypatch.setattr(seller_reviews, "upstream", contacts)
+    for uid, vendor_id, ip, expected in (
+        (901, 941, "192.0.2.1", "counted"), (902, 941, "192.0.2.2", "held"),
+        (904, 942, "192.0.2.3", "counted"), (905, 942, "192.0.2.3", "held"),
+    ):
+        with base.TestingSession() as db:
+            order = Order(user_id=uid, paid_at=stamp)
+            db.add(order)
+            db.flush()
+            shipment = VendorOrder(order_id=order.id, vendor_id=vendor_id, status="delivered", delivered_at=stamp)
+            db.add(shipment)
+            db.flush()
+            path = f"/orders/{order.id}/vendor-orders/{shipment.id}/review"
+            db.commit()
+        headers = {**authorization(uid), "X-Real-IP": ip}
+        response = base.client.post(path, headers=headers, json={"stars": 4})
+        assert response.status_code == 201
+        assert response.json()["score_status"] == expected
+        if expected == "held":
+            edited = base.client.patch(path, headers=headers, json={"stars": 5})
+            assert edited.json()["score_status"] == "held"
