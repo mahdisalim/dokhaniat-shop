@@ -137,8 +137,24 @@ def journey(stack, *, check_failure=False):
     expect_code("orders", add, "wholesale_not_approved", "POST", {**item, "qty": 10}, bh, 403)
     poll(lambda: next((row for row in call("vendor", "/wholesale-requests", headers=vh) if row["id"] == rel["id"]), None))
     decision = f"/wholesale-requests/{rel['id']}/decision"
+    def shown():
+        return call("orders", path, headers=bh)["items"][0]
+
+    assert shown()["access"] == "requested"
+    call("vendor", decision, "POST", {"action": "reject", "reason": "مدرک تکمیلی"}, vh)
+    assert shown()["access"] == "rejected" and shown()["reason"] == "مدرک تکمیلی" and not shown()["tiers"]
+    call("orders", "/wholesale/access", "POST", {"vendor_id": vendor_id}, bh)
+    call("orders", f"/wholesale/access/{rel['id']}/withdraw", "POST", {}, bh)
+    assert shown()["access"] == "withdrawn"
+    call("orders", "/wholesale/access", "POST", {"vendor_id": vendor_id}, bh)
     call("vendor", decision, "POST", {"action": "approve"}, vh)
-    assert call("orders", path, headers=bh)["items"][0]["price_toman"] == 1200
+    assert shown()["access"] == "approved" and shown()["price_toman"] == 1200
+    suspension = f"/admin/vendors/{vendor_id}/wholesale-suspension"
+    call("catalog", suspension, "PATCH", {"suspended": True, "reason": "آزمون وضعیت دسترسی"}, admin)
+    assert shown()["access"] == "suspended" and not shown()["tiers"]
+    call("catalog", suspension, "PATCH", {"suspended": False, "reason": "پایان آزمون"}, admin)
+    assert shown()["access"] == "approved"
+    print("PASS seller row states, reason, withdrawal and vendor suspension without private prices")
     expect_code("orders", add, "below_moq", "POST", {**item, "qty": 4}, bh, 422)
     cart = call("orders", add, "POST", {**item, "qty": 5}, bh)
     assert cart["checkout_blocked"]
@@ -200,5 +216,3 @@ def run_smoke(journey):
     containers = subprocess.check_output(["docker", "ps", "-aq", "--filter", f"name=^{name}$"], text=True)
     assert not containers.strip(), "disposable database survived cleanup"
     print("PASS disposable stack cleanup")
-
-
