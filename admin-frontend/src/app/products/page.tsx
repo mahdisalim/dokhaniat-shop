@@ -145,7 +145,7 @@ export default function ProductsPage() {
           <button type="button" className="btn sm" onClick={() => bulk('restore')}>بازگردانی</button>
         ) : (
           <>
-            <button type="button" className="btn sm" style={{ background: 'var(--color-danger, #b91c1c)', color: '#fff' }}
+            <button type="button" className="btn danger sm"
               onClick={() => bulk('delete')}>{confirmDel ? 'تأیید حذف؟' : 'حذف'}</button>
             {confirmDel && <button type="button" className="btn sm ghost" onClick={() => setConfirmDel(false)}>انصراف</button>}
           </>
