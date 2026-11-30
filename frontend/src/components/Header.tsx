@@ -58,28 +58,6 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
   const [cartCount, setCartCount] = useState(0);
   const [wishCount, setWishCount] = useState(0);
   const moreRef = useRef<HTMLDivElement>(null);
-  // Mobile: the action row scrolls sideways; fade hints show when more buttons are off-screen.
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ start: false, end: false });
-  useEffect(() => {
-    const el = actionsRef.current;
-    if (!el) return;
-    const update = () => {
-      const max = el.scrollWidth - el.clientWidth;
-      const pos = Math.abs(el.scrollLeft); // RTL: 0 at the start, negative towards the end
-      setEdges((p) => {
-        const n = { start: max > 2 && pos > 2, end: max > 2 && pos < max - 2 };
-        return p.start === n.start && p.end === n.end ? p : n;
-      });
-    };
-    update();
-    el.addEventListener('scroll', update, { passive: true });
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
-    ro?.observe(el);
-    Array.from(el.children).forEach((c) => ro?.observe(c));
-    window.addEventListener('resize', update);
-    return () => { el.removeEventListener('scroll', update); ro?.disconnect(); window.removeEventListener('resize', update); };
-  }, [auth?.access_token]);
   const { setOpen } = useCartUI();
 
   useEffect(() => {
@@ -251,14 +229,18 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
           </div>
         </nav>
 
-        <div className={`header-actions-wrap ${edges.start ? 'more-start' : ''} ${edges.end ? 'more-end' : ''}`}>
-        <div className="header-actions" ref={actionsRef}>
+        <div className="header-actions-wrap">
+        <div className="header-actions">
           <MobileMenu extra={[...primary, ...moreItems].filter((n, i, arr) => n.href !== '/' && arr.findIndex((x) => x.href === n.href) === i)} />
           <LiveSearch />
           <IconBtn label="تغییر تم" onClick={toggleTheme} className="theme-toggle">{theme === 'light' ? '🌙' : '☀️'}</IconBtn>
           <IconBtn label="علاقه‌مندی" href={auth ? "/wishlist" : loginRequiredPath("/wishlist", "wishlist")} count={wishCount} className="wishlist-link">♡</IconBtn>
           <IconBtn label="مقایسه" href="/compare" count={compareCount} className="compare-link">⇄</IconBtn>
-          <IconBtn label={t.nav.cart} onClick={() => setOpen(true)} className="header-cart-btn" count={cartCount} attrs={{ 'data-cart-target': '1' }}>🛒</IconBtn>
+          <IconBtn label={t.nav.cart} onClick={() => setOpen(true)} className="header-cart-btn" count={cartCount} attrs={{ 'data-cart-target': '1' }}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <circle cx="9" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.8a1 1 0 0 0 1-.8L20 8H7" />
+            </svg>
+          </IconBtn>
           <HeaderAccount />
         </div>
         </div>

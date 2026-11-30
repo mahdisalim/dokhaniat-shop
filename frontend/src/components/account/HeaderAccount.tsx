@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/useAuth';
 import { initials, shortName } from '@/lib/account';
 import AccountLogoutButton from '@/components/account/AccountLogoutButton';
-import { t } from '@/lib/i18n';
 
 export default function HeaderAccount() {
   const auth = useAuth();
@@ -25,7 +24,12 @@ export default function HeaderAccount() {
 
   if (!auth) {
     return (
-      <Link className="btn sm secondary header-account-login" href="/login">ورود / ثبت‌نام</Link>
+      <Link className="btn sm secondary header-account-login" href="/login" aria-label="ورود / ثبت‌نام">
+        <span className="hide-mobile">ورود / ثبت‌نام</span>
+        <svg className="show-mobile-only" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" />
+        </svg>
+      </Link>
     );
   }
 
@@ -36,7 +40,7 @@ export default function HeaderAccount() {
         className={`header-account-btn ${open ? 'is-open' : ''}`}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={`حساب ${auth.full_name || t.nav.account}`}
+        aria-label={`${shortName(auth.full_name)}، منوی حساب`}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="header-avatar" aria-hidden>{initials(auth.full_name)}</span>

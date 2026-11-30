@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import PlatformStoreToggle from '@/components/vendors/PlatformStoreToggle';
 import FulfilmentToggle from '@/components/vendors/FulfilmentToggle';
 import ActionDialog from '@/components/admin/ActionDialog';
 import PrivateThumb from '@/components/vendors/PrivateThumb';
@@ -265,6 +266,7 @@ export default function AdminVendorDetail() {
         </dl>
       </section>
 
+      {p.catalog_vendor_id ? <PlatformStoreToggle key={p.catalog_vendor_id} catalogVendorId={p.catalog_vendor_id} /> : null}
       {p.catalog_vendor_id ? <FulfilmentToggle catalogVendorId={p.catalog_vendor_id} /> : null}
 
       {d && p.catalog_vendor_id && (

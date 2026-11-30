@@ -3,6 +3,7 @@ import { ToastProvider } from '@/context/ToastContext';
 import { ConfirmProvider } from '@/context/ConfirmContext';
 import AdminShell from '@/components/AdminShell';
 import '@/styles/globals.css';
+import '@/design/tokens.css';
 import '@/styles/admin.css';
 import { BRAND, THEME_COLOR } from '@/lib/brand';
 

@@ -8,49 +8,63 @@ import { loadAuth, saveAuth, revokeServerSession, TokenBundle } from '@/lib/api'
 import NotificationBell from '@/components/NotificationBell';
 import { FEATURES } from '@/lib/features';
 
-const ALL_NAV: { href: string; label: string }[] = [
-  { href: '/', label: 'داشبورد' },
-  { href: '/products', label: 'کالاها' },
-  { href: '/categories', label: 'دسته‌ها و زیر‌دسته‌ها' },
-  { href: '/product-types', label: 'انواع کالا و فیلترها' },
-  { href: '/orders', label: 'سفارش‌ها' },
-  { href: '/hub', label: 'مرکز ارسال و مرجوعی' },
-  { href: '/vendors', label: 'فروشندگان' },
-  { href: '/vendor-requests', label: 'درخواست کالای فروشندگان' },
-  { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها' },
-  { href: '/tickets', label: 'تیکت‌ها' },
-  { href: '/quotes', label: 'پیش‌فاکتورها' },
-  { href: '/discount-codes', label: 'کدهای تخفیف' },
-  { href: '/alerts', label: 'کم‌موجودی' },
-  { href: '/stock-alerts', label: 'خبرم کن' },
-  { href: '/reports', label: 'گزارش‌ها' },
-  { href: '/projects', label: 'پروژه‌ها' },
-  { href: '/reviews', label: 'نظرات' },
-  { href: '/import', label: 'وارد کردن' },
-  { href: '/builder-rules', label: 'قوانین سازنده' },
-  { href: '/audit', label: 'لاگ تغییرات' },
-  { href: '/commission', label: 'کمیسیون و قواعد فروش' },
-  { href: '/payments', label: 'پرداخت‌ها' },
-  { href: '/payments/reconciliation', label: 'تطبیق پرداخت‌ها' },
-  { href: '/finance', label: 'دفتر مالی فروشندگان' },
-  { href: '/finance/payouts', label: 'واریز به فروشندگان' },
-  { href: '/finance/refunds', label: 'بازپرداخت به مشتری' },
-  { href: '/gateways', label: 'درگاه‌ها' },
-  { href: '/users', label: 'کاربران' },
-  { href: '/site', label: 'محتوای سایت' },
-  { href: '/blog', label: 'بلاگ و راهنماها' },
-  { href: '/blog/authors', label: 'نویسندگان' },
-  { href: '/notifications', label: 'اعلان‌ها' },
-  { href: '/settings', label: 'تنظیمات' },
+const NAV_GROUPS = [
+  { label: 'داشبورد', links: [
+    { href: '/', label: 'داشبورد' },
+  ] },
+  { label: 'سفارش و ارسال', links: [
+    { href: '/orders', label: 'سفارش‌ها' },
+    { href: '/hub', label: 'مرکز ارسال و مرجوعی' },
+  ] },
+  { label: 'کاتالوگ', links: [
+    { href: '/products', label: 'کالاها' },
+    { href: '/categories', label: 'دسته‌ها و زیر‌دسته‌ها' },
+    { href: '/product-types', label: 'انواع کالا و فیلترها' },
+    { href: '/vendor-requests', label: 'درخواست کالای فروشندگان' },
+    { href: '/reviews', label: 'نظرات' },
+    { href: '/import', label: 'وارد کردن' },
+    { href: '/alerts', label: 'کم‌موجودی' },
+    { href: '/stock-alerts', label: 'خبرم کن' },
+    { href: '/builder-rules', label: 'قوانین سازنده', enabled: FEATURES.smartPlanner },
+  ] },
+  { label: 'فروشندگان و مشتریان', links: [
+    { href: '/vendors', label: 'فروشندگان' },
+    { href: '/users', label: 'کاربران' },
+    { href: '/tickets', label: 'تیکت‌ها' },
+    { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها', enabled: FEATURES.consult },
+  ] },
+  { label: 'مالی', links: [
+    { href: '/payments', label: 'پرداخت‌ها' },
+    { href: '/payments/reconciliation', label: 'تطبیق پرداخت‌ها' },
+    { href: '/finance', label: 'دفتر مالی فروشندگان' },
+    { href: '/finance/payouts', label: 'واریز به فروشندگان' },
+    { href: '/finance/refunds', label: 'بازپرداخت به مشتری' },
+    { href: '/commission', label: 'کمیسیون و قواعد فروش' },
+    { href: '/discount-codes', label: 'کدهای تخفیف' },
+    { href: '/quotes', label: 'پیش‌فاکتورها' },
+    { href: '/gateways', label: 'درگاه‌ها' },
+  ] },
+  { label: 'محتوا', links: [
+    { href: '/site', label: 'محتوای سایت' },
+    { href: '/blog', label: 'بلاگ و راهنماها' },
+    { href: '/blog/authors', label: 'نویسندگان' },
+    { href: '/projects', label: 'پروژه‌ها', enabled: FEATURES.projects },
+  ] },
+  { label: 'سیستم', links: [
+    { href: '/settings', label: 'تنظیمات' },
+    { href: '/notifications', label: 'اعلان‌ها' },
+    { href: '/reports', label: 'گزارش‌ها' },
+    { href: '/audit', label: 'لاگ تغییرات' },
+  ] },
 ];
-
-const NAV = ALL_NAV.filter((n) => (n.href !== '/projects' || FEATURES.projects) && (n.href !== '/builder-rules' || FEATURES.smartPlanner));
+const NAV = NAV_GROUPS.flatMap((group) => group.links).filter((link) => link.enabled !== false);
 
 export default function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [auth, setAuth] = useState<TokenBundle | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [query, setQuery] = useState('');
   const isLogin = pathname?.startsWith('/login');
 
   const [checked, setChecked] = useState(false);
@@ -118,10 +132,21 @@ export default function AdminShell({ children }: { children: ReactNode }) {
             <strong>منو</strong>
             <button type="button" className="btn ghost sm admin-drawer-close" aria-label="بستن منو" onClick={() => setDrawer(false)}>✕</button>
           </div>
-          <nav className="admin-side-nav" onClick={() => setDrawer(false)}>
-            {NAV.map((n) => (
-              <Link key={n.href} href={n.href} className={active(n.href) ? 'active' : undefined}>{n.label}</Link>
-            ))}
+          <nav className="admin-side-nav" aria-label="منوی مدیریت">
+            <input className="input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="جست‌وجو در منو" placeholder="جست‌وجو در منو" />
+            {NAV_GROUPS.map((group) => {
+              const term = query.trim();
+              const links = group.links.filter((link) => link.enabled !== false && (group.label.includes(term) || link.label.includes(term)));
+              if (!links.length) return null;
+              return (
+                <details key={group.label} open={Boolean(term) || links.some((link) => active(link.href))}>
+                  <summary>{group.label}</summary>
+                  {links.map((link) => (
+                    <Link key={link.href} href={link.href} onClick={() => setDrawer(false)} aria-current={active(link.href) ? 'page' : undefined} className={active(link.href) ? 'active' : undefined}>{link.label}</Link>
+                  ))}
+                </details>
+              );
+            })}
           </nav>
         </aside>
         {drawer && <div className="admin-backdrop" onClick={() => setDrawer(false)} />}

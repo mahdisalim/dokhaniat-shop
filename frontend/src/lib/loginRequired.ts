@@ -33,11 +33,6 @@ export function safeNext(raw: string | null | undefined, fallback = '/account'):
   return s;
 }
 
-export function loginRequiredPath(next: string, reason: string): string {
-  const n = safeNext(next, '/account');
-  return `/login-required?next=${encodeURIComponent(n)}&reason=${encodeURIComponent(reason)}`;
-}
-
 /** Send a guest to the login form, with a reason notice, then back to `next`. */
 export function loginPath(next: string, reason: string): string {
   const n = safeNext(next, '/account');
@@ -45,4 +40,15 @@ export function loginPath(next: string, reason: string): string {
   params.set('next', n);
   if (reason) params.set('reason', reason);
   return `/login?${params.toString()}`;
+}
+
+export const loginRequiredPath = loginPath;
+
+type RedirectQuery = { next?: string | string[]; reason?: string | string[] };
+
+export function legacyLoginPath(query: RedirectQuery, register = false): string {
+  const next = Array.isArray(query.next) ? query.next[0] : query.next;
+  const reason = Array.isArray(query.reason) ? query.reason[0] : query.reason;
+  const path = loginPath(next || '/account', reason || (register ? '' : 'account'));
+  return register ? `${path}&mode=register` : path;
 }

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import OrderStatusChip from '@/components/OrderStatusChip';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { faNum, toman, vapi } from '@/lib/api';
@@ -58,7 +59,7 @@ export default function SubOrderPage() {
       <Link href="/orders" className="muted vp-back">← بازگشت به صندوق</Link>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h1 style={{ margin: 0 }}>سفارش #{faNum(s.id)}</h1>
-        <span className={`vp-pill ${s.status}`}>{s.status_fa}</span>
+        <OrderStatusChip status={s.status} label={s.status_fa} />
       </div>
       <Msg kind={msg.err ? 'err' : 'ok'} text={msg.t} />
       {s.sla ? (

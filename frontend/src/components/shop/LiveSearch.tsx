@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { bev } from '@/lib/brand';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { storefrontName } from '@/lib/display';
@@ -39,7 +40,12 @@ export default function LiveSearch() {
       if (e.key === 'Escape') setOpen(false);
     }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const searchEvent = bev('search');
+    window.addEventListener(searchEvent, openSearch);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(searchEvent, openSearch);
+    };
   }, []);
 
   useEffect(() => {
@@ -86,7 +92,7 @@ export default function LiveSearch() {
         onClick={openSearch}
         aria-label="جستجو"
       >
-        <span className="icon-btn-glyph" aria-hidden>⌕</span>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><circle cx="10.5" cy="10.5" r="5.5" /><path d="m14.5 14.5 5 5" /></svg>
       </button>
 
       {open && (

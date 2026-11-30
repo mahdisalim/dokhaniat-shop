@@ -3,6 +3,7 @@ import { bev } from '@/lib/brand';
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import RegisterForm from '@/components/auth/RegisterForm';
 import { api, ApiError, saveAuth, TokenBundle } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
@@ -17,9 +18,8 @@ function LoginInner() {
   const router = useRouter();
   const sp = useSearchParams();
   const nextPath = safeNext(sp.get('next'), '/account');
-  const notice = reasonNotice(sp.get('reason'));
   const toast = useToast();
-  const [tab, setTab] = useState<'password' | 'otp'>('password');
+  const [tab, setTab] = useState<'password' | 'otp'>('otp');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,15 +101,7 @@ function LoginInner() {
   }
 
   return (
-    <div className="card stack fade-up auth-card">
-      <h1 style={{ margin: 0 }}>{t.nav.login}</h1>
-      {notice ? (
-        <p className="login-reason-notice" style={{ margin: 0 }}>{notice}</p>
-      ) : (
-        <p className="muted" style={{ margin: 0 }}>{phoneOk
-          ? 'با ایمیل یا شماره و رمز وارد شوید، یا از کد پیامک استفاده کنید.'
-          : 'با ایمیل و رمز عبور وارد شوید.'}</p>
-      )}
+    <div className="stack">
       {pending ? (
         <>
           <p className="muted" style={{ margin: 0 }}>{t.auth.unverified_hint}</p>
@@ -147,16 +139,33 @@ function LoginInner() {
           )}
         </>
       )}
-      <Link href={`/register?next=${encodeURIComponent(nextPath)}`}>{t.nav.register}</Link>
     </div>
   );
 }
 
 
+function AuthCard() {
+  const params = useSearchParams();
+  const notice = reasonNotice(params.get('reason'));
+  const [register, setRegister] = useState(params.get('mode') === 'register');
+
+  return (
+    <div className="card stack fade-up auth-card">
+      <h1 style={{ margin: 0 }}>ورود یا ثبت‌نام</h1>
+      {notice && <p className="login-reason-notice" style={{ margin: 0 }}>{notice}</p>}
+      <div className="row" role="group" aria-label="ورود یا ثبت‌نام">
+        <button type="button" className={`chip ${register ? '' : 'active'}`} aria-pressed={!register} onClick={() => setRegister(false)}>{t.nav.login}</button>
+        <button type="button" className={`chip ${register ? 'active' : ''}`} aria-pressed={register} onClick={() => setRegister(true)}>{t.nav.register}</button>
+      </div>
+      {register ? <RegisterForm /> : <LoginInner />}
+    </div>
+  );
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={<div className="card skeleton" style={{ height: 220 }} />}>
-      <LoginInner />
+      <AuthCard />
     </Suspense>
   );
 }

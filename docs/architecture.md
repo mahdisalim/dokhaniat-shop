@@ -1067,3 +1067,45 @@ ledger rows (proxied by the vendor service `GET /finance` from payments `/intern
 `LEDGER_POLL_SEC=60`, `PLATFORM_VENDOR_ID=1`, `VENDOR_SERVICE_URL` (payments → vendor stack),
 `PAYMENTS_SERVICE_URL` (vendor → payments). Migrations: orders `017_settlement_feed`, payments `003`.
 ⚖ Settlement terms, payout timing and refund rules shown to sellers/customers need legal review.
+
+## 16. Phase 2c-0 — UX foundation
+
+The source files for shared styles and order status vocabulary are in `design/`.
+After changing either, run `bash scripts/sync-design.sh` and commit the app-local
+copies. The GitHub Actions design check verifies that each copy matches the
+source and runs the Jalali date and shipment-summary tests. Each app builds
+with its own copy.
+
+The customer order detail derives its headline status from seller shipments and
+uses the status map for its shipment steps and chips. Seller order chips use the
+seller labels. Admin order pages keep their operational labels and use the
+shared semantic colors where statuses overlap. The customer UI omits raw order history.
+
+Catalog revision `020_platform_store` adds a default-off designation. The catalog
+admin API updates it and records the actor, time and before/after values in the
+catalog audit log. This is a display designation. Existing platform warehouse
+identity and fee rules continue to use their Phase 3 source.
+
+Footer trust badges require `enabled: true` on the corresponding
+`site.trust_badges` entry. To display an accurate product claim across the
+storefront, set the appropriate `site.product_trust_badges` property
+(`warranty` or `fast_shipping`) to `true`. The defaults are off.
+
+Customer login and registration share `/login`. Legacy entry points redirect
+there and retain the safe return path. Available channels follow the existing
+signup configuration. Login by SMS OTP is for verified existing accounts. The
+current signup endpoint accepts a password before issuing its verification
+code. A code-first registration flow and email OTP login require API work.
+
+Run the browser checks against the dev stack with `playwright-core` available
+to Node and `CHROMIUM_PATH` set to the local Chromium binary.
+
+```sh
+LOCAL_COMPOSE=1 node e2e/playwright/ux-foundation.mjs
+RUN_AXE=1 LOCAL_COMPOSE=1 node e2e/playwright/ux-foundation.mjs
+```
+
+The axe run also needs `@axe-core/playwright`. Screens at 320, 360, 390 and 1280
+pixels are exercised in light and dark. Admin chart, product and seller wizard
+data are supplied by browser fixtures. The local API suites cover the persistent
+catalog flag and audit log independently of those fixtures.

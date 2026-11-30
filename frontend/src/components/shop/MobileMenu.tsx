@@ -81,7 +81,7 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
         aria-controls="mobile-menu"
         onClick={() => setOpen(true)}
       >
-        <span className="icon-btn-glyph" aria-hidden>☰</span>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M4 6h16M4 12h16M4 18h16" /></svg>
       </button>
       {open && (
         <Portal>

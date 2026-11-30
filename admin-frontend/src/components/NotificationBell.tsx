@@ -114,12 +114,12 @@ export default function NotificationBell() {
       <button
         type="button"
         className="admin-bell-btn"
-        aria-label="اعلان‌ها"
+        aria-label={unread ? `اعلان‌ها، ${unread.toLocaleString('fa-IR')} خوانده‌نشده` : 'اعلان‌ها'}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <span aria-hidden>🔔</span>
-        {unread > 0 && <span className="admin-bell-badge">{unread > 99 ? '۹۹+' : String(unread)}</span>}
+        {unread > 0 && <span className="admin-bell-badge" aria-hidden="true">{unread > 99 ? '۹۹+' : String(unread)}</span>}
       </button>
       {open && (
         <div className="admin-bell-panel" role="dialog" aria-label="اعلان‌ها">

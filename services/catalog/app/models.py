@@ -435,6 +435,7 @@ class Vendor(Base):
     # Phase 2b: vendor-written delivery terms snapshot (pushed by the vendor service) and whether the
     # platform lets this vendor use platform_fulfilment (needs collection capacity; admin toggle).
     delivery_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    is_platform_store: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     platform_fulfilment_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
     contact_json: Mapped[str] = mapped_column(Text, default="{}")

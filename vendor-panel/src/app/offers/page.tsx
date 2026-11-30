@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { faNum, MODE_FA, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
@@ -81,7 +82,8 @@ export default function OffersPage() {
   if (!profile) return <Loading />;
   return (
     <div className="stack">
-      <h1 style={{ margin: 0 }}>پیشنهادهای من</h1>
+      <h1 style={{ margin: 0 }}>کالاهای من</h1>
+      <Link className="btn secondary sm" href="/requests">درخواست کالای جدید</Link>
       <Msg kind={msg.err ? 'err' : 'ok'} text={msg.t} />
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: '1.1rem' }}>افزودن پیشنهاد روی کالای موجود</h2>

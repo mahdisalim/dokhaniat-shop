@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import '@/styles/globals.css';
+import '@/design/tokens.css';
 import '@/styles/panel.css';
 import { BRAND, bk, THEME_COLOR } from '@/lib/brand';
 import Header from '@/components/Header';
