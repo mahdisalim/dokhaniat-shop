@@ -53,7 +53,15 @@ async function review(tab, name) {
     .locator('article')
     .filter({ has: adminPage.getByRole('heading', { name, exact: true }) });
   await button(row, 'پیش‌نمایش و بررسی').click();
-  if (tab === 'ویدیوها') await row.locator('video[src^="blob:"]').waitFor();
+  if (tab === 'ویدیوها') {
+    const preview = row.locator('video[src^="blob:"]');
+    await preview.waitFor();
+    await preview.evaluate(async (video) => {
+      video.muted = true;
+      await video.play();
+      video.pause();
+    });
+  }
   await Promise.all([
     adminPage.waitForResponse(
       (r) =>

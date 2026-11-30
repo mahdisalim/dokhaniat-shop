@@ -50,6 +50,12 @@ class LocalStorage:
                 # The read-only nginx volume may use a different uid from the creator worker.
                 # Only reviewed delivery endpoints can issue an internal redirect to these renditions.
                 if p.name in {"720p.mp4", "cover.webp"}:
+                    for directory in p.parents:
+                        mode = directory.stat().st_mode & 0o7777
+                        if mode & 0o011 != 0o011:
+                            directory.chmod(mode | 0o011)
+                        if directory == self.root:
+                            break
                     os.fchmod(file.fileno(), 0o644)
                 os.replace(file.name, p)
             finally:

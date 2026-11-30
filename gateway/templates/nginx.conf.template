@@ -43,8 +43,8 @@ http {
   # ---- Security headers (#8) ----
   # Next.js needs inline scripts/styles (no nonce middleware), so 'unsafe-inline'
   # stays for those; everything else is same-origin only. Admin is stricter.
-  map $host $mkt_csp {
-    ${ADMIN_DOMAIN} "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://${SHOP_DOMAIN} https://${SHOP_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  map $server_name $mkt_csp {
+    ${ADMIN_DOMAIN} "default-src 'self'; media-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://${SHOP_DOMAIN} https://${SHOP_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
     default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
   }
   map $host $mkt_xfo {
