@@ -143,8 +143,10 @@ if [[ -n "${SMOKE_ADMIN_EMAIL:-}" && -n "${SMOKE_ADMIN_PASSWORD:-}" ]]; then
   "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/products?page=1" | grep -q items
   "${ACURL[@]}" "${AAUTH[@]}" -H "Content-Type: application/json" \
     -d "{\"ids\":[$PID],\"action\":\"activate\"}" "$BASE/api/catalog/admin/products/bulk" >/dev/null
-  "${ACURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
-    -d "{\"status\":\"processing\"}" "$BASE/api/orders/admin/orders/$OID" >/dev/null
+  for state in accepted preparing; do
+    "${ACURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
+      -d "{\"status\":\"$state\"}" "$BASE/api/orders/admin/orders/$OID" >/dev/null
+  done
   "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/audit" | grep -q items
   "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/orders/admin/consultations" | grep -q phone
   "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/builder/rules" >/dev/null
