@@ -308,15 +308,15 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
 
       {filterCount > 0 && (
         <div className="active-filters" aria-label="فیلترهای فعال">
-          {activeCat && <button type="button" className="pill" onClick={() => update({ cat: '', sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeCat.name_fa)}`}>{storefrontName(activeCat.name_fa)} ✕</button>}
-          {activeSub && <button type="button" className="pill" onClick={() => update({ sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeSub.name_fa)}`}>{storefrontName(activeSub.name_fa)} ✕</button>}
-          {st.q.trim() && <button type="button" className="pill" onClick={() => update({ q: '' })} aria-label="حذف جستجو">«{st.q}» ✕</button>}
-          {st.inStock && <button type="button" className="pill" onClick={() => update({ inStock: false })} aria-label="حذف فیلتر موجودی">فقط موجود ✕</button>}
+          {activeCat && <button type="button" className="pill" onClick={() => update({ cat: '', sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeCat.name_fa)}`}>{storefrontName(activeCat.name_fa)} <span aria-hidden="true">✕</span></button>}
+          {activeSub && <button type="button" className="pill" onClick={() => update({ sub: '' })} aria-label={`حذف فیلتر ${storefrontName(activeSub.name_fa)}`}>{storefrontName(activeSub.name_fa)} <span aria-hidden="true">✕</span></button>}
+          {st.q.trim() && <button type="button" className="pill" onClick={() => update({ q: '' })} aria-label={`حذف جستجو «${st.q}»`}>«{st.q}» <span aria-hidden="true">✕</span></button>}
+          {st.inStock && <button type="button" className="pill" onClick={() => update({ inStock: false })} aria-label="حذف فیلتر فقط موجود">فقط موجود <span aria-hidden="true">✕</span></button>}
           {st.type && st.type.split(',').map((k) => (
-            <button key={`t-${k}`} type="button" className="pill" onClick={() => update({ type: st.type.split(',').filter((x) => x !== k).join(','), spec: {} })} aria-label={`حذف فیلتر ${typeLabel(k)}`}>{typeLabel(k)} ✕</button>
+            <button key={`t-${k}`} type="button" className="pill" onClick={() => update({ type: st.type.split(',').filter((x) => x !== k).join(','), spec: {} })} aria-label={`حذف فیلتر ${typeLabel(k)}`}>{typeLabel(k)} <span aria-hidden="true">✕</span></button>
           ))}
           {Object.entries(st.spec).flatMap(([k, vs]) => vs.map((v) => (
-            <button key={`s-${k}-${v}`} type="button" className="pill" onClick={() => update({ spec: { ...st.spec, [k]: vs.filter((x) => x !== v) } })} aria-label={`حذف فیلتر ${optLabel(k, v)}`}>{optLabel(k, v)} ✕</button>
+            <button key={`s-${k}-${v}`} type="button" className="pill" onClick={() => update({ spec: { ...st.spec, [k]: vs.filter((x) => x !== v) } })} aria-label={`حذف فیلتر ${optLabel(k, v)}`}>{optLabel(k, v)} <span aria-hidden="true">✕</span></button>
           )))}
           <button type="button" className="pill pill-clear" onClick={() => router.replace('/shop', { scroll: false })}>پاک کردن همه</button>
         </div>
