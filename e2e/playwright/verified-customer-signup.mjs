@@ -26,19 +26,24 @@ async function submit(path, locator) {
   return response.json();
 }
 
-try {
-  await page.goto(`${shop}/login?mode=register&next=%2Faccount%2Fprofile`);
-  await page.locator('#phone').fill(phone);
+async function signUp(identifier, input) {
+  await page.locator(input).fill(identifier);
   assert.equal(await page.locator('input[type=password]').count(), 0);
-  await submit('/register/phone/request', page.getByRole('button', { name: 'دریافت کد' }));
+  await submit('/register/verified/request', page.getByRole('button', { name: 'دریافت کد' }));
   await page.locator('#otp-code').waitFor();
   assert.equal(await page.locator('input[type=password]').count(), 0);
-  const proof = await submit('/register/phone/verify', page.getByRole('button', { name: 'تأیید شماره' }));
+  const proof = await submit('/register/verified/verify', page.getByRole('button', { name: 'تأیید کد' }));
   assert.ok(proof.ticket);
   assert.equal(proof.access_token, undefined);
   await page.locator('#pass').fill(password);
-  const account = await submit('/register/phone/complete', page.getByRole('button', { name: 'ساخت حساب' }));
+  const account = await submit('/register/verified/complete', page.getByRole('button', { name: 'ساخت حساب' }));
   assert.ok(account.user_id);
+  return account;
+}
+
+try {
+  await page.goto(`${shop}/login?mode=register&next=%2Faccount%2Fprofile`);
+  const account = await signUp(phone, '#phone');
   await page.waitForURL('**/account/profile');
   await page.getByRole('button', { name: /افزودن ایمیل/ }).click();
   await page.locator('#add-id').fill(email);
@@ -50,9 +55,8 @@ try {
 
   for (const [label, identifier] of [['phone', phone], ['email', email]]) {
     for (const method of ['password', 'otp']) {
-      await page.goto(`${shop}/login`);
       await page.evaluate(() => localStorage.clear());
-      await page.reload();
+      await page.goto(`${shop}/login`);
       let tokens;
       if (method === 'password') {
         await page.locator('#ident').fill(identifier);
@@ -69,6 +73,14 @@ try {
       console.log(`PASS ${label} + ${method}`);
     }
   }
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${shop}/login?mode=register`);
+  await page.getByRole('group', { name: 'روش ثبت‌نام' }).getByRole('button', { name: /ایمیل/ }).click();
+  const emailAccount = await signUp(`qa.signup.${randomUUID()}@example.com`, '#email');
+  assert.notEqual(emailAccount.user_id, account.user_id);
+  await page.waitForURL('**/account');
+  console.log('PASS email verification before password');
 } finally {
   await browser.close();
 }

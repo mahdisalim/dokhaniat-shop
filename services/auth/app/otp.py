@@ -26,7 +26,7 @@ RATE_WINDOW_MIN = 60
 RATE_MAX_PER_TARGET = 5
 
 PURPOSE_SIGNUP = "signup"
-CUSTOMER_PHONE_SIGNUP = "customer_phone_signup"
+CUSTOMER_SIGNUP = "customer_verified_signup"
 PURPOSE_LOGIN = "login"
 PURPOSE_ADD = "add_identifier"
 PURPOSE_RESET = "reset"
@@ -251,7 +251,7 @@ def issue_otp(
 
 def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: int | None = None) -> None:
     from app.notify_client import send_otp
-    if purpose == CUSTOMER_PHONE_SIGNUP:
+    if purpose == CUSTOMER_SIGNUP:
         purpose = PURPOSE_SIGNUP
     if send_otp(channel=channel, target=target, code=code, purpose=purpose,
                 challenge_id=challenge_id, ttl_min=OTP_TTL_MIN):
