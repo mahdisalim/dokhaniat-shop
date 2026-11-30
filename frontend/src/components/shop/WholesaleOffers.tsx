@@ -6,17 +6,18 @@ import { useRouter } from 'next/navigation';
 import { api, ensureAccessToken } from '@/lib/api';
 import { changeBuyMode } from '@/lib/buyMode';
 import { loginRequiredPath } from '@/lib/loginRequired';
+import { offerDeliveryText, type SellerDelivery } from '@/lib/delivery';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
-import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import StickyAtcBar from '@/components/shop/StickyAtcBar';
+import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 import WholesaleRequest, { ACCESS_LABEL, AccessStatus, BusinessDocument, DocumentKind } from '@/components/account/WholesaleRequest';
 
 export const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 'بسته', box: 'جعبه', piece: 'عدد' };
 type Offer = {
-  id: number; vendor: RatingVendor & { city?: string; is_platform_store?: boolean };
-  in_stock: boolean; remaining?: number; pack_unit: string; units_per_pack: number; min_order_qty: number;
+  id: number; vendor: RatingVendor & { city?: string; delivery?: SellerDelivery; is_platform_store?: boolean };
+  fulfillment_modes?: string[]; in_stock: boolean; remaining?: number; pack_unit: string; units_per_pack: number; min_order_qty: number;
   price_toman: number | null; min_order_toman: number | null; access: AccessStatus | null; access_id?: number; reason?: string;
   tiers: { min_qty: number; price_toman: number }[];
 };
@@ -31,6 +32,9 @@ function OfferRow({ offer, productId, request, refresh, active, select }: { acti
   const tier = [...offer.tiers].reverse().find((row) => row.min_qty <= qty);
   const next = offer.tiers.find((row) => row.min_qty > qty);
   const price = tier?.price_toman ?? offer.price_toman;
+
+  const shipping = offerDeliveryText(offer.fulfillment_modes || [], offer.vendor.delivery);
+  const badge = { approved: 'ok', requested: 'accent', suspended: 'danger', withdrawn: 'muted', rejected: 'muted' };
 
   async function add() {
     setBusy(true);
@@ -52,9 +56,11 @@ function OfferRow({ offer, productId, request, refresh, active, select }: { acti
       {offer.vendor.city && <small className="muted">{offer.vendor.city}</small>}
     </div>
     <SellerRating vendor={offer.vendor} />
+    {shipping && <p className="muted">{shipping}</p>}
+    <span className={`badge ${offer.in_stock ? 'ok' : 'muted'}`}>{offer.in_stock ? 'موجود' : 'ناموجود'}</span>
     <p>{unit} {offer.units_per_pack.toLocaleString('fa-IR')}تایی · حداقل {offer.min_order_qty.toLocaleString('fa-IR')} {unit}
       {offer.min_order_toman && <> · حداقل خرید {formatToman(offer.min_order_toman)} تومان</>}</p>
-    {offer.access && <p className={`badge ${offer.access === 'approved' ? 'ok' : 'muted'}`}>{ACCESS_LABEL[offer.access]}</p>}
+    {offer.access && <p className={`badge ${badge[offer.access]}`}>{ACCESS_LABEL[offer.access]}</p>}
     <p>{price ? `${formatToman(price)} تومان / ${unit}` : 'قیمت عمده پس از تأیید فروشنده'}</p>
     {price && offer.units_per_pack > 1 && <small className="muted">
       معادل {formatToman(Math.round(price / offer.units_per_pack))} تومان برای هر عدد
