@@ -156,6 +156,17 @@ def hide(vid: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+@router.get("/internal/creator-video-views/{user_id}")
+def creator_views(user_id: int, db: Session = Depends(get_db)):
+    return dict(
+        db.execute(
+            select(ProductVideo.id, ProductVideo.views)
+            .join(Author)
+            .where(Author.kind == "creator", Author.user_id == user_id)
+        ).all()
+    )
+
+
 @router.get("/internal/videos/{vid}/placements")
 def placements(vid: int, db: Session = Depends(get_db)):
     return targets(db, vid)
