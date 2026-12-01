@@ -1,0 +1,175 @@
+{
+  "commit": "61ee2553163dae072afb13c4e7ed2fdf5b9b941f",
+  "service_suites": {
+    "auth": 42,
+    "catalog": 90,
+    "orders": 68,
+    "payments": 11,
+    "vendor": 7,
+    "notifications": 19,
+    "creator": 2
+  },
+  "migrations": [
+    "PASS upgrade / downgrade base / upgrade: creator",
+    "PASS upgrade / downgrade 019_commission_rules / upgrade: catalog",
+    "PASS upgrade / downgrade 017_settlement_feed / upgrade: orders",
+    "PASS upgrade / downgrade 005_shipping_methods / upgrade: vendor",
+    "PASS upgrade / downgrade 003 / upgrade: payments",
+    "PASS upgrade / downgrade base / upgrade: auth",
+    "PASS upgrade / downgrade base / upgrade: notifications"
+  ],
+  "smokes": {
+    "s-c1-smoke": {
+      "normal": [
+        "PASS creator registration and article smoke"
+      ],
+      "injected_failure": [
+        "PASS injected failure cleanup"
+      ]
+    },
+    "s-c2-smoke": {
+      "normal": [
+        "PASS video smoke"
+      ],
+      "injected_failure": [
+        "PASS interrupted upload cleanup"
+      ]
+    },
+    "s2c-smoke": {
+      "normal": [
+        "PASS seller row states, reason, withdrawal and vendor suspension without private prices",
+        "PASS private tiers, document workflow, buyer approval, separate cart, pack checkout and fake payment",
+        "PASS seller dispatch, 100-unit stock decrement and balanced wholesale ledger",
+        "PASS seller suspension and platform emergency block/unblock",
+        "PASS payout CSV channel",
+        "PASS balanced wholesale ledger and customer refund: cancel",
+        "PASS balanced wholesale ledger and customer refund: vendor",
+        "PASS balanced wholesale ledger and customer refund: customer",
+        "PASS balanced wholesale ledger and customer refund: platform",
+        "PASS mixed platform-store and third-party wholesale checkout, fee exemption and immutable fixed fee",
+        "PASS disposable stack cleanup"
+      ],
+      "injected_failure": [
+        "PASS disposable stack cleanup"
+      ]
+    },
+    "s2c6-smoke": {
+      "normal": [
+        "PASS seller row states, reason, withdrawal and vendor suspension without private prices",
+        "PASS private tiers, document workflow, buyer approval, separate cart, pack checkout and fake payment",
+        "PASS seller dispatch, 100-unit stock decrement and balanced wholesale ledger",
+        "PASS seller suspension and platform emergency block/unblock",
+        "PASS payout CSV channel",
+        "PASS historical owner excluded without submitting a review; single review reminder and distribution",
+        "PASS on-time and late dispatch, vendor cancellation, verified review, seller and catalog scores",
+        "PASS disposable stack cleanup"
+      ],
+      "injected_failure": [
+        "PASS disposable stack cleanup"
+      ]
+    }
+  },
+  "browser_flows": {
+    "customer": [
+      "PASS phone verification before password; email linked and verified",
+      "PASS phone + password",
+      "PASS phone + otp",
+      "PASS email + password",
+      "PASS email + otp",
+      "PASS direct API phone plus password and OTP return the same customer",
+      "PASS direct API email plus password and OTP return the same customer",
+      "PASS same verified customer completed retail checkout and fake payment",
+      "PASS email verification before password",
+      "PASS the retired registration route cannot create a fresh account",
+      "PASS pending legacy email verification and subsequent password login",
+      "PASS seller row states, reason, withdrawal and vendor suspension without private prices",
+      "PASS private tiers, document workflow, buyer approval, separate cart, pack checkout and fake payment",
+      "PASS seller dispatch, 100-unit stock decrement and balanced wholesale ledger",
+      "PASS seller suspension and platform emergency block/unblock",
+      "PASS payout CSV channel"
+    ],
+    "creator": [
+      "PASS mobile signup, verified email and 50→100% completion",
+      "PASS approved article, product selection, upload, admin preview and mobile video playback",
+      "PASS owner video cover and view total"
+    ],
+    "ux": [
+      "PASS light 320px",
+      "PASS light 360px",
+      "PASS light 390px",
+      "PASS light 1280px",
+      "PASS dark 320px",
+      "PASS dark 360px",
+      "PASS dark 390px",
+      "PASS dark 1280px"
+    ],
+    "offer": [
+      "PASS wholesale-only offer, pack tiers and 360px light viewport",
+      "PASS five real dashboard task destinations and expandable return guidance, 360px touch light",
+      "PASS wholesale-only offer, pack tiers and 360px dark viewport",
+      "PASS five real dashboard task destinations and expandable return guidance, 360px touch dark"
+    ],
+    "business": [
+      "PASS invalid ID, serialized autosave, Jalali date persisted after reload and private document preview light",
+      "PASS invalid ID, serialized autosave, Jalali date persisted after reload and private document preview dark"
+    ],
+    "invoice": [
+      "PASS mobile checkout selected company and prefilled five invoice fields, full national ID private"
+    ],
+    "vendor": [
+      "PASS seller phone-only signup and OTP verification against local auth API"
+    ]
+  },
+  "checkout_TBT_ms": {
+    "light": [
+      119.0,
+      21.0,
+      35.5
+    ],
+    "dark": [
+      55.15,
+      53.5,
+      29.0
+    ]
+  },
+  "baseline_TBT_under_concurrent_tests_ms": {
+    "light": [
+      998.5,
+      846.0,
+      1330.5
+    ],
+    "dark": [
+      1578.5,
+      753.0,
+      2836.5
+    ]
+  },
+  "historic_original_api": {
+    "2": "SUMMARY passed=32 failed=0",
+    "3": "SUMMARY passed=10 failed=0",
+    "3b": "SUMMARY passed=45 failed=0"
+  },
+  "legacy_scenarios": {
+    "vendor": {
+      "reconstructed": true,
+      "injected_failure_cleanup": true
+    },
+    "2b": {
+      "reconstructed": true,
+      "injected_failure_cleanup": true
+    },
+    "2b.1": {
+      "reconstructed": true,
+      "injected_failure_cleanup": true
+    },
+    "3a": {
+      "reconstructed": true,
+      "injected_failure_cleanup": true
+    },
+    "3b": {
+      "reconstructed": true,
+      "injected_failure_cleanup": true
+    }
+  },
+  "browser_matrix": "browser.csv"
+}
