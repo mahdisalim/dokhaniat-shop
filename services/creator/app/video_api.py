@@ -29,6 +29,11 @@ class Metadata(BaseModel):
     tagged: list[int] = Field(default_factory=list, max_length=8)
 
 
+class ReviewNote(Note):
+    title: str | None = Field(default=None, min_length=1, max_length=180)
+    summary: str | None = Field(default=None, max_length=1800)
+
+
 def validate_products(body):
     ids = {body.primary_product_id, *body.tagged}
     if min(ids) <= 0 or body.primary_product_id in body.tagged:
@@ -266,10 +271,19 @@ def publish(db, v):
     if p.status != "approved":
         raise HTTPException(409)
     pid = v.public_id or v.id
-    if v.revision_of:
-        prev = db.get(Video, v.revision_of, with_for_update=True)
-        if prev.status != "approved":
-            raise HTTPException(409, "نسخهٔ منتشرشده تغییر کرده است")
+    latest = db.scalar(
+        select(Decision.entity_id)
+        .join(Video, Video.id == Decision.entity_id)
+        .where(
+            Decision.entity == "videos",
+            Decision.action == "approve",
+            Video.public_id == pid,
+        )
+        .order_by(Decision.id.desc())
+        .limit(1)
+    )
+    if latest is not None and latest not in {v.id, v.revision_of}:
+        raise HTTPException(409, "نسخهٔ منتشرشده تغییر کرده است")
     catalog(
         "PUT",
         f"/internal/videos/{pid}",
@@ -288,14 +302,14 @@ def publish(db, v):
     )
     v.public_id = pid
     if v.revision_of:
-        prev.status = "superseded"
+        db.get(Video, v.revision_of).status = "superseded"
 
 
 @router.post("/admin/videos/{vid}/{action}")
 def review(
     vid: int,
     action: Literal["approve", "reject", "unpublish"],
-    body: Note,
+    body: ReviewNote,
     db: Session = Depends(get_db),
     admin=Depends(require_admin),
 ):
@@ -307,6 +321,10 @@ def review(
     if action != "approve" and not body.reason.strip():
         raise HTTPException(422)
     if action == "approve":
+        if body.title is not None:
+            v.title = body.title
+        if body.summary is not None:
+            v.summary = body.summary
         publish(db, v)
         for raw in db.scalars(
             select(MediaObject).where(
@@ -353,14 +371,38 @@ def placements(vid: int, db: Session = Depends(get_db), user=Depends(creator)):
                 }
             )
         return rows
-    return [
+    profile = db.get(Profile, v.profile_id)
+    rows = []
+    for pid in [v.primary_product_id, *v.tagged]:
+        try:
+            product = catalog("GET", f"/internal/products/{pid}")
+        except HTTPException as error:
+            if error.status_code != 404:
+                raise
+            product = {}
+        active = (
+            product and not product.get("deleted_at") and product.get("is_active", True)
+        )
+        rows.append(
+            {
+                "target_type": "product",
+                "target_id": pid,
+                "role": "primary" if pid == v.primary_product_id else "tagged",
+                "title": product.get("name_fa") if active else "حذف شد",
+                "deleted": not active,
+                "href": f"/product/{pid}" if active else None,
+            }
+        )
+    rows.append(
         {
-            "target_type": "product",
-            "target_id": p,
-            "role": "primary" if p == v.primary_product_id else "tagged",
+            "target_type": "creator_profile",
+            "target_id": profile.id,
+            "role": "profile",
+            "title": profile.display_name,
+            "href": "/creators/" + profile.slug,
         }
-        for p in [v.primary_product_id, *v.tagged]
-    ]
+    )
+    return rows
 
 
 @router.delete("/videos/{vid}")

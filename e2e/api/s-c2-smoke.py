@@ -149,6 +149,26 @@ def run(stack, fail):
         )["id"]
         upload(rev, raw)
         assert api.call("catalog", f"/videos/{pid}")["title"] == metadata["title"]
+        api.call(
+            "creator",
+            f"/admin/videos/{rev}/approve",
+            "POST",
+            {"title": "عنوان بازبینی‌شده", "summary": "خلاصهٔ نهایی"},
+            admin,
+        )
+        approved = api.call("catalog", f"/videos/{pid}")
+        assert (
+            approved["title"] == "عنوان بازبینی‌شده"
+            and approved["summary"] == "خلاصهٔ نهایی"
+        )
+        api.call(
+            "creator",
+            f"/admin/videos/{rev}/unpublish",
+            "POST",
+            {"reason": "بازبینی"},
+            admin,
+        )
+        api.call("creator", f"/videos/{rev}/submit", "POST", headers=creator)
         api.call("creator", f"/admin/videos/{rev}/approve", "POST", {}, admin)
         assert api.call("catalog", f"/videos/{pid}")["revision_id"] == rev
         api.call("creator", f"/published/{pid}/{pid}/720p", status=404)
