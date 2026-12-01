@@ -236,8 +236,20 @@ export default function Videos() {
           {selected && (
             <section className="card">
               <h2>کجاها نمایش داده می‌شود</h2>
+              {selected.status !== 'approved' && (
+                <p>بعد از انتشار اینجا نمایش داده می‌شود</p>
+              )}
               {places.map((p) => (
                 <p key={p.target_type + p.target_id}>
+                  {
+                    {
+                      primary: 'کالای اصلی',
+                      tagged: 'کالای مرتبط',
+                      embedded: 'مقاله',
+                      profile: 'پروفایل شما',
+                    }[p.role as 'primary' | 'tagged' | 'embedded' | 'profile']
+                  }
+                  {' · '}
                   {p.href ? (
                     <a href={BRAND.shopUrl + p.href}>{p.title}</a>
                   ) : p.deleted ? (

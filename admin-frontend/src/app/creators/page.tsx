@@ -10,6 +10,9 @@ type Item = {
   submitter?: string;
   title?: string;
   excerpt?: string;
+  summary?: string;
+  primary_product_id?: number;
+  tagged?: number[];
   bio?: string;
   background?: string;
   has_sample?: boolean;
@@ -38,6 +41,8 @@ export default function Creators() {
     [rows, setRows] = useState<Item[]>([]),
     [msg, setMsg] = useState(''),
     [note, setNote] = useState(''),
+    [videoTitle, setVideoTitle] = useState(''),
+    [videoSummary, setVideoSummary] = useState(''),
     [product, setProduct] = useState(''),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState<number>();
@@ -60,6 +65,9 @@ export default function Creators() {
         method: 'POST',
         body: JSON.stringify({
           reason: note,
+          ...(kind === 'videos' && action === 'approve'
+            ? { title: videoTitle, summary: videoSummary }
+            : {}),
           product_id: product ? Number(product) : undefined,
         }),
       });
@@ -114,6 +122,8 @@ export default function Creators() {
             className="btn secondary"
             onClick={() => {
               setSelected(r.id);
+              setVideoTitle(r.title || '');
+              setVideoSummary(r.summary || '');
               setNote('');
             }}
           >
@@ -121,7 +131,37 @@ export default function Creators() {
           </button>
           {selected === r.id && (
             <>
-              {kind === 'videos' && <CreatorVideoPreview id={r.id} />}
+              {kind === 'videos' && (
+                <>
+                  <CreatorVideoPreview id={r.id} />
+                  <p>
+                    کالای اصلی {r.primary_product_id} · کالاهای مرتبط{' '}
+                    {r.tagged?.join('، ') || 'ندارد'}
+                  </p>
+                  {r.status === 'pending_review' && (
+                    <>
+                      <label>
+                        عنوان انتشار
+                        <input
+                          className="input"
+                          value={videoTitle}
+                          maxLength={180}
+                          onChange={(e) => setVideoTitle(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        توضیح انتشار
+                        <textarea
+                          className="input"
+                          value={videoSummary}
+                          maxLength={1800}
+                          onChange={(e) => setVideoSummary(e.target.value)}
+                        />
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
               <p>{r.bio || r.excerpt}</p>
               <p>{r.background}</p>
               {r.has_sample && (
