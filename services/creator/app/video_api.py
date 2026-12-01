@@ -60,8 +60,9 @@ def editable(v):
 @router.get("/videos")
 def videos(db: Session = Depends(get_db), user=Depends(creator)):
     p = own(db, user, True)
+    counts = catalog("GET", f"/internal/creator-video-views/{p.user_id}")
     return [
-        view(v)
+        {**view(v), "view_count": counts.get(str(v.public_id), 0)}
         for v in db.scalars(
             select(Video).where(Video.profile_id == p.id).order_by(Video.id.desc())
         )
@@ -433,6 +434,20 @@ def restore(vid: int, db: Session = Depends(get_db), user=Depends(creator)):
         m.purge_after = None
     db.commit()
     return view(v)
+
+
+@router.get("/videos/{vid}/cover")
+def cover(vid: int, db: Session = Depends(get_db), user=Depends(creator)):
+    v = owned(db, user, vid)
+    poster = media(db, v, "poster")
+    if v.deleted_at or not poster:
+        raise HTTPException(404)
+    with storage(poster.storage_backend).open(poster.storage_key) as source:
+        return Response(
+            source.read(),
+            media_type="image/webp",
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 @router.put("/videos/{vid}/cover")

@@ -107,6 +107,15 @@ def run(stack, fail):
             api.call("catalog", f"/videos/{pid}/view", "POST")
         api.call("catalog", f"/videos/{pid}/view", "POST", status=429)
         assert api.call("catalog", f"/videos/{pid}")["views"] == 1
+        owned = api.call("creator", "/videos", headers=creator)
+        assert next(row for row in owned if row["id"] == pid)["view_count"] == 1
+        with urlopen(
+            Request(api.origins["creator"] + f"/videos/{pid}/cover", headers=creator)
+        ) as poster:
+            assert (
+                poster.headers.get_content_type() == "image/webp"
+                and poster.read(4) == b"RIFF"
+            )
         assert pid in api.call("catalog", "/creator-sitemap")["videos"]
         article = api.call(
             "creator",

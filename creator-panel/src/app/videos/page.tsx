@@ -15,6 +15,7 @@ type Video = {
   status: string;
   reason: string;
   duration_ms: number | null;
+  view_count: number;
   public_id: number | null;
   deleted_at: string | null;
 };
@@ -26,6 +27,39 @@ type Placement = {
   href?: string | null;
   deleted?: boolean;
 };
+function VideoCover({ id, title }: { id: number; title: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = '';
+    fetch('/api/creator/videos/' + id + '/cover', {
+      headers: { Authorization: 'Bearer ' + getAuth()?.access_token },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [id]);
+  return src ? (
+    <img
+      src={src}
+      width={120}
+      height={68}
+      style={{ objectFit: 'cover' }}
+      alt={title}
+    />
+  ) : null;
+}
+
 const blank = {
   title: '',
   summary: '',
@@ -177,6 +211,10 @@ export default function Videos() {
           <ul>
             {rows.map((v) => (
               <li key={v.id}>
+                {v.duration_ms && !v.deleted_at ? (
+                  <VideoCover id={v.id} title={v.title} />
+                ) : null}
+                <span>{v.view_count.toLocaleString('fa-IR')} بازدید</span>
                 <button className="btn ghost" onClick={() => select(v)}>
                   {v.title}
                 </button>{' '}

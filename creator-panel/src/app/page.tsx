@@ -26,9 +26,14 @@ export default function Home() {
         تکمیل حساب و پروفایل
       </Link>
       {p?.status === 'approved' ? (
-        <Link className="btn" href="/articles">
-          نوشتن مقاله
-        </Link>
+        <div className="row">
+          <Link className="btn" href="/articles">
+            نوشتن مقاله
+          </Link>
+          <Link className="btn secondary" href="/videos">
+            ویدیوی جدید
+          </Link>
+        </div>
       ) : (
         <p>امکان افزودن محتوا بعد از تأیید پروفایل فعال می‌شود.</p>
       )}
