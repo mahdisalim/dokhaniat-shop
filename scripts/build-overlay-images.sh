@@ -7,7 +7,9 @@
 #     the standalone output is copied into a fresh container of that image and committed.
 # Usage: BASE_IMAGE_PREFIX=<prefix of loaded images> scripts/build-overlay-images.sh [service...]
 # Reads IMAGE_PREFIX / IMAGE_TAG / BRAND_* / PUBLIC_BASE_URL / ADMIN_BASE_URL / VENDOR_PANEL_URL from .env.
-# Vendor ecosystem images: `... build-overlay-images.sh vendor vendor-panel`.
+# Vendor ecosystem images: `... build-overlay-images.sh vendor vendor-panel`; creator panel: `... creator-panel`.
+# FEATURE_WHOLESALE / FEATURE_CREATORS from .env are baked into the frontends (NEXT_PUBLIC_*), so
+# flipping either flag needs a rebuild of frontend / admin-frontend.
 # (The base frontend image sets NODE_ENV=production, so devDependencies such as typescript are
 # installed explicitly with --include=dev; otherwise tsconfig path aliases are not resolved.)
 # Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`),
@@ -30,7 +32,7 @@ SERVICES=("$@")
 base_of() {
   case "$1" in
     vendor) echo orders ;;
-    vendor-panel) echo frontend ;;
+    vendor-panel|creator-panel) echo frontend ;;
     *) echo "$1" ;;
   esac
 }
@@ -65,6 +67,7 @@ fe_service() {
   case "$app" in
     admin-frontend) public_url="$(envval ADMIN_BASE_URL)" ;;
     vendor-panel) public_url="$(envval VENDOR_PANEL_URL)" ;;
+    creator-panel) public_url="http://$(envval CREATOR_DOMAIN)" ;;
     *) public_url="$(envval PUBLIC_BASE_URL)" ;;
   esac
   # earlier failed runs may leave root-owned build output behind: clean it as root
@@ -77,6 +80,7 @@ fe_service() {
     -e NEXT_PUBLIC_BRAND_LOGO="$(envval BRAND_LOGO)" -e NEXT_PUBLIC_FEATURE_SMART_PLANNER="$(envval FEATURE_SMART_PLANNER)" \
     -e NEXT_PUBLIC_FEATURE_PROJECTS="$(envval FEATURE_PROJECTS)" -e NEXT_PUBLIC_FEATURE_CONSULT="$(envval FEATURE_CONSULT)" \
     -e NEXT_PUBLIC_FEATURE_CONSULT_FAB="$(envval FEATURE_CONSULT_FAB)" \
+    -e NEXT_PUBLIC_FEATURE_WHOLESALE="$(envval FEATURE_WHOLESALE)" -e NEXT_PUBLIC_FEATURE_CREATORS="$(envval FEATURE_CREATORS)" \
     -e NEXT_PUBLIC_VENDOR_PANEL_URL="$(envval VENDOR_PANEL_URL)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \
     "$base" -c "npm ci --include=dev --no-audit --no-fund --loglevel=error && npm run build; rc=\$?; chown -R $(id -u):$(id -g) /w; exit \$rc"
@@ -97,7 +101,7 @@ fe_service() {
 
 for s in "${SERVICES[@]}"; do
   case "$s" in
-    frontend|admin-frontend|vendor-panel) fe_service "$s" ;;
+    frontend|admin-frontend|vendor-panel|creator-panel) fe_service "$s" ;;
     *) py_service "$s" ;;
   esac
 done
