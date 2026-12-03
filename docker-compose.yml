@@ -146,6 +146,9 @@ services:
       redis:
         condition: service_healthy
     environment: &auth-env
+      # #25 CORS: cors.py allows these two origins (no other use in this service).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
@@ -210,6 +213,9 @@ services:
       auth:
         condition: service_healthy
     environment: &catalog-env
+      # #25 CORS: cors.py allows these two origins (no other use in this service).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       CREATOR_SERVICE_URL: ${CREATOR_SERVICE_URL:-http://creator:8000}
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-/media/creator}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
