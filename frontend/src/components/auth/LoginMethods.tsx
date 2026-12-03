@@ -121,7 +121,7 @@ export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string
           ) : (
             <form className="stack" onSubmit={submit}>
               <label className="label" htmlFor="ident">{t.auth.identifier}</label>
-              <input id="ident" className="input" dir="ltr" autoComplete="username"
+              <input id="ident" className="input ph-rtl" dir="ltr" autoComplete="username"
                 placeholder={t.auth.identifier_ph}
                 value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
               <label className="label" htmlFor="pass">{t.auth.password}</label>

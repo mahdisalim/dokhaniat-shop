@@ -1285,3 +1285,7 @@ html[data-theme="dark"] .sticky-atc-bar,
 .order-list-card .btn { position: relative; z-index: 1; }
 .order-list-thumbnail { flex: 0 0 48px; object-fit: cover; border-radius: 8px; }
 #ret-title { scroll-margin-block-start: 110px; }
+
+/* LTR value field with a Persian placeholder (login identifier): show the placeholder RTL so the
+   mixed Persian/latin hint does not reorder and overlap; typed values stay LTR. */
+.input.ph-rtl:placeholder-shown { direction: rtl; text-align: right; }
