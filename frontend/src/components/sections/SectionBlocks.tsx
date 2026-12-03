@@ -26,8 +26,8 @@ export function SectionHero({
         {body && <p className="sec-body">{storefrontText(body)}</p>}
         {!!actions?.length && (
           <div className="sec-hero-actions">
-            {actions.map((a) => (
-              <Link key={a.href + a.label} href={a.href} className={`btn lg ${a.variant === 'ghost' ? 'on-dark-ghost' : 'on-dark'}`}>
+            {actions.map((a, index) => (
+              <Link key={a.href + a.label} href={a.href} className={`btn lg ${a.variant === 'ghost' || index > 0 ? 'ghost on-dark-ghost' : ''}`}>
                 {a.label}
               </Link>
             ))}
@@ -102,9 +102,9 @@ export function SubsectionGrid({
 }
 
 export function ProductsBlock({
-  products, title = 'محصولات مرتبط', moreHref, emptyTitle, emptyBody, consultHref,
+  products, title = 'محصولات مرتبط', moreHref, emptyTitle, emptyBody, consultHref, channel = 'retail',
 }: {
-  products: ProductCardData[]; title?: string; moreHref?: string;
+  products: ProductCardData[]; title?: string; moreHref?: string; channel?: 'retail' | 'wholesale';
   emptyTitle?: string; emptyBody?: string; consultHref: string;
 }) {
   return (
@@ -115,7 +115,7 @@ export function ProductsBlock({
       </div>
       {products.length > 0 ? (
         <div className="grid grid-3 product-grid">
-          {products.map((p) => <ProductCard key={p.id} p={p} />)}
+          {products.map((p) => <ProductCard key={p.id} p={p} channel={channel} />)}
         </div>
       ) : (
         <div className="sec-empty card" role="status">
@@ -128,7 +128,7 @@ export function ProductsBlock({
           </div>
           <div className="row" style={{ justifyContent: 'center' }}>
             <Link href={consultHref} className="btn">استعلام کالا</Link>
-            <Link href="/become-vendor" className="btn secondary">فروشنده شوید</Link>
+            <Link href="/#mk-cats" className="btn secondary">مشاهدهٔ دسته‌بندی‌ها</Link>
           </div>
         </div>
       )}

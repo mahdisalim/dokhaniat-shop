@@ -1,7 +1,10 @@
+import {BRAND} from '@/lib/brand';
+import {videoSchema} from '@/lib/videoSchema';
+import type {VideoCard} from '@/components/blog/CreatorVideos';
 import type { Metadata } from 'next';
 import { permanentRedirect } from 'next/navigation';
 import ProductClient from './ProductClient';
-import { fetchJson } from '@/lib/server-catalog';
+import { fetchJson, fetchSite } from '@/lib/server-catalog';
 import { productHref } from '@/lib/productHref';
 import { storefrontName, storefrontText } from '@/lib/display';
 
@@ -59,7 +62,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     alternates: { canonical: url },
     openGraph: { type: 'website', title, description, url, images: [{ url: img, alt: p.alt_fa || name }] },
     twitter: { card: 'summary_large_image', title, description, images: [img] },
-    other: { 'product:price:amount': String(p.price_toman ?? ''), 'product:price:currency': 'IRT' },
+    other: p.price_toman == null ? undefined : { 'product:price:amount': String(p.price_toman), 'product:price:currency': 'IRT' },
   };
 }
 
@@ -70,11 +73,14 @@ export default async function ProductPage({ params }: { params: { id: string } }
     permanentRedirect(productHref(found));
   }
   const id = found ? String(found.id) : params.id;
-  const [product, related, reviews] = await Promise.all([
+  const [product, related, reviews, site, videos] = await Promise.all([
     Promise.resolve(found),
     getJson<Product[]>(`/products/${id}/related`).then((r) => r || []),
     getJson<any[]>(`/products/${id}/reviews`).then((r) => r || []),
+    fetchSite<{ site?: { product_trust_badges?: { warranty?: boolean; fast_shipping?: boolean } } }>(),
+    found ? fetchJson<VideoCard[]>(`/products/${found.id}/videos`) : Promise.resolve(null),
   ]);
+  const primary=videos?.find(v=>v.role==='primary');
 
   const img = product?.image_path || '/images/placeholders/product-demo.png?v=2';
 
@@ -83,11 +89,13 @@ export default async function ProductPage({ params }: { params: { id: string } }
       {product && (
         <link rel="preload" as="image" href={img} fetchPriority="high" />
       )}
-      <ProductClient
+      {primary&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(videoSchema(primary,BRAND.shopUrl)).replace(/</g,'\\u003c')}}/>}
+      <ProductClient initialVideos={videos||[]}
         key={id}
         initialProduct={product}
         initialRelated={related || []}
         initialReviews={reviews || []}
+        trustBadges={site?.site?.product_trust_badges}
         initialError={product ? '' : 'Product not found'}
       />
     </>

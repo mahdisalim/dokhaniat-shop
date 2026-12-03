@@ -1,3 +1,4 @@
+import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
@@ -25,7 +26,8 @@ export async function generateMetadata({ params }: { params: { slug: string; sub
 }
 
 export default async function SubsectionPage({ params }: { params: { slug: string; sub: string } }) {
-  const raw = await fetchSubsection<Subsection>(params.slug, params.sub);
+  const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
+  const raw = await fetchSubsection<Subsection>(params.slug, params.sub, channel);
   if (!raw) notFound();
   // package builder is a feature-flagged legacy tool
   const s = { ...raw, show_builder: FEATURES.smartPlanner && raw.show_builder };
@@ -92,7 +94,7 @@ export default async function SubsectionPage({ params }: { params: { slug: strin
         <ProjectsBlock projects={s.projects} title="نمونه‌کارها و مطالعات موردی" showEmpty moreHref={`/projects?section=${s.section.slug}`} />
       ) : (
         <>
-          <ProductsBlock
+          <ProductsBlock channel={channel}
             products={s.products}
             title={s.show_builder ? 'محصولات قابل استفاده در خانه هوشمند' : 'کالاهای این زیربخش'}
             moreHref={`/shop?category_slug=${s.section.slug}&sub=${s.slug}`}

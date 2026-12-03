@@ -43,8 +43,8 @@ http {
   # ---- Security headers (#8) ----
   # Next.js needs inline scripts/styles (no nonce middleware), so 'unsafe-inline'
   # stays for those; everything else is same-origin only. Admin is stricter.
-  map $host $mkt_csp {
-    ${ADMIN_DOMAIN} "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://${SHOP_DOMAIN} https://${SHOP_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  map $server_name $mkt_csp {
+    ${ADMIN_DOMAIN} "default-src 'self'; media-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' http://${SHOP_DOMAIN} https://${SHOP_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
     default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
   }
   map $host $mkt_xfo {
@@ -161,6 +161,34 @@ http {
     }
   }
 
+  server {
+    listen 80;
+    server_name ${CREATOR_DOMAIN};
+    set $creator_enabled "${FEATURE_CREATORS}";
+    if ($creator_enabled != true) { return 404; }
+    include /etc/nginx/snippets/security-headers.conf;
+    location ~ ^/api/auth/(creator/register/(?:request|verify|complete)|account/identifiers/(?:request|verify)|me|login|refresh)$ {
+      limit_req zone=auth_rl burst=20 nodelay;
+      set $up ${UPSTREAM_AUTH};
+      rewrite ^/api/auth/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location ~ ^/api/creator/(internal|admin)(/|$) { return 404; }
+    location /api/creator/ {
+      set $up ${UPSTREAM_CREATOR};
+      rewrite ^/api/creator/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+    location /api/ { return 404; }
+    location / {
+      set $up ${UPSTREAM_CREATOR_PANEL};
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
+  }
+
   # ---- Admin panel ----
   server {
     listen 80;
@@ -173,6 +201,12 @@ http {
 
     # Phase 1: super-admin pages of the vendor ecosystem (separate deploy unit, UPSTREAM_VENDOR).
     # Only /admin/* of the vendor service is exposed on the admin host.
+    location /api/creator/admin/ {
+      set $up ${UPSTREAM_CREATOR};
+      rewrite ^/api/creator/(.*)$ /$1 break;
+      proxy_pass $up;
+      include /etc/nginx/snippets/proxy-headers.conf;
+    }
     location /api/vendor/admin/ {
       set $u_vendor ${UPSTREAM_VENDOR};
       rewrite ^/api/vendor/(.*)$ /$1 break;

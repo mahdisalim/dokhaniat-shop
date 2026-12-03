@@ -15,6 +15,9 @@ x-common: &common
       max-file: "3"
 
 x-vendor-env: &vendor-env
+  FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
+  B2B_DOC_TYPES_JSON: ${B2B_DOC_TYPES_JSON:-}
+  WHOLESALE_DOCUMENTS_JSON: ${WHOLESALE_DOCUMENTS_JSON:-}
   DATABASE_URL: postgresql+psycopg://${VENDOR_POSTGRES_USER:?set in .env.vendor}:${VENDOR_POSTGRES_PASSWORD:?set in .env.vendor}@vendor-postgres:5432/vendor
   JWT_SECRET: ${JWT_SECRET:?must equal the core JWT_SECRET}
   JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}

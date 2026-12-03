@@ -11,6 +11,7 @@ export type ProductCardData = {
   id: number;
   name_fa: string;
   price_toman: number;
+  seller_count?: number;
   sku: string;
   slug?: string | null;
   image_path?: string | null;
@@ -20,7 +21,9 @@ export type ProductCardData = {
   price_on_request?: boolean | null;
 } & PublicStock;
 
-export default function ProductCard({ p, variant = 'default' }: { p: ProductCardData; variant?: 'default' | 'compact' }) {
+export default function ProductCard({ p, variant = 'default', channel = 'retail' }: {
+  p: ProductCardData; variant?: 'default' | 'compact'; channel?: 'retail' | 'wholesale';
+}) {
   const compact = variant === 'compact';
   const img = cardImageSrc(p.images?.[0] || { path: p.image_path || '', original_path: p.image_original_path });
   const name = storefrontName(p.name_fa);
@@ -28,6 +31,7 @@ export default function ProductCard({ p, variant = 'default' }: { p: ProductCard
   const disc = discountPercent(p.price_toman, compareAt);
   const stock = stockView(p);
   const mode = purchaseMode(p);
+  const wholesale = channel === 'wholesale';
   const stockLabel = mode === 'call' ? t.shop.call_for_price : stock.label;
   const stockClass = mode === 'call' ? 'ok' : stock.className;
   // Accessible name starts with the visible badge text (WCAG 2.5.3 label-in-name), then the product name.
@@ -58,12 +62,14 @@ export default function ProductCard({ p, variant = 'default' }: { p: ProductCard
           <strong className="ellipsis-2">{name}</strong>
         </Link>
         <div className="product-card-price">
-          {mode === 'call' ? (
+          {wholesale ? (
+            <div className="price">{p.price_toman == null ? 'قیمت عمده پس از تأیید فروشنده' : `از ${formatToman(p.price_toman)} تومان`}</div>
+          ) : mode === 'call' ? (
             <div className="price">{t.shop.call_for_price}</div>
           ) : (
             <>
               <div className="price">
-                {formatToman(p.price_toman)}{' '}
+                {p.seller_count ? 'از ' : ''}{formatToman(p.price_toman)}{' '}
                 <span className="toman">{t.shop.toman}</span>
               </div>
               {!compact && compareAt != null && compareAt > p.price_toman && (
@@ -72,6 +78,7 @@ export default function ProductCard({ p, variant = 'default' }: { p: ProductCard
             </>
           )}
         </div>
+        {!!p.seller_count && <small className="muted">{p.seller_count.toLocaleString('fa-IR')} فروشنده</small>}
         {!compact && (
           <div className="row product-card-foot">
             <Link className="btn sm" href={productHref(p)}>{t.shop.view}</Link>

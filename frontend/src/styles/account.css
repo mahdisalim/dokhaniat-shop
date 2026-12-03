@@ -240,7 +240,7 @@
 }
 .account-sidebar-nav a.is-active {
   background: var(--primary-soft);
-  color: var(--color-brand-700);
+  color: var(--text);
   font-weight: 600;
 }
 .account-sidebar-foot {
@@ -294,7 +294,8 @@
   .account-layout { grid-template-columns: minmax(0, 1fr); }
   .account-layout > * { min-width: 0; }
   .account-sidebar { display: none; }
-  .account-mobile-nav { display: flex; }
+  .account-mobile-nav { display: block; overflow: visible; }
+  .account-mobile-nav summary { padding: .75rem; min-height: 44px; cursor: pointer; }
   .account-mobile-logout {
     display: block;
     margin-top: var(--space-8);
@@ -354,4 +355,22 @@
 }
 
 /* dark mode: the soft-tint active chip needs light text (WCAG AA) */
-html[data-theme="dark"] .chip.active { color: var(--primary); }
+html[data-theme="dark"] .chip.active {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.wholesale-request-dialog {
+  color: var(--text);
+  background: var(--card);
+  width: min(100% - 2rem, 38rem);
+  max-height: 85dvh;
+  overflow: auto;
+  margin: auto;
+}
+.wholesale-request-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.wholesale-request-dialog fieldset { min-inline-size: 0; }
+.wholesale-request-dialog input[type="file"] { width: 100%; }
+@media (max-width: 600px) {
+  .wholesale-request-dialog { width: 100%; max-width: 100%; margin: auto 0 0; }
+}

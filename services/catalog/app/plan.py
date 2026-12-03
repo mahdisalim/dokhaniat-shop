@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.wholesale import Channel, visible_product
 from app.db import get_db
 from app.models import (
     Article, ArticleProduct, AuditLog, Author, Category, Kit, Product, ProductRequirement,
@@ -170,11 +171,11 @@ def _in_range(values: list[str], spec: str) -> bool:
 @router.get("/products/facets")
 def product_facets(
     category_slug: str | None = None, subcategory_slug: str | None = None, q: str | None = None,
-    product_type: str | None = None, db: Session = Depends(get_db),
+    product_type: str | None = None, db: Session = Depends(get_db), mode: Channel = "retail",
 ):
     """Filter options for the current listing, built from the typed schema: product types (key families)
     plus every filterable field that has at least two distinct filled values here. Empty -> hidden."""
-    rows = filtered_product_query(db, category_slug=category_slug, subcategory_slug=subcategory_slug, q=q).limit(500).all()
+    rows = filtered_product_query(db, category_slug=category_slug, subcategory_slug=subcategory_slug, q=q).filter(visible_product(mode)).limit(500).all()
     types = {t.key: t for t in db.query(ProductType).all()}
     tcount: dict[str, int] = {}
     for p in rows:
@@ -890,6 +891,8 @@ def _apply_article(db: Session, a: Article, body: ArticleIn):
 
 
 def _set_article_products(db: Session, article_id: int, ids: list[int]):
+    from app.creator_videos import article_placements
+    article_placements(db, db.get(Article, article_id))
     db.query(ArticleProduct).filter(ArticleProduct.article_id == article_id).delete()
     valid = {p.id for p in db.query(Product).filter(Product.id.in_(ids or [-1]), not_deleted())}
     for pid in dict.fromkeys(ids):
@@ -1009,6 +1012,8 @@ def admin_delete_article(article_id: int, request: Request, db: Session = Depend
     a = db.query(Article).filter(Article.id == article_id).first()
     if not a:
         raise HTTPException(404)
+    from app.models import VideoPlacement
+    db.query(VideoPlacement).filter_by(target_type="article",target_id=a.id).delete()
     db.delete(a)
     _audit(db, admin, "delete", "article", article_id, {}, request)
     db.commit()

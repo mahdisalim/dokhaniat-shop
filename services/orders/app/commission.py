@@ -36,9 +36,10 @@ def fetch_rules(lines: list[dict], channel: str = "retail") -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def check(db: Session, lines: list[tuple[int, int, int]]) -> dict:
+def check(db: Session, lines: list[tuple[int, int, int]], *, channel: str = "retail") -> dict:
     """lines = [(product_id, vendor_id, qty)] → catalog rules; raises the first cap violation."""
-    data = fetch_rules([{"product_id": int(p), "vendor_id": int(v), "qty": int(q)} for p, v, q in lines])
+    request = [{"product_id": int(p), "vendor_id": int(v), "qty": int(q)} for p, v, q in lines]
+    data = fetch_rules(request, channel=channel)
     viol = data.get("violations") or []
     if viol:
         raise HTTPException(422, detail={"code": "qty_cap", "message_fa": viol[0].get("message_fa") or "تعداد این کالا از سقف مجاز بیشتر است",
@@ -68,9 +69,13 @@ def apply(db: Session, order: Order, rules: dict, fees=None) -> None:
         lines = per_vo.get(vo.id, [])
         vo.commission_toman = sum(int(it.commission_toman or 0) for it, _ in lines)
         own = int(vo.vendor_id or settings.platform_vendor_id) == int(settings.platform_vendor_id)
-        vo.service_fee_toman = 0 if own or fees is None else max(0, int(fees.for_mode(vo.fulfillment_mode)))
+        vo.rating_owner_user_id = next((x["owner_user_id"] for _, x in lines if x.get("owner_user_id")), None)
+        members = {uid for _, x in lines for uid in x.get("rating_members", [])}
+        vo.self_dealing = order.user_id is not None and (vo.rating_owner_user_id == order.user_id or order.user_id in members)
+        platform_store = own or any(x.get("is_platform_store") is True for _, x in lines)
+        vo.service_fee_toman = 0 if platform_store or fees is None else fees.for_mode(vo.fulfillment_mode, order.channel)
         vo.commission_json = json.dumps({
-            "basis": "items", "rounding": "per_line_half_up", "channel": "retail",
+            "basis": "items", "rounding": "per_line_half_up", "channel": order.channel,
             "lines": [{"product_id": it.product_id, "rate_bp": int(it.commission_rate_bp or 0), "rule_id": it.commission_rule_id,
                        "scope": x.get("scope") or "none",
                        "commission_toman": int(it.commission_toman or 0)} for it, x in lines],

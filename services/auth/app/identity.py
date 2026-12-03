@@ -1,13 +1,20 @@
 """Register, password login, forgot/reset, and account identifier/password APIs."""
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.roles import is_super_admin
 from app.db import get_db
-from app.models import User
+from app.models import OtpChallenge, User
 from app.otp import (
+    CUSTOMER_SIGNUP,
+    MSG_BAD_CODE,
+    OTP_TTL_MIN,
     PURPOSE_ADD,
     PURPOSE_RESET,
     PURPOSE_SIGNUP,
@@ -38,6 +45,7 @@ from app.schemas import (
 from app import ratelimit
 from app.security import (
     create_token,
+    decode_token,
     tokens_pair,
     revoke_all_sessions,
     get_current_user,
@@ -141,9 +149,93 @@ def signup_config():
             "phone_message_fa": "" if phone_signup_enabled() else MSG_PHONE_SIGNUP_SOON}
 
 
-@router.post("/register", response_model=RegisterPendingOut)
-def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
-    return register_core(body, request, db)
+class VerifiedSignupIn(BaseModel):
+    identifier: str
+
+
+class VerifiedSignupCodeIn(VerifiedSignupIn):
+    code: str
+
+
+class VerifiedSignupCompleteIn(BaseModel):
+    ticket: str
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/register/verified/request", response_model=RegisterPendingOut)
+def verified_signup_request(body: VerifiedSignupIn, request: Request, db: Session = Depends(get_db)):
+    return signup_request_core(body, request, db, CUSTOMER_SIGNUP)
+
+
+def signup_request_core(body, request, db, purpose):
+    channel, target = _customer_signup_target(body.identifier)
+    ratelimit.hit("register", "ip", _client_ip(request))
+    ratelimit.hit("register", "id", f"{channel}:{target}")
+    if find_user_by_target(db, channel, target):
+        raise HTTPException(400, MSG_ALREADY)
+    issued = issue_otp(db, channel=channel, target=target, purpose=purpose, ip=_client_ip(request))
+    return RegisterPendingOut(**issued, message="کد تأیید ارسال شد")
+
+
+@router.post("/register/verified/verify")
+def verified_signup_verify(body: VerifiedSignupCodeIn, request: Request, db: Session = Depends(get_db)):
+    return signup_verify_core(body, request, db, CUSTOMER_SIGNUP, "customer")
+
+
+def signup_verify_core(body, request, db, purpose, role):
+    channel, target = _customer_signup_target(body.identifier)
+    ratelimit.hit("otp_verify", "ip", _client_ip(request))
+    ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
+    challenge = verify_otp(db, channel=channel, target=target, purpose=purpose, code=body.code)
+    return {"ticket": create_token(str(challenge.id), role, purpose)}
+
+
+@router.post("/register/verified/complete", response_model=TokenOut)
+def verified_signup_complete(body: VerifiedSignupCompleteIn, db: Session = Depends(get_db)):
+    return signup_complete_core(body, db, CUSTOMER_SIGNUP, "customer")
+
+
+def signup_complete_core(body, db, purpose, role):
+    payload = decode_token(body.ticket)
+    if payload.get("type") != purpose:
+        raise HTTPException(400, MSG_BAD_CODE)
+    challenge = db.query(OtpChallenge).filter_by(
+        id=int(payload["sub"]), purpose=purpose,
+    ).with_for_update().first()
+    if not challenge or not challenge.consumed_at or challenge.user_id is not None:
+        raise HTTPException(400, MSG_BAD_CODE)
+    if challenge.consumed_at.replace(tzinfo=timezone.utc) + timedelta(minutes=OTP_TTL_MIN) <= now_utc():
+        raise HTTPException(400, MSG_BAD_CODE)
+    channel, target = _customer_signup_target(challenge.target)
+    if find_user_by_target(db, channel, target):
+        raise HTTPException(400, MSG_ALREADY)
+    user = User(password_hash=hash_password(body.password), role=role)
+    if channel == "sms":
+        user.phone, user.phone_verified_at = target, now_utc()
+    else:
+        user.email, user.email_verified_at = target, now_utc()
+    db.add(user)
+    try:
+        db.flush()
+        challenge.user_id = user.id
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(400, MSG_ALREADY) from exc
+    return tokens_for(user)
+
+
+def _customer_signup_target(identifier: str) -> tuple[str, str]:
+    channel, target = parse_identifier(identifier)
+    if channel == "sms" and not phone_signup_enabled():
+        _phone_soon(MSG_PHONE_SIGNUP_SOON)
+    return channel, target
+
+
+@router.post("/register", response_model=RegisterPendingOut, deprecated=True)
+def register(body: RegisterIn):
+    message = "ابتدا کد تأیید ایمیل یا شماره موبایل خود را وارد کنید"
+    raise HTTPException(422, {"code": "verified_signup_required", "message_fa": message})
 
 
 def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:

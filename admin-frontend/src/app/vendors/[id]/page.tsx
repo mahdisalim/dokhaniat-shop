@@ -1,10 +1,12 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import PlatformStoreToggle from '@/components/vendors/PlatformStoreToggle';
 import FulfilmentToggle from '@/components/vendors/FulfilmentToggle';
 import ActionDialog from '@/components/admin/ActionDialog';
 import PrivateThumb from '@/components/vendors/PrivateThumb';
@@ -265,27 +267,28 @@ export default function AdminVendorDetail() {
         </dl>
       </section>
 
+      {p.catalog_vendor_id ? <PlatformStoreToggle key={p.catalog_vendor_id} catalogVendorId={p.catalog_vendor_id} /> : null}
       {p.catalog_vendor_id ? <FulfilmentToggle catalogVendorId={p.catalog_vendor_id} /> : null}
 
       {d && p.catalog_vendor_id && (
         <>
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>پیشنهادها ({d.offers.length.toLocaleString('fa-IR')})</h2>
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><ResponsiveTable className="table">
             <thead><tr><th>کالا</th><th>قیمت</th><th>موجودی</th><th>رزرو</th><th>تحویل</th><th>وضعیت</th></tr></thead>
             <tbody>{d.offers.map((o) => (
               <tr key={o.id}><td>{o.product?.name_fa}<div className="muted" dir="ltr" style={{ fontSize: 12 }}>{o.product?.sku}</div></td><td>{fmt(o.price_toman)}</td><td>{o.stock}</td><td>{o.reserved}</td>
                 <td>{o.fulfillment_modes.map((m) => MODE_FA[m]).join('، ')}</td><td>{o.is_active ? 'فعال' : 'غیرفعال'}</td></tr>))}
               {d.offers.length === 0 && <tr><td colSpan={6} className="muted">پیشنهادی نیست</td></tr>}</tbody>
-          </table></div>
+          </ResponsiveTable></div>
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>زیرسفارش‌ها ({d.suborders.length.toLocaleString('fa-IR')})</h2>
-          <div className="table-wrap"><table className="table">
+          <div className="table-wrap"><ResponsiveTable className="table">
             <thead><tr><th>زیرسفارش</th><th>سفارش</th><th>اقلام</th><th>مبلغ</th><th>تحویل</th><th>پرداخت</th><th>وضعیت</th><th>رهگیری</th></tr></thead>
             <tbody>{d.suborders.map((s) => (
               <tr key={s.id}><td>#{s.id}</td><td><Link href={`/orders/${s.order_id}`} style={{ textDecoration: 'underline' }}>#{s.order_id}</Link></td>
                 <td>{s.items.map((i) => `${i.name_fa} × ${i.qty}`).join('، ')}</td><td>{fmt(s.subtotal_toman)}</td><td>{MODE_FA[s.fulfillment_mode]}</td>
                 <td>{s.payment_status === 'paid' ? 'پرداخت‌شده' : 'در انتظار'}</td><td>{s.status_fa}</td><td dir="ltr">{s.tracking_code || '—'}</td></tr>))}
               {d.suborders.length === 0 && <tr><td colSpan={8} className="muted">زیرسفارشی نیست</td></tr>}</tbody>
-          </table></div>
+          </ResponsiveTable></div>
         </>
       )}
 

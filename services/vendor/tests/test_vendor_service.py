@@ -196,7 +196,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert "PUT" in fake.logos
     # sells
     r = client.post("/offers", json={"product_id": 1, "price_toman": 800, "stock": 5}, headers=u)
-    assert r.status_code == 200 and r.json()["sale_mode"] == "both"
+    assert r.status_code == 200 and r.json()["sale_mode"] == "retail"
     # licence expiry blocks selling (admin data correction to yesterday, then the gate runs)
     lic_ids = [x["id"] for x in client.get(f"/admin/vendors/{pid}/onboarding", headers=admin).json()["licenses"]]
     yesterday = (date.today() - timedelta(days=1)).isoformat()
@@ -424,3 +424,31 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert r.json()["unread"] == 0 and r.json()["marked"] == 3
     assert client.delete("/me/notification-email", headers=u).json()["email"] == ""
     assert client.get("/me/notifications", headers=tok(62)).status_code == 404  # no application
+
+
+def test_wholesale_inbox_handles_duplicate_and_out_of_order_events(monkeypatch):
+    from app.models import VendorNotification, VendorProfile
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
+    with Session() as db:
+        profile = VendorProfile(user_id=3425, slug="wholesale-test", shop_name_fa="آزمون",
+                                status="approved", catalog_vendor_id=900)
+        db.add(profile)
+        db.commit()
+        profile_id = profile.id
+
+    snapshot = {"id": 3430, "vendor_id": 900, "status": "requested", "business_name": "آزمون",
+                "business_type": "retail", "city": "شیراز", "requested_at": "2026-01-01",
+                "updated_at": "2026-01-01", "profile_updated": False, "new_request": True}
+    event = {"event_id": "wholesale-3430-create", "sequence": 7, "type": "wholesale_access.upsert", "data": snapshot}
+    assert client.post("/internal/events", json=event, headers=INTERNAL_HEADERS).json()["applied"]
+    assert client.post("/internal/events", json=event, headers=INTERNAL_HEADERS).json()["duplicate"]
+    approved = {**event, "sequence": 9, "event_id": "wholesale-3430-approve",
+                "data": {**snapshot, "status": "approved", "new_request": False}}
+    assert client.post("/internal/events", json=approved, headers=INTERNAL_HEADERS).json()["applied"]
+    replay = {**event, "sequence": 8, "event_id": "wholesale-3430-out-of-order"}
+    assert not client.post("/internal/events", json=replay, headers=INTERNAL_HEADERS).json()["applied"]
+    inbox = client.get("/wholesale-requests", headers=tok(3425)).json()
+    assert inbox[0]["status"] == "approved"
+    assert client.get("/wholesale-requests", headers=tok(3425), params={"status": "requested"}).json() == []
+    with Session() as db:
+        assert db.query(VendorNotification).filter_by(profile_id=profile_id, event="wholesale_request_new").count() == 1

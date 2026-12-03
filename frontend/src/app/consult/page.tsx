@@ -1,3 +1,4 @@
+import InlineLoginGate from '@/components/auth/InlineLoginGate';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import ConsultClient from './ConsultClient';
@@ -14,7 +15,7 @@ export default function ConsultPage() {
     <div className="stack sec-page consult-page">
       <Breadcrumb items={[{ label: 'استعلام و درخواست' }]} />
       <Suspense fallback={<div className="card skeleton" style={{ height: 420 }} />}>
-        <ConsultClient />
+        <InlineLoginGate reason="consult"><ConsultClient /></InlineLoginGate>
       </Suspense>
     </div>
   );

@@ -2,7 +2,8 @@ import Link from 'next/link';
 import type { Block, MiniProduct } from '@/lib/plan';
 import { productHref } from '@/lib/productHref';
 import { storefrontName } from '@/lib/display';
-import { isPriceOnRequest } from '@/lib/pricing';
+import {EmbeddedVideo} from './CreatorVideos';
+import ArticleOffer from './ArticleOffer';
 import { formatToman, t } from '@/lib/i18n';
 import RichInline from '@/components/shop/RichInline';
 import ConsultCta from '@/components/shop/ConsultCta';
@@ -16,9 +17,9 @@ function ProductBlock({ p, note }: { p?: MiniProduct; note?: string }) {
         <span className="stack" style={{ gap: 4, minWidth: 0 }}>
           <strong className="ellipsis-2">{storefrontName(p.name_fa)}</strong>
           {note && <span className="muted" style={{ fontSize: 'var(--text-sm)' }}>{note}</span>}
-          <span className="product-card-price">{isPriceOnRequest(p) || !p.price_toman ? t.shop.call_for_price : `${formatToman(p.price_toman)} ${t.shop.toman}`}</span>
         </span>
       </Link>
+      <ArticleOffer productId={p.id} />
     </aside>
   );
 }
@@ -76,6 +77,7 @@ export default function ArticleBlocks({ blocks, cards }: { blocks: Block[]; card
                 <RichInline html={b.html} />
               </div>
             );
+          case 'video': return <EmbeddedVideo key={i} id={b.video_id}/>;
           case 'product':
             return <ProductBlock key={i} p={cards[String(b.product_id)]} note={b.note} />;
           case 'cta':

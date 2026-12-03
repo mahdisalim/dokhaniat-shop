@@ -169,3 +169,28 @@ def test_phase3b_admin_views_cancel_batch_and_refunds(monkeypatch):
     al = client.get(f"/admin/finance/orders/{o['order_id']}", headers=ADM).json()
     assert al["balance"]["total"] == o["total_toman"]
     db.close()
+
+
+def test_wholesale_channel_preserves_allocations_and_csv(monkeypatch):
+    with _db() as db:
+        warehouse = vo(1, 200_000, mode="platform_warehouse", own=True)
+        seller = vo(141, 100_000, c=5000, f=3000, mode="platform_fulfilment", delivered=NOW - timedelta(days=30))
+        payload = {**order([warehouse, seller]), "channel": "wholesale"}
+        check(payload)
+        assert L.sync_order(db, payload, now=NOW) > 0
+        db.commit()
+        assert L.sync_order(db, payload, now=NOW) == 0
+        assert L.order_balance(db, payload["order_id"])["total"] == payload["total_toman"]
+        entries = db.query(LedgerEntry).filter_by(order_id=payload["order_id"]).all()
+        assert {entry.channel for entry in entries} == {"wholesale"}
+        assert {entry.amount_toman for entry in entries if entry.kind == "service_fee"} == {3000, -3000}
+
+    assert client.get("/admin/finance/entries", headers=ADM, params={
+        "channel": "retail", "order_id": payload["order_id"],
+    }).json()["entries"] == []
+    monkeypatch.setattr("app.finance.vendor_accounts", lambda ids: {
+        141: {"shop_name_fa": "فروشگاه آزمون", "iban": "IR000000000000000000000141"},
+    })
+    batch = client.post("/admin/payouts", json={"vendor_ids": [141]}, headers=ADM).json()
+    report = client.get(f"/admin/payouts/{batch['id']}/csv", headers=ADM)
+    assert report.status_code == 200 and "کانال فروش" in report.text and "wholesale" in report.text

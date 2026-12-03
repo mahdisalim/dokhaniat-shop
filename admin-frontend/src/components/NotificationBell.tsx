@@ -16,6 +16,13 @@ type Payload = { items: Note[]; unread_count: number; pending_acceptance: number
 const MUTE_KEY = bk('admin_notify_mute');
 const POLL_MS = 12000;
 
+const QUEUES: Record<string, { label: string; href: string }> = {
+  order: { label: 'سفارش و ارسال', href: '/orders' },
+  quote: { label: 'پیش‌فاکتورها', href: '/quotes' },
+  ticket: { label: 'پشتیبانی', href: '/tickets' },
+  consultation: { label: 'مشاوره و همکاری', href: '/consultations' },
+};
+
 function playBeep() {
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -108,18 +115,28 @@ export default function NotificationBell() {
   }
 
   const unread = data.unread_count;
+  const grouped = new Map<string, Note[]>();
+  for (const note of data.items.slice(0, 20)) {
+    const key = note.entity_type;
+    const items = grouped.get(key) || [];
+    items.push(note);
+    grouped.set(key, items);
+  }
 
   return (
     <div className="admin-bell-wrap" ref={boxRef}>
       <button
         type="button"
         className="admin-bell-btn"
-        aria-label="اعلان‌ها"
+        aria-label={unread ? `اعلان‌ها، ${unread.toLocaleString('fa-IR')} خوانده‌نشده` : 'اعلان‌ها'}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span aria-hidden>🔔</span>
-        {unread > 0 && <span className="admin-bell-badge">{unread > 99 ? '۹۹+' : String(unread)}</span>}
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </svg>
+        {unread > 0 && <span className="admin-bell-badge" aria-hidden="true">{unread > 99 ? '۹۹+' : unread.toLocaleString('fa-IR')}</span>}
       </button>
       {open && (
         <div className="admin-bell-panel" role="dialog" aria-label="اعلان‌ها">
@@ -139,26 +156,28 @@ export default function NotificationBell() {
               {data.pending_acceptance} سفارش در انتظار پذیرش
             </Link>
           )}
-          <ul className="admin-bell-list">
-            {data.items.length === 0 && <li className="muted">اعلانی نیست</li>}
-            {data.items.slice(0, 20).map((n) => {
-              const href = n.entity_type === 'order' && n.entity_id ? `/orders/${n.entity_id}`
-                : n.entity_type === 'quote' && n.entity_id ? `/quotes/${n.entity_id}`
-                : n.entity_type === 'ticket' && n.entity_id ? `/tickets/${n.entity_id}`
-                : n.entity_type === 'consultation' ? '/consultations'
-                : n.entity_type === 'notification' ? '/notifications'
-                : '/orders';
-              return (
-                <li key={n.id} className={n.read ? '' : 'is-unread'}>
-                  <Link href={href} onClick={() => markOne(n)}>
-                    <strong>{n.title}</strong>
-                    {n.body ? <div className="muted">{n.body}</div> : null}
-                    {n.created_at ? <div className="muted" style={{ fontSize: 11 }}>{formatJalali(n.created_at)}</div> : null}
-                  </Link>
-                </li>
-              );
+          <div className="admin-bell-list">
+            {!grouped.size && <p className="muted">اعلانی نیست</p>}
+            {Array.from(grouped).map(([key, notes]) => {
+              const queue = QUEUES[key] || { label: 'سایر اعلان‌ها', href: '/notifications' };
+              return <section className="stack" key={key}>
+                <Link href={queue.href} onClick={() => setOpen(false)}><strong>{queue.label}</strong></Link>
+                <ul className="admin-bell-group">
+                  {notes.map((note) => {
+                    const href = note.entity_id && ['order', 'quote', 'ticket'].includes(key)
+                      ? `${queue.href}/${note.entity_id}` : queue.href;
+                    return <li key={note.id} className={note.read ? '' : 'is-unread'}>
+                      <Link href={href} onClick={() => void markOne(note)}>
+                        <strong>{note.title}</strong>
+                        {note.body && <div className="muted">{note.body}</div>}
+                        {note.created_at && <small className="muted">{formatJalali(note.created_at)}</small>}
+                      </Link>
+                    </li>;
+                  })}
+                </ul>
+              </section>;
             })}
-          </ul>
+          </div>
         </div>
       )}
     </div>

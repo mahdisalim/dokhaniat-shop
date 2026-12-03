@@ -13,9 +13,9 @@ export type Rates = {
 export const pct = (bp: number) => `${(bp / 100).toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪`;
 export const COMMISSION_NOTE = 'کمیسیون فقط روی مبلغ کالا محاسبه می‌شود، نه هزینهٔ ارسال.';
 
-export function useRates() {
+export function useRates(channel = 'retail') {
   const [rates, setRates] = useState<Rates | null>(null);
-  useEffect(() => { vapi<Rates>('/commission-rates').then(setRates).catch(() => setRates(null)); }, []);
+  useEffect(() => { vapi<Rates>(`/commission-rates?channel=${channel}`).then(setRates).catch(() => setRates(null)); }, [channel]);
   return rates;
 }
 

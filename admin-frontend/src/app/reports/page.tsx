@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
@@ -22,18 +23,20 @@ export default function ReportsPage() {
   const [best, setBest] = useState<Best[]>([]);
   const [lowConv, setLowConv] = useState<any[]>([]);
   const [days, setDays] = useState(30);
+  const [channel, setChannel] = useState('');
+  const args = new URLSearchParams({ days: String(days), ...(channel ? { channel } : {}) });
 
   useEffect(() => {
     if (!ready) return;
     Promise.all([
       api<Overview>('/catalog/admin/reports/overview'),
-      api<Stats>(`/orders/admin/stats?days=${days}`),
-      api<{ items: Best[] }>(`/orders/admin/reports/best-sellers?days=${days}`),
+      api<Stats>(`/orders/admin/stats?${args}`),
+      api<{ items: Best[] }>(`/orders/admin/reports/best-sellers?${args}`),
       api<{ items: any[] }>('/catalog/admin/reports/high-view-low-conversion'),
     ]).then(([o, s, b, l]) => {
       setOverview(o); setStats(s); setBest(b.items || []); setLowConv(l.items || []);
     }).catch((e) => toast.push(String(e.message || e), 'danger'));
-  }, [ready, days]); // eslint-disable-line
+  }, [ready, days, channel]); // eslint-disable-line
 
   if (!ready) return <p className="muted">…</p>;
   const statusCounts = stats?.status_counts || {};
@@ -43,6 +46,10 @@ export default function ReportsPage() {
     <div className="stack fade-up">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <h1 style={{ margin: 0 }}>گزارش‌ها</h1>
+        <select className="input" style={{ width: 'auto' }} value={channel} aria-label="کانال فروش"
+          onChange={(event) => setChannel(event.target.value)}>
+          <option value="">همهٔ کانال‌ها</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+        </select>
         <select className="input" style={{ width: 'auto' }} value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="بازه گزارش">
           <option value={7}>۷ روز</option>
           <option value={14}>۱۴ روز</option>
@@ -78,22 +85,22 @@ export default function ReportsPage() {
       </div>
       <div className="card stack">
         <strong>درآمد روزانه ({days} روز)</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>روز</th><th>مبلغ</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>روز</th><th>مبلغ</th></tr></thead>
           <tbody>{(stats?.revenue_by_day || []).map((r) => <tr key={r.day}><td dir="ltr">{r.day}</td><td>{formatToman(r.total)}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
       </div>
       <div className="card stack">
         <strong>پرفروش‌ها ({days} روز)</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>محصول</th><th>تعداد</th><th>درآمد</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>محصول</th><th>تعداد</th><th>درآمد</th></tr></thead>
           <tbody>{best.map((r) => <tr key={r.product_id}><td>{r.name_fa}</td><td>{r.qty_sold}</td><td>{formatToman(r.revenue_toman)}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
         {!best.length && <p className="muted">هنوز فروش کافی نیست</p>}
       </div>
       <div className="card stack">
         <strong>بازدید بالا / تبدیل پایین</strong>
-        <div className="table-wrap"><table className="table"><thead><tr><th>محصول</th><th>بازدید</th><th>موجودی</th></tr></thead>
+        <div className="table-wrap"><ResponsiveTable className="table"><thead><tr><th>محصول</th><th>بازدید</th><th>موجودی</th></tr></thead>
           <tbody>{lowConv.map((r) => <tr key={r.id}><td>{r.name_fa}</td><td>{r.view_count}</td><td>{r.stock}</td></tr>)}</tbody>
-        </table></div>
+        </ResponsiveTable></div>
       </div>
     </div>
   );

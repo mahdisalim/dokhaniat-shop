@@ -83,8 +83,8 @@ QA_EMAIL="$EMAIL"
 PASS="$(python3 -c 'import secrets; print("Qa-" + secrets.token_hex(9))')"
 echo "== signup + verify (QA email) =="
 REG=$("${CURL[@]}" -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"full_name\":\"Smoke User\"}" \
-  "$BASE/api/auth/register")
+  -d "{\"identifier\":\"$EMAIL\"}" \
+  "$BASE/api/auth/register/verified/request")
 CODE=$(python3 -c "import json,sys; print((json.loads(sys.argv[1]) or {}).get('dev_code') or '')" "$REG")
 if [[ -z "$CODE" ]]; then
   CODE=$(python3 -c '
@@ -104,9 +104,13 @@ raise SystemExit("otp-code-not-found")
 ' "$EMAIL")
 fi
 [[ -n "$CODE" ]] || { echo "signup code not available for QA email"; exit 1; }
+PROOF=$("${CURL[@]}" -H "Content-Type: application/json" \
+  -d "{\"identifier\":\"$EMAIL\",\"code\":\"$CODE\"}" \
+  "$BASE/api/auth/register/verified/verify")
+TICKET=$(python3 -c "import json,sys; print(json.load(sys.stdin)['ticket'])" <<<"$PROOF")
 TOK=$("${CURL[@]}" -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"code\":\"$CODE\"}" \
-  "$BASE/api/auth/register/verify")
+  -d "{\"ticket\":\"$TICKET\",\"password\":\"$PASS\"}" \
+  "$BASE/api/auth/register/verified/complete")
 ACCESS=$(python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" <<<"$TOK")
 AUTH=( -H "Authorization: Bearer $ACCESS" )
 
@@ -135,19 +139,21 @@ echo "== consultation =="
 
 echo "== admin login (email/password from env or skip detailed) =="
 if [[ -n "${SMOKE_ADMIN_EMAIL:-}" && -n "${SMOKE_ADMIN_PASSWORD:-}" ]]; then
-  ATOK=$("${CURL[@]}" -H "Content-Type: application/json" \
+  ATOK=$("${ACURL[@]}" -H "Content-Type: application/json" \
     -d "{\"email\":\"$SMOKE_ADMIN_EMAIL\",\"password\":\"$SMOKE_ADMIN_PASSWORD\"}" \
     "$BASE/api/auth/login")
   AACCESS=$(python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" <<<"$ATOK")
   AAUTH=( -H "Authorization: Bearer $AACCESS" )
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/products?page=1" | grep -q items
-  "${CURL[@]}" "${AAUTH[@]}" -H "Content-Type: application/json" \
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/products?page=1" | grep -q items
+  "${ACURL[@]}" "${AAUTH[@]}" -H "Content-Type: application/json" \
     -d "{\"ids\":[$PID],\"action\":\"activate\"}" "$BASE/api/catalog/admin/products/bulk" >/dev/null
-  "${CURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
-    -d "{\"status\":\"processing\"}" "$BASE/api/orders/admin/orders/$OID" >/dev/null
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/audit" | grep -q items
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/orders/admin/consultations" | grep -q phone
-  "${CURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/builder/rules" >/dev/null
+  for state in accepted preparing; do
+    "${ACURL[@]}" "${AAUTH[@]}" -X PATCH -H "Content-Type: application/json" \
+      -d "{\"status\":\"$state\"}" "$BASE/api/orders/admin/orders/$OID" >/dev/null
+  done
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/audit" | grep -q items
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/orders/admin/consultations" | grep -q phone
+  "${ACURL[@]}" "${AAUTH[@]}" "$BASE/api/catalog/admin/builder/rules" >/dev/null
   echo "ADMIN_SMOKE_OK"
 else
   echo "ADMIN_SMOKE_SKIPPED (set SMOKE_ADMIN_EMAIL/PASSWORD)"

@@ -35,4 +35,19 @@ class Settings(BaseSettings):
     unpaid_order_ttl_minutes: int = 60       # unpaid cart orders are cancelled after this (0 = never)
     age_confirm_default: bool = False        # default of the admin switch "confirm 18+ at checkout" (⚖ text)
 
+    feature_wholesale: bool = False
+    b2b_doc_types_json: str = "[]"
+    b2b_business_types_json: str = "[]"
+    b2b_media_dir: str = "/data/orders-b2b"
+    b2b_doc_max_mb: int = 0
+    b2b_data_key: str = ""
+    b2b_rerequest_hours: int = 0
+
+    seller_score_config_json: str = "{}"
+    seller_score_min_orders: int = 10
+    seller_score_min_window: int = 5
+    review_burst_n: int = 5
+    review_prompt_delay_hours: int = 24
+    review_window_days: int = 30
+
 settings = Settings()

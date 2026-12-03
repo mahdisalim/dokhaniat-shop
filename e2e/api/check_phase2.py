@@ -13,10 +13,10 @@ import re
 import sys
 import uuid
 import zipfile
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, os.path.dirname(__file__))
-from qa_lib import ADMIN_HOST, SHOP_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
+from qa_lib import ADMIN_HOST, complete_signup, SHOP_HOST, detail_fa, load_meta, rec, req, save_meta, summary  # noqa: E402
 
 ADMIN_FILE = os.environ.get("ADMIN_FILE", "/tmp/qa-admin.json")
 TAG = uuid.uuid4().hex[:8]
@@ -44,10 +44,10 @@ def multipart(field, filename, data, ctype="application/zip"):
 def signup(meta, label):
     email = f"qa.p2{label}.{TAG}@example.com"
     pw = uuid.uuid4().hex + "Aa1!"
-    c, out, _ = req("/api/auth/register", "POST", {"email": email, "password": pw, "full_name": f"QA فاز۲ {label}"})
+    c, out, _ = req("/api/auth/register/verified/request", "POST", {"identifier": email})
     meta["emails"].append(email); save_meta(meta)
     dev = out.get("dev_code") if isinstance(out, dict) else None
-    c, tok, _ = req("/api/auth/register/verify", "POST", {"email": email, "code": dev or "000000"})
+    c, tok, _ = complete_signup(email, dev or "000000", pw)
     if isinstance(tok, dict) and tok.get("user_id"):
         meta["user_ids"].append(tok["user_id"]); save_meta(meta)
     return email, pw, (tok if isinstance(tok, dict) else {})
@@ -112,8 +112,13 @@ def main() -> int:
     rec("#19 /shop has its own title", t and "فروشگاه" in t.group(1), t.group(1)[:60] if t else "")
     c, body, _ = html("/faq")
     rec("#20 /faq server-renders questions + FAQPage JSON-LD", c == 200 and "<summary" in (body or "") and "FAQPage" in (body or ""))
-    c, body, _ = html("/projects")
-    rec("#20 /projects server-renders h1", c == 200 and "<h1" in (body or "") and "پروژه‌های اجراشده" in (body or ""))
+    if os.environ.get("QA_EXPECT_PROJECTS", "1") == "0":
+        c, _, headers = req("/projects", headers={"Accept": "text/html"}, follow=False)
+        destination = urlsplit(hdr(headers, "Location")).path
+        rec("#20 disabled projects redirect to shop", c == 307 and destination == "/shop", f"http {c} to {destination}")
+    else:
+        c, body, _ = html("/projects")
+        rec("#20 /projects server-renders h1", c == 200 and "<h1" in (body or "") and "پروژه‌های اجراشده" in (body or ""))
     c, body, _ = html("/login")
     rec("#19 login is noindex", 'name="robots" content="noindex' in (body or ""))
     c, body, _ = html("/")
@@ -148,9 +153,9 @@ def main() -> int:
 
     # ---------- #4 OTP cooldown + consult limit ----------
     e2 = f"qa.p2c.{TAG}@example.com"
-    c, out, _ = req("/api/auth/register", "POST", {"email": e2, "password": uuid.uuid4().hex + "Aa1!", "full_name": "QA cooldown"})
+    c, out, _ = req("/api/auth/register/verified/request", "POST", {"identifier": e2})
     meta["emails"].append(e2); save_meta(meta)
-    c2, out2, h = req("/api/auth/register/resend", "POST", {"email": e2})
+    c2, out2, h = req("/api/auth/register/verified/request", "POST", {"identifier": e2})
     rec("#4 OTP resend within 60 s → 429 with Persian wait", c == 200 and c2 == 429 and "ثانیه" in detail_fa(out2) and hdr(h, "Retry-After"), f"{c}/{c2} {detail_fa(out2)[:40]}")
     _, _, tok2 = signup(meta, "k")
     if tok2.get("access_token"):
@@ -178,8 +183,8 @@ def main() -> int:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(f"{stem}.png", png)
-        z.writestr(f"{stem}.html", b"<script>alert(1)</script>")
-        z.writestr(f"{stem}-fake.png", b"<svg onload=alert(1)>")
+        z.writestr(f"{stem}.html", b"plain text")
+        z.writestr(f"{stem}-fake.png", b"plain text with a picture extension")
         z.writestr(f"{stem}.svg", b"<svg/>")
     body, mh = multipart("file", "qa.zip", buf.getvalue())
     c, out, _ = req("/api/catalog/admin/import/images-zip", "POST", raw_body=body, headers={**ah, **mh}, host=ADMIN_HOST)

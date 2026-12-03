@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -115,20 +116,20 @@ export default function ProductsPage() {
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <input className="input" placeholder="جستجو نام / SKU" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { setPage(1); refresh(1); } }} style={{ minWidth: 180 }} />
-        <select className="input" value={active} onChange={(e) => setActive(e.target.value)} disabled={trash}>
+        <select className="input" aria-label="وضعیت کالا" value={active} onChange={(e) => setActive(e.target.value)} disabled={trash}>
           <option value="">همه وضعیت‌ها</option>
           <option value="1">فعال</option>
           <option value="0">غیرفعال</option>
         </select>
         <label className="cms-check"><input type="checkbox" checked={trash} onChange={(e) => { setTrash(e.target.checked); setPage(1); }} /> سطل زباله</label>
-        <select className="input" value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select className="input" aria-label="مرتب‌سازی کالاها" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="id">شناسه</option>
           <option value="name">نام</option>
           <option value="price">قیمت</option>
           <option value="stock">موجودی</option>
           <option value="views">بازدید</option>
         </select>
-        <select className="input" value={order} onChange={(e) => setOrder(e.target.value)}>
+        <select className="input" aria-label="جهت مرتب‌سازی" value={order} onChange={(e) => setOrder(e.target.value)}>
           <option value="desc">نزولی</option>
           <option value="asc">صعودی</option>
         </select>
@@ -137,54 +138,54 @@ export default function ProductsPage() {
 
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <strong>عملیات گروهی ({selected.length})</strong>
-        <button type="button" className="btn sm" onClick={() => bulk('activate')}>فعال</button>
+        <button type="button" className="btn sm secondary" onClick={() => bulk('activate')}>فعال</button>
         <button type="button" className="btn sm secondary" onClick={() => bulk('deactivate')}>غیرفعال</button>
         <input className="input" type="number" value={pct} onChange={(e) => setPct(Number(e.target.value))} style={{ width: 90 }} title="درصد" />
-        <button type="button" className="btn sm" onClick={() => bulk('price_percent', { percent: pct })}>اعمال ٪ قیمت</button>
+        <button type="button" className="btn sm secondary" onClick={() => bulk('price_percent', { percent: pct })}>اعمال ٪ قیمت</button>
         {trash ? (
-          <button type="button" className="btn sm" onClick={() => bulk('restore')}>بازگردانی</button>
+          <button type="button" className="btn sm secondary" onClick={() => bulk('restore')}>بازگردانی</button>
         ) : (
           <>
-            <button type="button" className="btn sm" style={{ background: 'var(--color-danger, #b91c1c)', color: '#fff' }}
+            <button type="button" className="btn danger sm"
               onClick={() => bulk('delete')}>{confirmDel ? 'تأیید حذف؟' : 'حذف'}</button>
             {confirmDel && <button type="button" className="btn sm ghost" onClick={() => setConfirmDel(false)}>انصراف</button>}
           </>
         )}
       </div>
 
-      <div className="card table-wrap">
-        <table className="table">
+      <div className="card table-wrap" role="region" aria-label="جدول کالاها" tabIndex={0}>
+        <ResponsiveTable className="table admin-products-table">
           <thead>
             <tr>
-              <th><input type="checkbox" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
-              <th>SKU</th><th>نام</th><th>قیمت</th><th>موجودی انبار</th><th>رزروشده</th><th>قابل فروش</th><th>بازدید</th><th></th>
+              <th><input type="checkbox" aria-label="انتخاب همهٔ کالاهای این صفحه" checked={!!data.items.length && selected.length === data.items.length} onChange={toggleAll} /></th>
+              <th>SKU</th><th>نام</th><th>قیمت</th><th>موجودی انبار</th><th>رزروشده</th><th>قابل فروش</th><th>بازدید</th><th scope="col">عملیات</th>
             </tr>
           </thead>
           <tbody>
             {data.items.map((p) => (
-              <tr key={p.id} style={{ opacity: p.is_active ? 1 : 0.55 }}>
-                <td><input type="checkbox" checked={selected.includes(p.id)} onChange={() => setSelected((s) => s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id])} /></td>
+              <tr key={p.id}>
+                <td><input type="checkbox" aria-label={`انتخاب ${p.name_fa}`} checked={selected.includes(p.id)} onChange={() => setSelected((s) => s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id])} /></td>
                 <td>{p.sku}</td>
-                <td><Link href={`/products/${p.id}`}>{p.name_fa}</Link></td>
-                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <input className="input" type="number" value={editPrice[p.id] ?? 0} onChange={(e) => setEditPrice({ ...editPrice, [p.id]: Number(e.target.value) })} />}</td>
+                <td><Link href={`/products/${p.id}`}>{p.name_fa}</Link>{!p.is_active && <div className="muted">غیرفعال</div>}</td>
+                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <input className="input" type="number" aria-label={`قیمت ${p.name_fa}`} value={editPrice[p.id] ?? 0} onChange={(e) => setEditPrice({ ...editPrice, [p.id]: Number(e.target.value) })} />}</td>
                 <td><input className="input" type="number" value={editStock[p.id] ?? 0} onChange={(e) => setEditStock({ ...editStock, [p.id]: Number(e.target.value) })} aria-label="موجودی انبار" /></td>
                 <td>{p.reserved ?? 0}</td>
                 <td>{p.stock}</td>
                 <td>{p.view_count ?? 0}</td>
                 <td className="row" style={{ gap: 4 }}>
-                  <button className="btn sm" onClick={() => saveInline(p.id)}>{t.common.save}</button>
+                  <button className="btn sm secondary" onClick={() => saveInline(p.id)}>{t.common.save}</button>
                   <button type="button" className="btn sm secondary" onClick={() => duplicate(p.id)}>کپی</button>
                   <Link className="btn sm ghost" href={`/products/${p.id}`}>ویرایش</Link>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </ResponsiveTable>
       </div>
       <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
-        <button type="button" className="btn sm" disabled={page <= 1} onClick={() => { const n = page - 1; setPage(n); refresh(n); }}>قبلی</button>
+        <button type="button" className="btn sm secondary" disabled={page <= 1} onClick={() => { const n = page - 1; setPage(n); refresh(n); }}>قبلی</button>
         <span className="muted">{page} / {data.pages}</span>
-        <button type="button" className="btn sm" disabled={page >= data.pages} onClick={() => { const n = page + 1; setPage(n); refresh(n); }}>بعدی</button>
+        <button type="button" className="btn sm secondary" disabled={page >= data.pages} onClick={() => { const n = page + 1; setPage(n); refresh(n); }}>بعدی</button>
       </div>
       {!data.items.length && <p className="muted">محصولی نیست</p>}
     </div>

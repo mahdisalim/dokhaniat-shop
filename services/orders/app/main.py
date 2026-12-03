@@ -1,3 +1,4 @@
+import json
 import os as _os
 from app.roles import is_super_admin
 from app.vendor_split import item_vendor, split_order
@@ -17,7 +18,7 @@ from sqlalchemy import or_, String, cast
 from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.models import Cart, CartItem, Order, OrderItem, Address, WishlistItem, OrderStatusHistory
-from app.schemas import CartItemIn, CartQtyIn, CartOut, CartItemOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
+from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CartItemOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
 from app.security import get_auth_payload, require_admin
 from app.config import settings
 from app.guest.api import router as guest_router
@@ -91,20 +92,22 @@ app.include_router(returns_router)
 app.include_router(returns_internal)
 from app.settlement import router as settlement_router  # noqa: E402  (Phase 3b ledger feed; registers the flush hook)
 app.include_router(settlement_router)
+from app.b2b import router as b2b_router  # noqa: E402
+from app.b2b_files import router as b2b_files_router  # noqa: E402
+app.include_router(b2b_router)
+app.include_router(b2b_files_router)
+from app import wholesale_cart as WC  # noqa: E402
+app.include_router(WC.router)
+from app.seller_reviews import router as seller_reviews_router  # noqa: E402
+app.include_router(seller_reviews_router)
 app.include_router(_returns_admin(require_admin))
 
 def _user_id(payload: dict) -> int:
     return int(payload["sub"])
 
 def _get_or_create_cart(db: Session, user_id: int) -> Cart:
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == user_id).first()
-    if not cart:
-        cart = Cart(user_id=user_id)
-        db.add(cart)
-        db.commit()
-        db.refresh(cart)
-        cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.id == cart.id).first()
-    return cart
+    return WC.get_cart(db, user_id)
+
 
 def _cart_out(cart: Cart, changes=None) -> dict:
     return cart_payload(cart, changes)
@@ -123,12 +126,27 @@ def health():
     return {"status": "ok", "service": "orders"}
 
 @app.get("/cart", response_model=CartOut)
-def get_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def get_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload), channel: WC.Channel = "retail"):
+    if channel == "wholesale":
+        WC.enabled()
+        uid = _user_id(payload)
+        cart = WC.get_cart(db, uid, channel)
+        db.commit()
+        return WC.payload(db, cart, uid)
     cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
     return _cart_out(cart, changes)
 
 @app.post("/cart/ack", response_model=CartOut)
-def ack_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def ack_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload), channel: WC.Channel = "retail"):
+    if channel == "wholesale":
+        WC.enabled()
+        uid = _user_id(payload)
+        cart = WC.get_cart(db, uid, channel, lock=True)
+        for row in WC.payload(db, cart, uid)["items"]:
+            if not row["unavailable"]:
+                next(item for item in cart.items if item.id == row["id"]).seen_price_toman = row["unit_price_toman"]
+        db.commit()
+        return WC.payload(db, cart, uid)
     cart, _ = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)), commit=False)
     acknowledge_items(list(cart.items or []))
     db.commit()
@@ -136,12 +154,22 @@ def ack_cart(db: Session = Depends(get_db), payload: dict = Depends(get_auth_pay
     return _cart_out(cart, [])
 
 @app.post("/cart/items", response_model=CartOut)
-def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload),
+                channel: WC.Channel = "retail"):
+    if channel == "wholesale":
+        WC.enabled()
+        uid = _user_id(payload)
+        cart = WC.get_cart(db, uid, channel, lock=True)
+        return WC.mutate(db, cart, uid, body.product_id, body.qty, body.offer_id)
+    if body.qty > 100:
+        raise HTTPException(422, "حداکثر تعداد برای افزودن به سبد ۱۰۰ است")
     product = line_product(body.product_id, body.offer_id)
     if not product:
         raise HTTPException(400, detail={"message_fa": "محصول پیدا نشد", "code": "product_not_found"})
     if product.get("offer_missing"):
         raise HTTPException(400, detail={"message_fa": "این پیشنهاد فروشنده در دسترس نیست", "code": "offer_not_found"})
+    from app.offers import reject_non_retail
+    reject_non_retail(product)
     from app.cart_reconcile import reject_if_call_for_price
     reject_if_call_for_price(product)
     avail = available_of(product)
@@ -181,7 +209,15 @@ def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict =
     return _cart_out(cart, changes)
 
 @app.patch("/cart/items/{product_id}", response_model=CartOut)
-def update_cart_item(product_id: int, body: CartQtyIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def update_cart_item(product_id: int, body: PackCartQtyIn, db: Session = Depends(get_db),
+                     payload: dict = Depends(get_auth_payload), channel: WC.Channel = "retail"):
+    if channel == "wholesale":
+        WC.enabled()
+        uid = _user_id(payload)
+        cart = WC.get_cart(db, uid, channel, lock=True)
+        return WC.mutate(db, cart, uid, product_id, body.qty, replace_quantity=True)
+    if body.qty > 100:
+        raise HTTPException(422, "حداکثر تعداد برای سبد ۱۰۰ است")
     cart = _get_or_create_cart(db, _user_id(payload))
     existing = next((i for i in cart.items if i.product_id == product_id), None)
     if not existing:
@@ -200,7 +236,17 @@ def update_cart_item(product_id: int, body: CartQtyIn, db: Session = Depends(get
     return _cart_out(cart, changes)
 
 @app.delete("/cart/items/{product_id}", response_model=CartOut)
-def remove_cart_item(product_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def remove_cart_item(product_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload),
+                     channel: WC.Channel = "retail"):
+    if channel == "wholesale":
+        WC.enabled()
+        uid = _user_id(payload)
+        cart = WC.get_cart(db, uid, channel, lock=True)
+        for item in list(cart.items):
+            if item.product_id == product_id:
+                db.delete(item)
+        db.commit()
+        return WC.payload(db, cart, uid)
     cart = _get_or_create_cart(db, _user_id(payload))
     for item in list(cart.items):
         if item.product_id == product_id:
@@ -243,6 +289,7 @@ def _checkout_city(db: Session, uid: int, body) -> str:
 
 
 class DeliveryOptionsIn(BaseModel):
+    channel: WC.Channel = "retail"
     address_id: int | None = None
     vendor_modes: dict[str, str] | None = None
     shipping_method: str | None = None
@@ -253,14 +300,19 @@ class DeliveryOptionsIn(BaseModel):
 def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     """Phase 2b: per-seller delivery modes (price, ETA, terms, pickup point) + the exact totals."""
     uid = _user_id(payload)
-    cart = _get_or_create_cart(db, uid)
-    cart, _ = _reconcile_cart(db, cart, commit=True)
+    if body.channel == "wholesale":
+        WC.enabled()
+    cart = WC.get_cart(db, uid, body.channel) if body.channel == "wholesale" else _get_or_create_cart(db, uid)
     if not cart.items:
         return {"groups": [], "platform_parcel": {"needed": False}, "breakdown": None}
-    _, groups = _cart_groups(cart)
+    if body.channel == "wholesale":
+        _, _, groups = WC.validate_checkout(db, cart, uid)
+    else:
+        cart, _ = _reconcile_cart(db, cart, commit=True)
+        _, groups = _cart_groups(cart)
     from app import delivery_checkout as DC
     dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (body.vendor_modes or {}).items()})
-    items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
+    items_total = sum(g["subtotal"] for g in groups.values())
     code_amt = 0
     if (body.discount_code or "").strip():
         try:
@@ -286,6 +338,10 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
 @app.post("/checkout", response_model=OrderOut)
 def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
+    if body.channel == "wholesale":
+        WC.enabled()
+        if body.quote_id:
+            raise HTTPException(422, "پیش‌فاکتور با سبد عمده قابل ترکیب نیست")
     if body.quote_id:
         from app.quotes import get_quote, require_customer_visible
         quote = get_quote(db, int(body.quote_id))
@@ -303,24 +359,36 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         db.commit()
         order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order.id).first()
         return order
-    cart = _get_or_create_cart(db, uid)
-    cart, _ = _reconcile_cart(db, cart, commit=True)
-    if not cart.items:
-        raise HTTPException(400, detail={"message_fa": "سبد خرید خالی است", "code": "cart_empty"})
-    if any(getattr(i, "unavailable", False) for i in cart.items):
-        raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
-    # re-check each line against live stock
-    line_vendor, groups = _cart_groups(cart)
+    wholesale = body.channel == "wholesale"
+    profile = None
+    pack_rows = {}
+    if wholesale:
+        cart = WC.get_cart(db, uid, "wholesale", lock=True)
+        if not cart.items:
+            raise HTTPException(400, detail={"message_fa": "سبد خرید خالی است", "code": "cart_empty"})
+        profile, pack_rows, groups = WC.validate_checkout(db, cart, uid)
+        line_vendor = {pid: (row["vendor_id"], row["offer_id"]) for pid, row in pack_rows.items()}
+    else:
+        cart = _get_or_create_cart(db, uid)
+        cart, _ = _reconcile_cart(db, cart, commit=True)
+        if not cart.items:
+            raise HTTPException(400, detail={"message_fa": "سبد خرید خالی است", "code": "cart_empty"})
+        if any(getattr(i, "unavailable", False) for i in cart.items):
+            raise HTTPException(400, detail={"message_fa": "سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.", "code": "checkout_blocked"})
+        line_vendor, groups = _cart_groups(cart)
     # Phase 3a: 18+ confirmation (admin switch), restricted-category caps, commission rules snapshot
     cfg = commerce.load(db)
     if cfg.compliance.age_confirm_required and not body.age_confirmed:
         raise HTTPException(422, detail={"code": "age_confirm_required", "message_fa": "برای ثبت سفارش، تأیید کنید که بالای ۱۸ سال سن دارید."})
     from app import commission as CM
-    crules = CM.check(db, [(i.product_id, line_vendor.get(i.product_id, item_vendor(None))[0], i.qty) for i in cart.items])
+    crules = CM.check(db, [
+        (i.product_id, line_vendor.get(i.product_id, item_vendor(None))[0],
+         i.qty * pack_rows.get(i.product_id, {}).get("units_per_pack", 1)) for i in cart.items
+    ], channel=body.channel)
     from app import delivery_checkout as DC
     dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()})
     DC.require_complete(dplan)
-    items_total = sum(i.unit_price_toman * i.qty for i in cart.items)
+    items_total = sum(g["subtotal"] for g in groups.values())
     code_id = None
     code_amt = 0
     raw_code = (body.discount_code or "").strip()
@@ -328,13 +396,30 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid)
         code_id = row.id
     # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
-    buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(body.buyer) if body.buyer else None)
+    invoice = dict(body.buyer or {})
+    if (profile and cfg.official_invoice.enabled and invoice.pop("use_profile_id", False) is True
+            and invoice.get("buyer_type") == "company" and not invoice.get("national_id") and profile.national_id_enc):
+        from app.b2b import cipher
+        invoice["national_id"] = cipher().decrypt(profile.national_id_enc.encode()).decode()
+    buyer = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(invoice) if invoice and
+                                 (not wholesale or cfg.official_invoice.enabled) else None)
+    business_snapshot = {}
+    if profile:
+        business_snapshot = {
+            "business_name": profile.business_name, "company_name": profile.company_name,
+            "address": profile.address, "city": profile.city, "postal_code": profile.postal_code,
+            "entity_type": profile.entity_type, "profile_version": profile.profile_version,
+            "registration_no": profile.registration_no, "economic_code": profile.economic_code,
+            "national_id_last4": profile.national_id_last4,
+        }
     breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
                                  platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
     code_amt = breakdown["discount_toman"]
     total = breakdown["total_toman"]
     order = Order(
         user_id=uid,
+        channel=body.channel,
+        business_snapshot_json=json.dumps(business_snapshot, ensure_ascii=False) if wholesale else "",
         status="pending",
         total_toman=total,
         shipping_address=body.shipping_address,
@@ -353,13 +438,17 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     db.add(order)
     db.flush()
     for i in cart.items:
+        pack = pack_rows.get(i.product_id, {})
         db.add(OrderItem(
             order_id=order.id,
             product_id=i.product_id,
             sku=i.sku,
             name_fa=i.name_fa,
-            unit_price_toman=i.unit_price_toman,
+            unit_price_toman=pack.get("unit_price_toman", i.unit_price_toman),
             qty=i.qty,
+            channel=body.channel,
+            pack_unit=pack.get("pack_unit", "piece"),
+            units_per_pack=pack.get("units_per_pack", 1),
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
         ))
@@ -444,9 +533,12 @@ def my_order_invoice(order_id: int, db: Session = Depends(get_db), payload: dict
     order = _owned_order(order_id, db, payload)
     return HTMLResponse(render_invoice_html(order))
 
-def _admin_orders_query(db: Session, q: str | None, status: str | None, date_from: str | None, date_to: str | None):
+def _admin_orders_query(db: Session, q: str | None, status: str | None, date_from: str | None, date_to: str | None,
+                        channel: WC.Channel | None = None):
     query = db.query(Order)
     query = filter_dates(query, Order.created_at, date_from, date_to)
+    if channel:
+        query = query.filter(Order.channel == channel)
     if status:
         query = query.filter(Order.status == normalize(status))
     if q and q.strip():
@@ -469,13 +561,14 @@ def admin_orders(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    channel: WC.Channel | None = None,
     before_id: int | None = None,
     limit: int | None = None,
     db: Session = Depends(get_db),
     _: dict = Depends(require_admin),
 ):
     """Newest first; #36 date filters + cursor paging (X-Total-Count / X-Next-Cursor headers)."""
-    query = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items))
+    query = _admin_orders_query(db, q, status, date_from, date_to, channel).options(joinedload(Order.items))
     return page(query, Order.id, before_id=before_id, limit=limit, default_limit=200, response=response)
 
 
@@ -485,12 +578,13 @@ def admin_orders_export(
     status: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    channel: WC.Channel | None = None,
     db: Session = Depends(get_db),
     _: dict = Depends(require_admin),
 ):
     """#37: CSV (Excel-friendly, UTF-8 BOM) of the filtered orders for accounting."""
     from app.lifecycle import STATUS_FA
-    rows = _admin_orders_query(db, q, status, date_from, date_to).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
+    rows = _admin_orders_query(db, q, status, date_from, date_to, channel).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
     header = ["شماره سفارش", "تاریخ ثبت", "تاریخ پرداخت", "کاربر", "وضعیت", "تعداد اقلام", "جمع اقلام (تومان)",
               "تخفیف (تومان)", "هزینه ارسال (تومان)", "مالیات (تومان)", "مبلغ کل (تومان)", "روش ارسال", "کد رهگیری", "آدرس"]
     def gen():
@@ -750,12 +844,13 @@ def remove_wishlist(product_id: int, db: Session = Depends(get_db), payload: dic
     return {"ok": True}
 
 @app.get("/admin/stats")
-def admin_order_stats(days: int = 14, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+def admin_order_stats(days: int = 14, channel: WC.Channel | None = None, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     from datetime import datetime, timedelta, timezone
     from collections import Counter
     from app.models import ConsultationRequest
     days = max(1, min(int(days or 14), 90))
-    orders = db.query(Order).all()
+    query = db.query(Order)
+    orders = (query.filter(Order.channel == channel) if channel else query).all()
     paid_exact = [o for o in orders if is_paid(o)]
     pipeline = ("accepted", "preparing", "packing", "shipped", "delivered", "paid", "processing", "completed")
     fulfilled = [o for o in orders if normalize(o.status) in ("accepted", "preparing", "packing", "shipped", "delivered") or is_paid(o)]

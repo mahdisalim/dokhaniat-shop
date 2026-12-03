@@ -315,14 +315,14 @@ export function OperationsStep({ st, onState, onNext }: StepProps) {
   return (
     <form className="vp-form" onSubmit={save}>
       <div className="full"><SectionNote st={st} section="operations" /></div>
-      <fieldset className="full vp-fieldset" disabled={locked}>
+      {!(st.profile.status === 'approved' && st.profile.wholesale_enabled) && <fieldset className="full vp-fieldset" disabled={locked}>
         <legend className="label">نوع فروش</legend>
         <div className="vp-tabs" role="radiogroup" aria-label="نوع فروش">
-          {Object.entries(SALES_FA).map(([k, l]) => (
+          {Object.entries(SALES_FA).filter(([k]) => st.profile.wholesale_enabled || k === "retail_only").map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={v.sales_mode === k} className={v.sales_mode === k ? 'on' : ''} onClick={() => setV({ ...v, sales_mode: k })}>{l}</button>
           ))}
         </div>
-      </fieldset>
+      </fieldset>}
       <fieldset className="full vp-fieldset" disabled={locked}>
         <legend className="label">روش‌های تحویل</legend>
         <div className="stack" style={{ gap: 'var(--space-1)' }}>
@@ -351,38 +351,18 @@ export function OperationsStep({ st, onState, onNext }: StepProps) {
   );
 }
 
-// ------------------------------------------------------------------ 6. review + submit
-export function ReviewStep({ st, onState, go }: StepProps & { go: (k: SectionKey) => void }) {
+export function SubmitOnboarding({ st, onState }: Pick<StepProps, 'st' | 'onState'>) {
   const s = useSave(onState);
   const p = st.profile;
+  if (p.status !== 'draft' && p.status !== 'needs_changes') return null;
   return (
-    <div className="stack">
-      <ul className="vp-review" aria-label="خلاصهٔ بخش‌ها">
-        {(Object.keys(st.sections) as SectionKey[]).map((k) => {
-          const x = st.sections[k];
-          const state = x.review === 'rejected' ? 'bad' : x.review === 'approved' ? 'ok' : x.complete ? 'ok' : 'todo';
-          return (
-            <li key={k} className={state}>
-              <div><b>{x.label_fa}</b>
-                <small className="muted">{x.review ? x.review_fa : x.complete ? 'کامل' : `ناقص: ${x.missing.join('، ')}`}</small>
-                {x.review === 'rejected' && x.reason && <small className="vp-reason">{x.reason}</small>}</div>
-              {x.editable && <button type="button" className="btn ghost sm" onClick={() => go(k)} aria-label={`ویرایش ${x.label_fa}`}>ویرایش</button>}
-            </li>
-          );
-        })}
-      </ul>
-      {(p.status === 'draft' || p.status === 'needs_changes') && (
-        <>
-          <p className="muted" style={{ margin: 0 }}>با ارسال، اطلاعات و مدارک برای بررسی به مدیر فروشگاه فرستاده می‌شود و تا اعلام نتیجه قابل ویرایش نیست. نتیجه با پیامک/ایمیل اطلاع داده می‌شود.</p>
-          <Msg kind="err" text={s.err} />
-          <button type="button" className="btn block" disabled={!st.can_submit || s.busy}
-            onClick={() => s.run(() => vapi<Onboarding>('/me/onboarding/submit', { method: 'POST' }), 'درخواست برای بررسی ارسال شد')}>
-            {s.busy ? 'در حال ارسال…' : p.status === 'needs_changes' ? 'ارسال دوباره برای بررسی' : 'ارسال برای بررسی'}
-          </button>
-          {!st.can_submit && <small className="muted">برای ارسال، همهٔ بخش‌ها باید کامل باشند.</small>}
-        </>
-      )}
-      <Msg kind="ok" text={s.ok} />
-    </div>
+    <section className="card stack">
+      <Msg kind="err" text={s.err} />
+      <div><button type="button" className="btn" disabled={!st.can_submit || s.busy}
+        onClick={() => s.run(() => vapi<Onboarding>('/me/onboarding/submit', { method: 'POST' }))}>
+        {s.busy ? 'در حال ارسال…' : 'ارسال برای بررسی'}
+      </button></div>
+      {!st.can_submit && <small className="muted">برای ارسال، همهٔ بخش‌ها باید کامل باشند.</small>}
+    </section>
   );
 }

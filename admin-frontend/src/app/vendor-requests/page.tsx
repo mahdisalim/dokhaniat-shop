@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -46,8 +47,8 @@ export default function VendorRequestsPage() {
       <div className="row" style={{ gap: 8 }}>{['pending', 'approved', 'rejected', ''].map((s) => (
         <button key={s || 'all'} className={`chip ${status === s ? 'active' : ''}`} aria-pressed={status === s} onClick={() => setStatus(s)}>{s ? ST[s] : 'همه'}</button>))}</div>
       {err && <div className="card" role="alert" style={{ color: 'var(--color-danger)' }}>{err}</div>}
-      <div className="table-wrap"><table className="table">
-        <thead><tr><th>کالا</th><th>فروشنده</th><th>جزئیات</th><th>قیمت پیشنهادی</th><th>وضعیت</th><th>تاریخ</th><th /></tr></thead>
+      <div className="table-wrap"><ResponsiveTable className="table">
+        <thead><tr><th>کالا</th><th>فروشنده</th><th>جزئیات</th><th>قیمت پیشنهادی</th><th>وضعیت</th><th>تاریخ</th><th scope="col">عملیات</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.id}>
             <td>{r.name_fa}<div className="muted" style={{ fontSize: 12 }}>{r.brand} {r.category_hint}</div></td>
@@ -59,7 +60,7 @@ export default function VendorRequestsPage() {
             <td className="row" style={{ gap: 6 }}>{r.status === 'pending' && <><button className="btn sm" onClick={() => approve(r)}>تأیید</button><button className="btn sm secondary" onClick={() => reject(r)}>رد</button></>}</td>
           </tr>))}
           {rows.length === 0 && !err && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 24 }}>درخواستی در این وضعیت نیست.</td></tr>}</tbody>
-      </table></div>
+      </ResponsiveTable></div>
       {dlg && (
         <ActionDialog open title={dlg.mode === 'approve' ? `تأیید درخواست «${dlg.r.name_fa}»` : `رد درخواست «${dlg.r.name_fa}»`}
           body={dlg.mode === 'approve' ? 'کالای مرجع متناظر را انتخاب کنید (اگر نیست، ابتدا آن را در «کالاها» بسازید). فروشنده سپس روی همان کالا پیشنهاد ثبت می‌کند.' : 'فروشنده دلیل را در پنل خود می‌بیند.'}

@@ -39,8 +39,8 @@ export function RequiresBlock({ items }: { items: MiniProduct[] }) {
 
 /** Admin-managed product page sections; each one is hidden when empty (no gaps, no placeholders). */
 export default function ProductSections({
-  content, requires = [], articles = [], showConsult = true,
-}: { content?: ProductContent | null; requires?: MiniProduct[]; articles?: ArticleCard[]; showConsult?: boolean }) {
+  content, requires = [], articles = [], showConsult = true, videoSlot,
+}: { content?: ProductContent | null; requires?: MiniProduct[]; articles?: ArticleCard[]; showConsult?: boolean; videoSlot?:React.ReactNode }) {
   const c = content || {};
   return (
     <>
@@ -69,6 +69,7 @@ export default function ProductSections({
           ))}
         </Section>
       )}
+      {videoSlot}
       {!!articles?.length && (
         <Section title="مقاله‌های مرتبط">
           <ul className="product-section-list">

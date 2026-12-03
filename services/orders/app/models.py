@@ -5,8 +5,10 @@ from app.db import Base
 
 class Cart(Base):
     __tablename__ = "carts"
+    __table_args__ = (UniqueConstraint("user_id", "channel", name="uq_carts_user_channel"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(Integer, unique=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
+    user_id: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     items: Mapped[list["CartItem"]] = relationship(back_populates="cart", cascade="all, delete-orphan")
 
@@ -51,6 +53,7 @@ class WishlistItem(Base):
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
     total_toman: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -77,6 +80,7 @@ class Order(Base):
     vat_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     buyer_type: Mapped[str] = mapped_column(String(16), default="individual", server_default="individual")
     buyer_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+    business_snapshot_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Phase 2b: platform parcel fee (one per shipment) — part of shipping_toman
     platform_shipping_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
@@ -85,12 +89,15 @@ class Order(Base):
 class OrderItem(Base):
     __tablename__ = "order_items"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
     product_id: Mapped[int] = mapped_column(Integer)
     sku: Mapped[str] = mapped_column(String(64))
     name_fa: Mapped[str] = mapped_column(String(255))
     unit_price_toman: Mapped[int] = mapped_column(BigInteger)
     qty: Mapped[int] = mapped_column(Integer)
+    pack_unit: Mapped[str] = mapped_column(String(16), default="piece", server_default="piece")
+    units_per_pack: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Marketplace (Phase 0). vendor_id/offer_id live in the catalog service (no cross-DB FK).
     vendor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -113,6 +120,7 @@ class VendorOrder(Base):
     __tablename__ = "vendor_orders"
     __table_args__ = (UniqueConstraint("order_id", "vendor_id", name="uq_vendor_order"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     vendor_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
@@ -142,6 +150,14 @@ class VendorOrder(Base):
     sla_kind: Mapped[str] = mapped_column(String(16), default="", server_default="")
     sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     handover_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_fault: Mapped[str | None] = mapped_column(String(16))
+    handed_over_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    on_time: Mapped[bool | None]
+    review_prompt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rating_owner_user_id: Mapped[int | None] = mapped_column(Integer)
+    identity_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    identity_retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    self_dealing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     at_hub_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -2,7 +2,6 @@
 /**
  * Phase 3a: commission % on the category tree (item price only, never shipping) + restricted-sale caps.
  * Subcategory rate → category rate → global default. Empty = inherited (shown as such).
- * Only the retail channel is used now; the table already has a channel column for wholesale (2c).
  */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -11,8 +10,8 @@ import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 
 type Sub = { id: number; name_fa: string; rate_bp: number | null; effective_bp: number; source: string; is_active?: boolean };
-type Cat = Sub & { subcategories: Sub[]; restricted?: boolean; max_qty_per_order?: number | null };
-type Tree = { channel: string; default_bp: number; has_default: boolean; categories: Cat[]; note_fa: string; max_rate_bp: number };
+type Cat = Sub & { subcategories: Sub[]; restricted?: boolean; max_qty_per_order?: number | null; max_qty_per_order_wholesale?: number | null };
+type Tree = { channel: string; wholesale_enabled: boolean; default_bp: number; has_default: boolean; categories: Cat[]; note_fa: string; max_rate_bp: number };
 
 const fa = (n: number) => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
 const pct = (bp: number) => `${fa(bp / 100)}٪`;
@@ -53,18 +52,19 @@ function RateCell({ label, own, eff, src, onSave }: {
   );
 }
 
-function SaleRules({ c, onSaved }: { c: Cat; onSaved: () => Promise<void> }) {
+function SaleRules({ c, wholesale, onSaved }: { c: Cat; wholesale: boolean; onSaved: () => Promise<void> }) {
   const toast = useToast();
   const [restricted, setR] = useState(!!c.restricted);
-  const [cap, setCap] = useState(c.max_qty_per_order ? String(c.max_qty_per_order) : '');
+  const savedCap = wholesale ? c.max_qty_per_order_wholesale : c.max_qty_per_order;
+  const [cap, setCap] = useState(savedCap ? String(savedCap) : '');
   const [busy, setBusy] = useState(false);
-  const dirty = restricted !== !!c.restricted || (cap || '') !== (c.max_qty_per_order ? String(c.max_qty_per_order) : '');
+  const dirty = restricted !== !!c.restricted || (cap || '') !== (savedCap ? String(savedCap) : '');
   async function save() {
     const n = cap.trim() === '' ? null : Number(cap);
     if (n !== null && (!Number.isInteger(n) || n < 1 || n > 10000)) { toast.push('سقف تعداد باید عدد صحیح ۱ تا ۱۰۰۰۰ باشد', 'danger'); return; }
     setBusy(true);
     try {
-      await api(`/catalog/admin/categories/${c.id}/sale-rules`, { method: 'PATCH', body: JSON.stringify({ restricted, max_qty_per_order: n }) });
+      await api(`/catalog/admin/categories/${c.id}/sale-rules`, { method: 'PATCH', body: JSON.stringify(wholesale ? { max_qty_per_order_wholesale: n } : { restricted, max_qty_per_order: n }) });
       toast.push('قواعد فروش ذخیره شد', 'ok');
       await onSaved();
     } catch (e: any) { toast.push(String(e.message || e), 'danger'); }
@@ -72,9 +72,9 @@ function SaleRules({ c, onSaved }: { c: Cat; onSaved: () => Promise<void> }) {
   }
   return (
     <div className="cm-rules">
-      <label className="row" style={{ gap: 6, alignItems: 'center' }}>
+      {!wholesale && <label className="row" style={{ gap: 6, alignItems: 'center' }}>
         <input type="checkbox" checked={restricted} onChange={(e) => setR(e.target.checked)} /> کالای محدود
-      </label>
+      </label>}
       <label className="row" style={{ gap: 6, alignItems: 'center' }}>
         <span className="muted">سقف تعداد در هر سفارش</span>
         <input className="input" type="number" min={1} max={10000} dir="ltr" style={{ width: 90 }} value={cap} placeholder="بدون سقف"
@@ -89,14 +89,15 @@ export default function CommissionPage() {
   const { ready } = useRequireAdmin();
   const toast = useToast();
   const [t, setT] = useState<Tree | null>(null);
+  const [channel, setChannel] = useState('retail');
   const [open, setOpen] = useState<Record<number, boolean>>({});
 
-  async function load() { setT(await api<Tree>('/catalog/admin/commission-tree?channel=retail')); }
-  useEffect(() => { if (ready) load().catch((e) => toast.push(String(e.message || e), 'danger')); }, [ready]); // eslint-disable-line
+  async function load() { setT(await api<Tree>(`/catalog/admin/commission-tree?channel=${channel}`)); }
+  useEffect(() => { if (ready) load().catch((e) => toast.push(String(e.message || e), 'danger')); }, [ready, channel]); // eslint-disable-line
 
   async function setRate(node: { category_id?: number; subcategory_id?: number }, bp: number | null) {
     try {
-      const r = await api<Tree>('/catalog/admin/commission-rates', { method: 'PUT', body: JSON.stringify({ channel: 'retail', ...node, rate_bp: bp, note_fa: '' }) });
+      const r = await api<Tree>('/catalog/admin/commission-rates', { method: 'PUT', body: JSON.stringify({ channel, ...node, rate_bp: bp, note_fa: '' }) });
       setT(r);
       toast.push(bp === null ? 'به مقدار ارث‌بری برگشت' : 'درصد کمیسیون ذخیره شد', 'ok');
     } catch (e: any) { toast.push(String(e.message || e), 'danger'); }
@@ -109,11 +110,16 @@ export default function CommissionPage() {
         <h1 style={{ margin: 0 }}>کمیسیون و قواعد فروش</h1>
         <Link className="muted" href="/settings#platform-fees">کارمزد ثابت خدمات پلتفرم ←</Link>
       </div>
+      {t.wholesale_enabled && <div className="row" role="group" aria-label="کانال کمیسیون">
+        <button type="button" className={`chip ${channel === 'retail' ? 'active' : ''}`} aria-pressed={channel === 'retail'} onClick={() => setChannel('retail')}>خرده</button>
+        <button type="button" className={`chip ${channel === 'wholesale' ? 'active' : ''}`} aria-pressed={channel === 'wholesale'} onClick={() => setChannel('wholesale')}>عمده</button>
+      </div>}
+      {t.channel !== channel ? <p role="status">در حال بارگذاری…</p> : <div className="stack" key={channel}>
       <section className="card stack">
         <p style={{ margin: 0 }}><strong>{t.note_fa}</strong></p>
         <p className="muted" style={{ margin: 0 }}>
           ترتیب: نرخ زیردسته ← اگر خالی بود نرخ دسته ← اگر خالی بود پیش‌فرض کلی. خانهٔ خالی یعنی «ارث‌بری» و عدد کم‌رنگ داخل آن مقدار مؤثر است.
-          درصد هر سفارش هنگام ثبت روی همان سفارش ذخیره می‌شود و تغییرات بعدی سفارش‌های قبلی را عوض نمی‌کند. کانال فعلی: خرده‌فروشی.
+          درصد هر سفارش هنگام ثبت روی همان سفارش ذخیره می‌شود و تغییرات بعدی سفارش‌های قبلی را عوض نمی‌کند.
         </p>
         <div className="cm-row cm-default">
           <div className="cm-name"><strong>پیش‌فرض کلی</strong><span className="muted">برای همهٔ دسته‌های بدون نرخ</span></div>
@@ -137,7 +143,7 @@ export default function CommissionPage() {
             </div>
             {open[c.id] && (
               <div id={`cm-subs-${c.id}`} className="cm-subs">
-                <SaleRules c={c} onSaved={load} />
+                <SaleRules c={c} wholesale={channel === 'wholesale'} onSaved={load} />
                 {c.subcategories.map((s) => (
                   <div key={s.id} className="cm-row cm-sub">
                     <div className="cm-name"><span>{s.name_fa}</span>{s.is_active === false && <span className="badge danger">پنهان</span>}</div>
@@ -152,6 +158,7 @@ export default function CommissionPage() {
         ))}
         {!t.categories.length && <p className="muted">دسته‌ای تعریف نشده است.</p>}
       </section>
+      </div>}
     </div>
   );
 }

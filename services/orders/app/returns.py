@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app import fulfilment as F
@@ -426,6 +427,14 @@ def internal_decision(rid: int, body: VendorDecisionIn, db: Session = Depends(ge
 # ---------------------------------------------------------------- admin
 def admin_router(require_admin) -> APIRouter:
     r = APIRouter()
+
+    @r.get("/admin/returns/referred-count")
+    def referred_count(db: Session = Depends(get_db), _=Depends(require_admin)):
+        count = db.query(ReturnRequest).filter(or_(
+            ReturnRequest.status == "escalated",
+            (ReturnRequest.status == "requested") & (ReturnRequest.decider == "platform"),
+        )).count()
+        return {"count": count}
 
     @r.get("/admin/returns")
     def admin_list(status: str | None = None, decider: str | None = None, db: Session = Depends(get_db), _=Depends(require_admin)):

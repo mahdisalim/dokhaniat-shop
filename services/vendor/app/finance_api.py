@@ -1,6 +1,8 @@
 """Phase 3b: seller «مالی» (proxied from the payments ledger) + payout accounts for the payout CSV."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -14,10 +16,12 @@ router = APIRouter()
 
 
 @router.get("/finance")
-def my_finance(p: VendorProfile = Depends(require_approved), db: Session = Depends(get_db)):
+def my_finance(channel: Literal["retail", "wholesale"] | None = None, p: VendorProfile = Depends(require_approved), db: Session = Depends(get_db)):
     if not p.catalog_vendor_id:
         raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز در فروشگاه ثبت نشده است."})
-    code, data = core.request("GET", settings.payments_service_url, f"/internal/vendors/{p.catalog_vendor_id}/finance")
+    path = f"/internal/vendors/{p.catalog_vendor_id}/finance"
+    params = {"channel": channel} if channel else {}
+    code, data = core.request("GET", settings.payments_service_url, path, **({"params": params} if params else {}))
     if code != 200 or not isinstance(data, dict):
         raise HTTPException(502, detail={"code": "core_error", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست؛ کمی بعد دوباره تلاش کنید."})
     acct = db.query(VendorPayoutAccount).filter(VendorPayoutAccount.profile_id == p.id).first()

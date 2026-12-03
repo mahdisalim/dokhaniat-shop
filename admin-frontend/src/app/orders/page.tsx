@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
@@ -10,7 +11,10 @@ import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import sharedStatus from '@/design/status.json';
 import { ORDER_STATUS_FA, ORDER_STATUSES, normalizeOrderStatus, statusFa } from '@/lib/status';
+
+const sharedOrderStatus: Record<string, { tone: string }> = sharedStatus;
 
 type Order = {
   id: number; status: string; total_toman: number; tracking_code?: string | null;
@@ -36,6 +40,7 @@ function OrdersPage() {
   const [invoiceHtml, setInvoiceHtml] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatusFilter] = useState('');
+  const [channel, setChannel] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [total, setTotal] = useState<number | null>(null);
@@ -52,7 +57,7 @@ function OrdersPage() {
     if (s) setStatusFilter(normalizeOrderStatus(s));
   }, [search]);
 
-  const filters = () => ({ q: q.trim(), status, date_from: dateFrom, date_to: dateTo });
+  const filters = () => ({ q: q.trim(), status, channel, date_from: dateFrom, date_to: dateTo });
 
   async function refresh() {
     const r = await apiPage<Order>(`/orders/admin/orders${buildQs({ ...filters(), limit: 100 })}`);
@@ -112,7 +117,7 @@ function OrdersPage() {
     if (!ready) return;
     const tmr = setTimeout(() => { refresh().catch((e) => toast.push(String(e.message || e), 'danger')); }, 250);
     return () => clearTimeout(tmr);
-  }, [ready, q, status, dateFrom, dateTo]); // eslint-disable-line
+  }, [ready, q, status, channel, dateFrom, dateTo]); // eslint-disable-line
 
   async function openInvoice(id: number) {
     setInvoiceId(id);
@@ -162,6 +167,10 @@ function OrdersPage() {
       <div className="row list-filters" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="stack" style={{ gap: 2 }}>
           <span className="label">از تاریخ</span>
+          <select className="input" style={{ width: 'auto' }} value={channel} aria-label="کانال فروش"
+            onChange={(event) => setChannel(event.target.value)}>
+            <option value="">همهٔ کانال‌ها</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
+          </select>
           <input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="از تاریخ" />
         </label>
         <label className="stack" style={{ gap: 2 }}>
@@ -222,14 +231,14 @@ function OrdersPage() {
 
       {view === 'list' && (
         <div className="card table-wrap">
-          <table className="table">
+          <ResponsiveTable className="table">
             <thead><tr>
               <th style={{ width: 36 }}>
                 <input type="checkbox" aria-label="انتخاب همه"
                   checked={orders.length > 0 && selected.size === orders.length}
                   onChange={(e) => setSelected(e.target.checked ? new Set(orders.map((o) => o.id)) : new Set())} />
               </th>
-              <th>#</th><th>مشتری</th><th>مبلغ</th><th>وضعیت</th><th>پرداخت</th><th>پیگیری</th><th>تاریخ</th><th></th></tr></thead>
+              <th>#</th><th>مشتری</th><th>مبلغ</th><th>وضعیت</th><th>پرداخت</th><th>پیگیری</th><th>تاریخ</th><th scope="col">عملیات</th></tr></thead>
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id} className={selected.has(o.id) ? 'is-selected' : ''}>
@@ -237,7 +246,11 @@ function OrdersPage() {
                   <td>{o.id}</td>
                   <td title={names[o.user_id]?.email || ''}>{names[o.user_id]?.full_name || names[o.user_id]?.email || `کاربر ${o.user_id}`}</td>
                   <td>{formatToman(o.total_toman)}</td>
-                  <td>{statusFa(ORDER_STATUS_FA, o.status)}</td>
+                  <td>
+                    <span className="status-chip" data-tone={sharedOrderStatus[o.status]?.tone ?? sharedOrderStatus[normalizeOrderStatus(o.status)]?.tone ?? 'info'}>
+                      {statusFa(ORDER_STATUS_FA, o.status)}
+                    </span>
+                  </td>
                   <td>{o.paid_at ? 'پرداخت‌شده' : '—'}</td>
                   <td>{o.tracking_code || '—'}</td>
                   <td>{formatJalali(o.created_at)}</td>
@@ -250,7 +263,7 @@ function OrdersPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </ResponsiveTable>
         </div>
       )}
 

@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 /** Phase 3b: manual payout batches → CSV for the bank → bank reference per seller. */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -80,7 +81,7 @@ export default function PayoutsPage() {
       </section>
       {list.length > 0 && (
         <div className="card table-wrap">
-          <table className="table" tabIndex={0} aria-label="دسته‌های واریز">
+          <ResponsiveTable className="table" tabIndex={0} aria-label="دسته‌های واریز">
             <thead><tr><th scope="col">دسته</th><th scope="col">تاریخ</th><th scope="col">فروشندگان</th><th scope="col">جمع</th><th scope="col">وضعیت</th><th scope="col"><span className="sr-only">باز کردن</span></th></tr></thead>
             <tbody>{list.map((p) => (
               <tr key={p.id} aria-selected={p.id === cur?.id}>
@@ -89,7 +90,7 @@ export default function PayoutsPage() {
                 <td><span className={badgeOf(p.status)}>{STATUS_FA[p.status] || p.status}</span></td>
                 <td><button type="button" className="btn secondary sm" onClick={() => load(p.id).catch(err)}>جزئیات</button></td>
               </tr>))}</tbody>
-          </table>
+          </ResponsiveTable>
         </div>
       )}
       {cur && (
@@ -104,7 +105,7 @@ export default function PayoutsPage() {
           {cur.note && <div className="muted">{cur.note}</div>}
           <div className="muted">ساخته‌شده توسط {cur.created_by || '—'}{cur.exported_at ? ` · آخرین دریافت فایل ${formatJalali(cur.exported_at)}` : ''}</div>
           <div className="table-wrap">
-            <table className="table fin-items" tabIndex={0} aria-labelledby="po-d">
+            <ResponsiveTable className="table fin-items" tabIndex={0} aria-labelledby="po-d">
               <thead><tr><th scope="col">فروشنده</th><th scope="col">مبلغ واریز</th><th scope="col">جزئیات</th><th scope="col">وضعیت</th><th scope="col">شمارهٔ پیگیری بانک</th></tr></thead>
               <tbody>{(cur.items || []).map((i) => (
                 <tr key={i.id}>
@@ -119,7 +120,7 @@ export default function PayoutsPage() {
                       <button type="button" className="btn sm" disabled={busy} onClick={() => markPaid(cur, i.id)}>ثبت واریز</button>
                     </div>) : <span dir="ltr">{i.bank_reference || '—'}</span>}</td>
                 </tr>))}</tbody>
-            </table>
+            </ResponsiveTable>
           </div>
         </section>
       )}

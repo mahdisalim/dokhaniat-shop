@@ -50,7 +50,8 @@ export default function ConsultFab() {
   if (!href || hideOn.some((p) => pathname?.startsWith(p))) return null;
 
   const isSiteConsult = href.startsWith('/') && !href.startsWith('//');
-  const go = (!auth && isSiteConsult) ? loginRequiredPath(href, 'consult') : href;
+  const hasInlineLogin = /^\/consult(?:[/?#]|$)/.test(href);
+  const go = (!auth && isSiteConsult && !hasInlineLogin) ? loginRequiredPath(href, 'consult') : href;
 
   return (
     <a

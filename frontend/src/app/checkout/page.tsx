@@ -6,8 +6,13 @@ import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import type { Quote } from '@/lib/quotes';
-import DeliveryStep from '@/components/checkout/DeliveryStep';
+import dynamic from 'next/dynamic';
+import { FEATURES } from '@/lib/features';
 import type { DeliveryOptions } from '@/lib/delivery';
+
+const DeliveryStep = dynamic(() => import('@/components/checkout/DeliveryStep'), {
+  loading: () => <div className="card skeleton" style={{ height: 180 }} />,
+});
 
 type Addr = { id: number; label: string; full_name: string; phone: string; city: string; line1: string; postal_code: string; is_default: boolean };
 type CartItem = { product_id?: number; name_fa: string; qty: number; unit_price_toman: number; unavailable?: boolean; old_price_toman?: number | null; notices?: { message_fa: string }[] };
@@ -38,7 +43,9 @@ const ADDR_AUTOCOMPLETE: Record<string, string> = {
 function CheckoutInner() {
   const router = useRouter();
   const sp = useSearchParams();
-  const quoteId = Number(sp.get('quote_id') || 0) || null;
+  const channel = FEATURES.wholesale && sp.get('channel') === 'wholesale' ? 'wholesale' : 'retail';
+  const cartSuffix = channel === 'wholesale' ? '?channel=wholesale' : '';
+  const quoteId = channel === 'retail' ? Number(sp.get('quote_id') || 0) || null : null;
   const toast = useToast();
   const [step, setStep] = useState(1);
   const [cart, setCart] = useState<Cart | null>(null);
@@ -55,6 +62,7 @@ function CheckoutInner() {
   const [cfg, setCfg] = useState<CheckoutConfig | null>(null);
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null);
   const [buyerType, setBuyerType] = useState<'individual' | 'company'>('individual');
+  const [profileIdLast4,setProfileIdLast4]=useState('');
   const [buyer, setBuyer] = useState<Record<string, string>>({});
   const acked = useRef(false);
   const [ageOk, setAgeOk] = useState(false);
@@ -72,7 +80,7 @@ function CheckoutInner() {
 
   useEffect(() => {
     let cancelled = false;
-    const next = quoteId ? `/checkout?quote_id=${quoteId}` : '/checkout';
+    const next = quoteId ? `/checkout?quote_id=${quoteId}` : `/checkout${cartSuffix}`;
     (async () => {
       const session = await validateSession();
       if (cancelled) return;
@@ -90,21 +98,33 @@ function CheckoutInner() {
         if (q.discount_code) { setCode(q.discount_code); setCodeDisc(q.discount_code_toman || 0); }
       }).catch((e) => toast.push(String(e.message || e), 'danger'));
     } else {
-      api<Cart>('/orders/cart').then(setCart).catch(() => {});
+      api<Cart>(`/orders/cart${cartSuffix}`).then(setCart).catch(() => {});
     }
+      if (cartSuffix.includes('wholesale') && !quoteId) {
+        api<Record<string, string> | null>('/orders/b2b/me').then((profile) => {
+          if (cancelled || !profile) return;
+          setProfileIdLast4(profile.national_id_last4 || '');
+          setBuyer((current) => ({
+            company_name: profile.company_name || profile.business_name || '',
+            registration_no: profile.registration_no || '', economic_code: profile.economic_code || '',
+            postal_code: profile.postal_code || '', address: profile.address || '', ...current,
+          }));
+          if (profile.entity_type === 'company') setBuyerType('company');
+        }).catch(() => {});
+      }
       api<Addr[]>('/orders/addresses').then((a) => {
         setAddrs(a);
         const d = a.find((x) => x.is_default) || a[0];
         if (d) setAddrId(d.id);
       }).catch(() => {});
     }
-  }, [router, quoteId, toast]);
+  }, [router, quoteId, toast, cartSuffix]);
 
   useEffect(() => {
     if (quoteId || !cart?.has_changes || acked.current) return;
     acked.current = true;
-    api<Cart>('/orders/cart/ack', { method: 'POST' }).catch(() => {});
-  }, [cart?.has_changes, quoteId]);
+    api<Cart>(`/orders/cart/ack${cartSuffix}`, { method: 'POST' }).catch(() => {});
+  }, [cart?.has_changes, quoteId, cartSuffix]);
 
   const items = quote
     ? quote.lines.map((l) => ({ name_fa: l.name_fa, qty: l.qty, unit_price_toman: l.unit_price_toman, line_total: l.line_total_toman }))
@@ -123,13 +143,13 @@ function CheckoutInner() {
     let cancelled = false;
     api<DeliveryOptions>('/orders/checkout/delivery-options', {
       method: 'POST',
-      body: JSON.stringify({ address_id: addrId, vendor_modes: vendorModes, shipping_method: shipping,
+      body: JSON.stringify({ channel, address_id: addrId, vendor_modes: vendorModes, shipping_method: shipping,
         discount_code: codeDisc > 0 && code.trim() ? code.trim() : undefined }),
     }).then((d) => { if (!cancelled) setDlv(d); })
       .catch((e) => { if (!cancelled) { setDlv(null); toast.push(String(e.message || e), 'danger'); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [multi, step, addrId, vendorModes, shipping, codeDisc, cart?.items.length]);
+  }, [multi, step, addrId, vendorModes, shipping, codeDisc, cart?.items.length, channel]);
 
   // #23: exact totals (shipping + VAT) from the server, same formula as the order.
   useEffect(() => {
@@ -207,11 +227,11 @@ function CheckoutInner() {
       const order = await api<{ id: number }>('/orders/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          shipping_address, shipping_method: shipping, address_id: addrId,
+          channel, shipping_address, shipping_method: shipping, address_id: addrId,
           vendor_modes: multi && dlv ? Object.fromEntries(dlv.groups.filter((g) => g.chosen).map((g) => [String(g.vendor_id), vendorModes[String(g.vendor_id)] || g.chosen])) : undefined,
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
-          buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer } : undefined,
+          buyer: cfg?.official_invoice.enabled && buyerType === 'company' ? { buyer_type: 'company', ...buyer, use_profile_id: channel==='wholesale' && !!profileIdLast4 && !buyer.national_id } : undefined,
           age_confirmed: ageNeeded ? ageOk : undefined,
         }),
       });
@@ -229,7 +249,7 @@ function CheckoutInner() {
 
   return (
     <div className="stack fade-up checkout">
-      <h1 style={{ margin: 0 }}>{quote ? `تسویه پیش‌فاکتور ${quote.quote_number}` : 'تسویه حساب'}</h1>
+      <h1 style={{ margin: 0 }}>{quote ? `تسویه پیش‌فاکتور ${quote.quote_number}` : 'تکمیل خرید'}</h1>
       {quote && <p className="muted" style={{ margin: 0 }}>قیمت‌ها تا پایان اعتبار قفل شده‌اند{quote.seconds_remaining != null ? ` — ${quote.seconds_remaining > 0 ? 'معتبر' : 'منقضی'}` : ''}.</p>}
       {quote && (quote as any).stock_warning && (
         <div className="card" role="status" style={{ color: 'var(--color-danger)' }}>موجودی فعلی برخی اقلام کمتر از تعداد این پیش‌فاکتور است.</div>
@@ -243,7 +263,7 @@ function CheckoutInner() {
       {!quoteId && cart?.checkout_blocked && (
         <div className="card" role="alert" style={{ color: 'var(--color-danger)' }}>سبد شامل کالای ناموجود است. ابتدا آن را از سبد حذف کنید.</div>
       )}
-      <div className="checkout-progress" role="progressbar" aria-label="مراحل تسویه حساب" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
+      <div className="checkout-progress" role="progressbar" aria-label="مراحل تکمیل خرید" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
         {steps.map((s, i) => (
           <div key={s} className={`cp-step ${step === i + 1 ? 'active' : ''} ${step > i + 1 ? 'done' : ''}`}>
             <span className="cp-num">{i + 1}</span>
@@ -360,7 +380,7 @@ function CheckoutInner() {
             <>
               {dlv.groups.map((g) => {
                 const m = vendorModes[String(g.vendor_id)] || g.chosen;
-                const o = g.options.find((x) => x.mode === m);
+                const o = g.options.find((x) => (x.key || x.mode) === m);
                 return o ? (
                   <div key={g.vendor_id} className="row" style={{ justifyContent: 'space-between' }}>
                     <span className="muted">{g.vendor_name_fa || 'فروشنده'}: {o.label_fa}</span>
@@ -408,7 +428,7 @@ function CheckoutInner() {
                   {BUYER_FIELDS.map(([k, label, req]) => (
                     <div key={k} style={k === 'address' ? { gridColumn: '1 / -1' } : undefined}>
                       <label className="label" htmlFor={`buyer-${k}`}>{label}{req ? ' *' : ''}</label>
-                      <input id={`buyer-${k}`} className="input" value={buyer[k] || ''}
+                      <input id={`buyer-${k}`} className="input" value={buyer[k] || ''} placeholder={k==='national_id' && profileIdLast4 ? `شناسهٔ ثبت‌شده با پایان ${profileIdLast4}` : undefined}
                         dir={k === 'company_name' || k === 'address' ? undefined : 'ltr'}
                         inputMode={k === 'company_name' || k === 'address' ? undefined : 'numeric'}
                         onChange={(e) => setBuyer({ ...buyer, [k]: e.target.value })} />

@@ -172,3 +172,13 @@ def test_suborder_moves_its_own_stock(monkeypatch):
     assert calls == [("restock", [{"product_id": 1, "qty": 2, "offer_id": 50}])]
     rows = client.get("/internal/vendor-orders", params={"vendor_id": 9}, headers=INTERNAL_HEADERS).json()
     assert next(x for x in rows if x["id"] == vid)["status"] == "cancelled"
+
+
+def test_retail_cart_rejects_wholesale_offer(monkeypatch):
+    monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {50: dict(OFFER, sale_mode="wholesale")})
+    base.FakeClient.catalog[1] = {
+        "id": 1, "sku": "DEMO", "name_fa": "نمونه", "price_toman": 1000, "stock": 10,
+        "on_hand": 10, "reserved": 0, "is_active": True, "deleted_at": None, "platform_offer_id": 1,
+    }
+    response = client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=_h("81"))
+    assert response.status_code == 422 and response.json()["detail"]["code"] == "offer_not_retail"

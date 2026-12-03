@@ -1,4 +1,5 @@
 'use client';
+import ResponsiveTable from '@/components/admin/ResponsiveTable';
 /** Phase 3b: money owed back to customers (sub-order cancelled after payment, late/duplicate gateway payments). */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -49,7 +50,7 @@ export default function RefundsPage() {
       <section className="card table-wrap" aria-labelledby="rf-l">
         <h2 id="rf-l" style={{ marginTop: 0, fontSize: '1.05rem' }}>سفارش‌های لغوشده پس از پرداخت و مرجوعی‌ها</h2>
         {ledger.length === 0 ? <p className="muted">موردی نیست.</p> : (
-          <table className="table" tabIndex={0} aria-labelledby="rf-l">
+          <ResponsiveTable className="table" tabIndex={0} aria-labelledby="rf-l">
             <thead><tr><th scope="col">سفارش</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">پیگیری</th></tr></thead>
             <tbody>{ledger.map((e) => (
               <tr key={e.id}>
@@ -62,12 +63,12 @@ export default function RefundsPage() {
                     <button type="button" className="btn sm" onClick={() => done('entries', e.id)}>ثبت بازپرداخت</button>
                   </div>) : <span dir="ltr">{e.reference || '—'}</span>}</td>
               </tr>))}</tbody>
-          </table>)}
+          </ResponsiveTable>)}
       </section>
       <section className="card table-wrap" aria-labelledby="rf-p">
         <h2 id="rf-p" style={{ marginTop: 0, fontSize: '1.05rem' }}>پرداخت‌های دیرهنگام یا تکراری درگاه</h2>
         {pays.length === 0 ? <p className="muted">موردی نیست.</p> : (
-          <table className="table" tabIndex={0} aria-labelledby="rf-p">
+          <ResponsiveTable className="table" tabIndex={0} aria-labelledby="rf-p">
             <thead><tr><th scope="col">پرداخت</th><th scope="col">سفارش</th><th scope="col">مبلغ</th><th scope="col">تاریخ</th><th scope="col">وضعیت</th><th scope="col">پیگیری</th></tr></thead>
             <tbody>{pays.map((p) => (
               <tr key={p.id}>
@@ -80,7 +81,7 @@ export default function RefundsPage() {
                     <button type="button" className="btn sm" onClick={() => done('payments', p.id)}>ثبت بازپرداخت</button>
                   </div>) : <span className="muted">{p.note || '—'}</span>}</td>
               </tr>))}</tbody>
-          </table>)}
+          </ResponsiveTable>)}
       </section>
     </div>
   );

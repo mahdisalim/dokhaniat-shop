@@ -49,7 +49,8 @@ export default function DeliveryPage() {
   return (
     <form className="stack" onSubmit={save}>
       <h1 style={{ margin: 0 }}>روش‌های ارسال</h1>
-      <p className="muted" style={{ margin: 0 }}>برای هر روش، توضیح، شرایط، هزینه و زمان تحویل را خودتان بنویسید؛ همین متن هنگام خرید به مشتری نشان داده می‌شود.</p>
+      <p className="muted" style={{ margin: 0 }}>هزینه و زمان هر روش ارسال را تعیین کنید.</p>
+      <details className="muted"><summary>بیشتر بدانید</summary><p>برای هر روش، توضیح، شرایط، هزینه و زمان تحویل را خودتان بنویسید؛ همین متن هنگام خرید به مشتری نشان داده می‌شود.</p></details>
       {d.missing.length ? <Msg kind="err" text={`برای نمایش «ارسال توسط خودم» به مشتری، این مورد را کامل کنید: ${d.missing.join('، ')}`} /> : null}
       {d.available_modes.map((m) => {
         const on = modes.includes(m.value);

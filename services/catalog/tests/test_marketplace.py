@@ -81,3 +81,30 @@ def test_admin_vendor_crud_and_rbac():
     assert me.status_code == 200 and me.json()["vendor"]["slug"] == "v-a"
     assert client.get("/vendor/me", headers=tok("customer", sub="42")).status_code == 403
     assert client.get("/vendor/me", headers=tok("vendor", sub="43")).status_code == 404
+
+
+def test_platform_store_toggle_is_admin_only_persistent_and_audited():
+    import json
+
+    client = _client()
+    admin = tok("super_admin", sub="73")
+    v = client.post("/admin/vendors", json={"slug": "platform-mark-test", "name_fa": "فروشگاه"}, headers=admin).json()
+    assert v["is_platform_store"] is False
+    path = f"/admin/vendors/{v['id']}"
+    body = {"is_platform_store": True}
+    assert client.patch(path, json=body, headers=tok("vendor")).status_code == 403
+    assert client.patch(path, json=body, headers=admin).json()["is_platform_store"] is True
+    assert client.patch(path, json=body, headers=admin).status_code == 200
+    rows = client.get("/admin/vendors", headers=admin).json()
+    assert next(row for row in rows if row["id"] == v["id"])["is_platform_store"] is True
+
+    with TestingSession() as db:
+        event = db.query(models.AuditLog).filter_by(action="set_platform_store", entity_id=str(v["id"])).one()
+        assert event.actor_user_id == 73
+        assert event.created_at is not None
+        assert json.loads(event.before_json) == {"is_platform_store": False}
+        assert json.loads(event.after_json) == {"is_platform_store": True}
+        assert db.get(models.Vendor, v["id"]).kind == "third_party"
+        db.delete(event)
+        db.delete(db.get(models.Vendor, v["id"]))
+        db.commit()

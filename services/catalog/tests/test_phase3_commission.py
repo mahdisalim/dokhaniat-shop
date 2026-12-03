@@ -53,7 +53,7 @@ def _rates(c, ids):
     return {ln["product_id"]: (ln["rate_bp"], ln["scope"]) for ln in c.post("/internal/checkout-rules", json=body, headers=IH).json()["lines"]}
 
 
-def test_phase3_commission_tree_inheritance_and_caps():
+def test_phase3_commission_tree_inheritance_and_caps(monkeypatch):
     app.dependency_overrides[get_db] = _db
     c = TestClient(app)
     ids = _seed()
@@ -81,7 +81,9 @@ def test_phase3_commission_tree_inheritance_and_caps():
     assert _rates(c, ids)[ids["p1"]] == (800, "category")
     assert put(rate_bp=10001).status_code == 422
     assert put(rate_bp=100, channel="b2b").status_code == 422
-    # wholesale rows do not affect retail (Phase 2c ready)
+    # wholesale rows do not affect retail
+    assert put(category_id=ids["c1"], rate_bp=300, channel="wholesale").status_code == 422
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
     assert put(category_id=ids["c1"], rate_bp=300, channel="wholesale").status_code == 200
     assert _rates(c, ids)[ids["p2"]] == (800, "category")
     pub = c.get("/internal/commission-tree", headers=IH).json()

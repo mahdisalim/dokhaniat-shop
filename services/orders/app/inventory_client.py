@@ -12,7 +12,7 @@ from app.lifecycle import normalize
 def inventory_call(action: str, order, items=None):
     payload = {"order_id": order.id}
     if items is None:
-        items = [{"product_id": i.product_id, "qty": i.qty, "offer_id": getattr(i, "offer_id", None)} for i in (order.items or []) if getattr(i, "product_id", 0)]
+        items = [_line(i) for i in (order.items or []) if getattr(i, "product_id", 0)]
     payload["items"] = items
     with httpx.Client(timeout=10.0) as client:
         r = client.post(f"{settings.catalog_service_url}/internal/inventory/{action}", json=payload, headers=internal_headers())
@@ -25,7 +25,8 @@ def inventory_call(action: str, order, items=None):
 
 
 def _line(i) -> dict:
-    return {"product_id": i.product_id, "qty": i.qty, "offer_id": getattr(i, "offer_id", None)}
+    return {"product_id": i.product_id, "qty": i.qty * (getattr(i, "units_per_pack", 1) or 1),
+            "offer_id": getattr(i, "offer_id", None)}
 
 
 def platform_items(order) -> list[dict]:
