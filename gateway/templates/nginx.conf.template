@@ -38,6 +38,7 @@ http {
   real_ip_recursive on;
 
   limit_req_zone $binary_remote_addr zone=auth_rl:10m rate=30r/m;
+  limit_req_zone $binary_remote_addr zone=aff_rl:10m rate=30r/m;
   limit_req_status 429;
 
   # ---- Security headers (#8) ----

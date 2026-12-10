@@ -165,7 +165,7 @@ def _commission_totals(db: Session, order: dict, vendor_order: dict, partner: Af
     paid_at = _date(order.get("paid_at"))
     rates = {row.category_id: row for row in db.query(AffiliateCategoryRate).filter_by(active=True).all()}
     level = db.get(AffiliateLevel, partner.level_id) if partner.level_id else None
-    level_bp = (int(level.bonus_bp or 0) or int(level.bonus_percent or 0) * 100) if level and level.active else 0
+    configured_level_bp = (int(level.bonus_bp or 0) or int(level.bonus_percent or 0) * 100) if level and level.active else 0
     category_total = direct_total = vendor_total = base_total = 0
     detail = []
     for item, base in _eligible_lines(order, vendor_order):
@@ -175,16 +175,19 @@ def _commission_totals(db: Session, order: dict, vendor_order: dict, partner: Af
         rate = rates.get(category_id) or rates.get(None)
         generic_bp = _rate_bp(rate)
         targeted = _invite_for(db, partner.id, vendor_id, item, paid_at)
-        category_bp = max(0, int(targeted.rate_bp or 0)) if targeted else generic_bp
+        # A targeted invitation is an extra vendor-funded commission. The
+        # ordinary category/level/direct platform share remains unchanged.
+        category_bp = generic_bp
+        targeted_bp = max(0, int(targeted.rate_bp or 0)) if targeted else 0
         direct_bp = max(0, int(cfg.affiliate_direct_bonus_bp or 0)) if link.product_id and int(link.product_id) == int(item.get("product_id") or 0) else 0
-        vendor_bp = _vendor_bonus(db, vendor_id, item, paid_at)
         category_bp = min(10000, category_bp)
-        level_bp = min(max(0, 10000 - category_bp), level_bp)
-        direct_bp = min(max(0, 10000 - category_bp - level_bp), direct_bp)
-        platform_bp = category_bp + level_bp + direct_bp
+        line_level_bp = min(max(0, 10000 - category_bp), configured_level_bp)
+        direct_bp = min(max(0, 10000 - category_bp - line_level_bp), direct_bp)
+        platform_bp = category_bp + line_level_bp + direct_bp
+        vendor_bp = _vendor_bonus(db, vendor_id, item, paid_at) + targeted_bp
         vendor_bp = min(10000 - platform_bp, vendor_bp)
         category_amount = base * category_bp // 10000
-        level_amount = base * level_bp // 10000
+        level_amount = base * line_level_bp // 10000
         direct_amount = base * direct_bp // 10000
         vendor_amount = base * vendor_bp // 10000
         platform_amount = category_amount + level_amount + direct_amount
@@ -193,8 +196,9 @@ def _commission_totals(db: Session, order: dict, vendor_order: dict, partner: Af
         direct_total += direct_amount
         vendor_total += vendor_amount
         detail.append({"product_id": int(item.get("product_id") or 0), "category_id": category_id,
-            "base_toman": base, "category_rate_bp": category_bp, "level_rate_bp": level_bp,
-            "direct_rate_bp": direct_bp, "vendor_rate_bp": vendor_bp,
+            "base_toman": base, "category_rate_bp": category_bp, "level_rate_bp": line_level_bp,
+            "direct_rate_bp": direct_bp, "targeted_vendor_rate_bp": targeted_bp,
+            "vendor_rate_bp": vendor_bp,
             "platform_toman": platform_amount, "vendor_toman": vendor_amount})
     return {"base": base_total, "platform": category_total, "vendor": vendor_total,
             "amount": category_total + vendor_total, "detail": detail}

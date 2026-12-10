@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
 import jwt
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.config import settings
 from app.db import get_db
 from app.main import app
-from app.points.models import (AffiliateCommission, AffiliateCommissionAdjustment, AffiliatePartner,
+from app.points.models import (AffiliateAttribution, AffiliateCommission, AffiliateCommissionAdjustment, AffiliatePartner,
     AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLink, ClubSettings,
     AffiliateCashBatch, AffiliateCashBatchItem, AffiliateLevel, AffiliateTargetedInvite,
     VendorAffiliateBonus)
@@ -44,6 +46,29 @@ def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch)
                 json={"status": "suspended", "reason": "review"})
             assert suspended.status_code == 200 and suspended.json()["status"] == "suspended"
             assert client.get(f"/r/{code}").status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_affiliate_redirect_without_attribution_window_fails_open(db, monkeypatch):
+    db.add(ClubSettings(id=1, enabled=True, affiliate_enabled=True, affiliate_attribution_days=0))
+    partner = AffiliatePartner(user_id=61, kind="creator", status="active")
+    db.add(partner); db.flush()
+    link = AffiliateLink(partner_id=partner.id, code="AFFOPEN01", target_path="/products/4")
+    db.add(link); db.commit()
+    monkeypatch.setattr(settings, "internal_api_token", "affiliate-test-secret")
+
+    def override_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            response = client.get("/r/AFFOPEN01", follow_redirects=False)
+            assert response.status_code == 302
+            assert response.headers["location"] == "/products/4"
+            assert "dkh_aff=" not in response.headers.get("set-cookie", "")
+            assert db.query(AffiliateAttribution).count() == 0
     finally:
         app.dependency_overrides.clear()
 
@@ -119,11 +144,52 @@ def test_affiliate_uses_targeted_level_direct_and_vendor_rates_on_discounted_ite
     assert process_order(db, order, vendor_order, cfg)
     commission = db.query(AffiliateCommission).one()
     assert commission.base_toman == 18_000
-    assert commission.platform_amount_toman == 2_160
-    assert commission.vendor_amount_toman == 180
-    assert commission.amount_toman == 2_340
-    assert commission.rate_bp == 1_300
-    assert commission.vendor_fee_target_toman == 180
+    assert commission.platform_amount_toman == 1_800
+    assert commission.vendor_amount_toman == 1_440
+    assert commission.amount_toman == 3_240
+    assert commission.rate_bp == 1_800
+    assert commission.vendor_fee_target_toman == 1_440
+
+    # Declined and expired invitations fall back to the ordinary platform rate.
+    for index, (status, ends_at) in enumerate([
+        ("declined", None),
+        ("accepted", now - timedelta(days=1)),
+    ], start=1):
+        fallback_partner = AffiliatePartner(user_id=710 + index, kind="creator", status="active")
+        db.add(fallback_partner); db.flush()
+        fallback_partner.level_id = level.id
+        fallback_link = AffiliateLink(partner_id=fallback_partner.id, code=f"AFFBACK{index:02d}",
+            target_path="/", product_id=101, vendor_id=9)
+        fallback_invite = AffiliateTargetedInvite(vendor_id=9, partner_id=fallback_partner.id,
+            scope="all", rate_bp=700, status=status,
+            starts_at=now - timedelta(days=10), ends_at=ends_at)
+        db.add_all([fallback_link, fallback_invite]); db.commit()
+        fallback_vendor_order = {**vendor_order, "id": 301 + index}
+        fallback_order = {**order, "order_id": 300 + index, "user_id": 720 + index,
+            "affiliate_code": fallback_link.code, "vendor_orders": [fallback_vendor_order]}
+        assert process_order(db, fallback_order, fallback_vendor_order, cfg)
+        fallback_commission = db.query(AffiliateCommission).filter_by(order_id=300 + index).one()
+        assert fallback_commission.platform_amount_toman == 1_800
+        assert fallback_commission.vendor_amount_toman == 180
+
+
+def test_targeted_invitation_rate_cannot_exceed_remaining_vendor_share(db):
+    from app.affiliate import TargetedInviteIn, internal_create_vendor_affiliate_invite
+
+    cfg = ClubSettings(id=1, enabled=True, affiliate_enabled=True, affiliate_direct_bonus_bp=300)
+    level = AffiliateLevel(code="rate-check", name_fa="Rate", bonus_bp=200, active=True)
+    partner = AffiliatePartner(user_id=731, kind="creator", status="active")
+    db.add_all([cfg, level, partner]); db.flush()
+    partner.level_id = level.id
+    db.add(AffiliateCategoryRate(category_id=None, rate_bp=500, active=True))
+    db.commit()
+
+    body = TargetedInviteIn(partner_id=partner.id, scope="all", rate_bp=9001)
+    with pytest.raises(HTTPException) as error:
+        internal_create_vendor_affiliate_invite(9, body, db)
+    assert error.value.status_code == 422
+    assert error.value.detail["code"] == "targeted_rate_exceeds_vendor_share"
+    assert "سهم باقی‌مانده" in error.value.detail["message_fa"]
 
 
 def test_partial_return_after_paid_commission_records_only_returned_adjustment(db):
