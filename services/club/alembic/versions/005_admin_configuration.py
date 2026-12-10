@@ -2,8 +2,8 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "003_admin_configuration"
-down_revision = "002_subscriptions"
+revision = "005_admin_configuration"
+down_revision = "004_subscription_monthly_claims"
 branch_labels = None
 depends_on = None
 
@@ -18,7 +18,7 @@ def upgrade():
         sa.Column("points", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("starts_at", sa.DateTime(timezone=True)),
         sa.Column("ends_at", sa.DateTime(timezone=True)),
-        sa.Column("claim_days", sa.Integer(), nullable=False, server_default="7"),
+        sa.Column("claim_days", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("yearly_cap", sa.Integer()),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),

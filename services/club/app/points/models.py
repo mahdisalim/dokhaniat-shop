@@ -326,7 +326,7 @@ class Mission(Base):
     points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    claim_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    claim_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     yearly_cap: Mapped[int | None] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
