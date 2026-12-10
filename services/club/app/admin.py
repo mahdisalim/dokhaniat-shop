@@ -184,6 +184,15 @@ def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Ses
         # leave a partially-created settings record in the caller's session.
         row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
     values = body.model_dump(exclude_unset=True)
+    tiers_enabled = values.get("tiers_enabled", row.tiers_enabled)
+    club_enabled = values.get("enabled", row.enabled)
+    tier_window_days = values.get("tier_window_days", row.tier_window_days)
+    if tiers_enabled and club_enabled and (tier_window_days is None or int(tier_window_days) <= 0):
+        raise HTTPException(422, detail={"code": "tier_config_required",
+                                         "message_fa": "برای فعال‌کردن سطح‌بندی، باشگاه و بازه خرید را تنظیم کنید"})
+    if values.get("tiers_enabled") is True and not club_enabled:
+        raise HTTPException(422, detail={"code": "tier_club_required",
+                                         "message_fa": "برای فعال‌کردن سطح‌بندی، ابتدا باشگاه را فعال کنید"})
     if values.get("enabled") is True and not (values.get("earn_every_toman", row.earn_every_toman) and values.get("earn_points", row.earn_points)):
         raise HTTPException(422, detail={"code": "points_rate_required", "message_fa": "برای روشن‌کردن باشگاه، نرخ و مقدار امتیاز را ثبت کنید"})
     tiers_enabled = values.get("wholesale_tiers_enabled", row.wholesale_tiers_enabled)
