@@ -73,7 +73,7 @@ def test_wholesale_tiers_admin_and_customer_summary(db):
         assert created.json()["active"] is False
         client.patch(f"/admin/club/wholesale-tiers/{created.json()['id']}", headers=headers,
                      json={"active": True})
-        summary = client.get("/club/me/wholesale", headers={"Authorization": f"Bearer {token('customer')}"})
+        summary = client.get("/me/wholesale", headers={"Authorization": f"Bearer {token('customer')}"})
         assert summary.status_code == 200
         assert summary.json()["spend_365d_toman"] == 250_000
         assert summary.json()["tier"]["discount_percent"] == 5
