@@ -39,6 +39,8 @@ if docker info >/dev/null 2>&1; then
     -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
     -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
     -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+    -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
+    -e UPSTREAM_VENDOR=http://vendor:8000 \
     -e UPSTREAM_CLUB=http://club:8000 \
     nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q' || fail=1
 fi
