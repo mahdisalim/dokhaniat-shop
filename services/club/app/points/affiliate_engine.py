@@ -334,6 +334,7 @@ def _record_paid_reversal(db: Session, commission: AffiliateCommission, current_
                 ref_id=commission.id,
                 note="Affiliate commission reversed after return",
             )
+    db.flush()
 
 
 def finalize_due(db: Session, cfg: ClubSettings) -> int:
