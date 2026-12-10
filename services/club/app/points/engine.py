@@ -62,6 +62,8 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         sync = ClubOrderSync(vendor_order_id=vo_id, order_id=int(order["order_id"]), user_id=user_id)
         db.add(sync)
         db.flush()
+    if hasattr(sync, "channel"):
+        sync.channel = channel
     if vendor_order.get("self_dealing"):
         batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()
         if batch and batch.status == "pending":
@@ -80,6 +82,8 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         sync.cashback_period = ""
         sync.eligible_base_toman = 0
         sync.points_planned = 0
+        if hasattr(sync, "eligible_at"):
+            sync.eligible_at = None
         sync.touched_at = touched
         return True
     base = eligible_base(order, vendor_order)
@@ -104,12 +108,16 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             snapshot = {}
     account = db.get(ClubAccount, user_id)
     tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
-    tier_multiplier = min(1000, max(0, int(tier.earn_multiplier_percent or 0))) if tier else 100
-    points = points * tier_multiplier // 100
+    if settings.enabled and settings.tiers_enabled and int(settings.tier_window_days or 0) > 0:
+        tier_multiplier = min(1000, max(0, int(tier.earn_multiplier_percent or 0))) if tier and tier.active else 100
+        points = points * tier_multiplier // 100
     points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
     delivered_at = _dt(vendor_order.get("delivered_at"))
     status = vendor_order.get("status") or order.get("status")
     cancel_fault = vendor_order.get("cancel_fault")
+    if hasattr(sync, "eligible_at"):
+        sync.eligible_at = (delivered_at if channel == "retail" and delivered_at and status in DELIVERED
+                            and cancel_fault not in {"vendor", "platform", "system"} and base > 0 else None)
     if status not in DELIVERED or cancel_fault in {"vendor", "platform", "system"}:
         points = 0
     cashback_points = 0
@@ -198,3 +206,63 @@ def finalize_due(db: Session, settings: ClubSettings, now: datetime | None = Non
             sync.finalized_at = now
     db.flush()
     return len(rows)
+
+
+def recalculate_retail_tiers(db: Session, settings: ClubSettings, now: datetime | None = None) -> int:
+    """Refresh retail tiers daily from finalized, non-self-dealing orders in the configured window."""
+    now = now or core.now_utc()
+    window_days = max(0, int(settings.tier_window_days or 0))
+    if not settings.enabled or not settings.tiers_enabled or window_days <= 0:
+        return 0
+    last = settings.tier_recalc_at
+    if last and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    if last and now - last < timedelta(days=1):
+        return 0
+
+    cutoff = now - timedelta(days=window_days)
+    spend_by_user: dict[int, int] = {}
+    query = db.query(ClubOrderSync, ClubBatch).join(
+        ClubBatch, ClubBatch.vendor_order_id == ClubOrderSync.vendor_order_id
+    ).filter(
+        ClubBatch.status == "available",
+        ClubBatch.channel == "retail",
+        ClubOrderSync.eligible_base_toman > 0,
+        ClubOrderSync.skipped_reason != "self_dealing",
+    )
+    eligible_at = getattr(ClubOrderSync, "eligible_at", None)
+    if eligible_at is not None:
+        query = query.filter(eligible_at >= cutoff, eligible_at <= now)
+        rows = query.all()
+        for sync, _batch in rows:
+            spend_by_user[int(sync.user_id)] = spend_by_user.get(int(sync.user_id), 0) + int(sync.eligible_base_toman)
+    else:
+        # Before the wholesale schema migration, the finalized batch's due time is the
+        # delivery time plus the then-configured return window.
+        for sync, batch in query.all():
+            finalize_at = batch.finalize_at
+            # SQLite drops timezone metadata for DateTime(timezone=True) columns.
+            # Treat those stored UTC timestamps as UTC before comparing to `now`.
+            if finalize_at is not None and finalize_at.tzinfo is None:
+                finalize_at = finalize_at.replace(tzinfo=timezone.utc)
+            if finalize_at is None:
+                continue
+            delivered_at = finalize_at - timedelta(days=max(0, int(settings.return_window_days or 0)))
+            if cutoff <= delivered_at <= now:
+                spend_by_user[int(sync.user_id)] = spend_by_user.get(int(sync.user_id), 0) + int(sync.eligible_base_toman)
+
+    tiers = db.query(ClubTier).filter(ClubTier.active.is_(True)).order_by(
+        ClubTier.min_spend_toman, ClubTier.sort_order, ClubTier.id
+    ).all()
+    updated = 0
+    for account in db.query(ClubAccount).all():
+        spend = spend_by_user.get(int(account.user_id), 0)
+        qualifying = [tier for tier in tiers if int(tier.min_spend_toman or 0) <= spend]
+        selected = max(qualifying, key=lambda row: (int(row.min_spend_toman or 0), -int(row.sort_order or 0), -int(row.id))) if qualifying else None
+        selected_id = selected.id if selected else None
+        if account.tier_id != selected_id:
+            account.tier_id = selected_id
+            updated += 1
+    settings.tier_recalc_at = now
+    db.flush()
+    return updated

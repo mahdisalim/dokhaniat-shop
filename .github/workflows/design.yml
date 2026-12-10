@@ -95,6 +95,23 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/club/requirements-dev.txt
+      - name: Install club test dependencies
+        run: python -m pip install -r requirements-dev.txt
+        working-directory: services/club
+      - name: Verify monthly shipping quota locking on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/club
+          RUN_POSTGRES_PERK_TESTS: '1'
+        run: |
+          python -m app.ensure_db
+          alembic upgrade head
+          pytest -q tests/test_postgres_perk_concurrency.py
+        working-directory: services/club
       - name: Prepare an orders dependency base
         run: |
           docker run -d --name ci-orders-base python:3.12-slim sh -c 'sleep 600'
