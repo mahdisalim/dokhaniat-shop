@@ -1,6 +1,7 @@
 """Idempotent order-feed projection into pending/final/reversed point batches."""
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.points import core
 from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings, ClubTier
@@ -232,10 +233,25 @@ def recalculate_retail_tiers(db: Session, settings: ClubSettings, now: datetime 
     )
     eligible_at = getattr(ClubOrderSync, "eligible_at", None)
     if eligible_at is not None:
-        query = query.filter(eligible_at >= cutoff, eligible_at <= now)
-        rows = query.all()
-        for sync, _batch in rows:
-            spend_by_user[int(sync.user_id)] = spend_by_user.get(int(sync.user_id), 0) + int(sync.eligible_base_toman)
+        query = query.filter(or_(
+            eligible_at.is_(None),
+            (eligible_at >= cutoff) & (eligible_at <= now),
+        ))
+        for sync, batch in query.all():
+            delivered_at = sync.eligible_at
+            if delivered_at is not None and delivered_at.tzinfo is None:
+                delivered_at = delivered_at.replace(tzinfo=timezone.utc)
+            if delivered_at is None:
+                # Rows created before eligible_at was populated use the finalized batch's
+                # delivery date approximation, matching the pre-migration path below.
+                finalize_at = batch.finalize_at
+                if finalize_at is not None and finalize_at.tzinfo is None:
+                    finalize_at = finalize_at.replace(tzinfo=timezone.utc)
+                if finalize_at is None:
+                    continue
+                delivered_at = finalize_at - timedelta(days=max(0, int(settings.return_window_days or 0)))
+            if cutoff <= delivered_at <= now:
+                spend_by_user[int(sync.user_id)] = spend_by_user.get(int(sync.user_id), 0) + int(sync.eligible_base_toman)
     else:
         # Before the wholesale schema migration, the finalized batch's due time is the
         # delivery time plus the then-configured return window.
