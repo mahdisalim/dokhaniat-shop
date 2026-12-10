@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from app.points import core, engine
-from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubSettings
+from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings, ClubTier
 
 
 def test_points_for_uses_integer_math_and_caps():
@@ -101,3 +101,45 @@ def test_expiry_writes_one_negative_ledger_row_and_keeps_wallet_zero(db):
     row = db.query(ClubLedger).filter_by(kind="expire", ref_id=db.query(ClubBatch).filter_by(vendor_order_id=120).one().id).one()
     assert row.points == -4
     assert db.query(ClubAccount).filter_by(user_id=12).one().balance_cache == 0
+
+
+def test_retail_tier_recalculation_uses_finalized_spend_and_multiplier(db):
+    now = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    cfg = ClubSettings(id=1, enabled=True, tiers_enabled=True, tier_window_days=30,
+                       return_window_days=7, earn_every_toman=10_000, earn_points=1)
+    account = ClubAccount(user_id=21, balance_cache=0)
+    tier = ClubTier(id=3, name_fa="مشتری ویژه", min_spend_toman=100_000,
+                    earn_multiplier_percent=150, active=True)
+    db.add_all([cfg, account, tier,
+        ClubOrderSync(vendor_order_id=210, order_id=20, user_id=21, eligible_base_toman=120_000),
+        ClubBatch(user_id=21, points_total=1, points_left=1, status="available", channel="retail",
+                  vendor_order_id=210, earned_at=now - timedelta(days=8),
+                  finalize_at=now - timedelta(days=1), expires_at=None)])
+    db.flush()
+
+    assert engine.recalculate_retail_tiers(db, cfg, now) == 1
+    assert db.get(ClubAccount, 21).tier_id == 3
+
+    record = order("2026-12-10T00:00:00+00:00")
+    record["user_id"] = 21
+    vo = vendor_order()
+    vo["id"] = 211
+    vo["delivered_at"] = now.isoformat()
+    vo["items"] = [{"id": 8, "unit_price_toman": 20_000, "qty": 1}]
+    engine.process_order(db, record, vo, cfg)
+    assert db.query(ClubBatch).filter_by(vendor_order_id=211).one().points_total == 3
+
+
+def test_disabled_tiers_never_apply_saved_multiplier(db):
+    cfg = ClubSettings(id=1, enabled=True, tiers_enabled=False, tier_window_days=0,
+                       earn_every_toman=10_000, earn_points=1)
+    db.add_all([cfg, ClubAccount(user_id=22, tier_id=4),
+        ClubTier(id=4, name_fa="سطح غیرفعال", min_spend_toman=0,
+                 earn_multiplier_percent=250, active=True)])
+    db.flush()
+    record = order()
+    record["user_id"] = 22
+    vo = vendor_order()
+    vo["id"] = 220
+    engine.process_order(db, record, vo, cfg)
+    assert db.query(ClubBatch).filter_by(vendor_order_id=220).one().points_total == 10

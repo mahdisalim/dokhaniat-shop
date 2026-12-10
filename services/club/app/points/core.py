@@ -45,6 +45,13 @@ def ensure_account(db: Session, user_id: int) -> ClubAccount:
     return row
 
 
+def lock_account(db: Session, user_id: int) -> ClubAccount:
+    """Serialize wallet mutations for one customer."""
+    account = ensure_account(db, user_id)
+    return (db.query(ClubAccount).filter(ClubAccount.user_id == int(user_id))
+            .with_for_update().populate_existing().one())
+
+
 def balance(db: Session, user_id: int, now: datetime | None = None) -> int:
     now = now or now_utc()
     return int(db.query(func.coalesce(func.sum(ClubBatch.points_left), 0)).filter(
@@ -65,8 +72,7 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
     ref_type = f"spend:{reference[:36]}"
     if db.query(ClubLedger.id).filter(ClubLedger.kind == "spend", ClubLedger.ref_type == ref_type).first():
         return []
-    account = ensure_account(db, user_id)
-    db.query(ClubAccount).filter(ClubAccount.user_id == account.user_id).with_for_update().one()
+    account = lock_account(db, user_id)
     rows = db.query(ClubBatch).filter(ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
         ClubBatch.points_left > 0, (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now)).all()
     far_future = datetime.max.replace(tzinfo=timezone.utc)

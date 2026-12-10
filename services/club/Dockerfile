@@ -3,6 +3,8 @@ FROM ${PYTHON_BASE_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
+# Offline overlay builds rely on PYTHON_BASE_IMAGE being preloaded with these
+# runtime dependencies; this repository does not ship a vendor wheelhouse.
 ARG PIP_NO_INDEX=0
 RUN if [ "$PIP_NO_INDEX" = "1" ]; then \
       pip install --no-cache-dir --no-index --find-links=./vendor -r requirements.txt; \

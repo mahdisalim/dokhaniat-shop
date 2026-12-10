@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, or_
+from sqlalchemy import and_, event, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import get_db
@@ -11,6 +11,12 @@ from app.models import DiscountCode, Order, OrderItem, ReturnRequest, VendorOrde
 from app.quotes import normalize_code
 
 router = APIRouter()
+
+
+def _lock_club_discount_source(db: Session, source: str, source_ref: str) -> None:
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                   {"key": f"club-discount:{source}:{source_ref}"})
 
 
 @event.listens_for(Session, "before_flush")
@@ -124,6 +130,7 @@ class ClubDiscountCodeIn(BaseModel):
 def create_club_discount_code(body: ClubDiscountCodeIn, db: Session = Depends(get_db)):
     if body.kind not in ("percent", "fixed"):
         raise HTTPException(422, detail={"code": "discount_kind", "message_fa": "نوع تخفیف نامعتبر است"})
+    _lock_club_discount_source(db, body.source, body.source_ref)
     old = db.query(DiscountCode).filter(DiscountCode.source == body.source,
                                        DiscountCode.source_ref == body.source_ref).first()
     if old:
@@ -148,6 +155,25 @@ def create_club_discount_code(body: ClubDiscountCodeIn, db: Session = Depends(ge
     db.commit()
     db.refresh(row)
     return {"id": row.id, "code": row.code, "active": bool(row.active), "created": True}
+
+
+class ClubDiscountCodeCloseSource(BaseModel):
+    source: str = Field(..., pattern="^(club_reward|club_referral|club_sub)$")
+    source_ref: str = Field(..., min_length=1, max_length=100)
+
+
+@router.post("/internal/club/discount-codes/close-by-source")
+def close_club_discount_code_by_source(body: ClubDiscountCodeCloseSource, db: Session = Depends(get_db)):
+    _lock_club_discount_source(db, body.source, body.source_ref)
+    row = db.query(DiscountCode).filter(
+        DiscountCode.source == body.source,
+        DiscountCode.source_ref == body.source_ref,
+    ).first()
+    if row is None:
+        return {"found": False, "active": False, "safe_to_refund": True}
+    row.active = False
+    db.commit()
+    return {"found": True, "active": False, "safe_to_refund": True}
 
 
 def _set_code_active(code_id: int, active: bool, db: Session) -> dict:

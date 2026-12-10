@@ -1,8 +1,10 @@
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.db import Base
+from app.db import Base, get_db
 from app.points import models  # noqa: F401
+from app.points.rewards_api import _user_id
 
 
 @pytest.fixture
@@ -15,3 +17,20 @@ def db():
     finally:
         session.close()
         engine.dispose()
+
+
+@pytest.fixture
+def club_client(db):
+    from app.main import app
+
+    def override_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[_user_id] = lambda: 44
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(_user_id, None)

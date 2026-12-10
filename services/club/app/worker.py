@@ -58,6 +58,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 # Do not finalize or expire while an older order-feed page may still hold a return/cancel.
                 return processed
             points_engine.finalize_due(db, setting)
+            points_engine.recalculate_retail_tiers(db, setting)
             core.expire_due(db)
             db.commit()
             return processed
