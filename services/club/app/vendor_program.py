@@ -119,7 +119,8 @@ def vendor_plans(db: Session = Depends(get_db)):
 @router.get("/internal/club/vendor-program/status", dependencies=[Depends(_internal)])
 def vendor_program_status(db: Session = Depends(get_db)):
     cfg = db.get(ClubSettings, 1)
-    return {"enabled": bool(cfg and cfg.vendor_program_enabled)}
+    return {"enabled": bool(cfg and cfg.vendor_program_enabled),
+            "affiliate_enabled": bool(cfg and cfg.affiliate_enabled)}
 
 
 class VendorCheckoutIn(BaseModel):
@@ -526,6 +527,13 @@ class VendorAffiliateBonusIn(BaseModel):
     active: bool = False
 
 
+def _validate_vendor_affiliate_bonus(body: VendorAffiliateBonusIn) -> None:
+    if (body.scope == "all") != (body.scope_id is None) or (body.starts_at and body.ends_at and body.ends_at <= body.starts_at):
+        raise HTTPException(422, detail={"code": "invalid_vendor_affiliate_bonus"})
+    if body.active and not (settings.payments_service_url or "").strip():
+        raise HTTPException(409, detail={"code": "payments_service_required_for_vendor_affiliate_bonus"})
+
+
 def _campaign_out(row: VendorCampaign) -> dict:
     return {"id": row.id, "kind": row.kind, "params": json.loads(row.params_json or "{}"),
             "starts_at": row.starts_at.isoformat() if row.starts_at else None,
@@ -766,8 +774,7 @@ def admin_vendor_affiliate_bonus(vendor_id: int | None = None, _: dict = Depends
 @router.post("/admin/club/vendors/{vendor_id}/affiliate-bonus")
 def admin_create_vendor_affiliate_bonus(vendor_id: int, body: VendorAffiliateBonusIn,
     _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    if (body.scope == "all") != (body.scope_id is None) or (body.starts_at and body.ends_at and body.ends_at <= body.starts_at):
-        raise HTTPException(422, detail={"code": "invalid_vendor_affiliate_bonus"})
+    _validate_vendor_affiliate_bonus(body)
     row = VendorAffiliateBonus(vendor_id=vendor_id)
     for key, value in body.model_dump().items():
         setattr(row, key, value)
@@ -779,8 +786,7 @@ def admin_create_vendor_affiliate_bonus(vendor_id: int, body: VendorAffiliateBon
 @router.patch("/admin/club/vendors/{vendor_id}/affiliate-bonus/{bonus_id}")
 def admin_patch_vendor_affiliate_bonus(vendor_id: int, bonus_id: int, body: VendorAffiliateBonusIn,
     _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    if (body.scope == "all") != (body.scope_id is None) or (body.starts_at and body.ends_at and body.ends_at <= body.starts_at):
-        raise HTTPException(422, detail={"code": "invalid_vendor_affiliate_bonus"})
+    _validate_vendor_affiliate_bonus(body)
     row = db.query(VendorAffiliateBonus).filter_by(id=bonus_id, vendor_id=vendor_id).first()
     if row is None:
         raise HTTPException(404, detail={"code": "vendor_affiliate_bonus_not_found"})
@@ -793,8 +799,7 @@ def admin_patch_vendor_affiliate_bonus(vendor_id: int, bonus_id: int, body: Vend
 
 @router.put("/internal/club/vendors/{vendor_id}/affiliate-bonus", dependencies=[Depends(_internal)])
 def internal_save_vendor_affiliate_bonus(vendor_id: int, body: VendorAffiliateBonusIn, db: Session = Depends(get_db)):
-    if (body.scope == "all") != (body.scope_id is None) or (body.starts_at and body.ends_at and body.ends_at <= body.starts_at):
-        raise HTTPException(422, detail={"code": "invalid_vendor_affiliate_bonus"})
+    _validate_vendor_affiliate_bonus(body)
     row = db.query(VendorAffiliateBonus).filter_by(vendor_id=vendor_id, scope=body.scope, scope_id=body.scope_id).first()
     if row is None:
         row = VendorAffiliateBonus(vendor_id=vendor_id, scope=body.scope, scope_id=body.scope_id)

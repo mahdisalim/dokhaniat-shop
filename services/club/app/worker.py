@@ -241,6 +241,64 @@ def post_vendor_campaign_rebates(client: httpx.Client, db, enabled: bool) -> int
     return posted
 
 
+def post_affiliate_vendor_fees(client: httpx.Client, db, enabled: bool) -> int:
+    """Record seller-funded affiliate bonuses after the commission passed the return window."""
+    payments_url = (settings.payments_service_url or "").strip().rstrip("/")
+    if not enabled or not payments_url:
+        return 0
+    from app.points.models import AffiliateCommission
+
+    rows = (db.query(AffiliateCommission).filter(
+        AffiliateCommission.status.in_(("approved", "paid", "payout_requested")),
+        AffiliateCommission.vendor_fee_status.in_(("pending", "failed", "reversal_pending", "reversal_failed")),
+    ).order_by(AffiliateCommission.id).limit(500).all())
+    posted_count = 0
+    for row in rows:
+        try:
+            reversing = row.vendor_fee_status in {"reversal_pending", "reversal_failed"}
+            posted_amount = max(0, int(row.vendor_fee_posted_toman or 0))
+            reversed_total = max(0, int(row.vendor_fee_reversed_toman or 0))
+            if reversing:
+                amount = max(0, posted_amount - reversed_total - int(row.vendor_fee_target_toman or 0))
+                if amount <= 0:
+                    remaining = posted_amount - reversed_total
+                    target = int(row.vendor_fee_target_toman or 0)
+                    row.vendor_fee_status = "posted" if remaining == target and target > 0 else ("reversed" if remaining == 0 else "reversal_pending")
+                    db.commit()
+                    continue
+                ref_key = f"club:affiliate:{row.id}:return:{posted_amount - (reversed_total + amount)}"
+                direction = "credit"
+            else:
+                amount = max(0, int(row.vendor_fee_target_toman or 0) - posted_amount)
+                if amount <= 0:
+                    row.vendor_fee_status = "posted" if posted_amount else "none"
+                    db.commit()
+                    continue
+                ref_key = f"club:affiliate:{row.id}"
+                direction = "debit"
+            response = client.post(f"{payments_url}/internal/ledger/club-entries", headers=_headers(), timeout=10.0,
+                json={"ref_key": ref_key, "vendor_id": row.vendor_id,
+                      "kind": "affiliate_vendor_fee", "amount_toman": amount,
+                      "direction": direction, "channel": row.channel,
+                      "note_fa": "هزینهٔ همکاری فروش برای سفارش ارجاع‌شده"})
+            response.raise_for_status()
+            if reversing:
+                row.vendor_fee_reversed_toman = reversed_total + amount
+                remaining = posted_amount - int(row.vendor_fee_reversed_toman or 0)
+                target = int(row.vendor_fee_target_toman or 0)
+                row.vendor_fee_status = "posted" if remaining == target and target > 0 else ("reversed" if remaining == 0 else "reversal_pending")
+            else:
+                row.vendor_fee_posted_toman = posted_amount + amount
+                row.vendor_fee_status = "posted"
+            db.commit()
+            posted_count += 1
+        except Exception:
+            row.vendor_fee_status = "reversal_failed" if row.vendor_fee_status in {"reversal_pending", "reversal_failed"} else "failed"
+            db.commit()
+            log.exception("affiliate vendor fee post failed; it will retry on the next worker iteration")
+    return posted_count
+
+
 def run_once(client: httpx.Client | None = None) -> int:
     own_client = client is None
     client = client or httpx.Client(timeout=5.0)
@@ -277,7 +335,6 @@ def run_once(client: httpx.Client | None = None) -> int:
                     for vo in order.get("vendor_orders", []):
                         processed += int(points_engine.process_order(db, order, vo, setting))
                         processed += int(affiliate_engine.process_order(db, order, vo, setting))
-                        processed += int(affiliate_engine.process_order(db, order, vo, setting))
                 if cursor is None:
                     cursor = ClubCursor(key="orders", value="")
                     db.add(cursor)
@@ -294,6 +351,8 @@ def run_once(client: httpx.Client | None = None) -> int:
                 return processed
             points_engine.finalize_due(db, setting)
             affiliate_engine.finalize_due(db, setting)
+            affiliate_engine.evaluate_monthly_levels(db, setting)
+            post_affiliate_vendor_fees(client, db, bool(setting.affiliate_enabled))
             core.expire_due(db)
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(

@@ -651,6 +651,10 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
             units_per_pack=pack.get("units_per_pack", 1),
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
+            category_id=next((int(row["category_id"]) for group in groups.values()
+                              for row in group.get("items", [])
+                              if int(row.get("product_id") or 0) == int(i.product_id)
+                              and row.get("category_id") is not None), None),
             list_unit_price_toman=list_prices.get(i.product_id),
             member_price_applied=i.product_id in member_applied,
         ))

@@ -33,6 +33,7 @@ class ClubSettings(Base):
     affiliate_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     affiliate_attribution_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     affiliate_points_per_toman: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    affiliate_direct_bonus_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tier_recalc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     worker_last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -570,6 +571,8 @@ class AffiliatePartner(Base):
     payout_mode: Mapped[str] = mapped_column(String(16), default="points", server_default="points")
     bank_details_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     suspended_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    level_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    level_period_key: Mapped[str] = mapped_column(String(16), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -580,7 +583,8 @@ class AffiliateLevel(Base):
     name_fa: Mapped[str] = mapped_column(String(80))
     min_orders: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     bonus_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    bonus_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class AffiliateCategoryRate(Base):
@@ -588,7 +592,8 @@ class AffiliateCategoryRate(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     category_id: Mapped[int | None] = mapped_column(Integer, unique=True)
     rate_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    rate_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class AffiliateLink(Base):
@@ -634,7 +639,18 @@ class AffiliateCommission(Base):
     vendor_order_id: Mapped[int] = mapped_column(Integer)
     base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     rate_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rate_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    platform_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    vendor_amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    vendor_fee_target_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    vendor_fee_posted_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    vendor_fee_reversed_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    vendor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
+    breakdown_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    vendor_fee_status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     payout_mode: Mapped[str] = mapped_column(String(16), default="points", server_default="points")
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -661,6 +677,37 @@ class AffiliatePayout(Base):
     amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(16), default="requested", server_default="requested", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AffiliateTargetedInvite(Base):
+    __tablename__ = "aff_targeted_invites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    partner_id: Mapped[int] = mapped_column(Integer, index=True)
+    scope: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
+    scope_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rate_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    terms_text_fa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="invited", server_default="invited", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AffiliateCashBatch(Base):
+    __tablename__ = "aff_cash_batches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_by_admin_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AffiliateCashBatchItem(Base):
+    __tablename__ = "aff_cash_batch_items"
+    __table_args__ = (UniqueConstraint("payout_id", name="uq_aff_cash_batch_item_payout"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch_id: Mapped[int] = mapped_column(Integer, index=True)
+    payout_id: Mapped[int] = mapped_column(Integer, index=True)
 
 
 class AffiliatePayoutItem(Base):

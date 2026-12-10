@@ -1,8 +1,21 @@
 'use client';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { bk } from '@/lib/brand';
-import { clearAuth } from '@/lib/api';
+import { clearAuth, getAuth } from '@/lib/api';
+import { creatorApi } from '@/lib/creator';
 export default function Header() {
+  const path = usePathname();
+  const [affiliateEnabled, setAffiliateEnabled] = useState(false);
+  useEffect(() => {
+    if (!getAuth()) { setAffiliateEnabled(false); return; }
+    let live = true;
+    creatorApi('/me/affiliate')
+      .then(() => { if (live) setAffiliateEnabled(true); })
+      .catch(() => { if (live) setAffiliateEnabled(false); });
+    return () => { live = false; };
+  }, [path]);
   return (
     <header className="container">
       <nav
@@ -14,9 +27,10 @@ export default function Header() {
           ['/', 'خانه'],
           ['/videos', 'ویدیوها'],
           ['/articles', 'مقاله‌ها'],
+          ['/affiliate', 'همکاری در فروش'],
           ['/profile', 'تکمیل حساب'],
           ['/notifications', 'اعلان‌ها'],
-        ].map(([href, name]) => (
+        ].filter(([href]) => href !== '/affiliate' || affiliateEnabled).map(([href, name]) => (
           <Link className="btn ghost" key={href} href={href}>
             {name}
           </Link>
