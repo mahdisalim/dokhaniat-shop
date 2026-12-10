@@ -56,8 +56,10 @@ class FakeClient:
         o = FakeClient.ORDERS.get(oid)
         return FakeResp(dict(o)) if o else FakeResp({"detail": "nf"}, 404)
     posts: list = []
+    post_bodies: list = []
     def post(self, url, json=None, headers=None, **kw):
         FakeClient.posts.append((url, dict(headers or {})))
+        FakeClient.post_bodies.append((str(url), dict(json or {})))
         if "/internal/mark-paid/" in str(url):
             oid = int(str(url).rstrip("/").split("/")[-1])
             if FakeClient.MARK == 200 and oid in FakeClient.ORDERS:

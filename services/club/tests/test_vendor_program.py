@@ -30,10 +30,14 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         assert purchase.status_code == 200
         assert purchase.json()["amount"] == 8_000
         payable = client.get(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/payable", headers=headers)
+        assert payable.json()["payable"] is True
+        assert payable.json()["user_id"] == 2
         assert payable.json()["amount_toman"] == 8_000
         paid = client.post(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/mark-paid",
                            headers=headers, json={"payment_id": 12})
         assert paid.status_code == 200
+        assert client.get(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/payable",
+                          headers=headers).json()["reason"] == "paid"
         summary = client.get("/internal/club/vendors/44/summary", headers=headers)
         assert summary.json()["subscription"]["title_fa"] == "حرفه‌ای"
         again = client.post(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/mark-paid",

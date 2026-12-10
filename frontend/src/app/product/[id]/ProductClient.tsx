@@ -33,6 +33,7 @@ import { FEATURES } from '@/lib/features';
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
   price_toman: number; has_wholesale?: boolean; seller_count?: number; price_on_request?: boolean; sku: string; image_path?: string | null;
+  member_price_toman?: number | null;
   image_original_path?: string | null; images?: MediaImage[] | null; slug?: string | null;
   stock_status?: string; remaining?: number | null;
   gallery_json?: string; avg_rating?: number; review_count?: number; subcategory_id?: number | null;
@@ -82,6 +83,28 @@ export default function ProductClient({
   const [crumb, setCrumb] = useState<Crumb>({});
   // Phase 1: the seller (offer) chosen in the buy box; its price/stock win over the product's.
   const [offer, setOffer] = useState<PublicOffer | null>(null);
+  const [memberPriceEligible, setMemberPriceEligible] = useState(false);
+  const [earlyAccess, setEarlyAccess] = useState(false);
+  const [clubAvailable, setClubAvailable] = useState(false);
+
+  useEffect(() => {
+    if (!FEATURES.club) return;
+    let cancelled = false;
+    api<{ enabled?: boolean }>('/club/plans', { auth: false })
+      .then((result) => { if (!cancelled) setClubAvailable(result.enabled === true); })
+      .catch(() => { if (!cancelled) setClubAvailable(false); });
+    api<{ active: boolean; subscription?: { perks?: { type: string }[] } | null }>('/club/subscriptions/me')
+      .then((result) => {
+        const eligible = result.active === true && (result.subscription?.perks || []).some((perk) => perk.type === 'member_prices');
+        if (!cancelled) setMemberPriceEligible(eligible);
+      })
+      .catch(() => { if (!cancelled) setMemberPriceEligible(false); });
+    api<{ items?: { product_id: number; offer_id?: number | null }[] }>('/club/early-access')
+      .then((result) => { if (!cancelled) setEarlyAccess((result.items || []).some((item) =>
+        item.product_id === Number(id) && (item.offer_id == null || item.offer_id === offer?.id))); })
+      .catch(() => { if (!cancelled) setEarlyAccess(false); });
+    return () => { cancelled = true; };
+  }, [id, offer?.id]);
 
   useEffect(() => {
     const sid = p?.subcategory_id;
@@ -191,6 +214,11 @@ export default function ProductClient({
   const isMirror = FEATURES.smartPlanner && /آینه|mirror/i.test(p.name_fa + p.sku + (p.description_fa || ''));
   const stock = stockView(p);
   const wholesaleOnly = FEATURES.wholesale && p.has_wholesale && p.price_toman == null && !p.seller_count;
+  const regularPrice = offer?.price_toman ?? p.price_toman;
+  const memberPrice = FEATURES.club && clubAvailable && (offer?.member_price_active !== false)
+    ? (offer?.member_price_toman ?? p.member_price_toman ?? null) : null;
+  const showMemberPrice = memberPrice != null && memberPrice > 0 && regularPrice != null && memberPrice < regularPrice;
+  const displayedPrice = showMemberPrice && memberPriceEligible ? memberPrice! : regularPrice;
 
   const ld = {
     '@context': 'https://schema.org',
@@ -254,8 +282,16 @@ export default function ProductClient({
             </div>
           ) : <>
           <div className="price" style={{ fontSize: 'var(--text-2xl)' }}>
-            {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>{formatToman(offer?.price_toman ?? p.price_toman)} {t.shop.toman}</>}
+            {purchaseMode(p) === 'call' ? t.shop.call_for_price : <>
+              {showMemberPrice && memberPriceEligible ? <><span className="muted" style={{ textDecoration: 'line-through', fontSize: 'var(--text-base)' }}>{formatToman(regularPrice!)} {t.shop.toman}</span>{' '}</> : null}
+              {formatToman(displayedPrice)} {t.shop.toman}
+            </>}
           </div>
+          {showMemberPrice && !memberPriceEligible && <div className="card row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <span>✦ قیمت اعضا: {formatToman(memberPrice!)} {t.shop.toman}</span>
+            <Link href="/club/plans">مشاهدهٔ اشتراک‌ها</Link>
+          </div>}
+          {earlyAccess && <span className="badge trust">دسترسی زودتر برای اعضای اشتراک</span>}
           <p className="muted" style={{ margin: 0 }}>{storefrontText(p.description_fa)}</p>
           {purchaseMode(p) !== 'call' && !offer && <div className={`badge stock ${stock.className}`}>{stock.label}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -351,7 +387,7 @@ export default function ProductClient({
       <RecentlyViewed exclude={p.id} />
       {buyMode === 'retail' && !wholesaleOnly && <StickyAtcBar
         visibleWhenRef={addBtn}
-        price={offer?.price_toman ?? p.price_toman}
+        price={displayedPrice}
         callForPrice={isPriceOnRequest(p)}
         disabled={purchaseMode(p) === 'call' || !(offer ? offer.in_stock : purchaseMode(p) === 'purchase')}
         busy={busy}

@@ -191,10 +191,19 @@ def _back(kind: str, order_id: int, extra: str = "") -> RedirectResponse:
 def _mark_paid(payment: Payment, db: Session) -> RedirectResponse:
     if payment.purpose in ("club_subscription", "vendor_plan"):
         base = settings.club_service_url.strip().rstrip("/")
+        verified_at = payment.verified_at
+        if verified_at is None:
+            payment.status = "paid_club_sync_failed"
+            payment.note = "verified_at missing for club activation"
+            db.commit()
+            return _payment_back(payment, "paid", "pending=1")
+        if verified_at.tzinfo is None:
+            verified_at = verified_at.replace(tzinfo=timezone.utc)
         try:
             resource = "vendor-purchases" if payment.purpose == "vendor_plan" else "purchases"
             with httpx.Client(timeout=15.0) as client:
-                r = client.post(f"{base}/internal/club/{resource}/{int(payment.subject_id)}/mark-paid", headers=internal_headers())
+                r = client.post(f"{base}/internal/club/{resource}/{int(payment.subject_id)}/mark-paid",
+                                headers=internal_headers(), json={"verified_at": verified_at.isoformat()})
         except Exception as exc:
             payment.status = "paid_club_sync_failed"
             payment.note = f"club mark-paid error: {type(exc).__name__}"[:255]
@@ -276,7 +285,7 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
             db.commit()
             _alert("بررسی پرداخت اشتراک ناموفق", f"پرداخت #{payment.id} تأیید شد اما سرویس باشگاه در دسترس نبود.", str(payment.id))
             return _payment_back(payment, "paid", "pending=1")
-        if not purchase.get("payable"):
+        if not purchase.get("payable") and purchase.get("reason") != "expired":
             payment.status = "paid_needs_refund"
             payment.note = f"club purchase is not payable: {purchase.get('reason') or 'unknown'}"[:255]
             db.commit()

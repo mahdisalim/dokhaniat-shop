@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.jalali import add_jalali_months
+from app.jalali import TEHRAN, add_jalali_months
 from app.admin import require_admin
 from app.points.models import ClubSettings, VendorMemberProgram, VendorPlanLevel, VendorPlanPerk, VendorPlanPrice, VendorPlanPurchase, VendorPlanSubscription
 from app.subscriptions import _internal
@@ -94,9 +94,19 @@ def checkout_plan(vendor_id: int, body: VendorCheckoutIn, db: Session = Depends(
 @router.get("/internal/club/vendor-purchases/{purchase_id}/payable", dependencies=[Depends(_internal)])
 def vendor_purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
     row = db.get(VendorPlanPurchase, purchase_id)
-    if not row or row.status != "created" or _aware(row.expires_at) <= datetime.now(timezone.utc):
-        raise HTTPException(404, detail={"code": "vendor_purchase_unavailable"})
-    return {"amount_toman": row.final_price_toman, "vendor_id": row.vendor_id, "payer_user_id": row.payer_user_id}
+    if not row:
+        raise HTTPException(404, detail={"code": "vendor_purchase_not_found"})
+    expires_at = _aware(row.expires_at)
+    if row.status == "paid":
+        reason = "paid"
+    elif row.status != "created":
+        reason = row.status
+    elif expires_at <= datetime.now(timezone.utc):
+        reason = "expired"
+    else:
+        reason = ""
+    return {"payable": not reason, "reason": reason, "id": row.id, "user_id": row.payer_user_id,
+            "amount_toman": row.final_price_toman, "expires_at": expires_at.isoformat()}
 
 
 @router.post("/internal/club/vendor-purchases/{purchase_id}/mark-paid", dependencies=[Depends(_internal)])
@@ -113,7 +123,7 @@ def vendor_purchase_mark_paid(purchase_id: int, body: dict = Body(default={}), d
         VendorPlanSubscription.status == "active", VendorPlanSubscription.ends_at > now).order_by(
         VendorPlanSubscription.ends_at.desc()).first()
     starts = current.ends_at if current else now
-    anchor = current.anchor_day if current else starts.astimezone(timezone.utc).day
+    anchor = current.anchor_day if current else starts.astimezone(TEHRAN).day
     end = add_jalali_months(starts, row.duration_months, anchor)
     sub = VendorPlanSubscription(vendor_id=row.vendor_id, level_id=row.level_id, duration_months=row.duration_months,
         anchor_day=anchor, starts_at=starts, ends_at=end, source="purchase", status="active")

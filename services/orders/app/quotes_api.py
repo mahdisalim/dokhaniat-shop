@@ -694,8 +694,15 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
     snapshot = club_quote.get("snapshot") or {}
     if isinstance(snapshot, dict):
         snapshot["checkout_token"] = club_token
+    discount_total, discount_reason = commerce.resolve_checkout_discount(
+        cfg, code_toman=int(totals["discount_code_toman"]),
+        member_toman=int(club_quote.get("member_discount_toman") or 0),
+        manual_toman=int(totals["manual_discount_toman"]))
+    applied_code_id = None if discount_reason == "member_discount_selected" else quote.discount_code_id
+    if isinstance(snapshot, dict) and discount_reason:
+        snapshot["discount_selection_reason"] = discount_reason
     breakdown = commerce.compute(cfg, int(totals["subtotal_toman"]),
-        disc + int(club_quote.get("member_discount_toman") or 0), shipping_method,
+        discount_total, shipping_method,
         platform_shipping_discount_toman=int(club_quote.get("platform_shipping_discount_toman") or 0))
     order = Order(
         user_id=int(quote.user_id),
@@ -706,7 +713,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
         shipping_method=shipping_method or "standard",
         quote_id=quote.id,
         consultation_id=quote.consultation_id,
-        discount_code_id=quote.discount_code_id,
+        discount_code_id=applied_code_id,
         discount_toman=int(breakdown["discount_toman"]),
         club_shipping_discount_toman=int(breakdown.get("platform_shipping_discount_toman") or 0),
         club_snapshot_json=json.dumps(snapshot, ensure_ascii=False),
@@ -730,7 +737,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
     ))
     redeem_code(
         db,
-        code_id=quote.discount_code_id,
+        code_id=applied_code_id,
         user_id=int(quote.user_id),
         order_id=order.id,
         quote_id=quote.id,

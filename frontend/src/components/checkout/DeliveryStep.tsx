@@ -13,6 +13,16 @@ export default function DeliveryStep({ data, modes, onMode, shipping, onShipping
   const many = data.groups.length > 1;
   return (
     <div className="stack dlv">
+      {data.club?.unavailable ? <div className="card muted" role="status">مزایای باشگاه موقتاً در دسترس نیست؛ مبلغ سفارش بدون این مزایا محاسبه شده است.</div> : null}
+      {((data.club?.member_discount_toman || 0) > 0 || (data.club?.platform_shipping_discount_toman || 0) > 0) ? (
+        <div className="card stack" role="status">
+          <strong>مزایای اشتراک</strong>
+          {(data.club?.member_discount_toman || 0) > 0 ? <div>تخفیف عضو: {formatToman(data.club!.member_discount_toman!)} تومان</div> : null}
+          {(data.club?.platform_shipping_discount_toman || 0) > 0 ? <div>تخفیف ارسال: {formatToman(data.club!.platform_shipping_discount_toman!)} تومان</div> : null}
+          {data.club?.discount_selection_reason === 'member_discount_selected' ? <div className="muted">تخفیف عضو به‌جای کد تخفیف اعمال شده است.</div> : null}
+          {data.club?.discount_selection_reason === 'discount_code_selected' ? <div className="muted">کد تخفیف از تخفیف عضو بیشتر بوده و اعمال شده است.</div> : null}
+        </div>
+      ) : null}
       {many ? <p className="muted" style={{ margin: 0 }}>سبد شما از {data.groups.length.toLocaleString('fa-IR')} فروشنده است؛ روش ارسال هر بخش را جداگانه انتخاب کنید (هر فروشنده یک هزینهٔ ارسال).</p> : null}
       {data.groups.map((g) => {
         const chosen = modes[String(g.vendor_id)] || g.chosen || '';
