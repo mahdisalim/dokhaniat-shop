@@ -102,8 +102,12 @@ def _payment_back(payment: Payment, kind: str, extra: str = "") -> RedirectRespo
     if payment.purpose in ("club_subscription", "vendor_plan"):
         status = "paid" if kind == "paid" else "failed"
         suffix = f"&{extra}" if extra else ""
-        destination = "/vendor/club" if payment.purpose == "vendor_plan" else "/club"
-        return RedirectResponse(f"{settings.public_base_url}{destination}?{status}={payment.subject_id}{suffix}", status_code=302)
+        if payment.purpose == "vendor_plan":
+            base = settings.vendor_panel_url.strip().rstrip("/") or settings.public_base_url.rstrip("/")
+            destination = f"{base}/club"
+        else:
+            destination = f"{settings.public_base_url.rstrip('/')}/club"
+        return RedirectResponse(f"{destination}?{status}={payment.subject_id}{suffix}", status_code=302)
     return _back(kind, payment.order_id, extra)
 
 
@@ -160,12 +164,11 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
                 Payment.user_id == uid, Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
         if same and same.redirect_url:
             return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
-    callback_url = f"{settings.public_base_url}/api/payments/callback"
+    callback_url = f"{settings.public_base_url.rstrip('/')}/api/payments/callback"
     gateway = get_gateway(body.gateway_code)
-    started = gateway.start(amount_toman=amount, order_id=payment_order_id or int(subject_id or 0), callback_url=callback_url, description=description)
     payment = Payment(order_id=payment_order_id, purpose=body.purpose, subject_id=subject_id, user_id=uid,
                       amount_toman=amount, gateway_code=body.gateway_code,
-                      status="redirected", authority=started.authority, redirect_url=started.redirect_url,
+                      status="initiated",
                       idempotency_key=body.idempotency_key)
     db.add(payment)
     try:
@@ -181,6 +184,12 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
             _fa_err(409, "payment_in_progress", "پرداخت این سفارش در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.")
         return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
     db.refresh(payment)
+    gateway_order_id = payment.id if body.purpose != "order" else payment_order_id
+    started = gateway.start(amount_toman=amount, order_id=gateway_order_id, callback_url=callback_url, description=description)
+    payment.status = "redirected"
+    payment.authority = started.authority
+    payment.redirect_url = started.redirect_url
+    db.commit()
     return StartPaymentOut(payment_id=payment.id, authority=started.authority, redirect_url=started.redirect_url, gateway_code=body.gateway_code)
 
 

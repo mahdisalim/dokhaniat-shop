@@ -196,6 +196,9 @@ class VendorPlanPurchase(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     subscription_id: Mapped[int | None] = mapped_column(Integer)
+    starts_at_snapshot: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at_snapshot: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    anchor_day_snapshot: Mapped[int | None] = mapped_column(Integer)
     snapshot_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -5,7 +5,7 @@ import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useToast } from '@/context/ToastContext';
 import { useEffect, useState } from 'react';
 
-type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string; wholesale_tiers_enabled: boolean; wholesale_window_days: number };
+type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string; wholesale_tiers_enabled: boolean; wholesale_window_days: number; payment_grace_seconds: number };
 type B2B = { enabled: boolean; toman_per_point: number | null; cap_per_order: number | null; quote_earn: boolean; points_per_order: number | null; return_window_days: number | null };
 type Mission = { id: number; type: string; params: Record<string, unknown>; points: number; claim_days: number; yearly_cap: number | null; is_active: boolean; starts_at: string | null; ends_at: string | null };
 type Plan = { id: number; code: string; title_fa: string; active: boolean; featured: boolean; trial_days: number; description_fa: string };
@@ -105,6 +105,7 @@ export default function ClubAdminPage() {
         <label className="label">سقف امتیاز سفارش<input className="input" type="number" min="0" value={settings.points_cap_per_order ?? ''} onChange={(e) => setSettings({ ...settings, points_cap_per_order: Number(e.target.value) || null })} /></label>
         <label className="label">مهلت مرجوعی (روز)<input className="input" type="number" min="0" value={settings.return_window_days ?? ''} onChange={(e) => setSettings({ ...settings, return_window_days: Number(e.target.value) || null })} /></label>
         <label className="label">انقضای امتیاز (روز)<input className="input" type="number" min="1" value={settings.expiry_days ?? ''} onChange={(e) => setSettings({ ...settings, expiry_days: Number(e.target.value) || null })} /></label>
+      <label className="label">مهلت تأیید پرداخت از درگاه (ثانیه، صفر یعنی بدون مهلت اضافه)<input className="input" type="number" min="0" value={settings.payment_grace_seconds ?? 0} onChange={(e) => setSettings({ ...settings, payment_grace_seconds: Number(e.target.value) || 0 })} /></label>
         <label className="label">یادآوری پیش از انقضا (روز)<input className="input" type="number" min="1" value={settings.expiry_notice_days ?? ''} onChange={(e) => setSettings({ ...settings, expiry_notice_days: Number(e.target.value) || null })} /></label>
       </div>
       <label className="row"><input type="checkbox" checked={settings.expiry_notice_enabled} onChange={(e) => setSettings({ ...settings, expiry_notice_enabled: e.target.checked })} /> ارسال یادآوری انقضا</label>

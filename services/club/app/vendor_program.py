@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.jalali import TEHRAN, add_jalali_months
+from app.jalali import TEHRAN, add_jalali_months, to_jalali
 from app.admin import require_admin
+from app.points import core
 from app.points.models import ClubSettings, VendorMemberProgram, VendorPlanLevel, VendorPlanPerk, VendorPlanPrice, VendorPlanPurchase, VendorPlanSubscription
 from app.subscriptions import _internal
 
@@ -51,6 +52,12 @@ def vendor_plans(db: Session = Depends(get_db)):
             for level in levels]
 
 
+@router.get("/internal/club/vendor-program/status", dependencies=[Depends(_internal)])
+def vendor_program_status(db: Session = Depends(get_db)):
+    cfg = db.get(ClubSettings, 1)
+    return {"enabled": bool(cfg and cfg.vendor_program_enabled)}
+
+
 class VendorCheckoutIn(BaseModel):
     vendor_id: int = Field(ge=1)
     payer_user_id: int = Field(ge=1)
@@ -82,11 +89,20 @@ def checkout_plan(vendor_id: int, body: VendorCheckoutIn, db: Session = Depends(
         raise HTTPException(409, detail={"code": "vendor_plan_price_changed", "final_price_toman": amount})
     if amount <= 0:
         raise HTTPException(422, detail={"code": "vendor_plan_zero_price"})
+    current = db.query(VendorPlanSubscription).filter(VendorPlanSubscription.vendor_id == vendor_id,
+        VendorPlanSubscription.status == "active", VendorPlanSubscription.ends_at > now).order_by(
+        VendorPlanSubscription.ends_at.desc(), VendorPlanSubscription.id.desc()).first()
+    current_end = _aware(current.ends_at) if current else None
+    starts = max(current_end, now) if current_end else now
+    anchor = current.anchor_day if current else to_jalali(*starts.astimezone(TEHRAN).timetuple()[:3])[2]
+    ends = add_jalali_months(starts, price.duration_months, anchor)
     row = VendorPlanPurchase(vendor_id=vendor_id, payer_user_id=body.payer_user_id, level_id=level.id,
         vendor_plan_price_id=price.id, duration_months=price.duration_months, base_price_toman=price.price_toman,
         discount_type=calculated["discount_type"], discount_value=calculated["discount_value"],
         final_price_toman=amount, idempotency_key=body.idempotency_key, expires_at=now + timedelta(minutes=30),
-        snapshot_json=json.dumps({"title_fa": level.title_fa, "price": calculated}, ensure_ascii=False))
+        starts_at_snapshot=starts, ends_at_snapshot=ends, anchor_day_snapshot=anchor,
+        snapshot_json=json.dumps({"title_fa": level.title_fa, "price": calculated, "starts_at": starts.isoformat(),
+                                 "ends_at": ends.isoformat(), "anchor_day": anchor}, ensure_ascii=False))
     db.add(row); db.commit(); db.refresh(row)
     return {"purchase_id": row.id, "amount": row.final_price_toman, "status": row.status}
 
@@ -109,26 +125,41 @@ def vendor_purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
             "amount_toman": row.final_price_toman, "expires_at": expires_at.isoformat()}
 
 
+class VendorMarkPaidIn(BaseModel):
+    verified_at: datetime
+
+
 @router.post("/internal/club/vendor-purchases/{purchase_id}/mark-paid", dependencies=[Depends(_internal)])
-def vendor_purchase_mark_paid(purchase_id: int, body: dict = Body(default={}), db: Session = Depends(get_db)):
-    row = db.get(VendorPlanPurchase, purchase_id)
+def vendor_purchase_mark_paid(purchase_id: int, body: VendorMarkPaidIn, db: Session = Depends(get_db)):
+    row = db.query(VendorPlanPurchase).filter_by(id=purchase_id).with_for_update().first()
     if not row:
         raise HTTPException(404, detail={"code": "vendor_purchase_not_found"})
     if row.status == "paid":
         return {"paid": True, "subscription_id": row.subscription_id, "already_paid": True}
-    if row.status != "created" or _aware(row.expires_at) <= datetime.now(timezone.utc):
+    if row.status != "created":
         raise HTTPException(409, detail={"code": "vendor_purchase_not_payable"})
+    if body.verified_at.tzinfo is None:
+        raise HTTPException(422, detail={"code": "verified_at_timezone_required"})
+    expires_at = _aware(row.expires_at)
+    grace = max(0, int(core.get_settings(db).payment_grace_seconds or 0))
+    if body.verified_at.astimezone(timezone.utc) > expires_at + timedelta(seconds=grace):
+        raise HTTPException(409, detail={"code": "expired"})
     now = datetime.now(timezone.utc)
-    current = db.query(VendorPlanSubscription).filter(VendorPlanSubscription.vendor_id == row.vendor_id,
-        VendorPlanSubscription.status == "active", VendorPlanSubscription.ends_at > now).order_by(
-        VendorPlanSubscription.ends_at.desc()).first()
-    starts = current.ends_at if current else now
-    anchor = current.anchor_day if current else starts.astimezone(TEHRAN).day
-    end = add_jalali_months(starts, row.duration_months, anchor)
+    starts = _aware(row.starts_at_snapshot)
+    ends = _aware(row.ends_at_snapshot)
+    anchor = row.anchor_day_snapshot
+    if starts is None or ends is None or anchor is None:
+        current = db.query(VendorPlanSubscription).filter(VendorPlanSubscription.vendor_id == row.vendor_id,
+            VendorPlanSubscription.status == "active", VendorPlanSubscription.ends_at > now).order_by(
+            VendorPlanSubscription.ends_at.desc(), VendorPlanSubscription.id.desc()).first()
+        current_end = _aware(current.ends_at) if current else None
+        starts = max(current_end, now) if current_end else now
+        anchor = current.anchor_day if current else to_jalali(*starts.astimezone(TEHRAN).timetuple()[:3])[2]
+        ends = add_jalali_months(starts, row.duration_months, anchor)
     sub = VendorPlanSubscription(vendor_id=row.vendor_id, level_id=row.level_id, duration_months=row.duration_months,
-        anchor_day=anchor, starts_at=starts, ends_at=end, source="purchase", status="active")
+        anchor_day=anchor, starts_at=starts, ends_at=ends, source="purchase", status="active")
     db.add(sub); db.flush()
-    row.status, row.paid_at, row.payment_id, row.subscription_id = "paid", now, body.get("payment_id"), sub.id
+    row.status, row.paid_at, row.subscription_id = "paid", now, sub.id
     db.commit()
     return {"paid": True, "subscription_id": sub.id, "already_paid": False}
 
@@ -176,6 +207,19 @@ def member_program(vendor_id: int, body: MemberProgramIn, db: Session = Depends(
             "member_free_shipping": row.member_free_shipping, "wholesale_extra_pct": row.wholesale_extra_pct,
             "joined_at": row.joined_at.isoformat() if row.joined_at else None,
             "left_at": row.left_at.isoformat() if row.left_at else None, "terms_version": row.terms_version}
+
+
+@router.get("/internal/club/vendors/{vendor_id}/member-program", dependencies=[Depends(_internal)])
+def get_member_program(vendor_id: int, db: Session = Depends(get_db)):
+    cfg = db.get(ClubSettings, 1)
+    row = db.get(VendorMemberProgram, vendor_id)
+    return {"enabled": bool(cfg and cfg.vendor_program_enabled), "vendor_id": vendor_id,
+            "member_prices_enabled": bool(row and row.member_prices_enabled),
+            "member_free_shipping": bool(row and row.member_free_shipping),
+            "wholesale_extra_pct": int(row.wholesale_extra_pct) if row else 0,
+            "joined_at": row.joined_at.isoformat() if row and row.joined_at else None,
+            "left_at": row.left_at.isoformat() if row and row.left_at else None,
+            "terms_version": row.terms_version if row else ""}
 
 
 @router.get("/admin/club/vendor-plan-levels")

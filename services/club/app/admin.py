@@ -74,6 +74,7 @@ class SettingsIn(BaseModel):
     tiers_enabled: bool | None = None
     tier_window_days: int | None = Field(None, ge=1, le=3650)
     tier_grace_days: int | None = Field(None, ge=0, le=3650)
+    payment_grace_seconds: int | None = Field(None, ge=0)
     vendor_program_enabled: bool | None = None
     wholesale_tiers_enabled: bool | None = None
     wholesale_window_days: int | None = Field(None, ge=0, le=3650)

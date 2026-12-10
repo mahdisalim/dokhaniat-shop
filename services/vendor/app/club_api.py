@@ -20,6 +20,11 @@ def plans(_: VendorProfile = Depends(require_approved)):
     return core.call("GET", settings.club_service_url, "/internal/club/vendor-plans")
 
 
+@router.get("/club/status")
+def status(_: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url, "/internal/club/vendor-program/status")
+
+
 @router.get("/club")
 def summary(profile: VendorProfile = Depends(require_approved)):
     return core.call("GET", settings.club_service_url,
@@ -30,6 +35,12 @@ def summary(profile: VendorProfile = Depends(require_approved)):
 def member_program(body: dict = Body(...), profile: VendorProfile = Depends(require_approved)):
     return core.call("PUT", settings.club_service_url,
         f"/internal/club/vendors/{_vendor_id(profile)}/member-program", json=body)
+
+
+@router.get("/club/member-program")
+def get_member_program(profile: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url,
+        f"/internal/club/vendors/{_vendor_id(profile)}/member-program")
 
 
 @router.post("/club/plans/checkout")
