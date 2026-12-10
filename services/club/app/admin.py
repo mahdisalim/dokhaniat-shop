@@ -177,7 +177,12 @@ def get_settings(_: dict = Depends(require_admin), db: Session = Depends(get_db)
 
 @router.put("/settings")
 def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    row = _settings(db)
+    row = db.get(ClubSettings, 1)
+    is_new = row is None
+    if row is None:
+        # Validate against an unsaved disabled row so rejected settings do not
+        # leave a partially-created settings record in the caller's session.
+        row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
     values = body.model_dump(exclude_unset=True)
     if values.get("enabled") is True and not (values.get("earn_every_toman", row.earn_every_toman) and values.get("earn_points", row.earn_points)):
         raise HTTPException(422, detail={"code": "points_rate_required", "message_fa": "برای روشن‌کردن باشگاه، نرخ و مقدار امتیاز را ثبت کنید"})
@@ -187,6 +192,8 @@ def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Ses
     if tiers_enabled and (not club_enabled or int(window_days or 0) <= 0):
         raise HTTPException(422, detail={"code": "wholesale_tier_settings_required",
             "message_fa": "برای فعال‌کردن سطح عمده، باشگاه و بازهٔ زمانی خرید را تنظیم کنید"})
+    if is_new:
+        db.add(row)
     for key, value in values.items():
         setattr(row, key, value)
     if values.get("enabled") is True and row.activated_at is None:
