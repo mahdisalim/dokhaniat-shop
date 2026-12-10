@@ -143,7 +143,8 @@ def test_checkout_quote_returns_server_side_points_estimate_only_when_club_is_en
                        points_cap_per_order=10)
     db.add(cfg)
     db.flush()
-    body = CheckoutQuoteIn(user_id=260, checkout_token="cart-estimate-token", subtotal_toman=5500)
+    body = CheckoutQuoteIn(user_id=260, checkout_token="cart-estimate-token", subtotal_toman=5500,
+                           platform_shipping_toman=0)
 
     active = checkout_quote(body, db)
     assert active["enabled"] is True
