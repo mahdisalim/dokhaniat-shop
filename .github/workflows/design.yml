@@ -47,6 +47,9 @@ jobs:
           - service: club
             directory: services/club
             test_command: python -m pytest tests
+          - service: catalog
+            directory: services/catalog
+            test_command: python -m pytest tests
           - service: orders
             directory: services/orders
             test_command: python -m pytest tests/test_club_hooks.py tests/test_club_subscription_pricing.py

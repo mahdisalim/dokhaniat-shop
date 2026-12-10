@@ -27,7 +27,7 @@
 
 ## ۳. دیتابیس
 - DB جدید `club` روی همان Postgres تک‌هاست (`shop_pgdata`) با کاربر موجود؛ `infra/postgres/init-databases.sql` یک خط `CREATE DATABASE club;` برای نصب تازه، و `ensure_db` برای VM فعلی.
-- migrations club: `001_foundation` (جدول‌های مشترک + برنامهٔ A امتیاز + **امتیاز عمده**: فیلدهای `b2b_points_*` در `club_settings`، `club_ledger.channel`، `club_rewards.channel_scope`)، `002_subscriptions` (**`plan_levels`، `plan_prices`**، `subscriptions.anchor_day` با CHECK `duration_months IN (1,3,12)` و UNIQUE(level_id, duration_months)، snapshot در `sub_purchases`، `early_access_items`)، `003_wholesale`، `004_vendor_program` (+ `vendor_b2b_tier_discounts`، کمپین حراج فروشندگان، **`vendor_plan_levels` + `vendor_plan_prices` + `vendor_plan_level_perks`** به‌جای `vendor_plans`، `anchor_day` روی `vendor_plan_subscriptions`)، `005_affiliate` (+ `aff_targeted_invites`)، `006_missions` — هر کدام با `downgrade()` کامل.
+- migrations club: `001_foundation`, `002_subscriptions`, `003_admin_configuration`, `004_wholesale_tiers`, `005_vendor_program`, `006_affiliate` (همکاران فروش) و `007_mission_events` (مأموریت‌های قابل‌سنجه و ثبت رخداد idempotent). هرکدام `downgrade()` کامل دارند.
 - **کانتینر، DB یا env جدیدی برای ماتریس قیمت یا امتیاز عمده لازم نیست**؛ همه در DB club و ادمین.
 - migrations سرویس‌های دیگر (همه افزایشی، nullable/default، با downgrade):
   - orders `020_club_hooks` ← `019b_rating_identity` (شامل `discount_codes.club_channel_scope` default 'all')

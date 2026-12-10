@@ -7,6 +7,7 @@ from app.subscriptions import router as subscriptions_router
 from app.admin import router as admin_router
 from app.vendor_program import router as vendor_program_router
 from app.affiliate import router as affiliate_router
+from app.missions import router as missions_router
 
 app = FastAPI(title="Dokhaniat Club", docs_url=None, redoc_url=None, openapi_url=None)
 install_internal_guard(app)
@@ -15,6 +16,7 @@ app.include_router(subscriptions_router)
 app.include_router(admin_router)
 app.include_router(vendor_program_router)
 app.include_router(affiliate_router)
+app.include_router(missions_router)
 
 
 @app.get("/health")

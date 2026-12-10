@@ -9,7 +9,7 @@ import httpx
 from sqlalchemy import text
 from app.config import settings
 from app.db import SessionLocal
-from app.points import core, engine as points_engine, affiliate_engine
+from app.points import core, engine as points_engine, affiliate_engine, missions_engine
 from app.points.models import ClubCursor
 from app.points.models import SubscriptionPerkUsage
 
@@ -47,6 +47,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                     for vo in order.get("vendor_orders", []):
                         processed += int(points_engine.process_order(db, order, vo, setting))
                         processed += int(affiliate_engine.process_order(db, order, vo, setting))
+                    processed += missions_engine.track_order(db, order, setting)
                 if cursor is None:
                     cursor = ClubCursor(key="orders", value="")
                     db.add(cursor)
@@ -61,10 +62,12 @@ def run_once(client: httpx.Client | None = None) -> int:
                 return processed
             points_engine.finalize_due(db, setting)
             affiliate_engine.finalize_due(db, setting)
+            missions_engine.finalize_due(db)
             core.expire_due(db)
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(
                     {"status": "released"}, synchronize_session=False)
+            setting.worker_last_run_at = datetime.now(timezone.utc)
             db.commit()
             return processed
     except Exception:

@@ -437,6 +437,22 @@ class MissionProgress(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class MissionEvent(Base):
+    __tablename__ = "mission_events"
+    __table_args__ = (UniqueConstraint("mission_id", "ref_type", "ref_id", name="uq_mission_event_ref"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mission_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    period_key: Mapped[str] = mapped_column(String(16), default="", server_default="", index=True)
+    ref_type: Mapped[str] = mapped_column(String(24))
+    ref_id: Mapped[str] = mapped_column(String(80))
+    product_id: Mapped[int | None] = mapped_column(Integer)
+    event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finalize_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AffiliatePartner(Base):
     __tablename__ = "aff_partners"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

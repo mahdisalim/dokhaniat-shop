@@ -32,6 +32,29 @@ def admin_headers():
 def test_health():
     assert client.get("/health").json()["service"] == "catalog"
 
+
+def test_approved_review_emits_idempotent_club_mission_event(monkeypatch):
+    import httpx
+    from app.config import settings
+    from app.models import Product, Review
+    db = TestingSession()
+    product = Product(sku=f"MISSION-{os.urandom(4).hex()}", name_fa="Review mission product")
+    db.add(product); db.flush()
+    review = Review(product_id=product.id, user_id=74001, status="pending", rating=5, body_fa="verified")
+    db.add(review); db.commit()
+    captured = []
+    class Response:
+        def raise_for_status(self): return None
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (captured.append((a, k)) or Response()))
+    monkeypatch.setattr(settings, "club_service_url", "http://club:8000")
+    try:
+        response = client.patch(f"/admin/reviews/{review.id}?status=approved", headers=admin_headers())
+        assert response.status_code == 200
+        assert captured and captured[0][1]["json"] == {"user_id": 74001, "event_type": "verified_review",
+            "ref_id": f"review:{review.id}", "product_id": product.id}
+    finally:
+        db.close()
+
 def test_category_product_crud():
     h = admin_headers()
     r = client.post("/admin/categories", json={"slug": "c1", "name_fa": "دسته ۱"}, headers=h)

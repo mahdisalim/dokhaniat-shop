@@ -33,6 +33,7 @@ from app.product_write import clean_product_payload, assert_product_unique, appl
 from app.builder.api import router as builder_router
 from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
+import logging
 
 app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Catalog Service", version="0.1.0", **docs_kwargs())
 from app.creator_content import router as creator_content_router
@@ -556,6 +557,17 @@ def moderate_review(review_id: int, status: str = Query(...), db: Session = Depe
         p.review_count = len(approved)
         p.avg_rating = (sum(x.rating for x in approved) / len(approved)) if approved else 0.0
         db.commit()
+    if status == "approved" and r.user_id and settings.club_service_url:
+        import httpx
+        from app.internal_auth import internal_headers
+        try:
+            httpx.post(f"{settings.club_service_url.rstrip('/')}/internal/club/missions/events",
+                headers=internal_headers(), timeout=1.5,
+                json={"user_id": int(r.user_id), "event_type": "verified_review",
+                      "ref_id": f"review:{r.id}", "product_id": int(r.product_id)}).raise_for_status()
+        except httpx.HTTPError:
+            # Review moderation remains successful; the event can be replayed with the review's stable ID.
+            logging.getLogger("catalog.reviews").warning("club mission event delivery failed for review_id=%s", r.id)
     db.refresh(r)
     return r
 
