@@ -45,6 +45,11 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         purchase_row = db.get(VendorPlanPurchase, purchase.json()["purchase_id"])
         start_snapshot = purchase_row.starts_at_snapshot
         end_snapshot = purchase_row.ends_at_snapshot
+        duplicate = client.post("/internal/club/vendors/44/plan-checkout", headers=headers, json={
+            "vendor_id": 44, "payer_user_id": 2, "vendor_plan_price_id": price.id,
+            "idempotency_key": "vendor-plan-test-02", "expected_final_price_toman": 8_000})
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["code"] == "vendor_plan_purchase_in_progress"
         start_snapshot = start_snapshot.replace(tzinfo=timezone.utc) if start_snapshot.tzinfo is None else start_snapshot
         end_snapshot = end_snapshot.replace(tzinfo=timezone.utc) if end_snapshot.tzinfo is None else end_snapshot
         start_local, end_local = start_snapshot.astimezone(TEHRAN), end_snapshot.astimezone(TEHRAN)
@@ -57,6 +62,28 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         paid = client.post(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/mark-paid",
                            headers=headers, json={"verified_at": datetime.now(timezone.utc).isoformat()})
         assert paid.status_code == 200
+        stale = VendorPlanPurchase(vendor_id=44, payer_user_id=2, level_id=purchase_row.level_id,
+            vendor_plan_price_id=price.id, duration_months=purchase_row.duration_months,
+            base_price_toman=purchase_row.base_price_toman, discount_type=purchase_row.discount_type,
+            discount_value=purchase_row.discount_value, final_price_toman=purchase_row.final_price_toman,
+            idempotency_key="vendor-plan-test-stale-03", expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            starts_at_snapshot=start_snapshot, ends_at_snapshot=end_snapshot,
+            anchor_day_snapshot=purchase_row.anchor_day_snapshot, snapshot_json=purchase_row.snapshot_json)
+        db.add(stale); db.commit()
+        stale_paid = client.post(f"/internal/club/vendor-purchases/{stale.id}/mark-paid",
+            headers=headers, json={"verified_at": datetime.now(timezone.utc).isoformat()})
+        assert stale_paid.status_code == 200
+        first_subscription = db.get(VendorPlanSubscription, paid.json()["subscription_id"])
+        second_subscription = db.get(VendorPlanSubscription, stale_paid.json()["subscription_id"])
+        first_end = first_subscription.ends_at
+        second_start = second_subscription.starts_at
+        if first_end.tzinfo is None:
+            first_end = first_end.replace(tzinfo=timezone.utc)
+        if second_start.tzinfo is None:
+            second_start = second_start.replace(tzinfo=timezone.utc)
+        assert second_start == first_end
+        assert second_subscription.anchor_day == first_subscription.anchor_day
+        assert second_subscription.ends_at > first_subscription.ends_at
         assert client.get(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/payable",
                           headers=headers).json()["reason"] == "paid"
         summary = client.get("/internal/club/vendors/44/summary", headers=headers)
@@ -69,9 +96,11 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
 
 def test_vendor_jalali_plan_anchor_examples():
     for (year, month, day, duration, expected) in [
+        (1399, 12, 30, 1, (1400, 1, 30)),
         (1405, 9, 15, 1, (1405, 10, 15)),
         (1405, 6, 31, 1, (1405, 7, 30)),
         (1403, 12, 30, 12, (1404, 12, 29)),
+        (1408, 12, 30, 1, (1409, 1, 30)),
     ]:
         gy, gm, gd = to_gregorian(year, month, day)
         start = datetime(gy, gm, gd, 12, 30, tzinfo=TEHRAN)

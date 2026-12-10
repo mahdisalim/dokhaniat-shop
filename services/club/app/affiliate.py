@@ -22,6 +22,7 @@ from app.points.models import (AffiliateAttribution, AffiliateClick, AffiliateCo
     AffiliateCashBatch, AffiliateCashBatchItem, AffiliateCommissionAdjustment, AffiliatePartner,
     AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLevel,
     AffiliateTargetedInvite, ClubSettings)
+from app.points.affiliate_engine import _rate_bp
 from app.admin import require_admin
 from app.subscriptions import _internal
 
@@ -162,7 +163,8 @@ def redirect(code: str, request: Request, db: Session = Depends(get_db)):
     visitor = request.cookies.get("dkh_aff") or secrets.token_urlsafe(24)
     attribution_days = int(cfg.affiliate_attribution_days or 0)
     if attribution_days <= 0:
-        raise HTTPException(409, detail={"code": "affiliate_attribution_not_configured"})
+        db.commit()
+        return RedirectResponse(link.target_path, status_code=302)
     expiry = datetime.now(timezone.utc) + timedelta(days=attribution_days)
     attr = db.query(AffiliateAttribution).filter_by(visitor_key=digest(visitor)).first()
     if attr:
@@ -219,6 +221,23 @@ def _validate_targeted_invite(body: TargetedInviteIn) -> None:
         raise HTTPException(422, detail={"code": "invalid_affiliate_invite"})
 
 
+def _validate_targeted_rate(db: Session, partner: AffiliatePartner, rate_bp: int) -> None:
+    rates = db.query(AffiliateCategoryRate).filter_by(active=True).all()
+    category_bp = max((_rate_bp(row) for row in rates), default=0)
+    level = db.get(AffiliateLevel, partner.level_id) if partner.level_id else None
+    level_bp = (int(level.bonus_bp or 0) or int(level.bonus_percent or 0) * 100) if level and level.active else 0
+    cfg = db.get(ClubSettings, 1)
+    direct_bp = max(0, int(cfg.affiliate_direct_bonus_bp or 0)) if cfg else 0
+    platform_bp = min(10000, category_bp + level_bp + direct_bp)
+    remaining_vendor_bp = 10000 - platform_bp
+    if rate_bp > remaining_vendor_bp:
+        raise HTTPException(422, detail={
+            "code": "targeted_rate_exceeds_vendor_share",
+            "message_fa": "نرخ همکاری هدفمند از سهم باقی‌مانده فروشنده بیشتر است",
+            "remaining_vendor_rate_bp": remaining_vendor_bp,
+        })
+
+
 @router.get("/internal/club/vendors/{vendor_id}/affiliate-invites", dependencies=[Depends(_internal)])
 def internal_vendor_affiliate_invites(vendor_id: int, db: Session = Depends(get_db)):
     rows = db.query(AffiliateTargetedInvite).filter_by(vendor_id=vendor_id).order_by(
@@ -239,6 +258,7 @@ def internal_create_vendor_affiliate_invite(vendor_id: int, body: TargetedInvite
     partner = db.get(AffiliatePartner, body.partner_id)
     if not partner or partner.status != "active" or partner.kind != "creator":
         raise HTTPException(404, detail={"code": "active_creator_not_found"})
+    _validate_targeted_rate(db, partner, body.rate_bp)
     existing = db.query(AffiliateTargetedInvite).filter(
         AffiliateTargetedInvite.vendor_id == vendor_id,
         AffiliateTargetedInvite.partner_id == body.partner_id,

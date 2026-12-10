@@ -666,12 +666,6 @@ def internal_club_vendor_member_prices(body: dict, db: Session = Depends(get_db)
             active_ids.add(vendor_id)
     for vendor in db.query(Vendor).all():
         vendor.club_member_prices_enabled = vendor.id in active_ids
-    if active_ids:
-        db.query(Offer).filter(Offer.vendor_id.not_in(active_ids), Offer.member_price_toman.is_not(None)).update(
-            {Offer.member_price_toman: None}, synchronize_session=False)
-    else:
-        db.query(Offer).filter(Offer.member_price_toman.is_not(None)).update(
-            {Offer.member_price_toman: None}, synchronize_session=False)
     db.commit()
     return {"enabled_vendors": len(active_ids)}
 
