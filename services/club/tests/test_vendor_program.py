@@ -35,7 +35,8 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         assert configured.status_code == 200
         assert configured.json()[0]["prices"][0]["final_price_toman"] == 8_000
         headers = {"X-Internal-Token": "test-internal"}
-        assert client.get("/internal/club/vendor-program/status", headers=headers).json() == {"enabled": True}
+        assert client.get("/internal/club/vendor-program/status", headers=headers).json() == {
+            "enabled": True, "affiliate_enabled": False}
         purchase = client.post("/internal/club/vendors/44/plan-checkout", headers=headers, json={
             "vendor_id": 44, "payer_user_id": 2, "vendor_plan_price_id": price.id,
             "idempotency_key": "vendor-plan-test-01", "expected_final_price_toman": 8_000})

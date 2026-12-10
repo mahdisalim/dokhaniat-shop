@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     auth_service_url: str = "http://auth:8000"
     catalog_service_url: str = "http://catalog:8000"
+    club_service_url: str = "http://club:8000"
     internal_api_token: str = ""
     media_accel_redirect: bool = False
     media_storage: str = "local"

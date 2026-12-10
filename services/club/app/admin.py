@@ -78,6 +78,9 @@ class SettingsIn(BaseModel):
     vendor_program_enabled: bool | None = None
     wholesale_tiers_enabled: bool | None = None
     wholesale_window_days: int | None = Field(None, ge=0, le=3650)
+    affiliate_enabled: bool | None = None
+    affiliate_attribution_days: int | None = Field(None, ge=0)
+    affiliate_points_per_toman: int | None = Field(None, ge=0)
 
 
 class B2BPointsIn(BaseModel):
@@ -184,6 +187,11 @@ def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Ses
         # leave a partially-created settings record in the caller's session.
         row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
     values = body.model_dump(exclude_unset=True)
+    if values.get("affiliate_enabled") is True:
+        attribution_days = values.get("affiliate_attribution_days", row.affiliate_attribution_days)
+        points_per_toman = values.get("affiliate_points_per_toman", row.affiliate_points_per_toman)
+        if int(attribution_days or 0) <= 0 or int(points_per_toman or 0) <= 0:
+            raise HTTPException(422, detail={"code": "affiliate_configuration_required"})
     tiers_enabled = values.get("tiers_enabled", row.tiers_enabled)
     club_enabled = values.get("enabled", row.enabled)
     tier_window_days = values.get("tier_window_days", row.tier_window_days)

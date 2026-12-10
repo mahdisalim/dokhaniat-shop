@@ -125,7 +125,8 @@ def summarize(db: Session, cart: Cart, offers: dict[int, dict], profile) -> tupl
             group["subtotal"] += item.qty * price
             group["items"].append({"product_id": item.product_id, "offer_id": item.offer_id,
                 "name_fa": item.name_fa, "qty": item.qty, "channel": "wholesale",
-                "unit_price_toman": price, "member_price_toman": offer.get("member_price_toman")})
+                "unit_price_toman": price, "member_price_toman": offer.get("member_price_toman"),
+                "category_id": offer.get("category_id")})
     return output, groups
 
 

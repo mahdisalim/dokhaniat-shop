@@ -142,6 +142,8 @@ def offer_public(offer: Offer, channel: Channel = "retail") -> dict[str, Any]:
 
 def offer_internal(offer: Offer) -> dict[str, Any]:
     d = offer_public(offer)
+    d["category_id"] = (offer.product.subcategory.category_id
+                         if offer.product is not None and offer.product.subcategory is not None else None)
     d.update(effective(offer))
     d["member_price_toman"] = offer.member_price_toman
     d["vendor_id"] = offer.vendor_id

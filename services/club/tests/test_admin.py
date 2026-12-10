@@ -147,6 +147,20 @@ def test_wholesale_tiers_require_enabled_club_and_nonzero_window(db):
     app.dependency_overrides.clear()
 
 
+def test_affiliate_requires_explicit_positive_configuration_before_activation(db):
+    db.add(ClubSettings(id=1, enabled=True))
+    db.commit()
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        missing = client.put("/admin/club/settings", headers=headers, json={"affiliate_enabled": True})
+        assert missing.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers, json={
+            "affiliate_enabled": True, "affiliate_attribution_days": 30, "affiliate_points_per_toman": 2,
+        })
+        assert enabled.status_code == 200 and enabled.json()["affiliate_enabled"] is True
+    app.dependency_overrides.clear()
+
+
 def test_subscription_price_matrix_requires_exact_durations_and_valid_discounts(db):
     level = PlanLevel(code="silver", title_fa="نقره‌ای", active=False)
     db.add(level)

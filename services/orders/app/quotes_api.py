@@ -651,7 +651,7 @@ def request_renewal(quote_id: int, db: Session = Depends(get_db), payload: dict 
     return _out(db, get_quote(db, quote.id), admin=False)
 
 
-def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shipping_method: str, warranty_note: str = "", buyer: dict | None = None) -> Order:
+def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shipping_method: str, warranty_note: str = "", buyer: dict | None = None, affiliate_code: str | None = None) -> Order:
     """Create a pending order from locked quote prices. Caller commits."""
     assert_accept_ok(quote)
     from app.catalog_client import fetch_products
@@ -712,6 +712,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
         warranty_note=warranty_note or "",
         shipping_method=shipping_method or "standard",
         quote_id=quote.id,
+        affiliate_code=(affiliate_code or "").strip().upper()[:32] or None,
         consultation_id=quote.consultation_id,
         discount_code_id=applied_code_id,
         discount_toman=int(breakdown["discount_toman"]),

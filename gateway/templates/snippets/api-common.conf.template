@@ -82,6 +82,13 @@ location /api/club/ {
   include /etc/nginx/snippets/proxy-headers.conf;
 }
 
+location ^~ /r/ {
+  limit_req zone=aff_rl burst=20 nodelay;
+  set $u_club ${UPSTREAM_CLUB};
+  proxy_pass $u_club;
+  include /etc/nginx/snippets/proxy-headers.conf;
+}
+
 location /api/payments/ {
   set $u_payments ${UPSTREAM_PAYMENTS};
   rewrite ^/api/payments/(.*)$ /$1 break;

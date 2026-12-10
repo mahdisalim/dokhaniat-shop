@@ -6,8 +6,10 @@ COPY requirements.txt .
 # Offline overlay builds rely on PYTHON_BASE_IMAGE being preloaded with these
 # runtime dependencies; this repository does not ship a vendor wheelhouse.
 ARG PIP_NO_INDEX=0
+# Offline installs are only supported when the supplied base image already contains
+# every requirement. This Dockerfile does not provide a local wheelhouse.
 RUN if [ "$PIP_NO_INDEX" = "1" ]; then \
-      pip install --no-cache-dir --no-index --find-links=./vendor -r requirements.txt; \
+      pip install --no-cache-dir --no-index -r requirements.txt; \
     else \
       pip install --no-cache-dir -r requirements.txt; \
     fi

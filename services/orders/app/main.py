@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 import httpx
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from pydantic import BaseModel
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -477,8 +477,10 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
 
 
 @app.post("/checkout", response_model=OrderOut)
-def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
+    from app import club_client
+    affiliate_code = club_client.resolve_affiliate(request.cookies.get("dkh_aff"), uid)
     if body.channel == "wholesale":
         WC.enabled()
         if body.quote_id:
@@ -496,6 +498,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             shipping_address=body.shipping_address,
             shipping_method=getattr(body, "shipping_method", None) or "standard",
             buyer=body.buyer,
+            affiliate_code=affiliate_code,
         )
         db.commit()
         try:
@@ -614,6 +617,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     total = breakdown["total_toman"]
     order = Order(
         user_id=uid,
+        affiliate_code=affiliate_code,
         channel=body.channel,
         business_snapshot_json=json.dumps(business_snapshot, ensure_ascii=False) if wholesale else "",
         status="pending",
@@ -649,6 +653,10 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             units_per_pack=pack.get("units_per_pack", 1),
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
+            category_id=next((int(row["category_id"]) for group in groups.values()
+                              for row in group.get("items", [])
+                              if int(row.get("product_id") or 0) == int(i.product_id)
+                              and row.get("category_id") is not None), None),
             list_unit_price_toman=list_prices.get(i.product_id),
             member_price_applied=i.product_id in member_applied,
         ))

@@ -86,6 +86,7 @@ def _feed_order(db: Session, order: Order) -> dict:
             "commission_toman": int(vo.commission_toman or 0),
             "delivered_at": _iso(vo.delivered_at or vo.responsibility_transferred_at),
             "items": [{"id": int(item.id), "product_id": int(item.product_id),
+                       "category_id": int(item.category_id) if item.category_id is not None else None,
                        "unit_price_toman": int(item.unit_price_toman or 0), "qty": int(item.qty or 0),
                        "commission_toman": int(item.commission_toman or 0),
                        "list_unit_price_toman": int(item.list_unit_price_toman) if item.list_unit_price_toman is not None else None,
