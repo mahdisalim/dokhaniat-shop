@@ -180,6 +180,9 @@ def _issue_code(db: Session, purchase: ClubRewardPurchase, reward: ClubReward | 
             response = client.post(f"{base}/internal/club/discount-codes", headers=headers, json=payload)
             response.raise_for_status()
             issued = response.json()
+            issued_code = str(issued.get("code") or "").strip()
+            if not issued_code:
+                raise ValueError("Orders did not return the issued club reward code")
     except Exception as exc:
         # A failed response can follow a committed code create. Close by stable source ref
         # before refunding points; if Orders is unreachable, keep the redemption retryable.
@@ -197,6 +200,8 @@ def _issue_code(db: Session, purchase: ClubRewardPurchase, reward: ClubReward | 
         raise HTTPException(502, detail={"code": "reward_issue_failed", "message_fa": "صدور کد جایزه ممکن نشد"}) from exc
 
     purchase.discount_code_id = int(issued["id"])
+    snapshot["code"] = issued_code
+    purchase.snapshot_json = json.dumps(snapshot, ensure_ascii=False)
     purchase.status = "issued"
     db.commit()
     return _purchase_result(purchase)

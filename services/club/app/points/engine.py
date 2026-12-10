@@ -225,7 +225,14 @@ def recalculate_retail_tiers(db: Session, settings: ClubSettings, now: datetime 
         # Before the wholesale schema migration, the finalized batch's due time is the
         # delivery time plus the then-configured return window.
         for sync, batch in query.all():
-            delivered_at = batch.finalize_at - timedelta(days=max(0, int(settings.return_window_days or 0)))
+            finalize_at = batch.finalize_at
+            # SQLite drops timezone metadata for DateTime(timezone=True) columns.
+            # Treat those stored UTC timestamps as UTC before comparing to `now`.
+            if finalize_at is not None and finalize_at.tzinfo is None:
+                finalize_at = finalize_at.replace(tzinfo=timezone.utc)
+            if finalize_at is None:
+                continue
+            delivered_at = finalize_at - timedelta(days=max(0, int(settings.return_window_days or 0)))
             if cutoff <= delivered_at <= now:
                 spend_by_user[int(sync.user_id)] = spend_by_user.get(int(sync.user_id), 0) + int(sync.eligible_base_toman)
 

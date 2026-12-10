@@ -19,6 +19,9 @@ def _wallet(db, points=20, channel="retail"):
                    code_valid_days=7, channel_scope="all", active=True),
     ])
     db.flush()
+    # The API and test setup share a session in this SQLite fixture. Persist the
+    # pre-request wallet so an expected request rollback cannot undo the fixture.
+    db.commit()
 
 
 def _points_invariant(db):
