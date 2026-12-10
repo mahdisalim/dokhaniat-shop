@@ -125,6 +125,7 @@ class ClubReward(Base):
     stock_total: Mapped[int | None] = mapped_column(Integer)
     per_user_limit: Mapped[int | None] = mapped_column(Integer)
     channel_scope: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
+    members_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -315,3 +316,31 @@ class EarlyAccessItem(Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     note: Mapped[str] = mapped_column(String(255), default="", server_default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
+class Mission(Base):
+    __tablename__ = "missions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    type: Mapped[str] = mapped_column(String(32))
+    params_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    yearly_cap: Mapped[int | None] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MissionProgress(Base):
+    __tablename__ = "mission_progress"
+    __table_args__ = (UniqueConstraint("mission_id", "user_id", "period_key", name="uq_mission_progress_period"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mission_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    period_key: Mapped[str] = mapped_column(String(16), default="", server_default="", index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimable_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

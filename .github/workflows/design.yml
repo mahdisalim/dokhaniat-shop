@@ -16,6 +16,20 @@ jobs:
       - run: bash scripts/sync-design.sh --check
       - run: node --test tests/*.test.mjs
 
+  admin-frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: admin-frontend/package-lock.json
+      - run: npm ci
+        working-directory: admin-frontend
+      - run: npm run build
+        working-directory: admin-frontend
+
   club-python-tests:
     runs-on: ubuntu-latest
     strategy:

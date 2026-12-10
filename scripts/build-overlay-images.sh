@@ -8,8 +8,8 @@
 # Usage: BASE_IMAGE_PREFIX=<prefix of loaded images> scripts/build-overlay-images.sh [service...]
 # Reads IMAGE_PREFIX / IMAGE_TAG / BRAND_* / PUBLIC_BASE_URL / ADMIN_BASE_URL / VENDOR_PANEL_URL from .env.
 # Vendor ecosystem images: `... build-overlay-images.sh vendor vendor-panel`; creator panel: `... creator-panel`.
-# FEATURE_WHOLESALE / FEATURE_CREATORS from .env are baked into the frontends (NEXT_PUBLIC_*), so
-# flipping either flag needs a rebuild of frontend / admin-frontend.
+# FEATURE_CLUB / FEATURE_WHOLESALE / FEATURE_CREATORS from .env are baked into the frontends
+# (NEXT_PUBLIC_*), so flipping one needs a rebuild of frontend / admin-frontend.
 # (The base frontend image sets NODE_ENV=production, so devDependencies such as typescript are
 # installed explicitly with --include=dev; otherwise tsconfig path aliases are not resolved.)
 # Requirements must be unchanged vs the base image (otherwise do a normal `docker compose build`),
@@ -81,6 +81,7 @@ fe_service() {
     -e NEXT_PUBLIC_BRAND_LOGO="$(envval BRAND_LOGO)" -e NEXT_PUBLIC_FEATURE_SMART_PLANNER="$(envval FEATURE_SMART_PLANNER)" \
     -e NEXT_PUBLIC_FEATURE_PROJECTS="$(envval FEATURE_PROJECTS)" -e NEXT_PUBLIC_FEATURE_CONSULT="$(envval FEATURE_CONSULT)" \
     -e NEXT_PUBLIC_FEATURE_CONSULT_FAB="$(envval FEATURE_CONSULT_FAB)" \
+    -e NEXT_PUBLIC_FEATURE_CLUB="$(envval FEATURE_CLUB)" \
     -e NEXT_PUBLIC_FEATURE_WHOLESALE="$(envval FEATURE_WHOLESALE)" -e NEXT_PUBLIC_FEATURE_CREATORS="$(envval FEATURE_CREATORS)" \
     -e NEXT_PUBLIC_VENDOR_PANEL_URL="$(envval VENDOR_PANEL_URL)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \

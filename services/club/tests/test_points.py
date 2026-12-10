@@ -53,6 +53,29 @@ def test_credit_is_spendable_idempotent_and_reversal_tracks_shortfall(db):
     assert db.query(ClubLedger).filter_by(kind="reverse", ref_id=900).one().points == -5
 
 
+def test_admin_adjust_ledger_debits_preserve_wallet_invariant(db):
+    now = datetime.now(timezone.utc)
+    core.credit(db, 82, 25, "adjust", "admin_adjust:test", 0, now=now)
+    core.fifo_take(db, 82, 6, reference="manual-adjust", now=now, ledger_kind="adjust",
+                   actor="admin", note="اصلاح دستی")
+    account = db.query(ClubAccount).filter_by(user_id=82).one()
+    available = sum(int(row.points_left) for row in db.query(ClubBatch).filter_by(
+        user_id=82, status="available").all())
+    assert available == core.balance(db, 82, now) == account.balance_cache == 19
+    assert db.query(ClubLedger).filter_by(kind="adjust", points=-6).one().actor == "admin"
+
+
+def test_reversing_pending_batch_does_not_finalize_or_create_shortfall(db):
+    now = datetime.now(timezone.utc)
+    batch = ClubBatch(user_id=83, points_total=12, points_left=0, status="pending", channel="retail",
+                      vendor_order_id=830, earned_at=now, finalize_at=now + timedelta(days=1))
+    db.add(batch)
+    db.flush()
+    assert core.reverse_batch(db, 83, batch, 12, kind="reverse", ref_type="admin_reverse", ref_id=830,
+                              now=now) == 0
+    assert batch.status == "reversed" and batch.shortfall_points == 0
+
+
 def test_wholesale_quote_uses_b2b_quote_switch_and_tier_multiplier(db):
     cfg = ClubSettings(id=1, enabled=True, earn_every_toman=10_000, earn_points=1,
                        b2b_points_enabled=True, b2b_toman_per_point=20_000,
@@ -173,6 +196,10 @@ def test_expiry_writes_one_negative_ledger_row_and_keeps_wallet_zero(db):
     row = db.query(ClubLedger).filter_by(kind="expire", ref_id=db.query(ClubBatch).filter_by(vendor_order_id=120).one().id).one()
     assert row.points == -4
     assert db.query(ClubAccount).filter_by(user_id=12).one().balance_cache == 0
+    account_ids = [row.user_id for row in db.query(ClubAccount).all()]
+    for user_id in account_ids:
+        rows = db.query(ClubBatch).filter_by(user_id=user_id, status="available").all()
+        assert sum(int(row.points_left) for row in rows) == core.balance(db, user_id, now)
 
 
 def test_retail_tier_recalculation_uses_finalized_spend_and_multiplier(db):

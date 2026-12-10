@@ -71,7 +71,8 @@ def balance(db: Session, user_id: int, now: datetime | None = None) -> int:
 
 
 def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
-              now: datetime | None = None) -> list[tuple[int, int]]:
+              now: datetime | None = None, ledger_kind: str = "spend",
+              actor: str = "system", note: str = "مصرف امتیاز به ترتیب انقضا") -> list[tuple[int, int]]:
     """Consume batches in expiry order. Fails before writing if the wallet is insufficient."""
     need, now = int(points), now or now_utc()
     if need <= 0:
@@ -79,9 +80,9 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
     reference = (reference or "").strip()
     if not reference:
         raise ValueError("a stable spend reference is required")
-    ref_type = f"spend:{reference[:36]}"
+    ref_type = f"{ledger_kind}:{reference[:36]}"
     account = lock_account(db, user_id)
-    if db.query(ClubLedger.id).filter(ClubLedger.kind == "spend", ClubLedger.ref_type == ref_type).first():
+    if db.query(ClubLedger.id).filter(ClubLedger.kind == ledger_kind, ClubLedger.ref_type == ref_type).first():
         return []
     rows = db.query(ClubBatch).filter(ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
         ClubBatch.points_left > 0, (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now))\
@@ -98,9 +99,9 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
         row.points_left -= amount
         need -= amount
         taken.append((row.id, amount))
-        db.add(ClubLedger(user_id=int(user_id), kind="spend", channel=row.channel, points=-amount,
+        db.add(ClubLedger(user_id=int(user_id), kind=ledger_kind, channel=row.channel, points=-amount,
                           batch_id=row.id, ref_type=ref_type, ref_id=row.id,
-                          note="مصرف امتیاز به ترتیب انقضا", actor="system", created_at=now))
+                          note=note, actor=actor, created_at=now))
     db.flush()
     account.balance_cache = balance(db, user_id, now)
     return taken
@@ -157,10 +158,12 @@ def reverse_batch(db: Session, user_id: int, batch: ClubBatch, points: int, *, k
            .with_for_update().populate_existing().one())
     if db.query(ClubLedger.id).filter_by(kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first():
         return 0
+    pending = row.status == "pending"
     deducted = min(delta, max(0, int(row.points_left or 0))) if row.status == "available" else 0
     row.points_left = max(0, int(row.points_left or 0) - deducted)
-    row.shortfall_points = int(row.shortfall_points or 0) + delta - deducted
-    if row.status == "available" and row.points_left == 0:
+    if not pending:
+        row.shortfall_points = int(row.shortfall_points or 0) + delta - deducted
+    if row.status in ("pending", "available") and row.points_left == 0:
         row.status = "reversed"
     db.add(ClubLedger(user_id=int(user_id), kind=kind, channel=row.channel, points=-delta,
         batch_id=row.id, ref_type=ref_type, ref_id=int(ref_id), note=note, actor="worker", created_at=now))

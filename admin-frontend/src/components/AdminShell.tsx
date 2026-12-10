@@ -53,6 +53,7 @@ const NAV_GROUPS = [
     { href: '/projects', label: 'پروژه‌ها', enabled: FEATURES.projects },
   ] },
   { label: 'سیستم', links: [
+    { href: '/club', label: 'باشگاه مشتریان و اشتراک‌ها' },
     { href: '/settings', label: 'تنظیمات' },
     { href: '/notifications', label: 'اعلان‌ها' },
     { href: '/reports', label: 'گزارش‌ها' },
