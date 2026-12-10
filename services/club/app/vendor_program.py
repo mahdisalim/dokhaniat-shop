@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -101,7 +100,7 @@ def vendor_purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/internal/club/vendor-purchases/{purchase_id}/mark-paid", dependencies=[Depends(_internal)])
-def vendor_purchase_mark_paid(purchase_id: int, body: dict, db: Session = Depends(get_db)):
+def vendor_purchase_mark_paid(purchase_id: int, body: dict = Body(default={}), db: Session = Depends(get_db)):
     row = db.get(VendorPlanPurchase, purchase_id)
     if not row:
         raise HTTPException(404, detail={"code": "vendor_purchase_not_found"})
