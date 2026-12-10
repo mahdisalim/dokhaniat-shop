@@ -7,7 +7,7 @@ from app.config import settings
 from app.db import get_db
 from app.main import app
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubSettings, ClubTier, Mission,
-                               PlanLevel, PlanPrice)
+                               PlanLevel, PlanPrice, WholesaleTier, ClubOrderSync)
 from app.points import core
 
 
@@ -94,6 +94,56 @@ def test_admin_adjust_uses_spendable_batches_and_updates_balance(db):
         assert sum(row.points_left for row in db.query(ClubBatch).filter_by(
             user_id=44, status="available").all()) == 19
         assert db.query(ClubAccount).filter_by(user_id=44).one().balance_cache == 19
+    app.dependency_overrides.clear()
+
+
+def test_wholesale_tiers_admin_and_customer_summary(db):
+    now = datetime.now(timezone.utc)
+    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True,
+                         wholesale_tiers_enabled=True, wholesale_window_days=365))
+    db.add(ClubOrderSync(vendor_order_id=90, order_id=9, user_id=1, channel="wholesale",
+                         eligible_base_toman=250_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
+    db.add(ClubOrderSync(vendor_order_id=91, order_id=9, user_id=1, channel="retail",
+                         eligible_base_toman=900_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
+    db.commit()
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        bad = client.post("/admin/club/wholesale-tiers", headers=headers,
+                          json={"name_fa": "نقره‌ای", "min_spend_toman": 0, "discount_percent": 101})
+        assert bad.status_code == 422
+        created = client.post("/admin/club/wholesale-tiers", headers=headers,
+                              json={"name_fa": "نقره‌ای", "min_spend_toman": 100_000,
+                                    "discount_percent": 5, "discount_cap_toman": 20_000})
+        assert created.status_code == 200
+        assert created.json()["active"] is False
+        client.patch(f"/admin/club/wholesale-tiers/{created.json()['id']}", headers=headers,
+                     json={"active": True})
+        summary = client.get("/me/wholesale", headers={"Authorization": f"Bearer {token('customer')}"})
+        assert summary.status_code == 200
+        assert summary.json()["spend_365d_toman"] == 250_000
+        assert summary.json()["tier"]["discount_percent"] == 5
+    app.dependency_overrides.clear()
+
+
+def test_wholesale_tiers_require_enabled_club_and_nonzero_window(db):
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        disabled_club = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert disabled_club.status_code == 422
+        assert db.get(ClubSettings, 1) is None
+        db.add(ClubSettings(id=1, enabled=True))
+        db.commit()
+        zero_window = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 0})
+        assert zero_window.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert enabled.status_code == 200
+        assert enabled.json()["wholesale_tiers_enabled"] is True
+        assert enabled.json()["wholesale_window_days"] == 30
     app.dependency_overrides.clear()
 
 

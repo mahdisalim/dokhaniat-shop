@@ -8,6 +8,10 @@ import { formatJalali } from '@/lib/i18n';
 import { ACCESS_LABEL, AccessItem, WholesaleConditions } from '@/components/account/WholesaleRequest';
 
 type AccessResponse = { has_profile: boolean; license_expires_at?: string | null; blocked_by_admin: boolean; blocked_reason?: string; items: AccessItem[] };
+type WholesaleClub = { enabled: boolean; tiers_enabled: boolean; window_days: number; balance: number; pending_points: number; spend_window_toman: number;
+  tier: { name_fa: string; discount_percent: number; discount_cap_toman?: number | null } | null;
+  next_tier: { name_fa: string; remaining_toman: number } | null;
+  recent_ledger: { id: number; kind: string; points: number; note: string; created_at?: string | null }[] };
 
 function AccessRow({ item, blocked, refresh }: { item: AccessItem; blocked: boolean; refresh: () => void }) {
   const [seller, setSeller] = useState<WholesaleConditions | null>(null);
@@ -41,12 +45,17 @@ function AccessRow({ item, blocked, refresh }: { item: AccessItem; blocked: bool
 
 export default function MyWholesale() {
   const [state, setState] = useState<AccessResponse | null>(null);
+  const [club, setClub] = useState<WholesaleClub | null>(null);
+  const [clubError, setClubError] = useState('');
   const [error, setError] = useState('');
   function load() {
     setError('');
     api<AccessResponse>('/orders/wholesale/access').then(setState).catch((err: Error) => setError(err.message));
   }
-  useEffect(() => { if (FEATURES.wholesale) load(); }, []);
+  useEffect(() => { if (FEATURES.wholesale) {
+    load();
+    api<WholesaleClub>('/club/me/wholesale').then(setClub).catch((err: Error) => setClubError(err.message));
+  } }, []);
   if (!FEATURES.wholesale) return <p>فروش عمده فعال نیست</p>;
 
   const daysLeft = state?.license_expires_at
@@ -54,6 +63,23 @@ export default function MyWholesale() {
 
   return <section className="stack">
     <h1>خرید عمدهٔ من</h1>
+    {clubError && <p className="muted" role="status">اطلاعات باشگاه عمده در دسترس نیست.</p>}
+    {club && <section className="card stack" aria-labelledby="wholesale-club-title">
+      <h2 id="wholesale-club-title">سطح و امتیاز عمده</h2>
+      <p>سطح فعلی: {club.tier?.name_fa || 'پایه'} · تخفیف سطح: {club.tier?.discount_percent || 0}٪
+        {club.tier?.discount_cap_toman ? ` تا ${club.tier.discount_cap_toman.toLocaleString('fa-IR')} تومان` : ''}</p>
+      {club.tiers_enabled && club.window_days > 0 && <p>خرید عمده در {club.window_days.toLocaleString('fa-IR')} روز اخیر: {club.spend_window_toman.toLocaleString('fa-IR')} تومان</p>}
+      {club.next_tier && <p>تا سطح {club.next_tier.name_fa}: {club.next_tier.remaining_toman.toLocaleString('fa-IR')} تومان خرید دیگر</p>}
+      {club.enabled && <>
+        <p>امتیاز قابل استفاده: {club.balance.toLocaleString('fa-IR')} · در انتظار: {club.pending_points.toLocaleString('fa-IR')}</p>
+        <Link href="/account/club?tab=rewards" className="btn secondary">خرج امتیاز در جوایز باشگاه</Link>
+        <div className="stack"><h3>تاریخچهٔ امتیاز عمده</h3>
+          {club.recent_ledger.length ? club.recent_ledger.map((row) => <p key={row.id}>
+            {row.points > 0 ? '+' : ''}{row.points.toLocaleString('fa-IR')} · {row.note || row.kind}
+          </p>) : <p className="muted">هنوز امتیاز عمده‌ای ثبت نشده است.</p>}
+        </div>
+      </>}
+    </section>}
     {error && <div role="alert"><p>{error}</p><button className="btn secondary" onClick={load}>تلاش دوباره</button></div>}
     {!state && !error && <div className="card skeleton" style={{ height: 150 }} />}
     {state && <>

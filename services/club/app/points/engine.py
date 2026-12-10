@@ -63,8 +63,7 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         sync = ClubOrderSync(vendor_order_id=vo_id, order_id=int(order["order_id"]), user_id=user_id)
         db.add(sync)
         db.flush()
-    if hasattr(sync, "channel"):
-        sync.channel = channel
+    sync.channel = channel
     if vendor_order.get("self_dealing"):
         batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()
         if batch and batch.status == "pending":
@@ -87,7 +86,8 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             sync.eligible_at = None
         sync.touched_at = touched
         return True
-    base = eligible_base(order, vendor_order)
+    wholesale_spend = eligible_base(order, vendor_order)
+    base = wholesale_spend
     quote_earning = settings.b2b_quote_earn if channel == "wholesale" else settings.earn_on_quote_orders
     if order.get("quote_id") and not quote_earning:
         base = 0
@@ -114,11 +114,8 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         points = points * tier_multiplier // 100
     points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
     delivered_at = _dt(vendor_order.get("delivered_at"))
-    status = vendor_order.get("status") or order.get("status")
-    cancel_fault = vendor_order.get("cancel_fault")
-    if hasattr(sync, "eligible_at"):
-        sync.eligible_at = (delivered_at if channel == "retail" and delivered_at and status in DELIVERED
-                            and cancel_fault not in {"vendor", "platform", "system"} and base > 0 else None)
+    status = str(vendor_order.get("status") or order.get("status") or "").lower()
+    cancel_fault = str(vendor_order.get("cancel_fault") or "").lower()
     if status not in DELIVERED or cancel_fault in {"vendor", "platform", "system"}:
         points = 0
     cashback_points = 0
@@ -142,7 +139,15 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         cashback_points = 0 if cap_value == 0 else core.points_for(
             cashback_toman, settings.earn_every_toman, settings.earn_points, cap_value)
         points += cashback_points
-    sync.eligible_base_toman = base
+    wholesale_eligible = (channel == "wholesale" and status in DELIVERED and
+                          cancel_fault not in {"vendor", "platform", "system"} and
+                          delivered_at is not None and wholesale_spend > 0)
+    retail_eligible = (channel == "retail" and status in DELIVERED and
+                       cancel_fault not in {"vendor", "platform", "system"} and
+                       delivered_at is not None and base > 0)
+    sync.eligible_base_toman = (wholesale_spend if wholesale_eligible else 0) if channel == "wholesale" else base
+    if hasattr(sync, "eligible_at"):
+        sync.eligible_at = delivered_at if retail_eligible or wholesale_eligible else None
     sync.points_planned = points
     sync.cashback_points_planned = cashback_points
     sync.cashback_period = cashback_period

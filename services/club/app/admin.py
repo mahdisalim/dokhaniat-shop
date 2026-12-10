@@ -19,7 +19,7 @@ from app.jalali import TEHRAN, to_jalali
 from app.points import core, engine as points_engine
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubReferral,
     ClubReferralCampaign, ClubReward, ClubRewardPurchase, ClubSettings, ClubTier, EarlyAccessItem,
-    Mission, PlanLevel, PlanPerk, PlanPrice, Subscription, SubscriptionPerkUsage)
+    Mission, PlanLevel, PlanPerk, PlanPrice, Subscription, SubscriptionPerkUsage, WholesaleTier)
 from app.subscriptions import PERK_TYPES
 
 router = APIRouter(prefix="/admin/club", tags=["club-admin"])
@@ -74,6 +74,8 @@ class SettingsIn(BaseModel):
     tiers_enabled: bool | None = None
     tier_window_days: int | None = Field(None, ge=1, le=3650)
     tier_grace_days: int | None = Field(None, ge=0, le=3650)
+    wholesale_tiers_enabled: bool | None = None
+    wholesale_window_days: int | None = Field(None, ge=0, le=3650)
 
 
 class B2BPointsIn(BaseModel):
@@ -173,7 +175,12 @@ def get_settings(_: dict = Depends(require_admin), db: Session = Depends(get_db)
 
 @router.put("/settings")
 def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    row = _settings(db)
+    row = db.get(ClubSettings, 1)
+    is_new = row is None
+    if row is None:
+        # Validate against an unsaved disabled row so rejected settings do not
+        # leave a partially-created settings record in the caller's session.
+        row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
     values = body.model_dump(exclude_unset=True)
     tiers_enabled = values.get("tiers_enabled", row.tiers_enabled)
     club_enabled = values.get("enabled", row.enabled)
@@ -186,6 +193,14 @@ def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Ses
                                          "message_fa": "برای فعال‌کردن سطح‌بندی، ابتدا باشگاه را فعال کنید"})
     if values.get("enabled") is True and not (values.get("earn_every_toman", row.earn_every_toman) and values.get("earn_points", row.earn_points)):
         raise HTTPException(422, detail={"code": "points_rate_required", "message_fa": "برای روشن‌کردن باشگاه، نرخ و مقدار امتیاز را ثبت کنید"})
+    tiers_enabled = values.get("wholesale_tiers_enabled", row.wholesale_tiers_enabled)
+    window_days = values.get("wholesale_window_days", row.wholesale_window_days)
+    club_enabled = values.get("enabled", row.enabled)
+    if tiers_enabled and (not club_enabled or int(window_days or 0) <= 0):
+        raise HTTPException(422, detail={"code": "wholesale_tier_settings_required",
+            "message_fa": "برای فعال‌کردن سطح عمده، باشگاه و بازهٔ زمانی خرید را تنظیم کنید"})
+    if is_new:
+        db.add(row)
     for key, value in values.items():
         setattr(row, key, value)
     if values.get("enabled") is True and row.activated_at is None:
@@ -259,6 +274,44 @@ def _crud_patch(db: Session, model: Any, row_id: int, body: dict, allowed: set[s
 TIER_FIELDS = {"name_fa", "min_spend_toman", "earn_multiplier_percent", "reward_discount_percent", "active", "benefits_text_fa", "sort_order"}
 REWARD_FIELDS = {"title_fa", "points_cost", "discount_kind", "discount_value", "max_cap_toman", "min_order_toman", "code_valid_days", "min_tier_id", "stock_total", "per_user_limit", "channel_scope", "members_only", "active", "starts_at", "ends_at", "sort_order"}
 CAMPAIGN_FIELDS = {"name_fa", "active", "starts_at", "ends_at", "inviter_kind", "inviter_points", "inviter_discount_kind", "inviter_discount_value", "inviter_max_cap_toman", "inviter_min_order_toman", "inviter_code_valid_days", "invitee_kind", "invitee_points", "invitee_discount_kind", "invitee_discount_value", "invitee_max_cap_toman", "invitee_min_order_toman", "invitee_code_valid_days", "max_rewards_per_inviter"}
+
+WHOLESALE_TIER_FIELDS = {"name_fa", "min_spend_toman", "discount_percent", "discount_cap_toman", "active", "sort_order"}
+
+
+@router.get("/wholesale-tiers")
+def list_wholesale_tiers(_: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    return [_out(row) for row in db.query(WholesaleTier).order_by(WholesaleTier.sort_order, WholesaleTier.id).all()]
+
+
+@router.post("/wholesale-tiers")
+def create_wholesale_tier(body: dict, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    if "discount_percent" in body and not 0 <= int(body["discount_percent"]) <= 100:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount"})
+    if "min_spend_toman" in body and int(body["min_spend_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_spend"})
+    if body.get("discount_cap_toman") is not None and int(body["discount_cap_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount_cap"})
+    return _crud_create(db, WholesaleTier, body, WHOLESALE_TIER_FIELDS,
+                        {"name_fa", "min_spend_toman", "discount_percent"}, defaults={"active": False})
+
+
+@router.patch("/wholesale-tiers/{row_id}")
+def patch_wholesale_tier(row_id: int, body: dict, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    if "discount_percent" in body and not 0 <= int(body["discount_percent"]) <= 100:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount"})
+    if "min_spend_toman" in body and int(body["min_spend_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_spend"})
+    if "discount_cap_toman" in body and body["discount_cap_toman"] is not None and int(body["discount_cap_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount_cap"})
+    return _crud_patch(db, WholesaleTier, row_id, body, WHOLESALE_TIER_FIELDS)
+
+
+@router.delete("/wholesale-tiers/{row_id}")
+def disable_wholesale_tier(row_id: int, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    row = _require(db.get(WholesaleTier, row_id), "wholesale_tier")
+    row.active = False
+    db.commit()
+    return {"id": row_id, "active": False}
 
 
 @router.get("/tiers")

@@ -7,7 +7,8 @@ from fastapi import HTTPException
 from app.jalali import TEHRAN, add_jalali_months, to_gregorian, to_jalali
 from app.points import core
 from app.points.models import (ClubLedger, ClubSettings, EarlyAccessItem, PlanLevel, PlanPerk, PlanPrice,
-                               Subscription, SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase)
+                               Subscription, SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase,
+                               ClubOrderSync, WholesaleTier)
 from app.subscriptions import (CheckoutQuoteIn, MarkPaidIn, PurchaseIn, ReservationIn, _now, _price_view,
                                claim_monthly_points, checkout_quote, create_purchase, early_access_items,
                                purchase_mark_paid, purchase_payable, reserve_perks)
@@ -69,6 +70,43 @@ def test_early_access_lists_only_items_inside_member_window(db):
     db.flush()
     result = early_access_items(12, db)
     assert [item["product_id"] for item in result["items"]] == [101]
+
+
+def test_wholesale_checkout_uses_configured_window_and_only_eligible_spend(db):
+    now = _now()
+    db.add_all([
+        ClubSettings(id=1, enabled=True, wholesale_tiers_enabled=True, wholesale_window_days=30),
+        WholesaleTier(name_fa="سطح آزمایشی", min_spend_toman=80_000, discount_percent=10,
+                      discount_cap_toman=20_000, active=True),
+        ClubOrderSync(vendor_order_id=201, order_id=20, user_id=31, channel="wholesale",
+                      eligible_base_toman=100_000, eligible_at=now - timedelta(days=10),
+                      touched_at=now.isoformat()),
+        ClubOrderSync(vendor_order_id=202, order_id=21, user_id=31, channel="wholesale",
+                      eligible_base_toman=900_000, eligible_at=now - timedelta(days=31),
+                      touched_at=now.isoformat()),
+        ClubOrderSync(vendor_order_id=203, order_id=22, user_id=31, channel="wholesale",
+                      eligible_base_toman=500_000, eligible_at=now - timedelta(days=2),
+                      skipped_reason="self_dealing", touched_at=now.isoformat()),
+        ClubOrderSync(vendor_order_id=204, order_id=23, user_id=31, channel="wholesale",
+                      eligible_base_toman=600_000, eligible_at=now + timedelta(days=1),
+                      touched_at=now.isoformat()),
+    ])
+    db.flush()
+    request = CheckoutQuoteIn(user_id=31, channel="wholesale", checkout_token="wholesale-window-31",
+                              subtotal_toman=50_000, platform_shipping_toman=0)
+    quote = checkout_quote(request, db)
+    assert quote["member_discount_toman"] == 5_000
+    assert quote["snapshot"]["spend_window_days"] == 30
+    assert quote["snapshot"]["spend_window_toman"] == 100_000
+
+    cfg = db.get(ClubSettings, 1)
+    cfg.wholesale_tiers_enabled = False
+    db.flush()
+    assert checkout_quote(request, db)["member_discount_toman"] == 0
+    cfg.wholesale_tiers_enabled = True
+    cfg.enabled = False
+    db.flush()
+    assert checkout_quote(request, db)["member_discount_toman"] == 0
 
 
 def test_perk_reservation_enforces_monthly_count(db):

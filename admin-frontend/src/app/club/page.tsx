@@ -5,12 +5,13 @@ import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useToast } from '@/context/ToastContext';
 import { useEffect, useState } from 'react';
 
-type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string };
+type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string; wholesale_tiers_enabled: boolean; wholesale_window_days: number };
 type B2B = { enabled: boolean; toman_per_point: number | null; cap_per_order: number | null; quote_earn: boolean; points_per_order: number | null; return_window_days: number | null };
 type Mission = { id: number; type: string; params: Record<string, unknown>; points: number; claim_days: number; yearly_cap: number | null; is_active: boolean; starts_at: string | null; ends_at: string | null };
 type Plan = { id: number; code: string; title_fa: string; active: boolean; featured: boolean; trial_days: number; description_fa: string };
 type Price = { id: number | null; level_id: number; duration_months: number; price_toman: number; discount_type: string; discount_value: number; discount_starts_at: string | null; discount_ends_at: string | null; active: boolean };
 type Subscription = { id: number; user_id: number; level_id: number; status: string; source: string; starts_at: string; ends_at: string };
+type WholesaleTier = { id: number; name_fa: string; min_spend_toman: number; discount_percent: number; discount_cap_toman: number | null; active: boolean; sort_order: number };
 const base = '/club/admin/club';
 
 export default function ClubAdminPage() {
@@ -19,6 +20,8 @@ export default function ClubAdminPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [b2b, setB2B] = useState<B2B | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
+  const [wholesaleTiers, setWholesaleTiers] = useState<WholesaleTier[]>([]);
+  const [wholesaleTier, setWholesaleTier] = useState({ name_fa: '', min_spend_toman: 0, discount_percent: 0, discount_cap_toman: '', sort_order: 0 });
   const [plans, setPlans] = useState<Plan[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [subscriptionQuery, setSubscriptionQuery] = useState('');
@@ -33,6 +36,7 @@ export default function ClubAdminPage() {
       api<Settings>(`${base}/settings`), api<B2B>(`${base}/b2b-points-settings`), api<Mission[]>(`${base}/missions`), api<Plan[]>(`${base}/plan-levels`),
     ]);
     setSettings(s); setB2B(b); setMissions(m); setPlans(p);
+    setWholesaleTiers(await api<WholesaleTier[]>(`${base}/wholesale-tiers`));
     if (!selectedPlan && p.length) setSelectedPlan(String(p[0].id));
   }
   useEffect(() => { if (ready) refresh().catch((e) => toast.push(String(e.message || e), 'danger')); }, [ready]); // eslint-disable-line
@@ -68,6 +72,20 @@ export default function ClubAdminPage() {
     const query = subscriptionQuery.trim();
     setSubscriptions(await api<Subscription[]>(`${base}/subscriptions?limit=100${query ? `&q=${encodeURIComponent(query)}` : ''}`));
   }
+  async function addWholesaleTier(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api(`${base}/wholesale-tiers`, { method: 'POST', body: JSON.stringify({ ...wholesaleTier,
+        min_spend_toman: Number(wholesaleTier.min_spend_toman), discount_percent: Number(wholesaleTier.discount_percent),
+        discount_cap_toman: wholesaleTier.discount_cap_toman ? Number(wholesaleTier.discount_cap_toman) : null, active: false }) });
+      setWholesaleTier({ name_fa: '', min_spend_toman: 0, discount_percent: 0, discount_cap_toman: '', sort_order: 0 }); await refresh();
+      toast.push('سطح عمده ساخته شد و تا فعال‌سازی تخفیف نمی‌دهد', 'ok');
+    } catch (e: any) { toast.push(String(e.message || e), 'danger'); } finally { setBusy(false); }
+  }
+  async function updateWholesaleTier(row: WholesaleTier, values: Partial<WholesaleTier>) {
+    try { await api(`${base}/wholesale-tiers/${row.id}`, { method: 'PATCH', body: JSON.stringify(values) }); await refresh(); }
+    catch (e: any) { toast.push(String(e.message || e), 'danger'); }
+  }
   async function grantSubscription(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
     try { await api(`${base}/subscriptions/grant`, { method: 'POST', body: JSON.stringify({ ...grant, user_id: Number(grant.user_id), plan_id: Number(grant.plan_id), days: Number(grant.days) }) }); toast.push('اشتراک دستی ثبت شد', 'ok'); setGrant({ ...grant, user_id: '', reason: '' }); setSubscriptions(await api<Subscription[]>(`${base}/subscriptions?limit=100`)); }
@@ -101,6 +119,24 @@ export default function ClubAdminPage() {
       </div>
       <label className="row"><input type="checkbox" checked={b2b.quote_earn} onChange={(e) => setB2B({ ...b2b, quote_earn: e.target.checked })} /> امتیاز برای پیش‌فاکتور</label>
       <button className="btn" disabled={busy} onClick={() => save('b2b-points-settings', { enabled: b2b.enabled, toman_per_point: b2b.toman_per_point, cap_per_order: b2b.cap_per_order, quote_earn: b2b.quote_earn })}>ذخیره تنظیمات عمده</button>
+    </section>
+    <section className="card stack"><h2>سطح‌های خرید عمده</h2>
+      <label className="row"><input type="checkbox" checked={settings.wholesale_tiers_enabled} onChange={(e) => setSettings({ ...settings, wholesale_tiers_enabled: e.target.checked })} /> فعال‌سازی سطح و تخفیف خرید عمده</label>
+      <label className="label">بازهٔ محاسبهٔ خرید (روز، صفر یعنی خاموش)<input className="input" type="number" min="0" max="3650" value={settings.wholesale_window_days} onChange={(e) => setSettings({ ...settings, wholesale_window_days: Number(e.target.value) || 0 })} /></label>
+      <p className="muted">مبنای سطح فقط خرید عمدهٔ تحویل‌شده و خالص از مرجوعی‌ها در بازهٔ بالا است. سطح‌های جدید ابتدا غیرفعال‌اند.</p>
+      <button className="btn secondary" disabled={busy} onClick={() => save('settings', settings)}>ذخیره تنظیمات سطح عمده</button>
+      <form className="row" style={{ flexWrap: 'wrap' }} onSubmit={addWholesaleTier}>
+        <label className="label">نام<input className="input" required value={wholesaleTier.name_fa} onChange={(e) => setWholesaleTier({ ...wholesaleTier, name_fa: e.target.value })} /></label>
+        <label className="label">حداقل خرید (تومان)<input className="input" type="number" min="0" value={wholesaleTier.min_spend_toman} onChange={(e) => setWholesaleTier({ ...wholesaleTier, min_spend_toman: Number(e.target.value) })} /></label>
+        <label className="label">تخفیف درصدی<input className="input" type="number" min="0" max="100" value={wholesaleTier.discount_percent} onChange={(e) => setWholesaleTier({ ...wholesaleTier, discount_percent: Number(e.target.value) })} /></label>
+        <label className="label">سقف تخفیف (تومان)<input className="input" type="number" min="0" value={wholesaleTier.discount_cap_toman} onChange={(e) => setWholesaleTier({ ...wholesaleTier, discount_cap_toman: e.target.value })} /></label>
+        <button className="btn" disabled={busy}>افزودن سطح</button>
+      </form>
+      {wholesaleTiers.map((row) => <div className="row" key={row.id} style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <span>{row.name_fa} · خرید از {row.min_spend_toman.toLocaleString('fa-IR')} · تخفیف {row.discount_percent}٪{row.discount_cap_toman ? ` تا ${row.discount_cap_toman.toLocaleString('fa-IR')}` : ''}</span>
+        <label className="row"><input type="checkbox" checked={row.active} onChange={(e) => void updateWholesaleTier(row, { active: e.target.checked })} />فعال</label>
+        <button className="btn sm danger" onClick={() => void updateWholesaleTier(row, { active: false })}>غیرفعال‌سازی</button>
+      </div>)}
     </section>
     <section className="card stack"><h2>سطح‌های اشتراک و ماتریس قیمت</h2>
       <form className="row" onSubmit={addPlan} style={{ flexWrap: 'wrap' }}>
