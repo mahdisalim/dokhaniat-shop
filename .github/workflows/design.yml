@@ -3,7 +3,7 @@ name: Shared design assets
 on:
   pull_request:
   push:
-    branches: [main, feat/club-p2-subscription]
+    branches: [main, 'feat/club-p*']
 
 jobs:
   verify:
@@ -24,16 +24,16 @@ jobs:
         include:
           - service: club
             directory: services/club
-            test_command: python -m pytest tests
-          - service: orders
-            directory: services/orders
-            test_command: python -m pytest tests/test_club_hooks.py tests/test_club_subscription_pricing.py
-          - service: notifications
-            directory: services/notifications
-            test_command: python -m pytest tests/test_club_templates.py
           - service: payments
             directory: services/payments
-            test_command: python -m pytest tests
+          - service: orders
+            directory: services/orders
+          - service: catalog
+            directory: services/catalog
+          - service: notifications
+            directory: services/notifications
+          - service: vendor
+            directory: services/vendor
     name: ${{ matrix.service }} tests
     defaults:
       run:
@@ -47,4 +47,58 @@ jobs:
           cache-dependency-path: ${{ matrix.directory }}/requirements*.txt
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements-dev.txt
-      - run: ${{ matrix.test_command }}
+      - run: pytest -q
+
+  frontend-builds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: npm ci && npm run build
+        working-directory: admin-frontend
+      - run: npm ci && npm run build
+        working-directory: vendor-panel
+
+  club-docker-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: marketplace
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U marketplace -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare an orders dependency base
+        run: |
+          docker run -d --name ci-orders-base python:3.12-slim sh -c 'sleep 600'
+          docker cp services/orders/requirements.txt ci-orders-base:/tmp/requirements.txt
+          docker exec ci-orders-base pip install --no-cache-dir -r /tmp/requirements.txt
+          docker exec ci-orders-base sh -c 'groupadd -g 1000 app && useradd -r -u 1000 -g app -d /app -s /usr/sbin/nologin app'
+          docker commit --change 'USER app' --change 'WORKDIR /app' ci-orders-base ci-orders:latest
+          docker rm -f ci-orders-base
+      - name: Build the club overlay without package network access
+        env:
+          BASE_IMAGE_PREFIX: ci
+          BASE_IMAGE_TAG: latest
+        run: |
+          docker build --build-arg PYTHON_BASE_IMAGE=ci-orders:latest --build-arg PIP_NO_INDEX=1 -t ci-club:latest services/club
+          bash scripts/build-overlay-images.sh club club-worker club-migrate
+          docker image inspect marketplace-club:latest
+      - name: Upgrade and downgrade club migrations on PostgreSQL
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/club \
+            ci-club:latest sh -c 'python -m app.ensure_db && alembic upgrade head && alembic downgrade base'
