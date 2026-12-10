@@ -50,12 +50,18 @@ def test_approved_review_emits_idempotent_club_mission_event(monkeypatch):
         def raise_for_status(self): return None
     monkeypatch.setattr(httpx, "post", lambda *a, **k: (captured.append((a, k)) or Response()))
     monkeypatch.setattr(settings, "club_service_url", "http://club:8000")
+    previous_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
     try:
         response = client.patch(f"/admin/reviews/{review_id}?status=approved", headers=admin_headers())
         assert response.status_code == 200
         assert captured and captured[0][1]["json"] == {"user_id": 74001, "event_type": "verified_review",
             "ref_id": f"review:{review_id}", "product_id": product_id}
     finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_override
         db.close()
 
 def test_category_product_crud():

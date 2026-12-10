@@ -22,7 +22,7 @@ def test_monthly_mission_is_idempotent_waits_for_returns_and_claims_once(db, mon
         assert track_order(db, order, cfg, now=now) == 1
         assert track_order(db, order, cfg, now=now) == 0
     assert finalize_due(db, now=now) == 0
-    assert db.query(MissionProgress).one().count == 0
+    assert db.query(MissionProgress).count() == 0
     assert finalize_due(db, now=now + timedelta(days=3)) == 1
     progress = db.query(MissionProgress).one()
     assert progress.count == 2 and progress.completed_at
