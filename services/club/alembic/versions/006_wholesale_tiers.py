@@ -1,9 +1,9 @@
-"""Add wholesale tiers and channel-aware spend projection."""
+"""Add configurable wholesale tier windows and delivered spend projection."""
 from alembic import op
 import sqlalchemy as sa
 
-revision = "004_wholesale_tiers"
-down_revision = "003_admin_configuration"
+revision = "006_wholesale_tiers"
+down_revision = "005_admin_configuration"
 branch_labels = None
 depends_on = None
 
@@ -11,6 +11,12 @@ depends_on = None
 def upgrade():
     op.add_column("club_order_sync", sa.Column("channel", sa.String(16), nullable=False, server_default="retail"))
     op.create_index("ix_club_order_sync_channel", "club_order_sync", ["channel"])
+    op.add_column("club_order_sync", sa.Column("eligible_at", sa.DateTime(timezone=True), nullable=True))
+    op.create_index("ix_club_order_sync_eligible_at", "club_order_sync", ["eligible_at"])
+    op.add_column("club_settings", sa.Column("wholesale_tiers_enabled", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column("club_settings", sa.Column("wholesale_window_days", sa.Integer(), nullable=False, server_default="0"))
+    op.create_check_constraint("ck_club_settings_wholesale_window_days_nonnegative", "club_settings",
+                               "wholesale_window_days >= 0")
     op.create_table(
         "club_wholesale_tiers",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -29,6 +35,11 @@ def upgrade():
 
 
 def downgrade():
+    op.drop_constraint("ck_club_settings_wholesale_window_days_nonnegative", "club_settings", type_="check")
+    op.drop_column("club_settings", "wholesale_window_days")
+    op.drop_column("club_settings", "wholesale_tiers_enabled")
+    op.drop_index("ix_club_order_sync_eligible_at", table_name="club_order_sync")
+    op.drop_column("club_order_sync", "eligible_at")
     op.drop_index("ix_club_wholesale_tiers_active", table_name="club_wholesale_tiers")
     op.drop_table("club_wholesale_tiers")
     op.drop_index("ix_club_order_sync_channel", table_name="club_order_sync")

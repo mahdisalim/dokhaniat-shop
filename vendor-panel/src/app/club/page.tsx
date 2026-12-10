@@ -6,13 +6,13 @@ import { api, toman, vapi } from '@/lib/api';
 type Price = { id: number; duration_months: number; base_price_toman: number; final_price_toman: number; discount_type: string; discount_value: number };
 type Plan = { id: number; code: string; title_fa: string; description_fa: string; prices: Price[]; perks: { type: string; params: Record<string, unknown> }[] };
 type Summary = { subscription: { title_fa: string; ends_at: string; perks: { type: string; params: Record<string, unknown> }[] } | null };
-type Member = { member_prices_enabled: boolean; member_free_shipping: boolean; wholesale_extra_pct: number; terms_version: string; left_at: string | null };
+type Member = { enabled: boolean; member_prices_enabled: boolean; member_free_shipping: boolean; wholesale_extra_pct: number; terms_version: string; joined_at: string | null; left_at: string | null };
 type Gateway = { code: string; name_fa: string };
 
 export default function VendorClubPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [member, setMember] = useState<Member>({ member_prices_enabled: false, member_free_shipping: false, wholesale_extra_pct: 0, terms_version: '', left_at: null });
+  const [member, setMember] = useState<Member>({ enabled: false, member_prices_enabled: false, member_free_shipping: false, wholesale_extra_pct: 0, terms_version: '', joined_at: null, left_at: null });
   const [accepted, setAccepted] = useState(false);
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [gateway, setGateway] = useState('fake');
@@ -20,8 +20,12 @@ export default function VendorClubPage() {
   const [message, setMessage] = useState('');
 
   async function load() {
-    const [p, s] = await Promise.all([vapi<Plan[]>('/club/plans'), vapi<Summary>('/club')]);
-    setPlans(p); setSummary(s);
+    const [p, s, status, currentMember] = await Promise.all([
+      vapi<Plan[]>('/club/plans'), vapi<Summary>('/club'), vapi<{ enabled: boolean }>('/club/status'), vapi<Member>('/club/member-program'),
+    ]);
+    setPlans(p); setSummary(s); setMember(currentMember);
+    setAccepted(Boolean(currentMember.joined_at && !currentMember.left_at && currentMember.terms_version));
+    if (!status.enabled) setMessage('برنامهٔ باشگاه فروشندگان در حال حاضر غیرفعال است.');
   }
   useEffect(() => { void load().catch((e) => setMessage(e.message || 'خطا در دریافت اطلاعات')); }, []);
   useEffect(() => { api<Gateway[]>('/payments/gateways', { auth: false }).then((rows) => { setGateways(rows); if (rows[0]) setGateway(rows[0].code); }).catch(() => {}); }, []);
@@ -48,6 +52,7 @@ export default function VendorClubPage() {
   return <main className="container stack" style={{ paddingBlock: 28 }}>
     <h1>باشگاه فروشندگان</h1>
     {message && <p role="status" className="card">{message}</p>}
+    {!member.enabled ? <p className="card muted">برنامهٔ باشگاه فروشندگان در حال حاضر غیرفعال است.</p> : <>
     <section className="card stack"><h2>وضعیت پلن من</h2>
       {summary?.subscription ? <p>{summary.subscription.title_fa} · فعال تا {new Date(summary.subscription.ends_at).toLocaleDateString('fa-IR')}</p> : <p className="muted">پلن پولی فعالی ندارید.</p>}
       {summary?.subscription?.perks.map((p, i) => <p key={`${p.type}-${i}`}>{p.type}: {JSON.stringify(p.params)}</p>)}
@@ -65,11 +70,17 @@ export default function VendorClubPage() {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
         {plans.map((p) => <article className="card stack" key={p.id}><h3>{p.title_fa}</h3><p>{p.description_fa}</p>
           {p.prices.map((price) => <div className="row" key={price.id} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <span>{price.duration_months} ماه · {price.discount_type !== 'none' && <del>{toman(price.base_price_toman)} </del>}{toman(price.final_price_toman)}</span>
+            <span>{price.duration_months} ماه · {price.discount_type !== 'none' && <del>{toman(price.base_price_toman)} </del>}{toman(price.final_price_toman)}
+              {price.final_price_toman < price.base_price_toman && <span className="badge" style={{ marginInlineStart: 8 }}>
+                {Math.floor((price.base_price_toman - price.final_price_toman) * 100 / price.base_price_toman)}٪ تخفیف
+              </span>}
+              <small className="muted" style={{ display: 'block' }}>ماهانه {toman(Math.floor(price.final_price_toman / price.duration_months))}</small>
+            </span>
             <button className="btn sm" disabled={busy} onClick={() => void buy(p, price)}>خرید پلن</button>
           </div>)}
         </article>)}
       </div>
     </section>
+    </>}
   </main>;
 }

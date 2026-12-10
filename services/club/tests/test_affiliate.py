@@ -25,15 +25,22 @@ def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch)
             created = client.post("/club/affiliate/links", headers=user, json={"target_path": "/product/4", "product_id": 4})
             assert created.status_code == 200
             code = created.json()["code"]
-            response = client.get(f"/club/r/{code}", follow_redirects=False)
+            response = client.get(f"/r/{code}", follow_redirects=False)
             assert response.status_code == 302 and response.headers["location"] == "/product/4"
             assert "dkh_aff=" in response.headers["set-cookie"]
             assert client.get("/club/affiliate/report", headers=user).json()["clicks"] == 1
+            visitor = response.cookies["dkh_aff"]
+            resolved = client.get("/internal/club/affiliate/resolve", params={"visitor": visitor, "user_id": 52},
+                                  headers={"X-Internal-Token": "affiliate-test-secret"})
+            assert resolved.json()["affiliate_code"] == code
+            secure_response = client.get(f"/r/{code}", headers={"X-Forwarded-Proto": "https"}, follow_redirects=False)
+            assert "; Secure" in secure_response.headers["set-cookie"]
+            assert client.get("/club/affiliate/report", headers=user).json()["clicks"] == 2
             admin = {"Authorization": f"Bearer {token(role='admin')}"}
             suspended = client.put(f"/admin/club/affiliate/partners/{partner.id}", headers=admin,
                 json={"status": "suspended", "reason": "review"})
             assert suspended.status_code == 200 and suspended.json()["status"] == "suspended"
-            assert client.get(f"/club/r/{code}").status_code == 404
+            assert client.get(f"/r/{code}").status_code == 404
     finally:
         app.dependency_overrides.clear()
 

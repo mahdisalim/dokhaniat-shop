@@ -8,7 +8,7 @@ import { formatJalali } from '@/lib/i18n';
 import { ACCESS_LABEL, AccessItem, WholesaleConditions } from '@/components/account/WholesaleRequest';
 
 type AccessResponse = { has_profile: boolean; license_expires_at?: string | null; blocked_by_admin: boolean; blocked_reason?: string; items: AccessItem[] };
-type WholesaleClub = { enabled: boolean; balance: number; pending_points: number; spend_365d_toman: number;
+type WholesaleClub = { enabled: boolean; tiers_enabled: boolean; window_days: number; balance: number; pending_points: number; spend_window_toman: number;
   tier: { name_fa: string; discount_percent: number; discount_cap_toman?: number | null } | null;
   next_tier: { name_fa: string; remaining_toman: number } | null;
   recent_ledger: { id: number; kind: string; points: number; note: string; created_at?: string | null }[] };
@@ -68,7 +68,7 @@ export default function MyWholesale() {
       <h2 id="wholesale-club-title">سطح و امتیاز عمده</h2>
       <p>سطح فعلی: {club.tier?.name_fa || 'پایه'} · تخفیف سطح: {club.tier?.discount_percent || 0}٪
         {club.tier?.discount_cap_toman ? ` تا ${club.tier.discount_cap_toman.toLocaleString('fa-IR')} تومان` : ''}</p>
-      <p>خرید عمده در ۳۶۵ روز اخیر: {club.spend_365d_toman.toLocaleString('fa-IR')} تومان</p>
+      {club.tiers_enabled && club.window_days > 0 && <p>خرید عمده در {club.window_days.toLocaleString('fa-IR')} روز اخیر: {club.spend_window_toman.toLocaleString('fa-IR')} تومان</p>}
       {club.next_tier && <p>تا سطح {club.next_tier.name_fa}: {club.next_tier.remaining_toman.toLocaleString('fa-IR')} تومان خرید دیگر</p>}
       {club.enabled && <>
         <p>امتیاز قابل استفاده: {club.balance.toLocaleString('fa-IR')} · در انتظار: {club.pending_points.toLocaleString('fa-IR')}</p>

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from app.db import get_db
 from app.jalali import TEHRAN, add_jalali_months, to_jalali
 from app.points import core
 from app.points.models import (EarlyAccessItem, PlanLevel, PlanPerk, PlanPrice, Subscription,
-                               SubscriptionPerkUsage, SubscriptionPurchase)
+                               SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase)
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -102,6 +102,12 @@ def active_subscription(db: Session, user_id: int, now: datetime | None = None) 
             .order_by(Subscription.ends_at.desc(), Subscription.id.desc()).first())
 
 
+def latest_extendable_subscription(db: Session, user_id: int, now: datetime | None = None) -> Subscription | None:
+    now = now or _now()
+    return (db.query(Subscription).filter(Subscription.user_id == user_id, Subscription.status == "active",
+            Subscription.ends_at > now).order_by(Subscription.ends_at.desc(), Subscription.id.desc()).first())
+
+
 def perks_for_subscription(db: Session, sub: Subscription | None) -> list[dict]:
     return _perk_rows(db, sub.level_id) if sub else []
 
@@ -154,8 +160,12 @@ def create_purchase(body: PurchaseIn, user_id: int = Depends(_user_id), db: Sess
     if body.expected_final_price_toman is not None and body.expected_final_price_toman != view["final_price_toman"]:
         raise HTTPException(409, detail={"code": "plan_price_changed", "message_fa": "قیمت اشتراک تغییر کرده است",
                                          "price": view})
-    current = active_subscription(db, user_id)
-    starts = current.ends_at if current else _now()
+    now = _now()
+    current = latest_extendable_subscription(db, user_id, now)
+    current_end = current.ends_at if current else None
+    if current_end is not None and current_end.tzinfo is None:
+        current_end = current_end.replace(tzinfo=timezone.utc)
+    starts = max(current_end, now) if current_end else now
     anchor = current.anchor_day if current else to_jalali(*starts.astimezone(TEHRAN).timetuple()[:3])[2]
     ends = add_jalali_months(starts, price.duration_months, anchor)
     purchase = SubscriptionPurchase(
@@ -164,7 +174,7 @@ def create_purchase(body: PurchaseIn, user_id: int = Depends(_user_id), db: Sess
         base_price_toman=view["base_price_toman"], discount_type=view["discount_type"],
         discount_value=view["discount_value"] if view["discount_active"] else 0,
         final_price_toman=view["final_price_toman"], status="created", idempotency_key=body.idempotency_key,
-        expires_at=_now() + timedelta(minutes=15), age_confirmed_at=_now(), starts_at_snapshot=starts,
+        expires_at=now + timedelta(minutes=15), age_confirmed_at=now, starts_at_snapshot=starts,
         ends_at_snapshot=ends, anchor_day_snapshot=anchor,
         snapshot_json=json.dumps({"level_code": db.get(PlanLevel, price.level_id).code, "price": view,
                                  "perks": _perk_rows(db, price.level_id)}, ensure_ascii=False))
@@ -199,33 +209,97 @@ def my_subscription(user_id: int = Depends(_user_id), db: Session = Depends(get_
             "duration_months": sub.duration_months, "perks": _perk_rows(db, sub.level_id)}}
 
 
+@router.get("/early-access")
+def early_access_items(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+    now = _now()
+    if not _enabled(db):
+        return {"enabled": False, "items": []}
+    sub = active_subscription(db, user_id, now)
+    if sub is None:
+        return {"enabled": True, "items": []}
+    hours = max((max(0, int((perk.get("params") or {}).get("hours") or 0))
+                 for perk in perks_for_subscription(db, sub) if perk["type"] == "early_access"), default=0)
+    if hours <= 0:
+        return {"enabled": True, "items": []}
+    rows = (db.query(EarlyAccessItem).filter(EarlyAccessItem.active.is_(True),
+            EarlyAccessItem.public_starts_at > now,
+            EarlyAccessItem.public_starts_at <= now + timedelta(hours=hours))
+            .order_by(EarlyAccessItem.public_starts_at, EarlyAccessItem.id).all())
+    return {"enabled": True, "items": [{"product_id": row.product_id, "offer_id": row.offer_id,
+            "public_starts_at": row.public_starts_at.isoformat()} for row in rows]}
+
+
+@router.post("/subscriptions/me/claim-monthly")
+def claim_monthly_points(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+    now = _now()
+    if not _enabled(db):
+        raise HTTPException(404, detail={"code": "club_disabled"})
+    sub = active_subscription(db, user_id, now)
+    if sub is None:
+        raise HTTPException(409, detail={"code": "subscription_required"})
+    perk = next((p for p in perks_for_subscription(db, sub) if p.get("type") == "monthly_points_grant"), None)
+    points = max(0, int((perk or {}).get("params", {}).get("points") or 0))
+    if points <= 0:
+        raise HTTPException(409, detail={"code": "monthly_points_not_configured"})
+    period = _period_key(now)
+    existing = db.get(SubscriptionMonthlyClaim, (sub.id, period))
+    if existing is not None:
+        return {"claimed": False, "already_claimed": True, "period_key": period, "points": existing.points}
+    claim = SubscriptionMonthlyClaim(subscription_id=sub.id, period_key=period, points=points, claimed_at=now)
+    try:
+        with db.begin_nested():
+            db.add(claim)
+            db.flush()
+    except IntegrityError:
+        existing = db.get(SubscriptionMonthlyClaim, (sub.id, period))
+        if existing is not None:
+            return {"claimed": False, "already_claimed": True, "period_key": period, "points": existing.points}
+        raise
+    setting = core.get_settings(db)
+    core.credit(db, user_id, points, "sub_grant", f"sub-monthly:{period}", sub.id,
+                expires_days=setting.expiry_days, note="امتیاز ماهانه اشتراک", actor="subscription", now=now)
+    db.commit()
+    return {"claimed": True, "already_claimed": False, "period_key": period, "points": points}
+
+
 @router.get("/internal/club/purchases/{purchase_id}/payable", dependencies=[Depends(_internal)])
 def purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
     row = db.get(SubscriptionPurchase, purchase_id)
     if not row:
         raise HTTPException(404)
     now = _now()
+    expires_at = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+    common = {"id": row.id, "user_id": row.user_id, "amount_toman": row.final_price_toman,
+              "expires_at": expires_at.isoformat()}
     if row.status == "paid":
-        return {"payable": False, "reason": "paid", "user_id": row.user_id, "amount_toman": row.final_price_toman}
+        return {"payable": False, "reason": "paid", **common}
     if row.status != "created":
-        return {"payable": False, "reason": row.status, "user_id": row.user_id, "amount_toman": row.final_price_toman}
-    if row.expires_at <= now:
-        row.status = "expired"
-        db.commit()
-        return {"payable": False, "reason": "expired", "user_id": row.user_id, "amount_toman": row.final_price_toman}
-    return {"payable": True, "reason": "", "id": row.id, "user_id": row.user_id,
-            "amount_toman": row.final_price_toman, "expires_at": row.expires_at.isoformat()}
+        return {"payable": False, "reason": row.status, **common}
+    if expires_at <= now:
+        return {"payable": False, "reason": "expired", **common}
+    return {"payable": True, "reason": "", **common}
+
+
+class MarkPaidIn(BaseModel):
+    verified_at: datetime
 
 
 @router.post("/internal/club/purchases/{purchase_id}/mark-paid", dependencies=[Depends(_internal)])
-def purchase_mark_paid(purchase_id: int, db: Session = Depends(get_db)):
+def purchase_mark_paid(purchase_id: int, body: MarkPaidIn, db: Session = Depends(get_db)):
     row = db.query(SubscriptionPurchase).filter_by(id=purchase_id).with_for_update().first()
     if not row:
         raise HTTPException(404)
     if row.status == "paid":
         return {"paid": True, "subscription_id": row.subscription_id, "already_paid": True}
-    if row.status != "created" or row.expires_at <= _now():
-        raise HTTPException(409, detail={"code": row.status if row.status != "created" else "expired"})
+    if row.status != "created":
+        raise HTTPException(409, detail={"code": row.status})
+    verified_at = body.verified_at
+    if verified_at.tzinfo is None:
+        raise HTTPException(422, detail={"code": "verified_at_timezone_required"})
+    grace = max(0, int(core.get_settings(db).payment_grace_seconds or 0))
+    expires_at = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+    if verified_at.astimezone(timezone.utc) > expires_at + timedelta(seconds=grace):
+        raise HTTPException(409, detail={"code": "expired"})
     sub = Subscription(user_id=row.user_id, level_id=row.level_id, anchor_day=row.anchor_day_snapshot,
                        status="active", source="purchase", duration_months=row.duration_months,
                        starts_at=row.starts_at_snapshot, ends_at=row.ends_at_snapshot)
@@ -258,15 +332,18 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     now = _now()
     if body.channel == "wholesale":
         from sqlalchemy import func
-        from app.points.models import ClubOrderSync, ClubSettings, WholesaleTier
-        cfg = db.get(ClubSettings, 1)
-        spend_since = (now - timedelta(days=365)).isoformat()
+        from app.points.models import ClubOrderSync, WholesaleTier
+        cfg = core.get_settings(db)
+        window_days = max(0, int(cfg.wholesale_window_days or 0))
+        enabled = bool(cfg.enabled and cfg.wholesale_tiers_enabled and window_days > 0)
+        spend_since = now - timedelta(days=window_days) if enabled else now
         spend = int(db.query(func.coalesce(func.sum(ClubOrderSync.eligible_base_toman), 0)).filter(
             ClubOrderSync.user_id == body.user_id, ClubOrderSync.channel == "wholesale",
-            ClubOrderSync.touched_at >= spend_since, ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0)
+            ClubOrderSync.eligible_at >= spend_since, ClubOrderSync.eligible_at <= now,
+            ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0) if enabled else 0
         tiers = db.query(WholesaleTier).filter(WholesaleTier.active.is_(True),
             WholesaleTier.min_spend_toman <= spend).order_by(WholesaleTier.min_spend_toman.desc(),
-            WholesaleTier.sort_order, WholesaleTier.id).all()
+            WholesaleTier.sort_order, WholesaleTier.id).all() if enabled else []
         tier = tiers[0] if tiers else None
         discount = 0
         if tier and body.subtotal_toman > 0:
@@ -274,7 +351,8 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
             if tier.discount_cap_toman is not None:
                 discount = min(discount, max(0, int(tier.discount_cap_toman)))
         snapshot = {"wholesale_tier_id": tier.id, "wholesale_tier_name_fa": tier.name_fa,
-                    "wholesale_discount_toman": discount, "spend_365d_toman": spend} if tier else {}
+                    "wholesale_discount_toman": discount, "spend_window_days": window_days,
+                    "spend_window_toman": spend} if tier else {}
         return {"member": bool(tier), "member_discount_toman": discount,
                 "platform_shipping_discount_toman": 0, "point_multiplier_percent": 100,
                 "cashback_percent": 0, "cashback_cap_per_order": 0, "reservations": [],
@@ -300,8 +378,12 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
         cap = p.get("cap_toman")
         if cap is not None:
             member_discount = min(member_discount, max(0, int(cap)))
-    eligible_groups = [g for g in body.groups if str(g.get("chosen_mode") or "") in ("platform_warehouse", "platform_fulfilment")]
+    eligible_groups = [g for g in body.groups if str(g.get("chosen_mode") or "") in
+                       ("platform_warehouse", "platform_fulfilment") and int(g.get("shipping_fee_toman") or 0) > 0]
     eligible_groups.sort(key=lambda g: int(g.get("shipping_fee_toman") or 0), reverse=True)
+    def selected_shipping(groups: list[dict]) -> int:
+        selected_total = sum(max(0, int(group.get("shipping_fee_toman") or 0)) for group in groups)
+        return min(max(0, int(body.platform_shipping_toman)), selected_total)
     platform_discount = 0
     reservations = []
     period = _period_key(now)
@@ -315,8 +397,9 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
         allowed_modes = set(count_perk.get("modes") or ["platform_warehouse", "platform_fulfilment"])
         chosen = [g for g in eligible_groups if g.get("chosen_mode") in allowed_modes and int(g.get("subtotal_toman") or 0) >= minimum]
         chosen = chosen[:max(0, count - used)]
-        if chosen and body.platform_shipping_toman > 0:
-            platform_discount = body.platform_shipping_toman
+        if chosen:
+            platform_discount = selected_shipping(chosen)
+        if chosen and platform_discount > 0:
             reservations = [{"perk_type": "free_shipping_count", "period_key": period,
                              "vendor_id": int(g["vendor_id"]), "chosen_mode": g.get("chosen_mode"),
                              "group_subtotal_toman": int(g.get("subtotal_toman") or 0),
@@ -326,8 +409,9 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     if not reservations and threshold and eligible_groups and body.subtotal_toman >= max(0, int(threshold.get("min_order_toman") or 0)):
         allowed_modes = set(threshold.get("modes") or ["platform_warehouse", "platform_fulfilment"])
         chosen = [g for g in eligible_groups if g.get("chosen_mode") in allowed_modes]
-        if chosen and body.platform_shipping_toman > 0:
-            platform_discount = body.platform_shipping_toman
+        if chosen:
+            platform_discount = selected_shipping(chosen)
+        if chosen and platform_discount > 0:
             reservations = [{"perk_type": "free_shipping_threshold", "period_key": period,
                              "vendor_id": int(g["vendor_id"]), "chosen_mode": g.get("chosen_mode"),
                              "group_subtotal_toman": int(g.get("subtotal_toman") or 0),
@@ -448,6 +532,31 @@ def bind_perks(checkout_token: str, body: BindIn, db: Session = Depends(get_db))
         row.status = "consumed"
     db.commit()
     return {"bound": len(rows)}
+
+
+def bind_reservations_from_feed(db: Session, order: dict) -> int:
+    """Recover a post-checkout bind when the fail-open orders callback could not reach club."""
+    snapshot = order.get("club_snapshot") or {}
+    if isinstance(snapshot, str):
+        try:
+            snapshot = json.loads(snapshot or "{}")
+        except (TypeError, ValueError):
+            snapshot = {}
+    token = str(snapshot.get("checkout_token") or "").strip()
+    if not token:
+        return 0
+    rows = db.query(SubscriptionPerkUsage).filter_by(checkout_token=token, status="reserved").with_for_update().all()
+    if not rows:
+        return 0
+    vendor_ids = {str(int(row.get("vendor_id") or 0)): int(row["id"])
+                  for row in order.get("vendor_orders") or [] if row.get("id") is not None}
+    for row in rows:
+        row.order_id = int(order["order_id"])
+        if row.vendor_id is not None and str(int(row.vendor_id)) in vendor_ids:
+            row.vendor_order_id = vendor_ids[str(int(row.vendor_id))]
+        row.status = "consumed"
+    db.flush()
+    return len(rows)
 
 
 @router.delete("/internal/club/perk-reservations/{checkout_token}", dependencies=[Depends(_internal)])

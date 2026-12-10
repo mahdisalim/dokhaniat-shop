@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 
 from app import club_client
-from app.commerce import CommerceSettings, ShippingMethod
+from app.commerce import CommerceSettings, ShippingMethod, resolve_checkout_discount
 from app.commerce import compute
 
 
@@ -21,6 +21,17 @@ def test_club_discount_defaults_leave_existing_order_total_unchanged():
     result = compute(CommerceSettings(), 10000, 1000, None)
     assert result["total_toman"] == 9000
     assert result["platform_shipping_discount_toman"] == 0
+
+
+def test_member_discount_does_not_stack_with_code_by_default_and_reports_winner():
+    default = CommerceSettings()
+    total, reason = resolve_checkout_discount(default, code_toman=3000, member_toman=5000)
+    assert total == 5000 and reason == "member_discount_selected"
+    total, reason = resolve_checkout_discount(default, code_toman=7000, member_toman=5000, manual_toman=1000)
+    assert total == 8000 and reason == "discount_code_selected"
+    stacked = CommerceSettings(member_discount_stacks_with_codes=True)
+    total, reason = resolve_checkout_discount(stacked, code_toman=3000, member_toman=5000)
+    assert total == 8000 and reason == "discounts_stacked"
 
 
 def test_early_access_cutoff_is_not_fail_open(monkeypatch):

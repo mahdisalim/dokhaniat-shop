@@ -5,6 +5,7 @@
 const on = (v: string | undefined, dflt: boolean) => (v === undefined || v === '' ? dflt : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()));
 
 export const FEATURES = {
+  club: on(process.env.NEXT_PUBLIC_FEATURE_CLUB, false),
   creators: on(process.env.NEXT_PUBLIC_FEATURE_CREATORS, false),
   wholesale: on(process.env.NEXT_PUBLIC_FEATURE_WHOLESALE, false),
   smartPlanner: on(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),

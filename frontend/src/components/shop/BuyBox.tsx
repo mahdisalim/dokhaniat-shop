@@ -10,6 +10,7 @@ import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
 
 export type PublicOffer = {
   id: number; product_id: number; price_toman: number | null; in_stock: boolean; sale_mode: string; min_order_qty: number;
+  member_price_toman?: number | null; member_price_active?: boolean;
   fulfillment_modes: string[];
   vendor: RatingVendor & { kind: string; city?: string; logo_url?: string | null;
     is_platform_store?: boolean; delivery?: SellerDelivery };

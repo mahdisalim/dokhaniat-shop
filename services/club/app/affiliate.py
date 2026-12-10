@@ -19,6 +19,7 @@ from app.db import get_db
 from app.points.models import (AffiliateAttribution, AffiliateClick, AffiliateCommission, AffiliateLink,
     AffiliatePartner, AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLevel, ClubAccount, ClubLedger, ClubSettings)
 from app.admin import require_admin
+from app.subscriptions import _internal
 
 router = APIRouter(tags=["affiliate"])
 bearer = HTTPBearer(auto_error=False)
@@ -40,30 +41,6 @@ def _enabled(db: Session) -> ClubSettings:
     if not cfg or not cfg.affiliate_enabled:
         raise HTTPException(404, detail={"code": "affiliate_disabled"})
     return cfg
-
-
-def _internal(request: Request):
-    import hmac
-    expected = settings.internal_api_token.strip()
-    presented = request.headers.get("X-Internal-Token", "").strip()
-    if not expected or not presented or not hmac.compare_digest(expected.encode(), presented.encode()):
-        raise HTTPException(403, detail="Forbidden")
-
-
-def _internal(request: Request):
-    import hmac
-    expected = settings.internal_api_token.strip()
-    presented = request.headers.get("X-Internal-Token", "").strip()
-    if not expected or not presented or not hmac.compare_digest(expected.encode(), presented.encode()):
-        raise HTTPException(403, detail="Forbidden")
-
-
-def _internal(request: Request):
-    import hmac
-    expected = settings.internal_api_token.strip()
-    presented = request.headers.get("X-Internal-Token", "").strip()
-    if not expected or not presented or not hmac.compare_digest(expected.encode(), presented.encode()):
-        raise HTTPException(403, detail="Forbidden")
 
 
 class ApplyIn(BaseModel):
@@ -117,11 +94,10 @@ def create_link(body: LinkIn, user_id: int = Depends(_user_id), db: Session = De
     row = AffiliateLink(partner_id=partner.id, code=code, target_path=path,
         product_id=body.product_id, vendor_id=body.vendor_id)
     db.add(row); db.commit()
-    return {"code": code, "url": f"/club/r/{code}", "target_path": path}
+    return {"code": code, "url": f"/r/{code}", "target_path": path}
 
 
 @router.get("/r/{code}")
-@router.get("/club/r/{code}")
 def redirect(code: str, request: Request, db: Session = Depends(get_db)):
     cfg = _enabled(db)
     link = db.query(AffiliateLink).filter_by(code=code, active=True).first()
@@ -134,7 +110,10 @@ def redirect(code: str, request: Request, db: Session = Depends(get_db)):
     digest = lambda s: hashlib.sha256((secret + s).encode()).hexdigest()
     db.add(AffiliateClick(link_id=link.id, ip_hash=digest(ip), ua_hash=digest(ua)))
     visitor = request.cookies.get("dkh_aff") or secrets.token_urlsafe(24)
-    expiry = datetime.now(timezone.utc) + timedelta(days=max(1, min(90, int(cfg.affiliate_attribution_days or 30))))
+    attribution_days = int(cfg.affiliate_attribution_days or 0)
+    if attribution_days <= 0:
+        raise HTTPException(409, detail={"code": "affiliate_attribution_not_configured"})
+    expiry = datetime.now(timezone.utc) + timedelta(days=attribution_days)
     attr = db.query(AffiliateAttribution).filter_by(visitor_key=digest(visitor)).first()
     if attr:
         attr.link_id, attr.partner_id, attr.expires_at = link.id, link.partner_id, expiry
@@ -143,45 +122,11 @@ def redirect(code: str, request: Request, db: Session = Depends(get_db)):
             visitor_key=digest(visitor), expires_at=expiry))
     db.commit()
     response = RedirectResponse(link.target_path, status_code=302)
-    response.set_cookie("dkh_aff", visitor, max_age=max(86400, min(90, int(cfg.affiliate_attribution_days or 30)) * 86400),
-        httponly=True, secure=True, samesite="lax", path="/")
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    secure_cookie = forwarded_proto == "https" if forwarded_proto else request.url.scheme == "https"
+    response.set_cookie("dkh_aff", visitor, max_age=attribution_days * 86400,
+        httponly=True, secure=secure_cookie, samesite="lax", path="/")
     return response
-
-
-@router.get("/internal/club/affiliate/resolve", dependencies=[Depends(_internal)])
-def resolve_attribution(visitor: str, user_id: int, db: Session = Depends(get_db)):
-    _enabled(db)
-    secret = settings.internal_api_token or settings.jwt_secret
-    visitor_hash = hashlib.sha256((secret + visitor).encode()).hexdigest()
-    now = datetime.now(timezone.utc)
-    attribution = db.query(AffiliateAttribution).filter(AffiliateAttribution.visitor_key == visitor_hash,
-        AffiliateAttribution.expires_at > now).first()
-    if not attribution: return {"affiliate_code": None}
-    partner = db.get(AffiliatePartner, attribution.partner_id)
-    link = db.get(AffiliateLink, attribution.link_id)
-    if not partner or not link or not link.active or partner.status != "active" or partner.user_id == user_id:
-        return {"affiliate_code": None}
-    attribution.user_id = int(user_id)
-    db.commit()
-    return {"affiliate_code": link.code}
-
-
-@router.get("/internal/club/affiliate/resolve", dependencies=[Depends(_internal)])
-def resolve_attribution(visitor: str, user_id: int, db: Session = Depends(get_db)):
-    _enabled(db)
-    secret = settings.internal_api_token or settings.jwt_secret
-    visitor_hash = hashlib.sha256((secret + visitor).encode()).hexdigest()
-    now = datetime.now(timezone.utc)
-    attribution = db.query(AffiliateAttribution).filter(AffiliateAttribution.visitor_key == visitor_hash,
-        AffiliateAttribution.expires_at > now).first()
-    if not attribution: return {"affiliate_code": None}
-    partner = db.get(AffiliatePartner, attribution.partner_id)
-    link = db.get(AffiliateLink, attribution.link_id)
-    if not partner or not link or not link.active or partner.status != "active" or partner.user_id == user_id:
-        return {"affiliate_code": None}
-    attribution.user_id = int(user_id)
-    db.commit()
-    return {"affiliate_code": link.code}
 
 
 @router.get("/internal/club/affiliate/resolve", dependencies=[Depends(_internal)])
@@ -307,7 +252,7 @@ def set_payout_status(payout_id: int, body: PayoutStatusIn, _admin: dict = Depen
     if body.status == "approved" and row.mode == "points":
         partner = db.get(AffiliatePartner, row.partner_id)
         cfg = _enabled(db)
-        points = row.amount_toman * max(1, int(cfg.affiliate_points_per_toman or 1))
+        points = row.amount_toman * int(cfg.affiliate_points_per_toman or 0)
         account = db.get(ClubAccount, partner.user_id)
         if not account: account = ClubAccount(user_id=partner.user_id, balance_cache=0); db.add(account); db.flush()
         account.balance_cache = int(account.balance_cache or 0) + points
