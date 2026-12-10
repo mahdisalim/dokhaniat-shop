@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret"
     jwt_algorithm: str = "HS256"
     orders_service_url: str = "http://orders:8000"
+    catalog_service_url: str = ""
+    payments_service_url: str = ""
     worker_interval_sec: int = 60
     order_feed_lag_sec: int = 300
 

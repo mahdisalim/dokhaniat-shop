@@ -63,6 +63,30 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         db.add(sync)
         db.flush()
     sync.channel = channel
+    sync.vendor_id = int(vendor_order.get("vendor_id") or 0) or None
+    delivered_at = _dt(vendor_order.get("delivered_at"))
+    sync.delivered_at = delivered_at
+    sync.commission_period = ""
+    sync.commission_base_toman = 0
+    if delivered_at and str(vendor_order.get("status") or "").lower() in DELIVERED \
+            and str(vendor_order.get("cancel_fault") or "").lower() not in {"vendor", "platform", "system"}:
+        commission_by_item = {int(item.get("id") or 0): item for item in (vendor_order.get("items") or [])}
+        returned_qty: dict[int, int] = {}
+        for ret in order.get("returns") or []:
+            if int(ret.get("vendor_order_id") or 0) != vo_id or ret.get("status") not in RETURN_POINTS:
+                continue
+            for line in ret.get("items") or []:
+                item_id = int(line.get("order_item_id") or 0)
+                returned_qty[item_id] = returned_qty.get(item_id, 0) + max(0, int(line.get("qty") or 0))
+        commission_base = 0
+        for item_id, item in commission_by_item.items():
+            qty = max(0, int(item.get("qty") or 0))
+            commission = max(0, int(item.get("commission_toman") or 0))
+            returned = min(qty, returned_qty.get(item_id, 0))
+            commission_base += max(0, commission - (commission * returned // qty if qty else 0))
+        sync.commission_base_toman = commission_base
+        jy, jm, _ = to_jalali(*delivered_at.astimezone(TEHRAN).timetuple()[:3])
+        sync.commission_period = f"{jy:04d}-{jm:02d}"
     if vendor_order.get("self_dealing"):
         batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()
         if batch and batch.status == "pending":
@@ -110,7 +134,6 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
     tier_multiplier = min(1000, max(0, int(tier.earn_multiplier_percent or 0))) if tier else 100
     points = points * tier_multiplier // 100
     points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
-    delivered_at = _dt(vendor_order.get("delivered_at"))
     status = str(vendor_order.get("status") or order.get("status") or "").lower()
     cancel_fault = str(vendor_order.get("cancel_fault") or "").lower()
     if status not in DELIVERED or cancel_fault in {"vendor", "platform", "system"}:

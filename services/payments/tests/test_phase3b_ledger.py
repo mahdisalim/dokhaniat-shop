@@ -11,6 +11,7 @@ from test_payments import client
 from app import ledger as L
 from app.config import settings
 from app.models import LedgerEntry, Payout, PayoutItem
+from conftest import INTERNAL_HEADERS as IH
 
 ADM = {"Authorization": "Bearer " + jwt.encode({"sub": "1", "role": "super_admin", "type": "access", "name": "مدیر"}, "test-secret", algorithm="HS256")}
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
@@ -44,6 +45,23 @@ def check(o):
     b = alloc(L.desired(o))
     assert b["vendor"] + b["platform"] + b["customer"] == o["total_toman"], (b, o["total_toman"])
     return b
+
+
+def test_internal_club_ledger_pair_is_idempotent_and_uses_order_zero():
+    payload = {"ref_key": "club:rebate:4401:140509", "vendor_id": 4401, "kind": "club_rebate",
+               "amount_toman": 1250, "direction": "credit", "note_fa": "بازپرداخت کمیسیون", "channel": "retail"}
+    first = client.post("/internal/ledger/club-entries", json=payload, headers=IH)
+    again = client.post("/internal/ledger/club-entries", json=payload, headers=IH)
+    assert first.status_code == 200 and first.json()["created"] is True
+    assert again.status_code == 200 and again.json()["created"] is False
+    db = _db()
+    rows = db.query(LedgerEntry).filter(LedgerEntry.ref_key.like("club:rebate:4401:140509:%")).all()
+    assert len(rows) == 2
+    by_party = {row.party: row for row in rows}
+    assert by_party["vendor"].order_id == by_party["platform"].order_id == 0
+    assert by_party["vendor"].amount_toman == 1250 and by_party["vendor"].status == "payable"
+    assert by_party["platform"].amount_toman == -1250
+    db.close()
 
 
 def test_phase3b_invariants_across_scenarios():
