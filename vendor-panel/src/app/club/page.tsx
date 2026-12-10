@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { api, toman } from '@/lib/api';
+import { api, toman, vapi } from '@/lib/api';
 
 type Price = { id: number; duration_months: number; base_price_toman: number; final_price_toman: number; discount_type: string; discount_value: number };
 type Plan = { id: number; code: string; title_fa: string; description_fa: string; prices: Price[]; perks: { type: string; params: Record<string, unknown> }[] };
@@ -20,7 +20,7 @@ export default function VendorClubPage() {
   const [message, setMessage] = useState('');
 
   async function load() {
-    const [p, s] = await Promise.all([api<Plan[]>('/club/plans'), api<Summary>('/club')]);
+    const [p, s] = await Promise.all([vapi<Plan[]>('/club/plans'), vapi<Summary>('/club')]);
     setPlans(p); setSummary(s);
   }
   useEffect(() => { void load().catch((e) => setMessage(e.message || 'خطا در دریافت اطلاعات')); }, []);
@@ -29,7 +29,7 @@ export default function VendorClubPage() {
   async function saveProgram() {
     setBusy(true); setMessage('');
     try {
-      const saved = await api<Member>('/club/member-program', { method: 'PUT', body: JSON.stringify({ ...member, accept_terms: accepted }) });
+      const saved = await vapi<Member>('/club/member-program', { method: 'PUT', body: JSON.stringify({ ...member, accept_terms: accepted }) });
       setMember(saved); setMessage(accepted ? 'عضویت در برنامهٔ قیمت اعضا ثبت شد.' : 'عضویت در برنامه متوقف شد.');
     } catch (e: any) { setMessage(e.message || 'ذخیره انجام نشد'); }
     finally { setBusy(false); }
@@ -39,7 +39,7 @@ export default function VendorClubPage() {
     setBusy(true); setMessage('');
     try {
       const key = `vendor-plan-${price.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      const purchase = await api<{ purchase_id: number }>('/club/plans/checkout', { method: 'POST', body: JSON.stringify({ vendor_plan_price_id: price.id, idempotency_key: key, expected_final_price_toman: price.final_price_toman }) });
+      const purchase = await vapi<{ purchase_id: number }>('/club/plans/checkout', { method: 'POST', body: JSON.stringify({ vendor_plan_price_id: price.id, idempotency_key: key, expected_final_price_toman: price.final_price_toman }) });
       const payment = await api<{ redirect_url: string }>('/payments/pay', { method: 'POST', body: JSON.stringify({ order_id: 0, purpose: 'vendor_plan', subject_id: purchase.purchase_id, gateway_code: gateway, idempotency_key: key }) });
       window.location.assign(payment.redirect_url);
     } catch (e: any) { setMessage(e.message || `خرید ${plan.title_fa} انجام نشد`); setBusy(false); }
