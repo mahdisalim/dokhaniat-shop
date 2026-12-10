@@ -47,7 +47,7 @@ def test_early_access_lists_only_items_inside_member_window(db):
     db.add_all([
         ClubSettings(id=1, enabled=True),
         PlanPerk(level_id=level.id, type="early_access", params_json='{"hours":2}', sort_order=0),
-        Subscription(user_id=12, level_id=level.id, plan_price_id=1, duration_months=1,
+        Subscription(user_id=12, level_id=level.id, duration_months=1,
             status="active", starts_at=now - timedelta(days=1), ends_at=now + timedelta(days=5), anchor_day=19),
         EarlyAccessItem(product_id=101, offer_id=1001, public_starts_at=now + timedelta(hours=1), active=True),
         EarlyAccessItem(product_id=102, offer_id=None, public_starts_at=now + timedelta(hours=3), active=True),
