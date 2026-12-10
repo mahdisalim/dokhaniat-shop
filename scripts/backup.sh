@@ -19,7 +19,11 @@ mkdir -p "$OUT" "$BASE/weekly"
 chmod 700 "$BASE" "$BASE/daily" "$BASE/weekly" "$OUT"
 
 echo "[$(date -u +%FT%TZ)] backup -> $OUT"
-for db in auth catalog orders payments notifications; do
+for db in auth catalog orders payments notifications club; do
+  if [[ "$db" == club ]]; then
+    exists="$(docker exec shop-postgres psql -U "$PGUSER_" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='club'")"
+    [[ "$exists" == 1 ]] || { echo "club database is not initialized; skipping optional backup"; continue; }
+  fi
   docker exec shop-postgres pg_dump -U "$PGUSER_" --no-owner "$db" | gzip -6 > "$OUT/$db.sql.gz"
   # sanity: a real dump has the PostgreSQL header and is not tiny
   # (read the head into a variable: `| grep -q` would SIGPIPE the writer under pipefail)

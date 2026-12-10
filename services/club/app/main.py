@@ -1,0 +1,16 @@
+from fastapi import FastAPI
+from sqlalchemy import text
+from app.db import engine
+from app.security import install_internal_guard
+from app.points.api import router as points_router
+
+app = FastAPI(title="Dokhaniat Club", docs_url=None, redoc_url=None, openapi_url=None)
+install_internal_guard(app)
+app.include_router(points_router)
+
+
+@app.get("/health")
+def health():
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    return {"status": "ok", "service": "club"}

@@ -1,0 +1,193 @@
+from datetime import datetime
+from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+from app.db import Base
+
+
+class ClubSettings(Base):
+    __tablename__ = "club_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    club_title_fa: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    terms_text_fa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    earn_every_toman: Mapped[int | None] = mapped_column(BigInteger)
+    earn_points: Mapped[int | None] = mapped_column(Integer)
+    points_cap_per_order: Mapped[int | None] = mapped_column(Integer)
+    return_window_days: Mapped[int | None] = mapped_column(Integer)
+    earn_on_quote_orders: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    expiry_days: Mapped[int | None] = mapped_column(Integer)
+    expiry_notice_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    expiry_notice_days: Mapped[int | None] = mapped_column(Integer)
+    code_prefix: Mapped[str] = mapped_column(String(12), default="", server_default="")
+    cancel_refund_mode: Mapped[str] = mapped_column(String(16), default="points", server_default="points")
+    tiers_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    tier_window_days: Mapped[int | None] = mapped_column(Integer)
+    tier_grace_days: Mapped[int | None] = mapped_column(Integer)
+    b2b_points_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    b2b_toman_per_point: Mapped[int | None] = mapped_column(BigInteger)
+    b2b_points_cap_per_order: Mapped[int | None] = mapped_column(Integer)
+    b2b_quote_earn: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tier_recalc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by_admin_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class ClubAccount(Base):
+    __tablename__ = "club_accounts"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    balance_cache: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    tier_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubLedger(Base):
+    __tablename__ = "club_ledger"
+    __table_args__ = (UniqueConstraint("kind", "ref_type", "ref_id", name="uq_club_ledger_ref"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
+    points: Mapped[int] = mapped_column(Integer)
+    batch_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    ref_type: Mapped[str] = mapped_column(String(48), default="", server_default="")
+    ref_id: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    actor: Mapped[str] = mapped_column(String(64), default="system", server_default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class ClubBatch(Base):
+    __tablename__ = "club_batches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    points_total: Mapped[int] = mapped_column(Integer)
+    points_left: Mapped[int] = mapped_column(Integer)
+    shortfall_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
+    source_kind: Mapped[str] = mapped_column(String(24), default="order", server_default="order")
+    source_ledger_id: Mapped[int | None] = mapped_column(Integer)
+    vendor_order_id: Mapped[int | None] = mapped_column(Integer, unique=True, index=True)
+    earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finalize_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ClubOrderSync(Base):
+    __tablename__ = "club_order_sync"
+    vendor_order_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    order_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    touched_at: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    eligible_base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    points_planned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    reversed_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    skipped_reason: Mapped[str] = mapped_column(String(48), default="", server_default="")
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ClubCursor(Base):
+    __tablename__ = "club_cursor"
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", server_default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ClubTier(Base):
+    __tablename__ = "club_tiers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_fa: Mapped[str] = mapped_column(String(80))
+    min_spend_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    earn_multiplier_percent: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
+    reward_discount_percent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    benefits_text_fa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubReward(Base):
+    __tablename__ = "club_rewards"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title_fa: Mapped[str] = mapped_column(String(160))
+    points_cost: Mapped[int] = mapped_column(Integer)
+    discount_kind: Mapped[str] = mapped_column(String(16))
+    discount_value: Mapped[int] = mapped_column(BigInteger)
+    max_cap_toman: Mapped[int | None] = mapped_column(BigInteger)
+    min_order_toman: Mapped[int | None] = mapped_column(BigInteger)
+    code_valid_days: Mapped[int] = mapped_column(Integer)
+    min_tier_id: Mapped[int | None] = mapped_column(Integer)
+    stock_total: Mapped[int | None] = mapped_column(Integer)
+    per_user_limit: Mapped[int | None] = mapped_column(Integer)
+    channel_scope: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubRewardPurchase(Base):
+    __tablename__ = "club_reward_purchases"
+    __table_args__ = (UniqueConstraint("user_id", "idempotency_key", name="uq_club_reward_purchase_idem"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    reward_id: Mapped[int | None] = mapped_column(Integer)
+    points_spent: Mapped[int] = mapped_column(Integer)
+    discount_code_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    snapshot_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    idempotency_key: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(24), default="issued", server_default="issued")
+    refunded_order_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubReferralCampaign(Base):
+    __tablename__ = "club_referral_campaigns"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_fa: Mapped[str] = mapped_column(String(120))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    inviter_kind: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    inviter_points: Mapped[int | None] = mapped_column(Integer)
+    inviter_discount_kind: Mapped[str | None] = mapped_column(String(16))
+    inviter_discount_value: Mapped[int | None] = mapped_column(BigInteger)
+    inviter_max_cap_toman: Mapped[int | None] = mapped_column(BigInteger)
+    inviter_min_order_toman: Mapped[int | None] = mapped_column(BigInteger)
+    inviter_code_valid_days: Mapped[int | None] = mapped_column(Integer)
+    invitee_kind: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    invitee_points: Mapped[int | None] = mapped_column(Integer)
+    invitee_discount_kind: Mapped[str | None] = mapped_column(String(16))
+    invitee_discount_value: Mapped[int | None] = mapped_column(BigInteger)
+    invitee_max_cap_toman: Mapped[int | None] = mapped_column(BigInteger)
+    invitee_min_order_toman: Mapped[int | None] = mapped_column(BigInteger)
+    invitee_code_valid_days: Mapped[int | None] = mapped_column(Integer)
+    max_rewards_per_inviter: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubReferralCode(Base):
+    __tablename__ = "club_referral_codes"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubReferral(Base):
+    __tablename__ = "club_referrals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(Integer, index=True)
+    inviter_user_id: Mapped[int] = mapped_column(Integer, index=True)
+    invitee_user_id: Mapped[int] = mapped_column(Integer, unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="registered", server_default="registered")
+    reject_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    invitee_first_order_id: Mapped[int | None] = mapped_column(Integer)
+    inviter_reward_note: Mapped[str] = mapped_column(String(160), default="", server_default="")
+    inviter_code_id: Mapped[int | None] = mapped_column(Integer)
+    invitee_code_id: Mapped[int | None] = mapped_column(Integer)
+    inviter_rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    invitee_rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

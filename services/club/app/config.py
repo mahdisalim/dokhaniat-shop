@@ -1,0 +1,12 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    database_url: str = "postgresql+psycopg://marketplace:marketplace@localhost:5432/club"
+    internal_api_token: str = ""
+    orders_service_url: str = "http://orders:8000"
+    worker_interval_sec: int = 60
+
+
+settings = Settings()
