@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from typing import Any, Literal
+import uuid
 
 from app.roles import is_super_admin
 from app.vendor_split import split_order
@@ -673,18 +675,48 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
     cfg = commerce.load(db)
     buyer_info = commerce.clean_buyer(cfg, commerce.BuyerInfo.model_validate(buyer) if buyer else None)
     disc = int(totals["manual_discount_toman"] + totals["discount_code_toman"])
-    breakdown = commerce.compute(cfg, int(totals["subtotal_toman"]), disc, shipping_method)
+    base_breakdown = commerce.compute(cfg, int(totals["subtotal_toman"]), disc, shipping_method)
+    from app import club_client
+    club_token = uuid.uuid4().hex
+    lines = list(quote.lines or [])
+    club_quote = club_client.quote(user_id=int(quote.user_id), channel="retail", checkout_token=club_token,
+        subtotal_toman=int(totals["subtotal_toman"]), platform_shipping_toman=base_breakdown["platform_shipping_toman"],
+        groups=[{"vendor_id": settings.platform_vendor_id, "subtotal_toman": int(totals["subtotal_toman"]),
+                 "chosen_mode": "platform_warehouse", "shipping_fee_toman": 0}],
+        items=[{"product_id": int(line.product_id or 0), "offer_id": getattr(line, "offer_id", None),
+                "qty": int(line.qty or 1)} for line in lines if line.product_id])
+    reservations = club_quote.get("reservations") or []
+    if reservations and not club_client.reserve(checkout_token=club_token, user_id=int(quote.user_id), reservations=reservations):
+        club_quote["platform_shipping_discount_toman"] = 0
+        club_quote["reservations"] = []
+        if isinstance(club_quote.get("snapshot"), dict):
+            club_quote["snapshot"]["platform_shipping_discount_toman"] = 0
+    snapshot = club_quote.get("snapshot") or {}
+    if isinstance(snapshot, dict):
+        snapshot["checkout_token"] = club_token
+    discount_total, discount_reason = commerce.resolve_checkout_discount(
+        cfg, code_toman=int(totals["discount_code_toman"]),
+        member_toman=int(club_quote.get("member_discount_toman") or 0),
+        manual_toman=int(totals["manual_discount_toman"]))
+    applied_code_id = None if discount_reason == "member_discount_selected" else quote.discount_code_id
+    if isinstance(snapshot, dict) and discount_reason:
+        snapshot["discount_selection_reason"] = discount_reason
+    breakdown = commerce.compute(cfg, int(totals["subtotal_toman"]),
+        discount_total, shipping_method,
+        platform_shipping_discount_toman=int(club_quote.get("platform_shipping_discount_toman") or 0))
     order = Order(
         user_id=int(quote.user_id),
         status="pending",
-        total_toman=int(totals["total_toman"]),
+        total_toman=int(breakdown["total_toman"]),
         shipping_address=shipping_address or "",
         warranty_note=warranty_note or "",
         shipping_method=shipping_method or "standard",
         quote_id=quote.id,
         consultation_id=quote.consultation_id,
-        discount_code_id=quote.discount_code_id,
-        discount_toman=int(totals["manual_discount_toman"] + totals["discount_code_toman"]),
+        discount_code_id=applied_code_id,
+        discount_toman=int(breakdown["discount_toman"]),
+        club_shipping_discount_toman=int(breakdown.get("platform_shipping_discount_toman") or 0),
+        club_snapshot_json=json.dumps(snapshot, ensure_ascii=False),
     )
     commerce.apply_to_order(order, breakdown, buyer_info)
     db.add(order)
@@ -705,7 +737,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
     ))
     redeem_code(
         db,
-        code_id=quote.discount_code_id,
+        code_id=applied_code_id,
         user_id=int(quote.user_id),
         order_id=order.id,
         quote_id=quote.id,

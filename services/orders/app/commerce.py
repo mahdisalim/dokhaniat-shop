@@ -105,6 +105,23 @@ class CommerceSettings(BaseModel):
     official_invoice: OfficialInvoiceSettings = Field(default_factory=OfficialInvoiceSettings)
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
     platform_fees: PlatformFeeSettings = Field(default_factory=PlatformFeeSettings)
+    member_discount_stacks_with_codes: bool = False
+
+
+def resolve_checkout_discount(cfg: CommerceSettings, *, code_toman: int, member_toman: int,
+                               manual_toman: int = 0) -> tuple[int, str]:
+    """Resolve club vs. coupon discounts. Manual quote discounts remain independent."""
+    code = max(0, int(code_toman or 0))
+    member = max(0, int(member_toman or 0))
+    manual = max(0, int(manual_toman or 0))
+    if cfg.member_discount_stacks_with_codes:
+        reason = "discounts_stacked" if code and member else ""
+        return manual + code + member, reason
+    if code and member:
+        if member > code:
+            return manual + member, "member_discount_selected"
+        return manual + code, "discount_code_selected"
+    return manual + code + member, ""
 
 
 def load(db: Session) -> CommerceSettings:
@@ -220,7 +237,8 @@ def pick_method(cfg: CommerceSettings, code: str | None) -> ShippingMethod | Non
 
 
 def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code: str | None,
-            *, platform_parcel: bool = True, vendor_shipping: int = 0) -> dict[str, Any]:
+            *, platform_parcel: bool = True, vendor_shipping: int = 0,
+            platform_shipping_discount_toman: int = 0) -> dict[str, Any]:
     """items_total and discount in toman. Returns the full breakdown; with defaults
     shipping = vat = 0 and total = items_total - discount (unchanged behaviour).
 
@@ -235,6 +253,8 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
         platform_fee = int(method.fee_toman)
         if method.free_over_toman is not None and net >= int(method.free_over_toman):
             platform_fee = 0
+    platform_discount = min(platform_fee, max(0, int(platform_shipping_discount_toman or 0)))
+    platform_fee -= platform_discount
     vendor_shipping = max(0, int(vendor_shipping or 0))
     shipping = platform_fee + vendor_shipping
     vat_percent = float(cfg.vat.percent) if (cfg.vat.enabled and cfg.vat.percent > 0) else 0.0
@@ -245,6 +265,7 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
         "discount_toman": discount,
         "shipping_toman": shipping,
         "platform_shipping_toman": platform_fee,
+        "platform_shipping_discount_toman": platform_discount,
         "vendor_shipping_toman": vendor_shipping,
         "shipping_method": method.code if method else None,
         "shipping_label_fa": method.label_fa if method else "",

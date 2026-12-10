@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     catalog_service_url: str = "http://catalog:8000"
     payments_service_url: str = "http://payments:8000"
+    club_service_url: str = ""
     auth_service_url: str = "http://auth:8000"
     public_base_url: str = "http://shop.local"
     # Marketplace: vendor used when catalog does not say otherwise (platform warehouse).

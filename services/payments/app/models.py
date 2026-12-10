@@ -15,6 +15,8 @@ class Payment(Base):
     __tablename__ = "payments"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(Integer, index=True)
+    purpose: Mapped[str] = mapped_column(String(24), default="order", server_default="order", index=True)
+    subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     user_id: Mapped[int] = mapped_column(Integer)
     amount_toman: Mapped[int] = mapped_column(BigInteger)
     gateway_code: Mapped[str] = mapped_column(String(64))

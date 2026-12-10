@@ -25,7 +25,7 @@ from app.internal_auth import internal_headers
 from app.models import Payment, ReconciliationRun
 
 log = logging.getLogger("payments.recon")
-PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_needs_refund", "amount_mismatch")
+PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_needs_refund", "amount_mismatch")
 LOCK_KEY = 730301
 
 
@@ -55,17 +55,63 @@ def _aware(dt):
     return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
 
 
+def retry_pending_club_payments(db: Session) -> int:
+    """Retry club activation after a gateway confirmed payment but club was unavailable."""
+    base = (settings.club_service_url or "").strip().rstrip("/")
+    if not base:
+        return 0
+    rows = db.query(Payment).filter(Payment.purpose.in_(("club_subscription", "vendor_plan")),
+                                    Payment.status == "paid_club_sync_failed").all()
+    recovered = 0
+    for payment in rows:
+        if payment.verified_at is None:
+            log.error("club payment %s has no verified_at; activation retry skipped", payment.id)
+            continue
+        resource = "vendor-purchases" if payment.purpose == "vendor_plan" else "purchases"
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                response = client.post(f"{base}/internal/club/{resource}/{int(payment.subject_id)}/mark-paid",
+                                       headers=internal_headers(),
+                                       json={"verified_at": _aware(payment.verified_at).isoformat()})
+        except Exception:
+            log.warning("club payment activation retry failed for payment %s", payment.id)
+            continue
+        if response.status_code == 200:
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            recovered += 1
+        elif response.status_code == 409:
+            payment.status = "paid_needs_refund"
+            payment.note = "club purchase no longer payable"
+            db.commit()
+            try:
+                from app.main import _alert
+                _alert("پرداخت باشگاه نیازمند بازپرداخت", f"پرداخت #{payment.id} برای خرید #{payment.subject_id} نیازمند بررسی است.", str(payment.id))
+            except Exception:
+                log.exception("could not alert about club payment %s", payment.id)
+    return recovered
+
+
 def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationRun:
     a, b = day_bounds(day)
     orders = {int(o["id"]): o for o in fetch_paid_orders(a, b)}
     pays = [p for p in db.query(Payment).filter(Payment.status.in_(PAID_LIKE)).all()
             if p.verified_at is not None and a <= _aware(p.verified_at) < b]
+    order_pays = [p for p in pays if p.purpose == "order"]
+    club_pays = [p for p in pays if p.purpose != "order"]
     by_order: dict[int, list[Payment]] = {}
-    for p in pays:
+    for p in order_pays:
         by_order.setdefault(int(p.order_id), []).append(p)
     out = {"day": day.isoformat(), "timezone": settings.recon_timezone, "payments": len(pays), "orders": len(orders),
-           "payments_toman": sum(int(p.verified_amount_toman or p.amount_toman or 0) for p in pays if p.status == "paid"),
+           "payments_toman": sum(int(p.verified_amount_toman or p.amount_toman or 0) for p in order_pays if p.status == "paid"),
            "orders_toman": sum(int(o.get("total_toman") or 0) for o in orders.values()),
+           "club_payments": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
+                              "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
+                             for p in club_pays],
+           "club_payments_attention": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
+                                        "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
+                                       for p in club_pays if p.status != "paid"],
            "payment_without_order": [], "order_without_payment": [], "amount_mismatch": [], "duplicates": [], "needs_refund": []}
     for oid, ps in by_order.items():
         good = [p for p in ps if p.status in ("paid", "paid_order_sync_failed")]
@@ -83,9 +129,10 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
             out["amount_mismatch"].append({"payment_id": good[0].id, "order_id": oid, "expected": int(o.get("total_toman") or 0),
                                            "verified": good[0].verified_amount_toman})
     for oid in orders:
-        if oid not in by_order and not db.query(Payment.id).filter(Payment.order_id == oid, Payment.status.in_(("paid", "paid_order_sync_failed"))).first():
+        if oid not in by_order and not db.query(Payment.id).filter(Payment.order_id == oid, Payment.purpose == "order",
+                Payment.status.in_(("paid", "paid_order_sync_failed"))).first():
             out["order_without_payment"].append({"order_id": oid, "total_toman": int(orders[oid].get("total_toman") or 0)})
-    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund"))
+    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund", "club_payments_attention"))
     out["problems"] = problems
     run = db.query(ReconciliationRun).filter(ReconciliationRun.day == day).first()
     if not run:
@@ -130,6 +177,9 @@ def _tick() -> None:
                 return
             db = SessionLocal()
             try:
+                retried = retry_pending_club_payments(db)
+                if retried:
+                    log.info("recovered %s club payments", retried)
                 yesterday = datetime.now(tz()).date() - timedelta(days=1)
                 if not db.query(ReconciliationRun.id).filter(ReconciliationRun.day == yesterday).first():
                     reconcile(db, yesterday)

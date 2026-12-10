@@ -37,17 +37,27 @@ def get_settings(db: Session) -> ClubSettings:
 
 
 def ensure_account(db: Session, user_id: int) -> ClubAccount:
-    row = db.get(ClubAccount, int(user_id))
-    if row is None:
-        row = ClubAccount(user_id=int(user_id), balance_cache=0)
-        db.add(row)
+    user_id = int(user_id)
+    row = db.get(ClubAccount, user_id)
+    if row is not None:
+        return row
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+        db.execute(insert(ClubAccount).values(user_id=user_id, balance_cache=0).on_conflict_do_nothing(
+            index_elements=["user_id"]))
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+        db.execute(insert(ClubAccount).values(user_id=user_id, balance_cache=0).on_conflict_do_nothing(
+            index_elements=["user_id"]))
+    else:
+        db.add(ClubAccount(user_id=user_id, balance_cache=0))
         db.flush()
-    return row
+    return db.query(ClubAccount).filter_by(user_id=user_id).one()
 
 
 def lock_account(db: Session, user_id: int) -> ClubAccount:
-    """Serialize wallet mutations for one customer."""
-    account = ensure_account(db, user_id)
+    ensure_account(db, user_id)
     return (db.query(ClubAccount).filter(ClubAccount.user_id == int(user_id))
             .with_for_update().populate_existing().one())
 
@@ -70,11 +80,12 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
     if not reference:
         raise ValueError("a stable spend reference is required")
     ref_type = f"spend:{reference[:36]}"
+    account = lock_account(db, user_id)
     if db.query(ClubLedger.id).filter(ClubLedger.kind == "spend", ClubLedger.ref_type == ref_type).first():
         return []
-    account = lock_account(db, user_id)
     rows = db.query(ClubBatch).filter(ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
-        ClubBatch.points_left > 0, (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now)).all()
+        ClubBatch.points_left > 0, (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now))\
+        .with_for_update().populate_existing().all()
     far_future = datetime.max.replace(tzinfo=timezone.utc)
     rows.sort(key=lambda row: (_aware(row.expires_at) or far_future, row.id))
     if sum(int(row.points_left) for row in rows) < need:
@@ -95,21 +106,94 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
     return taken
 
 
+def credit(db: Session, user_id: int, points: int, kind: str, ref_type: str, ref_id: int,
+           channel: str = "retail", expires_days: int | None = None, *,
+           batch: ClubBatch | None = None, note: str = "", actor: str = "system",
+           now: datetime | None = None) -> ClubBatch | None:
+    """Atomically create spendable points, their source ledger row, and cached balance."""
+    points = int(points)
+    if points <= 0:
+        return None
+    if not ref_type or len(ref_type) > 48:
+        raise ValueError("a stable ledger reference type is required")
+    now = now or now_utc()
+    account = lock_account(db, user_id)
+    existing = db.query(ClubLedger).filter_by(kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first()
+    if existing:
+        return db.get(ClubBatch, existing.batch_id) if existing.batch_id else batch
+    if batch is None:
+        batch = ClubBatch(user_id=int(user_id), points_total=points, points_left=points, status="available",
+            channel=channel, source_kind=kind[:24], earned_at=now, finalize_at=now,
+            expires_at=expiry_at(now, expires_days))
+        db.add(batch)
+        db.flush()
+    else:
+        if int(batch.user_id) != int(user_id):
+            raise ValueError("credit batch belongs to another account")
+        batch.points_total = points
+        batch.points_left = points
+        batch.status = "available"
+        batch.channel = channel
+        batch.earned_at = now
+        batch.expires_at = expiry_at(now, expires_days)
+    ledger = ClubLedger(user_id=int(user_id), kind=kind, channel=channel, points=points,
+        batch_id=batch.id, ref_type=ref_type, ref_id=int(ref_id), note=note, actor=actor, created_at=now)
+    db.add(ledger)
+    db.flush()
+    batch.source_ledger_id = ledger.id
+    account.balance_cache = balance(db, user_id, now)
+    return batch
+
+
+def reverse_batch(db: Session, user_id: int, batch: ClubBatch, points: int, *, kind: str,
+                  ref_type: str, ref_id: int, note: str = "", now: datetime | None = None) -> int:
+    """Reverse a finalized batch under the account lock; record shortages without negative balance."""
+    delta = max(0, int(points))
+    if delta == 0:
+        return 0
+    now = now or now_utc()
+    account = lock_account(db, user_id)
+    row = (db.query(ClubBatch).filter_by(id=batch.id, user_id=int(user_id))
+           .with_for_update().populate_existing().one())
+    if db.query(ClubLedger.id).filter_by(kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first():
+        return 0
+    deducted = min(delta, max(0, int(row.points_left or 0))) if row.status == "available" else 0
+    row.points_left = max(0, int(row.points_left or 0) - deducted)
+    row.shortfall_points = int(row.shortfall_points or 0) + delta - deducted
+    if row.status == "available" and row.points_left == 0:
+        row.status = "reversed"
+    db.add(ClubLedger(user_id=int(user_id), kind=kind, channel=row.channel, points=-delta,
+        batch_id=row.id, ref_type=ref_type, ref_id=int(ref_id), note=note, actor="worker", created_at=now))
+    db.flush()
+    account.balance_cache = balance(db, user_id, now)
+    return deducted
+
+
 def expire_due(db: Session, now: datetime | None = None, limit: int = 500) -> int:
     now = now or now_utc()
     rows = db.query(ClubBatch).filter(ClubBatch.status == "available", ClubBatch.points_left > 0,
                                      ClubBatch.expires_at.is_not(None), ClubBatch.expires_at <= now).order_by(
                                          ClubBatch.expires_at, ClubBatch.id).limit(limit).all()
-    for batch in rows:
+    expired = 0
+    for candidate in rows:
+        account = lock_account(db, candidate.user_id)
+        batch = (db.query(ClubBatch).filter_by(id=candidate.id)
+                 .with_for_update().populate_existing().first())
+        if not batch or batch.status != "available" or not batch.expires_at or _aware(batch.expires_at) > now:
+            continue
         points = int(batch.points_left)
+        if points <= 0:
+            batch.status = "expired"
+            continue
         batch.points_left = 0
         batch.status = "expired"
         db.add(ClubLedger(user_id=batch.user_id, kind="expire", channel=batch.channel, points=-points,
                           ref_type="batch", ref_id=batch.id, note="انقضای امتیاز", actor="system", created_at=now))
-        account = ensure_account(db, batch.user_id)
-        account.balance_cache = max(0, int(account.balance_cache or 0) - points)
+        db.flush()
+        account.balance_cache = balance(db, batch.user_id, now)
+        expired += 1
     db.flush()
-    return len(rows)
+    return expired
 
 
 def expiry_at(earned_at: datetime, days: int | None) -> datetime | None:

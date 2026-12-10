@@ -1,6 +1,10 @@
+import json
 from datetime import datetime, timedelta, timezone
 from app.points import core, engine
-from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings, ClubTier
+from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings, ClubTier,
+                               SubscriptionPerkUsage)
+from app.subscriptions import bind_reservations_from_feed
+from app.worker import _cursor_max, _rewind_cursor
 
 
 def test_points_for_uses_integer_math_and_caps():
@@ -29,6 +33,74 @@ def test_fifo_uses_earliest_expiring_batch_and_never_goes_negative(db):
     assert core.balance(db, 8, now) == 6
     assert db.query(ClubLedger).filter_by(kind="spend").count() == 2
     assert core.fifo_take(db, 8, 24, reference="purchase:1", now=now) == []
+
+
+def test_credit_is_spendable_idempotent_and_reversal_tracks_shortfall(db):
+    now = datetime.now(timezone.utc)
+    batch = core.credit(db, 81, 5, "mission", "mission", 900, expires_days=30, now=now)
+    assert batch is not None
+    assert core.balance(db, 81, now) == 5
+    assert db.query(ClubAccount).filter_by(user_id=81).one().balance_cache == 5
+    assert core.credit(db, 81, 5, "mission", "mission", 900, expires_days=30, now=now).id == batch.id
+    assert db.query(ClubBatch).filter_by(user_id=81).count() == 1
+    assert core.fifo_take(db, 81, 3, reference="mission-reward", now=now) == [(batch.id, 3)]
+    assert core.reverse_batch(db, 81, batch, 5, kind="reverse", ref_type="mission-reversal",
+                              ref_id=900, now=now) == 2
+    db.flush()
+    assert core.balance(db, 81, now) == 0
+    assert batch.points_left == 0 and batch.shortfall_points == 3 and batch.status == "reversed"
+    assert db.query(ClubAccount).filter_by(user_id=81).one().balance_cache == 0
+    assert db.query(ClubLedger).filter_by(kind="reverse", ref_id=900).one().points == -5
+
+
+def test_wholesale_quote_uses_b2b_quote_switch_and_tier_multiplier(db):
+    cfg = ClubSettings(id=1, enabled=True, earn_every_toman=10_000, earn_points=1,
+                       b2b_points_enabled=True, b2b_toman_per_point=20_000,
+                       b2b_quote_earn=False, tiers_enabled=True, tier_window_days=30)
+    tier = ClubTier(name_fa="رده آزمایشی", earn_multiplier_percent=200, active=True)
+    db.add_all([cfg, tier])
+    db.flush()
+    db.add(ClubAccount(user_id=19, balance_cache=0, tier_id=tier.id))
+    db.flush()
+    record = order(channel="wholesale")
+    record["user_id"] = 19
+    record["quote_id"] = 44
+    vo = vendor_order("wholesale")
+    vo["items"] = [{"id": 8, "unit_price_toman": 100_000, "qty": 1}]
+    assert engine.process_order(db, record, vo, cfg)
+    assert db.query(ClubBatch).filter_by(vendor_order_id=71).count() == 0
+    db.query(ClubLedger).delete()
+    db.query(ClubOrderSync).delete()
+    cfg.b2b_quote_earn = True
+    record["touched_at"] = "2026-12-11T00:00:00+00:00"
+    vo["id"] = 72
+    assert engine.process_order(db, record, vo, cfg)
+    second = db.query(ClubBatch).filter_by(vendor_order_id=72).one()
+    assert second.points_total == 10
+
+
+def test_feed_cursor_rewind_is_bounded_and_high_water_never_moves_back():
+    high_water = "2026-12-10T12:05:00+00:00|87"
+    replay_from = _rewind_cursor(high_water, 300)
+    assert replay_from == "2026-12-10T12:00:00+00:00|0"
+    assert _cursor_max(high_water, replay_from) == high_water
+    assert _cursor_max(replay_from, "2026-12-10T12:06:00+00:00|1") == "2026-12-10T12:06:00+00:00|1"
+
+
+def test_feed_recovers_reserved_perks_after_checkout_bind_failure(db):
+    now = datetime.now(timezone.utc)
+    db.add(SubscriptionPerkUsage(subscription_id=1, user_id=25, perk_type="free_shipping_count",
+        period_key="1405-09", vendor_id=4, checkout_token="recovery-token", amount_toman=80,
+        status="reserved", reserved_until=now + timedelta(minutes=10)))
+    db.flush()
+    recovered = bind_reservations_from_feed(db, {
+        "order_id": 90,
+        "club_snapshot": json.dumps({"checkout_token": "recovery-token"}),
+        "vendor_orders": [{"id": 901, "vendor_id": 4}],
+    })
+    usage = db.query(SubscriptionPerkUsage).one()
+    assert recovered == 1
+    assert usage.order_id == 90 and usage.vendor_order_id == 901 and usage.status == "consumed"
 
 
 def order(touched="2026-12-10T00:00:00+00:00", *, channel="retail", returns=None):

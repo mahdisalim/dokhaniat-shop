@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -10,7 +11,9 @@ class GatewayOut(BaseModel):
         from_attributes = True
 
 class StartPaymentIn(BaseModel):
-    order_id: int
+    order_id: int = 0
+    purpose: Literal["order", "club_subscription", "vendor_plan"] = "order"
+    subject_id: int | None = Field(None, ge=1)
     gateway_code: str = "fake"
     # Phase 3a: same key + same order → the same payment (double click / retry safe)
     idempotency_key: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
@@ -24,6 +27,8 @@ class StartPaymentOut(BaseModel):
 class PaymentOut(BaseModel):
     id: int
     order_id: int
+    purpose: str = "order"
+    subject_id: int | None = None
     amount_toman: int
     gateway_code: str
     status: str
