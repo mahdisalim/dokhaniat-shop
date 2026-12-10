@@ -11,6 +11,7 @@ const NAV = [
   ['/orders', 'سفارش‌ها'],
   ['/offers', 'کالاهای من'],
   ['/finance', 'مالی'],
+  ['/club', 'باشگاه فروشندگان'],
   ['/onboarding', 'فروشگاه من'],
 ] as const;
 const STATUS_NAV = [['/onboarding', 'وضعیت فروشگاه']] as const;

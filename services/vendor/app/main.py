@@ -766,3 +766,7 @@ app.include_router(wholesale_requests_router)
 from app.rating_api import apply_snapshot as apply_score_snapshot, router as rating_router  # noqa: E402
 
 app.include_router(rating_router)
+
+from app.club_api import router as club_router  # noqa: E402
+
+app.include_router(club_router)

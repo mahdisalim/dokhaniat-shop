@@ -54,6 +54,7 @@ const NAV_GROUPS = [
   ] },
   { label: 'سیستم', links: [
     { href: '/club', label: 'باشگاه مشتریان و اشتراک‌ها' },
+    { href: '/vendor-program', label: 'برنامهٔ فروشندگان' },
     { href: '/settings', label: 'تنظیمات' },
     { href: '/notifications', label: 'اعلان‌ها' },
     { href: '/reports', label: 'گزارش‌ها' },
