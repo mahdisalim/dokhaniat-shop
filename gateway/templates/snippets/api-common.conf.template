@@ -75,6 +75,13 @@ location /api/orders/ {
   include /etc/nginx/snippets/proxy-headers.conf;
 }
 
+location /api/club/ {
+  set $u_club ${UPSTREAM_CLUB};
+  rewrite ^/api/club/(.*)$ /$1 break;
+  proxy_pass $u_club;
+  include /etc/nginx/snippets/proxy-headers.conf;
+}
+
 location /api/payments/ {
   set $u_payments ${UPSTREAM_PAYMENTS};
   rewrite ^/api/payments/(.*)$ /$1 break;

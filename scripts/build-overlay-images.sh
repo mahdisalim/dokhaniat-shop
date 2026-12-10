@@ -32,6 +32,7 @@ SERVICES=("$@")
 base_of() {
   case "$1" in
     vendor) echo orders ;;
+    club) echo orders ;;
     vendor-panel|creator-panel) echo frontend ;;
     *) echo "$1" ;;
   esac
@@ -99,7 +100,16 @@ fe_service() {
   echo "built $PREFIX-$app:$TAG (next build inside $base)"
 }
 
-for s in "${SERVICES[@]}"; do
+BUILT_SERVICES=()
+for requested in "${SERVICES[@]}"; do
+  # Compose worker/migrate services share the same club image. Accept their names
+  # here so offline VM deployments can pass the compose service list directly.
+  case "$requested" in
+    club|club-worker|club-migrate) s=club ;;
+    *) s="$requested" ;;
+  esac
+  if [[ " ${BUILT_SERVICES[*]} " == *" $s "* ]]; then continue; fi
+  BUILT_SERVICES+=("$s")
   case "$s" in
     frontend|admin-frontend|vendor-panel|creator-panel) fe_service "$s" ;;
     *) py_service "$s" ;;

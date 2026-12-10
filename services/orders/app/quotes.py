@@ -158,6 +158,7 @@ def validate_discount_code(
     *,
     amount_after_manual: int,
     user_id: int | None,
+    channel: str = "retail",
 ) -> tuple[DiscountCode, int]:
     """Return (code, computed_toman) or raise Persian HTTPException."""
     raw = normalize_code(code_str)
@@ -168,6 +169,10 @@ def validate_discount_code(
         raise fa_error(ERR["invalid"], "discount_invalid")
     if not row.active:
         raise fa_error(ERR["inactive"], "discount_inactive")
+    scope = getattr(row, "club_channel_scope", "all") or "all"
+    if scope not in ("all", channel):
+        channel_fa = "عمده" if scope == "wholesale" else "خرده"
+        raise fa_error(f"این کد فقط برای سفارش {channel_fa} است", "discount_channel_mismatch")
     now = now_utc()
     vf, vu = _aware(row.valid_from), _aware(row.valid_until)
     if vf and now < vf:

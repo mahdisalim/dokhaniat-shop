@@ -59,6 +59,9 @@ EVENTS: dict[str, dict] = {
                                  "vars": ["shop_name_vendor", "suborder_id", "status_fa", "scheduled_for", "note", "panel_url"]},
     "vendor_email_verify": {"label": "کد تأیید ایمیل اعلان‌ها (فروشنده)", "audience": "vendor",
                             "vars": ["code", "ttl_min", "shop_name_vendor"]},
+    "club_points_final": {"label": "قطعی شدن امتیاز باشگاه", "audience": "customer", "vars": ["points", "balance"]},
+    "club_points_expiring": {"label": "نزدیک شدن انقضای امتیاز باشگاه", "audience": "customer", "vars": ["points", "expires_at"]},
+    "club_reward_code": {"label": "کد جایزه باشگاه", "audience": "customer", "vars": ["code", "reward_title"]},
     "test": {"label": "پیام آزمایشی", "audience": "test", "vars": ["message"]},
 }
 
@@ -216,6 +219,10 @@ DEFAULTS: dict[str, dict[str, dict]] = {
 # Default on/off per (event, channel). Customer SMS stays on only where it matters.
 DEFAULT_ENABLED: dict[tuple[str, str], bool] = {
     ("ticket_created", "sms"): False,
+    # Club notifications remain off until an administrator explicitly enables each channel.
+    ("club_points_final", "email"): False, ("club_points_final", "sms"): False,
+    ("club_points_expiring", "email"): False, ("club_points_expiring", "sms"): False,
+    ("club_reward_code", "email"): False, ("club_reward_code", "sms"): False,
 }
 
 

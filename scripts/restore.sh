@@ -12,10 +12,10 @@ if [[ -z "$SRC" || ! -d "$SRC" ]]; then
 fi
 
 echo "Restoring databases from $SRC"
-for db in auth catalog orders payments notifications; do
+for db in auth catalog orders payments notifications club; do
   if [[ -f "$SRC/$db.sql.gz" ]]; then CAT=(zcat "$SRC/$db.sql.gz");
   elif [[ -f "$SRC/$db.sql" ]]; then CAT=(cat "$SRC/$db.sql");
-  elif [[ "$db" == notifications ]]; then echo "No notifications dump in $SRC (older backup); skipping"; continue;
+  elif [[ "$db" == notifications || "$db" == club ]]; then echo "No $db dump in $SRC (older or optional backup); skipping"; continue;
   else echo "Missing $SRC/$db.sql(.gz)" >&2; exit 1; fi
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='$db' AND pid <> pg_backend_pid();" || true
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-marketplace}" -d postgres -c "DROP DATABASE IF EXISTS $db;"

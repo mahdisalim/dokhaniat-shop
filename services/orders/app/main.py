@@ -92,6 +92,8 @@ app.include_router(returns_router)
 app.include_router(returns_internal)
 from app.settlement import router as settlement_router  # noqa: E402  (Phase 3b ledger feed; registers the flush hook)
 app.include_router(settlement_router)
+from app.club_internal import router as club_internal_router  # noqa: E402 (P1; guarded by internal token)
+app.include_router(club_internal_router)
 from app.b2b import router as b2b_router  # noqa: E402
 from app.b2b_files import router as b2b_files_router  # noqa: E402
 app.include_router(b2b_router)
@@ -316,7 +318,7 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
     code_amt = 0
     if (body.discount_code or "").strip():
         try:
-            _, code_amt = validate_discount_code(db, body.discount_code.strip(), amount_after_manual=items_total, user_id=uid)
+            _, code_amt = validate_discount_code(db, body.discount_code.strip(), amount_after_manual=items_total, user_id=uid, channel=body.channel)
         except HTTPException:
             code_amt = 0
     cfg = commerce.load(db)
@@ -393,7 +395,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     code_amt = 0
     raw_code = (body.discount_code or "").strip()
     if raw_code:
-        row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid)
+        row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid, channel=body.channel)
         code_id = row.id
     # #23: shipping fee + VAT + official invoice (all off by default -> total = items - discount)
     invoice = dict(body.buyer or {})

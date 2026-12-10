@@ -453,6 +453,66 @@ services:
     mem_limit: 160m
     cpus: 0.5
 
+  # Optional points club; profile keeps the current stack unchanged when disabled.
+  club-migrate:
+    <<: *service-common
+    profiles: [club]
+    build: ./services/club
+    image: ${IMAGE_PREFIX:-marketplace}-club:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-club-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: &club-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/club
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+      ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
+      CLUB_WORKER_INTERVAL_SEC: ${CLUB_WORKER_INTERVAL_SEC:-60}
+      TZ: Asia/Tehran
+    mem_limit: 192m
+    cpus: 0.5
+
+  club:
+    <<: *service-common
+    profiles: [club]
+    image: ${IMAGE_PREFIX:-marketplace}-club:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${CONTAINER_PREFIX:-mkt}-club
+    depends_on:
+      club-migrate: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment: *club-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+
+  club-worker:
+    <<: *service-common
+    profiles: [club]
+    image: ${IMAGE_PREFIX:-marketplace}-club:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${CONTAINER_PREFIX:-mkt}-club-worker
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      club: {condition: service_healthy}
+      orders: {condition: service_healthy}
+    environment: *club-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,time; sys.exit(0 if time.time()-int(open('/tmp/club-heartbeat').read())<=180 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: 128m
+    cpus: 0.25
+
   # ---- #30: one-shot migrations (alembic upgrade head + seed), run before each API starts ----
   auth-migrate:
     <<: *service-common
@@ -649,6 +709,7 @@ services:
       UPSTREAM_AUTH: ${UPSTREAM_AUTH:-http://auth:8000}
       UPSTREAM_CATALOG: ${UPSTREAM_CATALOG:-http://catalog:8000}
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
+      UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}
       UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
       # Phase 1: vendor ecosystem (compose.vendor.yml); unreachable default = admin vendor pages show an error.
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}

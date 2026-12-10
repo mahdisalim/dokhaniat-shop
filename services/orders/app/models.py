@@ -68,6 +68,11 @@ class Order(Base):
     age_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Phase 3b: last change that can move money (paid, sub-order status, refund) → ledger feed cursor
     settlement_touched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # Club has its own cursor so its optional worker does not couple to payments' feed.
+    club_touched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    affiliate_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    club_shipping_discount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    club_snapshot_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     quote_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     consultation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     discount_code_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -106,6 +111,8 @@ class OrderItem(Base):
     commission_rate_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     commission_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     commission_rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    list_unit_price_toman: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    member_price_applied: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     order: Mapped[Order] = relationship(back_populates="items")
 
 
@@ -433,6 +440,9 @@ class DiscountCode(Base):
     restrict_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    source_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    club_channel_scope: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
     created_by_admin_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

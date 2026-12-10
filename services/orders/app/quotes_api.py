@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from app.roles import is_super_admin
 from app.vendor_split import split_order
@@ -232,8 +232,10 @@ def admin_delete_code(code_id: int, db: Session = Depends(get_db), _: dict = Dep
 
 
 @router.post("/discount-codes/validate")
-def validate_code_endpoint(body: CodeIn, amount_toman: int = 0, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
-    row, amt = validate_discount_code(db, body.code, amount_after_manual=amount_toman, user_id=_uid(payload))
+def validate_code_endpoint(body: CodeIn, amount_toman: int = 0, channel: Literal["retail", "wholesale"] = "retail",
+                           db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    row, amt = validate_discount_code(db, body.code, amount_after_manual=amount_toman,
+                                      user_id=_uid(payload), channel=channel)
     return {"ok": True, "code": row.code, "discount_toman": amt, "kind": row.kind, "value": int(row.value or 0)}
 
 
