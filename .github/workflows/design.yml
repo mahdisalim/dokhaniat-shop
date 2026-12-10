@@ -24,16 +24,25 @@ jobs:
         include:
           - service: club
             directory: services/club
+            requirements: requirements-dev.txt
           - service: payments
             directory: services/payments
+            requirements: requirements-dev.txt
           - service: orders
             directory: services/orders
+            requirements: requirements-dev.txt
           - service: catalog
             directory: services/catalog
+            requirements: requirements-dev.txt
           - service: notifications
             directory: services/notifications
+            requirements: requirements-dev.txt
           - service: vendor
             directory: services/vendor
+            requirements: requirements-dev.txt
+          - service: creator
+            directory: services/creator
+            requirements: requirements-test.txt
     name: ${{ matrix.service }} tests
     defaults:
       run:
@@ -46,7 +55,7 @@ jobs:
           cache: pip
           cache-dependency-path: ${{ matrix.directory }}/requirements*.txt
       - run: python -m pip install --upgrade pip
-      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r ${{ matrix.requirements }}
       - run: pytest -q
 
   frontend-builds:
@@ -62,6 +71,8 @@ jobs:
         working-directory: admin-frontend
       - run: npm ci && npm run build
         working-directory: vendor-panel
+      - run: npm ci && npm run build
+        working-directory: creator-panel
 
   club-docker-migrations:
     runs-on: ubuntu-latest

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     orders_service_url: str = "http://orders:8000"
     club_service_url: str = ""
     public_base_url: str = "http://shop.local"
+    vendor_panel_url: str = ""
     auth_service_url: str = "http://auth:8000"
     # Phase 3a: daily reconciliation (dev defaults)
     recon_auto: bool = True

@@ -19,7 +19,8 @@ from app.jalali import TEHRAN, add_jalali_months, to_jalali
 from app.points import core
 from app.points.models import (ClubAccount, ClubOrderSync, ClubTier, EarlyAccessItem, PlanLevel, PlanPerk,
                                PlanPrice, Subscription, SubscriptionMonthlyClaim, SubscriptionPerkUsage,
-                               SubscriptionPurchase)
+                               SubscriptionPurchase, VendorB2BTierDiscount, VendorCampaign,
+                               VendorCampaignEnrollment, VendorMemberProgram)
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -328,6 +329,108 @@ def _period_key(now: datetime) -> str:
     return f"{jy:04d}-{jm:02d}"
 
 
+def _vendor_campaign_prices(db: Session, items: list[dict], now: datetime) -> tuple[dict[str, int], dict[str, int]]:
+    """Return seller-funded campaign prices for enrolled sellers and configured categories."""
+    cfg = core.get_settings(db)
+    if not cfg.vendor_program_enabled or not items:
+        return {}, {}
+    vendor_ids_set = set()
+    for item in items:
+        try:
+            vendor_id = int(item.get("vendor_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if vendor_id > 0:
+            vendor_ids_set.add(vendor_id)
+    vendor_ids = sorted(vendor_ids_set)
+    if not vendor_ids:
+        return {}, {}
+    enrollments = db.query(VendorCampaignEnrollment).filter(
+        VendorCampaignEnrollment.vendor_id.in_(vendor_ids),
+        VendorCampaignEnrollment.status == "active").all()
+    enrollment_by_campaign_vendor = {(row.campaign_id, row.vendor_id) for row in enrollments}
+    if not enrollment_by_campaign_vendor:
+        return {}, {}
+    campaign_ids = sorted({campaign_id for campaign_id, _ in enrollment_by_campaign_vendor})
+    campaigns = db.query(VendorCampaign).filter(
+        VendorCampaign.id.in_(campaign_ids), VendorCampaign.kind == "sale",
+        VendorCampaign.active.is_(True)).all()
+    rules: dict[int, tuple[int, set[int]]] = {}
+    for campaign in campaigns:
+        starts = campaign.starts_at
+        ends = campaign.ends_at
+        if starts and starts.tzinfo is None:
+            starts = starts.replace(tzinfo=timezone.utc)
+        if ends and ends.tzinfo is None:
+            ends = ends.replace(tzinfo=timezone.utc)
+        if (starts and starts > now) or (ends and ends <= now):
+            continue
+        try:
+            params = json.loads(campaign.params_json or "{}")
+            percent = min(100, max(0, int(params.get("min_discount_pct") or 0)))
+            categories = {int(value) for value in params.get("category_ids", []) if int(value) > 0}
+        except (TypeError, ValueError):
+            continue
+        if percent > 0 and categories:
+            rules[campaign.id] = (percent, categories)
+    prices: dict[str, int] = {}
+    applied: dict[str, int] = {}
+    for item in items:
+        try:
+            vendor_id = int(item.get("vendor_id") or 0)
+            offer_id = int(item.get("offer_id") or 0)
+            category_id = int(item.get("category_id") or 0)
+            regular = max(0, int(item.get("unit_price_toman") or 0))
+            qty = max(0, int(item.get("qty") or 0))
+        except (TypeError, ValueError):
+            continue
+        if vendor_id <= 0 or offer_id <= 0 or category_id <= 0 or regular <= 0 or qty <= 0:
+            continue
+        candidates = [(percent, campaign_id) for campaign_id, (percent, categories) in rules.items()
+                      if (campaign_id, vendor_id) in enrollment_by_campaign_vendor and category_id in categories]
+        if not candidates:
+            continue
+        percent, campaign_id = max(candidates, key=lambda value: (value[0], -value[1]))
+        prices[str(offer_id)] = regular * (100 - percent) // 100
+        applied[str(offer_id)] = campaign_id
+    return prices, applied
+
+
+def _seller_price_discounts(items: list[dict], campaign_prices: dict[str, int],
+                           member_prices: dict[str, int]) -> tuple[int, dict[int, int], int]:
+    total_discount = 0
+    vendor_discounts: dict[int, int] = {}
+    campaign_discount = 0
+    for item in items:
+        try:
+            offer_id = int(item.get("offer_id") or 0)
+            vendor_id = int(item.get("vendor_id") or 0)
+            regular = max(0, int(item.get("unit_price_toman") or 0))
+            qty = max(0, int(item.get("qty") or 0))
+        except (TypeError, ValueError):
+            continue
+        if offer_id <= 0 or regular <= 0 or qty <= 0:
+            continue
+        campaign_price = campaign_prices.get(str(offer_id))
+        member_price = member_prices.get(str(offer_id))
+        try:
+            campaign_price = int(campaign_price) if campaign_price is not None else None
+            member_price = int(member_price) if member_price is not None else None
+        except (TypeError, ValueError):
+            continue
+        if campaign_price is not None and not 0 <= campaign_price < regular:
+            campaign_price = None
+        if member_price is not None and not 0 < member_price < regular:
+            member_price = None
+        final_price = min([regular] + [value for value in (campaign_price, member_price) if value is not None])
+        discount = (regular - final_price) * qty
+        total_discount += discount
+        vendor_discounts[vendor_id] = vendor_discounts.get(vendor_id, 0) + discount
+        if campaign_price is not None and (member_price is None or campaign_price < member_price):
+            campaign_discount += (regular - campaign_price) * qty
+    return total_discount, vendor_discounts, campaign_discount
+
+
 def _points_estimate(db: Session, user_id: int, subtotal_toman: int, member_discount_toman: int,
                      point_multiplier_percent: int, cashback_percent: int, cashback_cap_per_order: int,
                      cashback_cap_per_month: int, now: datetime) -> int:
@@ -346,7 +449,6 @@ def _points_estimate(db: Session, user_id: int, subtotal_toman: int, member_disc
     cap_value = max(0, int(cashback_cap_per_order or 0)) or None
     monthly_cap = max(0, int(cashback_cap_per_month or 0))
     if monthly_cap:
-        from sqlalchemy import func
         used = int(db.query(func.coalesce(func.sum(ClubOrderSync.cashback_points_planned), 0)).filter(
             ClubOrderSync.user_id == int(user_id), ClubOrderSync.cashback_period == _period_key(now)).scalar() or 0)
         remaining = max(0, monthly_cap - used)
@@ -361,6 +463,10 @@ def _points_estimate(db: Session, user_id: int, subtotal_toman: int, member_disc
 def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     now = _now()
     enabled = _enabled(db)
+    campaign_prices, campaign_ids = _vendor_campaign_prices(db, body.items, now) if body.channel == "retail" else ({}, {})
+    seller_price_discount, seller_discount_by_vendor, campaign_discount = _seller_price_discounts(
+        body.items, campaign_prices, {})
+    seller_priced_subtotal = max(0, int(body.subtotal_toman) - seller_price_discount)
     if body.channel == "wholesale":
         from sqlalchemy import func
         from app.points.models import ClubOrderSync, WholesaleTier
@@ -376,42 +482,119 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
             WholesaleTier.min_spend_toman <= spend).order_by(WholesaleTier.min_spend_toman.desc(),
             WholesaleTier.sort_order, WholesaleTier.id).all() if wholesale_enabled else []
         tier = tiers[0] if tiers else None
+        vendor_ids = sorted({int(group.get("vendor_id") or 0) for group in body.groups
+                             if int(group.get("vendor_id") or 0) > 0})
+        vendor_discounts = {}
+        if cfg.vendor_program_enabled and tier and vendor_ids:
+            rows = db.query(VendorB2BTierDiscount).filter(VendorB2BTierDiscount.vendor_id.in_(vendor_ids),
+                VendorB2BTierDiscount.b2b_tier_id == tier.id, VendorB2BTierDiscount.active.is_(True)).all()
+            for row in rows:
+                starts = row.starts_at if not row.starts_at or row.starts_at.tzinfo else row.starts_at.replace(tzinfo=timezone.utc)
+                ends = row.ends_at if not row.ends_at or row.ends_at.tzinfo else row.ends_at.replace(tzinfo=timezone.utc)
+                if (starts is None or starts <= now) and (ends is None or ends > now):
+                    vendor_discounts[row.vendor_id] = int(row.extra_pct or 0)
+        if cfg.vendor_program_enabled and vendor_ids:
+            programs = db.query(VendorMemberProgram).filter(VendorMemberProgram.vendor_id.in_(vendor_ids),
+                VendorMemberProgram.joined_at.is_not(None), VendorMemberProgram.left_at.is_(None)).all()
+            for row in programs:
+                vendor_discounts[row.vendor_id] = min(100, vendor_discounts.get(row.vendor_id, 0) + max(0, int(row.wholesale_extra_pct or 0)))
+        seller_discount = 0
+        if body.items:
+            for item in body.items:
+                vendor_id = int(item.get("vendor_id") or 0)
+                pct = min(100, max(0, int(vendor_discounts.get(vendor_id, 0))))
+                price, qty = max(0, int(item.get("unit_price_toman") or 0)), max(0, int(item.get("qty") or 0))
+                seller_discount += (price - price * (100 - pct) // 100) * qty
+        else:
+            for group in body.groups:
+                vendor_id = int(group.get("vendor_id") or 0)
+                pct = min(100, max(0, int(vendor_discounts.get(vendor_id, 0))))
+                seller_discount += max(0, int(group.get("subtotal_toman") or 0)) * pct // 100
+        effective_subtotal = max(0, int(body.subtotal_toman) - seller_discount)
         discount = 0
-        if tier and body.subtotal_toman > 0:
-            discount = body.subtotal_toman * max(0, min(100, int(tier.discount_percent))) // 100
+        if tier and effective_subtotal > 0:
+            discount = effective_subtotal * max(0, min(100, int(tier.discount_percent))) // 100
             if tier.discount_cap_toman is not None:
                 discount = min(discount, max(0, int(tier.discount_cap_toman)))
-        snapshot = {"wholesale_tier_id": tier.id, "wholesale_tier_name_fa": tier.name_fa,
-                    "wholesale_discount_toman": discount, "spend_window_days": window_days,
-                    "spend_window_toman": spend} if tier else {}
+        snapshot = {"spend_window_days": window_days, "spend_window_toman": spend,
+                    "seller_discount_toman": seller_discount, "effective_subtotal_toman": effective_subtotal,
+                    "vendor_discounts_pct": vendor_discounts}
+        if tier:
+            snapshot.update(wholesale_tier_id=tier.id, wholesale_tier_name_fa=tier.name_fa,
+                            wholesale_discount_toman=discount)
         return {"enabled": wholesale_enabled, "member": bool(tier), "member_discount_toman": discount,
+                "vendor_discounts_pct": vendor_discounts,
+                "vendor_campaign_prices_by_offer": campaign_prices,
+                "vendor_campaigns_by_offer": campaign_ids,
+                "vendor_campaign_discount_toman": campaign_discount,
                 "platform_shipping_discount_toman": 0, "point_multiplier_percent": 100,
-                "cashback_percent": 0, "cashback_cap_per_order": 0, "points_estimate": 0,
-                "reservations": [], "snapshot": snapshot, "wholesale_tier": snapshot}
+                "cashback_percent": 0, "cashback_cap_per_order": 0, "points_estimate": 0, "reservations": [],
+                "snapshot": snapshot, "wholesale_tier": snapshot}
     if body.channel != "retail" or not enabled:
-        return {"enabled": enabled, "member": False, "member_discount_toman": 0,
-                "platform_shipping_discount_toman": 0,
+        return {"enabled": enabled, "member": False, "member_discount_toman": 0, "platform_shipping_discount_toman": 0,
+                "vendor_campaign_prices_by_offer": campaign_prices,
+                "vendor_campaigns_by_offer": campaign_ids,
+                "vendor_campaign_discount_toman": campaign_discount,
                 "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
-                "points_estimate": 0, "reservations": [], "snapshot": {}}
+                "points_estimate": 0, "reservations": [], "snapshot": {"vendor_campaign_prices_by_offer": campaign_prices,
+                    "vendor_campaigns_by_offer": campaign_ids,
+                    "vendor_campaign_discount_toman": campaign_discount}}
     sub = active_subscription(db, body.user_id, now)
     if not sub:
         # Early-access items remain hidden until their public time, even without an active subscription.
         _check_early_access(db, body.items, [], now)
-        estimate = _points_estimate(db, body.user_id, body.subtotal_toman, 0, 100, 0, 0, 0, now)
+        estimate = _points_estimate(db, body.user_id, seller_priced_subtotal, 0, 100, 0, 0, 0, now)
         return {"enabled": True, "member": False, "member_discount_toman": 0,
-                "platform_shipping_discount_toman": 0,
-                "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
-                "points_estimate": estimate, "reservations": [], "snapshot": {}}
+                "member_prices_by_offer": {},
+                "vendor_campaign_prices_by_offer": campaign_prices,
+                "vendor_campaigns_by_offer": campaign_ids,
+                "vendor_campaign_discount_toman": campaign_discount,
+                "platform_shipping_discount_toman": 0, "point_multiplier_percent": 100,
+                "cashback_percent": 0, "cashback_cap_per_order": 0,
+                "points_estimate": estimate, "reservations": [],
+                "snapshot": {"vendor_campaign_prices_by_offer": campaign_prices,
+                    "vendor_campaigns_by_offer": campaign_ids,
+                    "vendor_campaign_discount_toman": campaign_discount}}
     perks = perks_for_subscription(db, sub)
     params = {p["type"]: p["params"] for p in perks}
+    member_prices_by_offer = {}
+    cfg = core.get_settings(db)
+    if cfg.vendor_program_enabled and body.items:
+        vendor_ids = sorted({int(item.get("vendor_id") or 0) for item in body.items
+                             if int(item.get("vendor_id") or 0) > 0})
+        enrolled = {row.vendor_id for row in db.query(VendorMemberProgram).filter(
+            VendorMemberProgram.vendor_id.in_(vendor_ids), VendorMemberProgram.member_prices_enabled.is_(True),
+            VendorMemberProgram.joined_at.is_not(None), VendorMemberProgram.left_at.is_(None)).all()} if vendor_ids else set()
+        for item in body.items:
+            offer_id = int(item.get("offer_id") or 0)
+            vendor_id = int(item.get("vendor_id") or 0)
+            member_price = item.get("member_price_toman")
+            regular_price = int(item.get("unit_price_toman") or 0)
+            if offer_id > 0 and vendor_id in enrolled and member_price is not None:
+                member_price = int(member_price)
+                if 0 < member_price < regular_price:
+                    member_prices_by_offer[offer_id] = member_price
+    seller_price_discount, seller_discount_by_vendor, campaign_discount = _seller_price_discounts(
+        body.items, campaign_prices, member_prices_by_offer)
+    seller_priced_subtotal = max(0, int(body.subtotal_toman) - seller_price_discount)
     member_discount = 0
     p = params.get("member_discount", {})
     minimum = max(0, int(p.get("min_order_toman") or 0))
-    if body.subtotal_toman >= minimum:
-        member_discount = body.subtotal_toman * min(100, max(0, int(p.get("percent") or 0))) // 100
+    if seller_priced_subtotal >= minimum:
+        member_discount = seller_priced_subtotal * min(100, max(0, int(p.get("percent") or 0))) // 100
         cap = p.get("cap_toman")
         if cap is not None:
             member_discount = min(member_discount, max(0, int(cap)))
+    vendor_free_shipping_ids: list[int] = []
+    if cfg.vendor_program_enabled:
+        eligible_vendor_ids = sorted({int(group.get("vendor_id") or 0) for group in body.groups
+            if str(group.get("chosen_mode") or "") == "vendor_direct"
+            and int(group.get("shipping_fee_toman") or 0) > 0 and int(group.get("vendor_id") or 0) > 0})
+        if eligible_vendor_ids:
+            opted_in = {row.vendor_id for row in db.query(VendorMemberProgram).filter(
+                VendorMemberProgram.vendor_id.in_(eligible_vendor_ids), VendorMemberProgram.member_free_shipping.is_(True),
+                VendorMemberProgram.joined_at.is_not(None), VendorMemberProgram.left_at.is_(None)).all()}
+            vendor_free_shipping_ids = sorted(opted_in)
     eligible_groups = [g for g in body.groups if str(g.get("chosen_mode") or "") in
                        ("platform_warehouse", "platform_fulfilment") and int(g.get("shipping_fee_toman") or 0) > 0]
     eligible_groups.sort(key=lambda g: int(g.get("shipping_fee_toman") or 0), reverse=True)
@@ -429,18 +612,19 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
             SubscriptionPerkUsage.status.in_(("reserved", "consumed"))).count()
         minimum = max(0, int(count_perk.get("min_order_toman") or 0))
         allowed_modes = set(count_perk.get("modes") or ["platform_warehouse", "platform_fulfilment"])
-        chosen = [g for g in eligible_groups if g.get("chosen_mode") in allowed_modes and int(g.get("subtotal_toman") or 0) >= minimum]
+        chosen = [g for g in eligible_groups if g.get("chosen_mode") in allowed_modes and
+                  max(0, int(g.get("subtotal_toman") or 0) - seller_discount_by_vendor.get(int(g.get("vendor_id") or 0), 0)) >= minimum]
         chosen = chosen[:max(0, count - used)]
         if chosen:
             platform_discount = selected_shipping(chosen)
         if chosen and platform_discount > 0:
             reservations = [{"perk_type": "free_shipping_count", "period_key": period,
                              "vendor_id": int(g["vendor_id"]), "chosen_mode": g.get("chosen_mode"),
-                             "group_subtotal_toman": int(g.get("subtotal_toman") or 0),
-                             "cart_subtotal_toman": body.subtotal_toman,
+                             "group_subtotal_toman": max(0, int(g.get("subtotal_toman") or 0) - seller_discount_by_vendor.get(int(g.get("vendor_id") or 0), 0)),
+                             "cart_subtotal_toman": seller_priced_subtotal,
                              "amount_toman": 0, "funded_by": "platform"} for g in chosen]
     threshold = params.get("free_shipping_threshold")
-    if not reservations and threshold and eligible_groups and body.subtotal_toman >= max(0, int(threshold.get("min_order_toman") or 0)):
+    if not reservations and threshold and eligible_groups and seller_priced_subtotal >= max(0, int(threshold.get("min_order_toman") or 0)):
         allowed_modes = set(threshold.get("modes") or ["platform_warehouse", "platform_fulfilment"])
         chosen = [g for g in eligible_groups if g.get("chosen_mode") in allowed_modes]
         if chosen:
@@ -448,22 +632,31 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
         if chosen and platform_discount > 0:
             reservations = [{"perk_type": "free_shipping_threshold", "period_key": period,
                              "vendor_id": int(g["vendor_id"]), "chosen_mode": g.get("chosen_mode"),
-                             "group_subtotal_toman": int(g.get("subtotal_toman") or 0),
-                             "cart_subtotal_toman": body.subtotal_toman,
+                             "group_subtotal_toman": max(0, int(g.get("subtotal_toman") or 0) - seller_discount_by_vendor.get(int(g.get("vendor_id") or 0), 0)),
+                             "cart_subtotal_toman": seller_priced_subtotal,
                              "amount_toman": 0, "funded_by": "platform"} for g in chosen]
     _check_early_access(db, body.items, perks, now)
     mult = min(1000, max(100, int(params.get("points_multiplier", {}).get("percent") or 100)))
     cashback = min(100, max(0, int(params.get("points_cashback", {}).get("percent") or 0)))
     cashback_cap = max(0, int(params.get("points_cashback", {}).get("cap_per_order") or 0))
     cashback_month_cap = max(0, int(params.get("points_cashback", {}).get("cap_per_month") or 0))
-    points_estimate = _points_estimate(db, body.user_id, body.subtotal_toman, member_discount, mult,
-                                       cashback, cashback_cap, cashback_month_cap, now)
+    points_estimate = _points_estimate(db, body.user_id, seller_priced_subtotal, member_discount,
+                                       mult, cashback, cashback_cap, cashback_month_cap, now)
     snapshot = {"subscription_id": sub.id, "level_id": sub.level_id, "perks": perks,
                 "point_multiplier_percent": mult, "cashback_percent": cashback,
                 "cashback_cap_per_order": cashback_cap, "cashback_cap_per_month": cashback_month_cap,
                 "member_discount_toman": member_discount,
-                "platform_shipping_discount_toman": platform_discount, "period_key": period}
+                "vendor_campaign_prices_by_offer": campaign_prices,
+                "vendor_campaigns_by_offer": campaign_ids,
+                "vendor_campaign_discount_toman": campaign_discount,
+                "platform_shipping_discount_toman": platform_discount, "vendor_free_shipping_vendor_ids": vendor_free_shipping_ids,
+                "period_key": period}
     return {"enabled": True, "member": True, "subscription_id": sub.id, "member_discount_toman": member_discount,
+            "member_prices_by_offer": member_prices_by_offer,
+            "vendor_campaign_prices_by_offer": campaign_prices,
+            "vendor_campaigns_by_offer": campaign_ids,
+            "vendor_campaign_discount_toman": campaign_discount,
+            "vendor_free_shipping_vendor_ids": vendor_free_shipping_ids,
             "platform_shipping_discount_toman": platform_discount, "point_multiplier_percent": mult,
             "cashback_percent": cashback, "cashback_cap_per_order": cashback_cap,
             "cashback_cap_per_month": cashback_month_cap, "points_estimate": points_estimate,

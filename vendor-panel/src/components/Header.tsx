@@ -11,6 +11,7 @@ const NAV = [
   ['/orders', 'سفارش‌ها'],
   ['/offers', 'کالاهای من'],
   ['/finance', 'مالی'],
+  ['/club', 'باشگاه فروشندگان'],
   ['/onboarding', 'فروشگاه من'],
 ] as const;
 const STATUS_NAV = [['/onboarding', 'وضعیت فروشگاه']] as const;
@@ -22,6 +23,7 @@ export default function Header() {
   const [dark, setDark] = useState(false);
   const [unread, setUnread] = useState(0);
   const [approved, setApproved] = useState(false);
+  const [clubEnabled, setClubEnabled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { setAuthed(!!getAuth()); }, [path]);
   useEffect(() => {
@@ -30,6 +32,9 @@ export default function Header() {
     vapi<Profile>('/me')
       .then((profile) => { if (live) setApproved(profile.status === 'approved'); })
       .catch(() => { if (live) setApproved(false); });
+    vapi<{ enabled: boolean }>('/club/status')
+      .then((status) => { if (live) setClubEnabled(status.enabled); })
+      .catch(() => { if (live) setClubEnabled(false); });
     const load = () => vapi<Inbox>('/me/notifications?limit=1').then((r) => { if (live) setUnread(r.unread); }).catch(() => { /* no profile yet */ });
     load();
     window.addEventListener(UNREAD_EVENT, load);
@@ -50,7 +55,7 @@ export default function Header() {
           <>
           <button type="button" className="btn ghost sm vp-menu-toggle" aria-expanded={menuOpen} aria-controls="vendor-nav" onClick={() => setMenuOpen(!menuOpen)}>منو</button>
           <nav id="vendor-nav" className={`vp-nav ${menuOpen ? 'is-open' : ''}`} aria-label="منوی پنل" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
-            {(approved ? NAV : STATUS_NAV).map(([href, label]) => (
+            {(approved ? NAV.filter(([href]) => href !== '/club' || clubEnabled) : STATUS_NAV).map(([href, label]) => (
               <Link key={href} href={href} onClick={() => setMenuOpen(false)} className={(href === '/' ? path === '/' : path.startsWith(href)) ? 'active' : ''}>{label}</Link>
             ))}
           </nav>

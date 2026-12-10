@@ -259,10 +259,14 @@ def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     data = ProductOut.model_validate(p).model_dump()
     data["is_active"] = bool(p.is_active)
     data["deleted_at"] = p.deleted_at.isoformat() if getattr(p, "deleted_at", None) else None
+    # Checkout needs the category to evaluate vendor-funded category campaigns.
+    data["category_id"] = (db.query(Subcategory.category_id).filter(Subcategory.id == p.subcategory_id).scalar()
+                            if db is not None and p.subcategory_id else None)
     # Marketplace (Phase 0): which vendor/offer sells this line by default (buy box).
     offer = default_offer(db, p.id) if db is not None else None
     data["vendor_id"] = offer.vendor_id if offer else settings.platform_vendor_id
     data["offer_id"] = offer.id if offer else None
+    data["member_price_toman"] = offer.member_price_toman if offer else None
     # Phase 1: a cart line without an explicit offer is sold by the platform vendor at the product price.
     if db is not None:
         from app.models import Offer as _Offer

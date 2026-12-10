@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -27,6 +27,7 @@ class ClubSettings(Base):
     b2b_toman_per_point: Mapped[int | None] = mapped_column(BigInteger)
     b2b_points_cap_per_order: Mapped[int | None] = mapped_column(Integer)
     b2b_quote_earn: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    vendor_program_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     wholesale_tiers_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     wholesale_window_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -82,11 +83,15 @@ class ClubOrderSync(Base):
     __tablename__ = "club_order_sync"
     vendor_order_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     order_id: Mapped[int] = mapped_column(Integer, index=True)
+    vendor_id: Mapped[int | None] = mapped_column(Integer, index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail", index=True)
     touched_at: Mapped[str] = mapped_column(String(64), default="", server_default="")
     eligible_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     eligible_base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    commission_base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    commission_period: Mapped[str] = mapped_column(String(12), default="", server_default="", index=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     points_planned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cashback_points_planned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cashback_period: Mapped[str] = mapped_column(String(12), default="", server_default="")
@@ -125,6 +130,196 @@ class WholesaleTier(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorPlanLevel(Base):
+    __tablename__ = "vendor_plan_levels"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    title_fa: Mapped[str] = mapped_column(String(120))
+    description_fa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VendorPlanPrice(Base):
+    __tablename__ = "vendor_plan_prices"
+    __table_args__ = (UniqueConstraint("level_id", "duration_months", name="uq_vendor_plan_price_duration"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    duration_months: Mapped[int] = mapped_column(Integer)
+    price_toman: Mapped[int] = mapped_column(BigInteger)
+    discount_type: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    discount_value: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    discount_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discount_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class VendorPlanPerk(Base):
+    __tablename__ = "vendor_plan_level_perks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    type: Mapped[str] = mapped_column(String(32))
+    params_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class VendorPlanSubscription(Base):
+    __tablename__ = "vendor_plan_subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    duration_months: Mapped[int] = mapped_column(Integer)
+    anchor_day: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
+    source: Mapped[str] = mapped_column(String(16), default="purchase", server_default="purchase")
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorPlanPurchase(Base):
+    __tablename__ = "vendor_plan_purchases"
+    __table_args__ = (UniqueConstraint("vendor_id", "idempotency_key", name="uq_vendor_plan_purchase_idempotency"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    payer_user_id: Mapped[int] = mapped_column(Integer)
+    level_id: Mapped[int] = mapped_column(Integer)
+    vendor_plan_price_id: Mapped[int] = mapped_column(Integer)
+    duration_months: Mapped[int] = mapped_column(Integer)
+    base_price_toman: Mapped[int] = mapped_column(BigInteger)
+    discount_type: Mapped[str] = mapped_column(String(16))
+    discount_value: Mapped[int] = mapped_column(BigInteger)
+    final_price_toman: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(16), default="created", server_default="created", index=True)
+    payment_id: Mapped[int | None] = mapped_column(Integer)
+    idempotency_key: Mapped[str] = mapped_column(String(80))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    subscription_id: Mapped[int | None] = mapped_column(Integer)
+    starts_at_snapshot: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at_snapshot: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    anchor_day_snapshot: Mapped[int | None] = mapped_column(Integer)
+    snapshot_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorMemberProgram(Base):
+    __tablename__ = "vendor_member_programs"
+    vendor_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    member_prices_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    member_free_shipping: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    wholesale_extra_pct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    terms_version: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VendorTier(Base):
+    __tablename__ = "vendor_tiers"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    name_fa: Mapped[str] = mapped_column(String(80))
+    min_delivered: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    min_sales_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    min_score: Mapped[float | None] = mapped_column(Float)
+    max_cancel_rate_bp: Mapped[int | None] = mapped_column(Integer)
+    max_late_rate_bp: Mapped[int | None] = mapped_column(Integer)
+    max_return_rate_bp: Mapped[int | None] = mapped_column(Integer)
+    min_age_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    commission_rebate_pct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    featured_slots: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    badge_fa: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    support_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class VendorStatus(Base):
+    __tablename__ = "vendor_status"
+    vendor_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    tier_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    next_eval_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    manual_override_tier_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    override_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+
+class VendorRebate(Base):
+    __tablename__ = "vendor_rebates"
+    __table_args__ = (UniqueConstraint("ledger_ref_key", name="uq_vendor_rebate_ledger_ref"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    period_key: Mapped[str] = mapped_column(String(24), index=True)
+    source: Mapped[str] = mapped_column(String(16))
+    commission_base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    pct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    ledger_ref_key: Mapped[str] = mapped_column(String(96))
+    status: Mapped[str] = mapped_column(String(16), default="computed", server_default="computed", index=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class VendorCampaign(Base):
+    __tablename__ = "vendor_campaigns"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    params_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class VendorCampaignEnrollment(Base):
+    __tablename__ = "vendor_campaign_enrollments"
+    __table_args__ = (UniqueConstraint("campaign_id", "vendor_id", name="uq_vendor_campaign_enrollment"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(Integer, index=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorB2BTierDiscount(Base):
+    __tablename__ = "vendor_b2b_tier_discounts"
+    __table_args__ = (UniqueConstraint("vendor_id", "b2b_tier_id", name="uq_vendor_b2b_tier_discount"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    b2b_tier_id: Mapped[int] = mapped_column(Integer, index=True)
+    extra_pct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class FeaturedSlot(Base):
+    __tablename__ = "featured_slots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    offer_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    placement: Mapped[str] = mapped_column(String(16))
+    category_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source: Mapped[str] = mapped_column(String(16))
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="inactive", server_default="inactive", index=True)
+
+
+class VendorAffiliateBonus(Base):
+    __tablename__ = "vendor_affiliate_bonus"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    scope: Mapped[str] = mapped_column(String(16))
+    scope_id: Mapped[int | None] = mapped_column(Integer)
+    extra_bp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class ClubReward(Base):

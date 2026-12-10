@@ -83,6 +83,40 @@ def test_internal_vendor_offer_flow_and_buy_box():
     assert r.json()["price_toman"] == 95000 and r.json()["is_active"] is False
 
 
+def test_club_member_price_survives_program_disable():
+    c = _c()
+    pid = _product(c, sku="VE-CLUB-MEMBER")
+    vid = c.post("/internal/vendors", json={"slug": "club-member-shop", "name_fa": "فروشگاه آزمایشی",
+                                             "fulfillment_modes": ["vendor_direct"]}, headers=H).json()["id"]
+    offer = c.post(f"/internal/vendors/{vid}/offers", json={"product_id": pid, "price_toman": 100000,
+        "stock": 3, "fulfillment_modes": ["vendor_direct"]}, headers=H)
+    assert offer.status_code == 200, offer.text
+    offer_id = offer.json()["id"]
+    db = S()
+    db.get(Offer, offer_id).member_price_toman = 80000
+    db.commit()
+    db.close()
+
+    def sync(enabled):
+        response = c.post("/internal/club/vendor-member-prices", headers=H,
+                          json={"vendors": [{"vendor_id": vid, "enabled": enabled}]})
+        assert response.status_code == 200, response.text
+
+    def public_member_price():
+        rows = c.get(f"/products/{pid}/offers").json()
+        return next(row["member_price_toman"] for row in rows if row["id"] == offer_id)
+
+    sync(True)
+    assert public_member_price() == 80000
+    sync(False)
+    assert public_member_price() is None
+    db = S()
+    assert db.get(Offer, offer_id).member_price_toman == 80000
+    db.close()
+    sync(True)
+    assert public_member_price() == 80000
+
+
 def test_offer_level_inventory_reserve_commit_restock():
     c = _c()
     pid = _product(c, sku="VE-2", stock=10)

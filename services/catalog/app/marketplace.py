@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import AuditLog, Offer, Product, SiteContent, Vendor
+from app.models import AuditLog, Offer, Product, PromotedPlacement, SiteContent, Vendor
 from app.security import get_auth_payload, require_admin, require_roles
 from app.roles import VENDOR
 from app.wholesale import Channel, PackUnit, TierIn, channel_offer, enabled, has_offer, replace_tiers, require_enabled, tier_price
@@ -108,7 +108,8 @@ def vendor_brief(v: Vendor) -> dict[str, Any]:
     """Public vendor identity on an offer: name, city, logo only (no contact details)."""
     full = vendor_out(v, include_wholesale=False)
     return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url", "is_platform_store", "delivery",
-        "rating_score", "rating_is_new", "rating_on_time_pct", "rating_reviews_n", "sales_n_bucket", "active_since")}
+        "rating_score", "rating_is_new", "rating_on_time_pct", "rating_reviews_n", "sales_n_bucket", "active_since",
+        "club_badge_fa", "club_tier_code", "club_member_prices_enabled")}
 
 
 def _channel_price(offer: Offer, channel: Channel) -> int | None:
@@ -131,6 +132,7 @@ def offer_public(offer: Offer, channel: Channel = "retail") -> dict[str, Any]:
         "product_id": offer.product_id,
         "vendor": vendor_brief(offer.vendor),
         "price_toman": _channel_price(offer, channel),
+        "member_price_toman": (offer.member_price_toman if offer.vendor and offer.vendor.club_member_prices_enabled else None),
         "in_stock": _channel_stock(offer, channel) >= (offer.min_order_qty if channel == "wholesale" else 1),
         "sale_mode": offer.sale_mode,
         "min_order_qty": int(offer.min_order_qty or 1),
@@ -141,6 +143,7 @@ def offer_public(offer: Offer, channel: Channel = "retail") -> dict[str, Any]:
 def offer_internal(offer: Offer) -> dict[str, Any]:
     d = offer_public(offer)
     d.update(effective(offer))
+    d["member_price_toman"] = offer.member_price_toman
     d["vendor_id"] = offer.vendor_id
     d["mirrors_product"] = bool(offer.mirrors_product)
     d["is_active"] = bool(offer.is_active)
@@ -216,6 +219,9 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
         "rating_reviews_n": v.rating_reviews_n if not v.rating_is_new else 0,
         "sales_n_bucket": v.sales_n_bucket,
         "active_since": v.rating_active_since,
+        "club_badge_fa": v.club_badge_fa or "",
+        "club_tier_code": v.club_tier_code or "",
+        "club_member_prices_enabled": bool(v.club_member_prices_enabled),
 
     }
     # Phase 1: public city / pickup point (set by the vendor service on approval).
@@ -548,6 +554,7 @@ def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session
 class OfferIn(BaseModel):
     product_id: int
     price_toman: int | None = Field(default=None, gt=0)
+    member_price_toman: int | None = Field(default=None, ge=0)
     pack_unit: PackUnit = "piece"
     units_per_pack: int = Field(default=1, ge=1, le=10_000)
     min_order_qty: int = Field(default=1, ge=1)
@@ -567,6 +574,7 @@ class OfferPatch(BaseModel):
     tiers: list[TierIn] | None = None
     pack_weight_grams: int | None = Field(default=None, ge=1, le=1_000_000)
     price_toman: int | None = Field(default=None, gt=0)
+    member_price_toman: int | None = Field(default=None, ge=0)
     stock: int | None = Field(default=None, ge=0)
     fulfillment_modes: list[str] | None = None
     is_active: bool | None = None
@@ -615,6 +623,95 @@ def internal_vendor_offers(vendor_id: int, db: Session = Depends(get_db)):
     return [offer_vendor_view(o) for o in rows]
 
 
+@router.post("/internal/club/vendor-tier-status")
+def internal_club_vendor_tier_status(body: dict, db: Session = Depends(get_db)):
+    rows = body.get("vendors") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or len(rows) > 5000:
+        raise HTTPException(422, detail={"code": "invalid_vendor_status_batch"})
+    db.query(Vendor).update({Vendor.club_tier_code: "", Vendor.club_badge_fa: ""}, synchronize_session=False)
+    updated = 0
+    for data in rows:
+        if not isinstance(data, dict):
+            continue
+        try:
+            vendor_id = int(data.get("vendor_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        vendor = db.get(Vendor, vendor_id)
+        if vendor is None:
+            continue
+        vendor.club_tier_code = str(data.get("tier_code") or "")[:32]
+        vendor.club_badge_fa = str(data.get("badge_fa") or "")[:80]
+        updated += 1
+    db.commit()
+    return {"updated": updated}
+
+
+@router.post("/internal/club/vendor-member-prices")
+def internal_club_vendor_member_prices(body: dict, db: Session = Depends(get_db)):
+    raw = body.get("vendors") if isinstance(body, dict) else None
+    if not isinstance(raw, list) or len(raw) > 5000:
+        raise HTTPException(422, detail={"code": "invalid_vendor_member_price_batch"})
+    active_ids = set()
+    for data in raw:
+        if not isinstance(data, dict):
+            continue
+        try:
+            vendor_id = int(data.get("vendor_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if vendor_id > 0 and bool(data.get("enabled")):
+            active_ids.add(vendor_id)
+    for vendor in db.query(Vendor).all():
+        vendor.club_member_prices_enabled = vendor.id in active_ids
+    db.commit()
+    return {"enabled_vendors": len(active_ids)}
+
+
+@router.put("/internal/promotions")
+def internal_replace_promotions(body: dict, db: Session = Depends(get_db)):
+    rows = body.get("placements") if isinstance(body, dict) else None
+    if not isinstance(rows, list) or len(rows) > 5000:
+        raise HTTPException(422, detail={"code": "invalid_promotions"})
+    prepared = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        try:
+            row = PromotedPlacement(id=int(item["id"]), vendor_id=int(item["vendor_id"]),
+                product_id=int(item["product_id"]) if item.get("product_id") is not None else None,
+                offer_id=int(item["offer_id"]) if item.get("offer_id") is not None else None,
+                placement=str(item["placement"]), category_id=int(item["category_id"]) if item.get("category_id") is not None else None,
+                source=str(item["source"]), starts_at=datetime.fromisoformat(item["starts_at"]) if item.get("starts_at") else None,
+                ends_at=datetime.fromisoformat(item["ends_at"]) if item.get("ends_at") else None, status=str(item.get("status") or "inactive"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(422, detail={"code": "invalid_promotion_row"}) from exc
+        if (row.placement not in ("home", "category") or row.source not in ("tier", "plan", "admin")
+                or row.status != "active" or (row.product_id is None) == (row.offer_id is None)
+                or (row.placement == "category" and row.category_id is None)):
+            raise HTTPException(422, detail={"code": "invalid_promotion_row"})
+        prepared.append(row)
+    db.query(PromotedPlacement).delete(synchronize_session=False)
+    db.add_all(prepared)
+    db.commit()
+    return {"replaced": len(prepared)}
+
+
+@router.get("/promotions")
+def public_promotions(placement: str | None = None, category_id: int | None = None, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    query = db.query(PromotedPlacement).filter(PromotedPlacement.status == "active",
+        (PromotedPlacement.starts_at.is_(None) | (PromotedPlacement.starts_at <= now)),
+        (PromotedPlacement.ends_at.is_(None) | (PromotedPlacement.ends_at > now)))
+    if placement:
+        query = query.filter(PromotedPlacement.placement == placement)
+    if category_id is not None:
+        query = query.filter(PromotedPlacement.category_id == category_id)
+    return [{"id": row.id, "vendor_id": row.vendor_id, "product_id": row.product_id, "offer_id": row.offer_id,
+        "placement": row.placement, "category_id": row.category_id, "source": row.source}
+        for row in query.order_by(PromotedPlacement.id).limit(500).all()]
+
+
 @router.post("/internal/vendors/{vendor_id}/offers")
 def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(get_db)):
     v = _vendor_or_404(db, vendor_id)
@@ -629,6 +726,9 @@ def internal_create_offer(vendor_id: int, body: OfferIn, db: Session = Depends(g
               pack_unit=body.pack_unit, units_per_pack=body.units_per_pack, pack_weight_grams=body.pack_weight_grams,
               fulfillment_modes_json=json.dumps(_check_offer_modes(v, body.fulfillment_modes)), is_active=body.is_active,
               weight_grams=body.weight_grams)
+    if body.member_price_toman is not None and body.member_price_toman > int(body.price_toman or 0):
+        raise HTTPException(422, {"code": "member_price_above_offer", "message_fa": "قیمت اعضا نمی‌تواند از قیمت پیشنهاد بیشتر باشد"})
+    o.member_price_toman = body.member_price_toman
     if {"pack_unit", "units_per_pack", "min_order_qty", "pack_weight_grams", "tiers"}.intersection(body.model_fields_set):
         require_enabled()
     _apply_wholesale_offer(o, v, body.tiers if o.sale_mode != "retail" else None)
@@ -655,6 +755,11 @@ def internal_patch_offer(vendor_id: int, offer_id: int, body: OfferPatch, db: Se
         o.stock = int(data["stock"])
     if data.get("price_toman") is not None:
         o.price_toman = int(data["price_toman"])
+    if "member_price_toman" in data:
+        member_price = data["member_price_toman"]
+        if member_price is not None and member_price > int(data.get("price_toman") or o.price_toman or 0):
+            raise HTTPException(422, {"code": "member_price_above_offer", "message_fa": "قیمت اعضا نمی‌تواند از قیمت پیشنهاد بیشتر باشد"})
+        o.member_price_toman = member_price
     if data.get("fulfillment_modes") is not None:
         o.fulfillment_modes_json = json.dumps(_check_offer_modes(v, data["fulfillment_modes"]))
     if data.get("is_active") is not None:

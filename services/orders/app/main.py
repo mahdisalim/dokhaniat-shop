@@ -276,10 +276,101 @@ def _cart_groups(cart) -> tuple[dict, dict]:
         g["modes"] = modes if g["modes"] is None else ([m for m in g["modes"] if m in modes] or g["modes"])
         g["subtotal"] += int(i.unit_price_toman or 0) * int(i.qty or 0)
         g["items"].append({"product_id": i.product_id, "offer_id": line_vendor[i.product_id][1], "name_fa": i.name_fa,
-                           "qty": int(i.qty or 0)})
+                           "qty": int(i.qty or 0), "unit_price_toman": int(i.unit_price_toman or 0),
+                           "member_price_toman": (product or {}).get("member_price_toman"),
+                           "category_id": (product or {}).get("category_id")})
     for g in groups.values():
         g["modes"] = g["modes"] or []
     return line_vendor, groups
+
+
+def _club_quote_items(groups: dict, pack_rows: dict | None = None) -> list[dict]:
+    pack_rows = pack_rows or {}
+    rows = []
+    for vendor_id, group in groups.items():
+        for item in group.get("items", []):
+            pack = pack_rows.get(int(item.get("product_id") or 0), {})
+            rows.append({"product_id": int(item["product_id"]), "offer_id": item.get("offer_id"),
+                "vendor_id": int(vendor_id), "qty": int(item.get("qty") or 1),
+                "unit_price_toman": int(pack.get("unit_price_toman", item.get("unit_price_toman", 0)) or 0),
+                "member_price_toman": item.get("member_price_toman", pack.get("member_price_toman")),
+                "category_id": item.get("category_id", pack.get("category_id"))})
+    return rows
+
+
+def _apply_club_line_prices(groups: dict, pack_rows: dict, channel: str, club_quote: dict) -> tuple[dict[int, int], dict[int, int], set[int]]:
+    """Apply seller-funded prices/wholesale discounts to the actual order item lines."""
+    member_prices = club_quote.get("member_prices_by_offer") or {}
+    campaign_prices = club_quote.get("vendor_campaign_prices_by_offer") or {}
+    seller_discounts = club_quote.get("vendor_discounts_pct") or {}
+    lines: dict[int, int] = {}
+    list_prices: dict[int, int] = {}
+    member_applied: set[int] = set()
+    for vendor_id, group in groups.items():
+        pct = min(100, max(0, int(seller_discounts.get(str(vendor_id), seller_discounts.get(vendor_id, 0)) or 0)))
+        subtotal = 0
+        for item in group.get("items", []):
+            product_id = int(item.get("product_id") or 0)
+            offer_id = int(item.get("offer_id") or 0)
+            pack = pack_rows.get(product_id, {})
+            regular = max(0, int(pack.get("unit_price_toman", item.get("unit_price_toman", 0)) or 0))
+            price = regular
+            if channel == "retail" and offer_id:
+                selected_member = None
+                if club_quote.get("member"):
+                    selected_member = member_prices.get(str(offer_id), member_prices.get(offer_id))
+                    if selected_member is not None:
+                        selected_member = int(selected_member)
+                        if not 0 < selected_member < regular:
+                            selected_member = None
+                selected_campaign = campaign_prices.get(str(offer_id), campaign_prices.get(offer_id))
+                if selected_campaign is not None:
+                    selected_campaign = int(selected_campaign)
+                    if not 0 <= selected_campaign < regular:
+                        selected_campaign = None
+                if selected_member is not None and (selected_campaign is None or selected_member <= selected_campaign):
+                    price = selected_member
+                    member_applied.add(product_id)
+                elif selected_campaign is not None:
+                    price = selected_campaign
+            elif channel == "wholesale" and pct:
+                price = regular * (100 - pct) // 100
+            if product_id:
+                lines[product_id] = price
+                if price < regular:
+                    list_prices[product_id] = regular
+            item["unit_price_toman"] = price
+            subtotal += price * max(0, int(item.get("qty") or 0))
+            if pack:
+                pack["unit_price_toman"] = price
+        group["subtotal"] = subtotal
+    return lines, list_prices, member_applied
+
+
+def _apply_vendor_member_shipping(dplan: dict, club_quote: dict) -> int:
+    eligible = {int(value) for value in (club_quote.get("vendor_free_shipping_vendor_ids") or [])}
+    saved = 0
+    for vendor_id in eligible:
+        if dplan.get("chosen", {}).get(vendor_id) != "vendor_direct":
+            continue
+        fee = max(0, int((dplan.get("fees") or {}).get(vendor_id) or 0))
+        if fee <= 0:
+            continue
+        saved += fee
+        dplan["fees"][vendor_id] = 0
+        if vendor_id in dplan.get("snapshots", {}):
+            dplan["snapshots"][vendor_id]["fee_toman"] = 0
+            dplan["snapshots"][vendor_id]["member_free_shipping"] = True
+        for group in dplan.get("groups", []):
+            if int(group.get("vendor_id") or 0) != vendor_id:
+                continue
+            group["member_free_shipping"] = True
+            for option in group.get("options", []):
+                if option.get("key") == dplan.get("chosen", {}).get(vendor_id):
+                    option["fee_toman"] = 0
+                    option["member_free_shipping"] = True
+    dplan["vendor_shipping_toman"] = sum(max(0, int(value or 0)) for value in (dplan.get("fees") or {}).values())
+    return saved
 
 
 def _checkout_city(db: Session, uid: int, body) -> str:
@@ -308,8 +399,9 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
     cart = WC.get_cart(db, uid, body.channel) if body.channel == "wholesale" else _get_or_create_cart(db, uid)
     if not cart.items:
         return {"groups": [], "platform_parcel": {"needed": False}, "breakdown": None}
+    pack_rows = {}
     if body.channel == "wholesale":
-        _, _, groups = WC.validate_checkout(db, cart, uid)
+        _, pack_rows, groups = WC.validate_checkout(db, cart, uid)
     else:
         cart, _ = _reconcile_cart(db, cart, commit=True)
         _, groups = _cart_groups(cart)
@@ -334,8 +426,28 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
             groups=[{"vendor_id": int(g["vendor_id"]), "subtotal_toman": int(g["subtotal_toman"]),
                      "chosen_mode": g.get("chosen_mode"), "shipping_fee_toman": int(dplan["fees"].get(int(g["vendor_id"]), 0))}
                     for g in dplan["groups"]],
-            items=[{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": int(i.get("qty") or 1)}
-                   for g in groups.values() for i in g.get("items", [])])
+            items=_club_quote_items(groups, pack_rows))
+        original_items = _club_quote_items(groups, pack_rows)
+        line_prices, _, _ = _apply_club_line_prices(groups, pack_rows, body.channel, club_quote)
+        if line_prices:
+            items_total = sum(int(group.get("subtotal") or 0) for group in groups.values())
+            dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (body.vendor_modes or {}).items()})
+            base_breakdown = commerce.compute(cfg, items_total, code_amt, body.shipping_method,
+                platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
+            if body.channel == "retail" and club_quote.get("member_prices_by_offer"):
+                club_quote = club_client.quote(user_id=uid, channel=body.channel, checkout_token=preview_token,
+                    subtotal_toman=items_total, platform_shipping_toman=base_breakdown["platform_shipping_toman"],
+                    groups=[{"vendor_id": int(g["vendor_id"]), "subtotal_toman": int(g["subtotal_toman"]),
+                             "chosen_mode": g.get("chosen_mode"), "shipping_fee_toman": int(dplan["fees"].get(int(g["vendor_id"]), 0))}
+                            for g in dplan["groups"]], items=original_items)
+            _apply_vendor_member_shipping(dplan, club_quote)
+            if (body.discount_code or "").strip():
+                try:
+                    _, code_amt = validate_discount_code(db, body.discount_code.strip(), amount_after_manual=items_total, user_id=uid, channel=body.channel)
+                except HTTPException:
+                    code_amt = 0
+            base_breakdown = commerce.compute(cfg, items_total, code_amt, body.shipping_method,
+                platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
         discount_total, discount_reason = commerce.resolve_checkout_discount(
             cfg, code_toman=code_amt, member_toman=int(club_quote.get("member_discount_toman") or 0))
         breakdown = commerce.compute(cfg, items_total, discount_total,
@@ -355,6 +467,7 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
         "club": {"enabled": bool((club_quote if "club_quote" in locals() else {}).get("enabled")),
                  "member": bool((club_quote if "club_quote" in locals() else {}).get("member")),
                  "member_discount_toman": int((club_quote if "club_quote" in locals() else {}).get("member_discount_toman") or 0),
+                 "vendor_campaign_discount_toman": int((club_quote if "club_quote" in locals() else {}).get("vendor_campaign_discount_toman") or 0),
                  "platform_shipping_discount_toman": int((club_quote if "club_quote" in locals() else {}).get("platform_shipping_discount_toman") or 0),
                  "points_estimate": int((club_quote if "club_quote" in locals() else {}).get("points_estimate") or 0),
                  "discount_selection_reason": discount_reason,
@@ -453,13 +566,31 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
                                       platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
     from app import club_client
     club_token = uuid.uuid4().hex
+    quote_items = _club_quote_items(groups, pack_rows)
     club_quote = club_client.quote(user_id=uid, channel=body.channel, checkout_token=club_token,
         subtotal_toman=items_total, platform_shipping_toman=base_breakdown["platform_shipping_toman"],
         groups=[{"vendor_id": int(g["vendor_id"]), "subtotal_toman": int(g["subtotal_toman"]),
                  "chosen_mode": g.get("chosen_mode"), "shipping_fee_toman": int(dplan["fees"].get(int(g["vendor_id"]), 0))}
                 for g in dplan["groups"]],
-        items=[{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": int(i.get("qty") or 1)}
-               for g in groups.values() for i in g.get("items", [])])
+        items=quote_items)
+    line_prices, list_prices, member_applied = _apply_club_line_prices(groups, pack_rows, body.channel, club_quote)
+    items_total = sum(int(group.get("subtotal") or 0) for group in groups.values())
+    dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()})
+    DC.require_complete(dplan)
+    if not wholesale and member_applied:
+        base_breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
+            platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
+        club_quote = club_client.quote(user_id=uid, channel=body.channel, checkout_token=club_token,
+            subtotal_toman=items_total, platform_shipping_toman=base_breakdown["platform_shipping_toman"],
+            groups=[{"vendor_id": int(g["vendor_id"]), "subtotal_toman": int(g["subtotal_toman"]),
+                     "chosen_mode": g.get("chosen_mode"), "shipping_fee_toman": int(dplan["fees"].get(int(g["vendor_id"]), 0))}
+                    for g in dplan["groups"]], items=quote_items)
+    _apply_vendor_member_shipping(dplan, club_quote)
+    if raw_code:
+        row, code_amt = validate_discount_code(db, raw_code, amount_after_manual=items_total, user_id=uid, channel=body.channel)
+        code_id = row.id
+    base_breakdown = commerce.compute(cfg, items_total, code_amt, getattr(body, "shipping_method", None),
+        platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
     reservations = club_quote.get("reservations") or []
     reservation_ok = club_client.reserve(checkout_token=club_token, user_id=uid, reservations=reservations)
     if reservations and not reservation_ok:
@@ -511,13 +642,15 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
             product_id=i.product_id,
             sku=i.sku,
             name_fa=i.name_fa,
-            unit_price_toman=pack.get("unit_price_toman", i.unit_price_toman),
+            unit_price_toman=line_prices.get(i.product_id, pack.get("unit_price_toman", i.unit_price_toman)),
             qty=i.qty,
             channel=body.channel,
             pack_unit=pack.get("pack_unit", "piece"),
             units_per_pack=pack.get("units_per_pack", 1),
             vendor_id=line_vendor.get(i.product_id, item_vendor(None))[0],
             offer_id=line_vendor.get(i.product_id, item_vendor(None))[1],
+            list_unit_price_toman=list_prices.get(i.product_id),
+            member_price_applied=i.product_id in member_applied,
         ))
     vendor_names = {vid: g["name"] for vid, g in groups.items() if g.get("name")}
     vos = split_order(db, order, modes=dplan["chosen"], names=vendor_names, fees=dplan["fees"], delivery=dplan["snapshots"])

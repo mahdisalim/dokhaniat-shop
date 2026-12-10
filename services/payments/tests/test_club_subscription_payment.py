@@ -26,6 +26,36 @@ def test_subscription_payment_targets_club_purchase(monkeypatch):
         db.close()
 
 
+def test_vendor_plan_uses_club_payable_contract_unique_gateway_id_and_vendor_return(monkeypatch):
+    monkeypatch.setattr(base.main_mod, "_club_purchase_payable", lambda purchase_id, purpose="club_subscription": {
+        "payable": True, "reason": "", "id": purchase_id, "user_id": 7,
+        "amount_toman": 8000, "expires_at": datetime.now(timezone.utc).isoformat(),
+    })
+    monkeypatch.setattr(base.main_mod.settings, "vendor_panel_url", "https://seller.example")
+    response = base.client.post("/pay", json={
+        "purpose": "vendor_plan", "subject_id": 944,
+        "gateway_code": "fake", "idempotency_key": "vendor-plan-00944",
+    }, headers=base.auth())
+    assert response.status_code == 200, response.text
+
+    redirect = response.json()["redirect_url"]
+    gateway_order_id = int(parse_qs(urlsplit(redirect).query)["order_id"][0])
+    db = base.TestingSession()
+    try:
+        payment = db.query(Payment).filter_by(subject_id=944, purpose="vendor_plan").one()
+        assert payment.order_id == 0
+        assert gateway_order_id == payment.id
+        assert gateway_order_id != 944
+    finally:
+        db.close()
+
+    authority = parse_qs(urlsplit(redirect).query)["Authority"][0]
+    callback = base.client.get("/callback", params={"Authority": authority, "Status": "OK", "Amount": "8000"},
+                               follow_redirects=False)
+    assert callback.status_code == 302
+    assert callback.headers["location"].startswith("https://seller.example/club?paid=944")
+
+
 def test_payment_worker_retries_club_activation(monkeypatch):
     from app import recon
 

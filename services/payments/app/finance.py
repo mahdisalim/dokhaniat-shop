@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import ledger as L
@@ -24,7 +25,8 @@ from app.security import require_admin
 router = APIRouter()
 BUCKETS = ("pending", "payable", "in_payout", "paid")
 GROUP = {"sale": "sales", "commission": "commission", "service_fee": "service_fees", "shipping": "shipping",
-         "refund_debit": "refunds", "commission_reversal": "refunds", "refund_cost": "refunds", "adjustment": "adjustments"}
+         "refund_debit": "refunds", "commission_reversal": "refunds", "refund_cost": "refunds",
+         "club_rebate": "adjustments", "affiliate_vendor_fee": "adjustments", "adjustment": "adjustments"}
 
 
 def _err(code: int, key: str, fa: str):
@@ -42,6 +44,49 @@ def _iso(d):
 
 
 Channel = Literal["retail", "wholesale"]
+
+
+class ClubLedgerEntryIn(BaseModel):
+    ref_key: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9:_-]+$")
+    vendor_id: int = Field(ge=1)
+    kind: Literal["club_rebate", "affiliate_vendor_fee"]
+    amount_toman: int = Field(gt=0)
+    direction: Literal["credit", "debit"] = "credit"
+    note_fa: str = Field("", max_length=255)
+    channel: Channel = "retail"
+
+
+@router.post("/internal/ledger/club-entries")
+def create_club_ledger_entry(body: ClubLedgerEntryIn, db: Session = Depends(get_db)):
+    """Idempotent non-order seller credit/debit; bank transfer remains a separate admin action."""
+    vendor_ref = f"{body.ref_key}:vendor"
+    platform_ref = f"{body.ref_key}:platform"
+    existing = db.query(LedgerEntry).filter(LedgerEntry.ref_key.in_((vendor_ref, platform_ref))).all()
+    if existing:
+        if len(existing) != 2:
+            raise HTTPException(409, detail={"code": "club_ledger_pair_incomplete"})
+        return {"created": False, "vendor_entry_id": next(e.id for e in existing if e.party == "vendor"),
+                "platform_entry_id": next(e.id for e in existing if e.party == "platform")}
+    sign = 1 if body.direction == "credit" else -1
+    now = datetime.now(timezone.utc)
+    vendor = LedgerEntry(ref_key=vendor_ref, order_id=0, channel=body.channel, party="vendor", vendor_id=body.vendor_id,
+        kind=body.kind, amount_toman=sign * body.amount_toman, status="payable", payable_at=now,
+        note_fa=body.note_fa.strip())
+    platform = LedgerEntry(ref_key=platform_ref, order_id=0, channel=body.channel, party="platform", vendor_id=None,
+        kind=body.kind, amount_toman=-sign * body.amount_toman, status="paid", payable_at=now,
+        note_fa=body.note_fa.strip())
+    db.add_all((vendor, platform))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(LedgerEntry).filter(LedgerEntry.ref_key.in_((vendor_ref, platform_ref))).all()
+        if len(existing) != 2:
+            raise HTTPException(409, detail={"code": "club_ledger_conflict"})
+        vendor, platform = next(e for e in existing if e.party == "vendor"), next(e for e in existing if e.party == "platform")
+        return {"created": False, "vendor_entry_id": vendor.id, "platform_entry_id": platform.id}
+    db.refresh(vendor); db.refresh(platform)
+    return {"created": True, "vendor_entry_id": vendor.id, "platform_entry_id": platform.id}
 
 
 def entry_out(e: LedgerEntry) -> dict:

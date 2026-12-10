@@ -56,6 +56,26 @@ def test_platform_vendor_and_auto_offer():
     assert internal["vendor_id"] == 1 and internal["offer_id"] == o["id"]
 
 
+def test_internal_product_includes_campaign_category():
+    client = _client()
+    db = TestingSession()
+    category = models.Category(slug="campaign-category", name_fa="دسته کمپین")
+    db.add(category)
+    db.flush()
+    subcategory = models.Subcategory(category_id=category.id, slug="campaign-subcategory", name_fa="زیر دسته کمپین")
+    db.add(subcategory)
+    db.commit()
+    subcategory_id, category_id = subcategory.id, category.id
+    db.close()
+
+    product = client.post("/admin/products", json={"sku": "CAMPAIGN-CAT-1", "name_fa": "کالای کمپین",
+        "price_toman": 1000, "stock": 1, "subcategory_id": subcategory_id}, headers=tok("super_admin"))
+    assert product.status_code == 200, product.text
+    internal = client.get(f"/internal/products/{product.json()['id']}", headers=INTERNAL_HEADERS)
+    assert internal.status_code == 200, internal.text
+    assert internal.json()["category_id"] == category_id
+
+
 def test_admin_vendor_crud_and_rbac():
     client = _client()
     assert client.post("/admin/vendors", json={"slug": "v-a", "name_fa": "الف"}, headers=tok("customer")).status_code == 403
