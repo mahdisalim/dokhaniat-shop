@@ -29,7 +29,7 @@ export default function ClubAdminPage() {
   const [busy, setBusy] = useState(false);
   const [mission, setMission] = useState({ type: 'first_order', points: 100, claim_days: 7, yearly_cap: '', params: '{}' });
   async function refresh() {
-    const [s, b, m] = await Promise.all([
+    const [s, b, m, p] = await Promise.all([
       api<Settings>(`${base}/settings`), api<B2B>(`${base}/b2b-points-settings`), api<Mission[]>(`${base}/missions`), api<Plan[]>(`${base}/plan-levels`),
     ]);
     setSettings(s); setB2B(b); setMissions(m); setPlans(p);
