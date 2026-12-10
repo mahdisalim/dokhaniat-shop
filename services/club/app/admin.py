@@ -75,6 +75,9 @@ class SettingsIn(BaseModel):
     tier_window_days: int | None = Field(None, ge=1, le=3650)
     tier_grace_days: int | None = Field(None, ge=0, le=3650)
     vendor_program_enabled: bool | None = None
+    affiliate_enabled: bool | None = None
+    affiliate_attribution_days: int | None = Field(None, ge=1, le=90)
+    affiliate_points_per_toman: int | None = Field(None, ge=1, le=100000)
 
 
 class B2BPointsIn(BaseModel):

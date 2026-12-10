@@ -9,7 +9,7 @@ import httpx
 from sqlalchemy import text
 from app.config import settings
 from app.db import SessionLocal
-from app.points import core, engine as points_engine
+from app.points import core, engine as points_engine, affiliate_engine
 from app.points.models import ClubCursor
 from app.points.models import SubscriptionPerkUsage
 
@@ -46,6 +46,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 for order in payload.get("orders", []):
                     for vo in order.get("vendor_orders", []):
                         processed += int(points_engine.process_order(db, order, vo, setting))
+                        processed += int(affiliate_engine.process_order(db, order, vo, setting))
                 if cursor is None:
                     cursor = ClubCursor(key="orders", value="")
                     db.add(cursor)
@@ -59,6 +60,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 # Do not finalize or expire while an older order-feed page may still hold a return/cancel.
                 return processed
             points_engine.finalize_due(db, setting)
+            affiliate_engine.finalize_due(db, setting)
             core.expire_due(db)
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(

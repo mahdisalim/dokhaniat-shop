@@ -74,3 +74,15 @@ def release(checkout_token: str) -> None:
         httpx.delete(f"{base}/internal/club/perk-reservations/{checkout_token}", headers=internal_headers(), timeout=2.0).raise_for_status()
     except Exception:
         return
+
+
+def resolve_affiliate(visitor_cookie: str | None, user_id: int) -> str | None:
+    if not visitor_cookie or not _base():
+        return None
+    try:
+        response = httpx.get(f"{_base()}/internal/club/affiliate/resolve", headers=internal_headers(), timeout=2.0,
+            params={"visitor": visitor_cookie, "user_id": int(user_id)})
+        response.raise_for_status()
+        return response.json().get("affiliate_code")
+    except Exception:
+        return None
