@@ -124,6 +124,23 @@ def test_free_shipping_discount_uses_selected_group_fee_not_full_parcel(db):
     assert len(response["reservations"]) == 1
 
 
+def test_checkout_quote_returns_server_side_points_estimate_only_when_club_is_enabled(db):
+    cfg = ClubSettings(id=1, enabled=True, earn_every_toman=1000, earn_points=1,
+                       points_cap_per_order=10)
+    db.add(cfg)
+    db.flush()
+    body = CheckoutQuoteIn(user_id=260, checkout_token="cart-estimate-token", subtotal_toman=5500)
+
+    active = checkout_quote(body, db)
+    assert active["enabled"] is True
+    assert active["points_estimate"] == 5
+
+    cfg.enabled = False
+    inactive = checkout_quote(body, db)
+    assert inactive["enabled"] is False
+    assert inactive["points_estimate"] == 0
+
+
 def test_sequential_renewals_extend_the_latest_paid_end(db):
     now = _now()
     db.add(ClubSettings(id=1, enabled=True))
