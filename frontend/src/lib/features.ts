@@ -9,6 +9,7 @@
 const flag = (v: string | undefined, d: boolean) => (v === undefined || v === '' ? d : v === 'true' || v === '1');
 
 export const FEATURES = {
+  club: flag(process.env.NEXT_PUBLIC_FEATURE_CLUB, false),
   wholesale: flag(process.env.NEXT_PUBLIC_FEATURE_WHOLESALE, false),
   smartPlanner: flag(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),
   projects: flag(process.env.NEXT_PUBLIC_FEATURE_PROJECTS, false),
@@ -18,6 +19,8 @@ export const FEATURES = {
 
 /** Routes that only exist while a flag is on: [path prefix, enabled]. */
 export const GATED_ROUTES: [string, boolean][] = [
+  ['/account/club', FEATURES.club],
+  ['/club', FEATURES.club],
   ['/account/business', FEATURES.wholesale],
   ['/account/wholesale', FEATURES.wholesale],
   ['/builder', FEATURES.smartPlanner],

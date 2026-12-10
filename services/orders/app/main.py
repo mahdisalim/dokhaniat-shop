@@ -323,6 +323,7 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
         except HTTPException:
             code_amt = 0
     cfg = commerce.load(db)
+    discount_reason = ""
     try:
         base_breakdown = commerce.compute(cfg, items_total, code_amt, body.shipping_method,
                                           platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"])
@@ -335,7 +336,9 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
                     for g in dplan["groups"]],
             items=[{"product_id": int(i["product_id"]), "offer_id": i.get("offer_id"), "qty": int(i.get("qty") or 1)}
                    for g in groups.values() for i in g.get("items", [])])
-        breakdown = commerce.compute(cfg, items_total, code_amt + int(club_quote.get("member_discount_toman") or 0),
+        discount_total, discount_reason = commerce.resolve_checkout_discount(
+            cfg, code_toman=code_amt, member_toman=int(club_quote.get("member_discount_toman") or 0))
+        breakdown = commerce.compute(cfg, items_total, discount_total,
             body.shipping_method, platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"],
             platform_shipping_discount_toman=int(club_quote.get("platform_shipping_discount_toman") or 0))
     except HTTPException as exc:
@@ -352,6 +355,7 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
         "club": {"member": bool((club_quote if "club_quote" in locals() else {}).get("member")),
                  "member_discount_toman": int((club_quote if "club_quote" in locals() else {}).get("member_discount_toman") or 0),
                  "platform_shipping_discount_toman": int((club_quote if "club_quote" in locals() else {}).get("platform_shipping_discount_toman") or 0),
+                 "discount_selection_reason": discount_reason,
                  "unavailable": bool((club_quote if "club_quote" in locals() else {}).get("unavailable"))},
         "unavailable": dplan["unavailable"],
     }
@@ -464,8 +468,13 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
     club_snapshot = club_quote.get("snapshot") or {}
     if isinstance(club_snapshot, dict):
         club_snapshot["checkout_token"] = club_token
+    discount_total, discount_reason = commerce.resolve_checkout_discount(
+        cfg, code_toman=code_amt, member_toman=int(club_quote.get("member_discount_toman") or 0))
+    applied_code_id = None if discount_reason == "member_discount_selected" else code_id
+    if isinstance(club_snapshot, dict) and discount_reason:
+        club_snapshot["discount_selection_reason"] = discount_reason
     breakdown = commerce.compute(cfg, items_total,
-        code_amt + int(club_quote.get("member_discount_toman") or 0), getattr(body, "shipping_method", None),
+        discount_total, getattr(body, "shipping_method", None),
         platform_parcel=dplan["platform_parcel"], vendor_shipping=dplan["vendor_shipping_toman"],
         platform_shipping_discount_toman=int(club_quote.get("platform_shipping_discount_toman") or 0))
     code_amt = breakdown["discount_toman"]
@@ -480,7 +489,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         # Warranty text comes from admin/product data only (#12); empty until real terms exist.
         warranty_note="",
         shipping_method=getattr(body, "shipping_method", None) or "standard",
-        discount_code_id=code_id,
+        discount_code_id=applied_code_id,
         discount_toman=code_amt,
         club_shipping_discount_toman=int(breakdown.get("platform_shipping_discount_toman") or 0),
         club_snapshot_json=json.dumps(club_snapshot, ensure_ascii=False),
@@ -519,7 +528,7 @@ def checkout(body: CheckoutIn, db: Session = Depends(get_db), payload: dict = De
         order_id=order.id, from_status="", to_status="pending",
         note="ثبت سفارش", actor_name="مشتری",
     ))
-    redeem_code(db, code_id=code_id, user_id=uid, order_id=order.id, quote_id=None)
+    redeem_code(db, code_id=applied_code_id, user_id=uid, order_id=order.id, quote_id=None)
     # Admin "new order" alert fires from mark_paid, not here (#13).
     db.commit()
     club_client.bind(checkout_token=club_token, order_id=order.id,

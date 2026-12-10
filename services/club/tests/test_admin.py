@@ -8,6 +8,7 @@ from app.db import get_db
 from app.main import app
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubSettings, ClubTier, Mission,
                                PlanLevel, PlanPrice, WholesaleTier, ClubOrderSync)
+from app.points import core
 
 
 def token(role="super_admin"):
@@ -50,7 +51,29 @@ def test_b2b_settings_are_persisted_and_mission_validation_is_enforced(db):
                               json={"type": "first_order", "points": 50, "params": {"min_toman": 1000}})
         assert created.status_code == 200
         assert created.json()["params"] == {"min_toman": 1000}
-        assert db.query(Mission).count() == 1
+        missing_claim_window = client.post("/admin/club/missions", headers=headers,
+            json={"type": "first_order", "points": 50, "is_active": True})
+        assert missing_claim_window.status_code == 422
+        active = client.post("/admin/club/missions", headers=headers,
+            json={"type": "first_order", "points": 50, "claim_days": 2, "is_active": True})
+        assert active.status_code == 200
+        assert db.query(Mission).count() == 2
+    app.dependency_overrides.clear()
+
+
+def test_admin_adjust_uses_spendable_batches_and_updates_balance(db):
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        credited = client.post("/admin/club/adjust", headers=headers,
+            json={"user_id": 44, "points": 25, "reason": "اعطای دستی"})
+        assert credited.status_code == 200 and credited.json()["balance"] == 25
+        deducted = client.post("/admin/club/adjust", headers=headers,
+            json={"user_id": 44, "points": -6, "reason": "اصلاح دستی"})
+        assert deducted.status_code == 200 and deducted.json()["balance"] == 19
+        assert core.balance(db, 44) == 19
+        assert sum(row.points_left for row in db.query(ClubBatch).filter_by(
+            user_id=44, status="available").all()) == 19
+        assert db.query(ClubAccount).filter_by(user_id=44).one().balance_cache == 19
     app.dependency_overrides.clear()
 
 
