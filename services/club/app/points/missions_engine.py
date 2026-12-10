@@ -26,6 +26,9 @@ def _event(db: Session, row: Mission, user_id: int, ref_type: str, ref_id: str,
     if found: return False
     db.add(MissionEvent(mission_id=row.id, user_id=user_id, period_key=_period(row.type, event_at),
         ref_type=ref_type, ref_id=ref_id, product_id=product_id, event_at=event_at, finalize_at=finalize_at))
+    # The worker can encounter the same feed row more than once in one batch.
+    # Flush here because its sessions may disable autoflush.
+    db.flush()
     return True
 
 

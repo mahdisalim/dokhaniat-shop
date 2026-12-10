@@ -42,16 +42,19 @@ def test_approved_review_emits_idempotent_club_mission_event(monkeypatch):
     db.add(product); db.flush()
     review = Review(product_id=product.id, user_id=74001, status="pending", rating=5, body_fa="verified")
     db.add(review); db.commit()
+    review_id = review.id
+    product_id = product.id
+    db.close()
     captured = []
     class Response:
         def raise_for_status(self): return None
     monkeypatch.setattr(httpx, "post", lambda *a, **k: (captured.append((a, k)) or Response()))
     monkeypatch.setattr(settings, "club_service_url", "http://club:8000")
     try:
-        response = client.patch(f"/admin/reviews/{review.id}?status=approved", headers=admin_headers())
+        response = client.patch(f"/admin/reviews/{review_id}?status=approved", headers=admin_headers())
         assert response.status_code == 200
         assert captured and captured[0][1]["json"] == {"user_id": 74001, "event_type": "verified_review",
-            "ref_id": f"review:{review.id}", "product_id": product.id}
+            "ref_id": f"review:{review_id}", "product_id": product_id}
     finally:
         db.close()
 
