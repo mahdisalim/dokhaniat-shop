@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI-equivalent pre-deploy gate (#24). No Gitea runner exists, so this runs by hand
 # (or from the deploy script) before every deploy:
-#   1) pytest for all 5 services     2) tsc + next build for both frontends
+#   1) pytest for all 7 services     2) tsc + next build for all 4 frontends
 #   3) shell syntax of ops scripts   4) optional: nginx -t (needs docker)
 # Usage: scripts/predeploy-check.sh [--python /path/to/venv/bin/python] [--skip-build]
 set -uo pipefail
@@ -16,12 +16,12 @@ while [[ $# -gt 0 ]]; do
 done
 fail=0
 step() { printf '\n== %s\n' "$1"; }
-for s in auth catalog orders payments notifications; do
+for s in auth catalog orders payments notifications club vendor creator; do
   step "pytest $s"
   ( cd "$ROOT/services/$s" && "$PY" -m pytest -q -p no:cacheprovider 2>&1 | tail -2 ) | tee /tmp/predeploy-$s.log
   grep -qE "[0-9]+ passed" /tmp/predeploy-$s.log && ! grep -qE "failed|error" /tmp/predeploy-$s.log || fail=1
 done
-for fe in frontend admin-frontend; do
+for fe in frontend admin-frontend vendor-panel creator-panel; do
   step "tsc $fe"
   ( cd "$ROOT/$fe" && npx --no-install tsc --noEmit -p . ) || fail=1
   if [[ $BUILD == 1 ]]; then
@@ -39,6 +39,7 @@ if docker info >/dev/null 2>&1; then
     -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
     -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
     -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+    -e UPSTREAM_CLUB=http://club:8000 \
     nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q' || fail=1
 fi
 echo
