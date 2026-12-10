@@ -108,8 +108,9 @@ def perks_for_subscription(db: Session, sub: Subscription | None) -> list[dict]:
 
 @router.get("/plans")
 def list_plans(db: Session = Depends(get_db)):
-    if not _enabled(db):
-        return {"enabled": False, "plans": []}
+    cfg = core.get_settings(db)
+    if not cfg.enabled:
+        return {"enabled": False, "club_title_fa": cfg.club_title_fa, "terms_text_fa": cfg.terms_text_fa, "plans": []}
     now = _now()
     levels = db.query(PlanLevel).filter_by(active=True).order_by(PlanLevel.sort_order, PlanLevel.id).all()
     plans = []
@@ -122,7 +123,7 @@ def list_plans(db: Session = Depends(get_db)):
         plans.append({"level_id": level.id, "level_code": level.code, "title_fa": level.title_fa,
                       "description_fa": level.description_fa, "featured": bool(level.featured),
                       "perks": _perk_rows(db, level.id), "prices": active_prices})
-    return {"enabled": True, "plans": plans}
+    return {"enabled": True, "club_title_fa": cfg.club_title_fa, "terms_text_fa": cfg.terms_text_fa, "plans": plans}
 
 
 class PurchaseIn(BaseModel):

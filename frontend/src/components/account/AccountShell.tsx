@@ -13,6 +13,7 @@ const ITEMS = [
   { href: '/account/orders', label: 'سفارش‌ها', exact: false },
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
+  { href: '/account/club', label: 'باشگاه من', exact: false },
   { href: '/account/profile', label: 'تنظیمات حساب', exact: false },
   ...(FEATURES.wholesale ? [{ href: '/account/wholesale', label: 'خرید عمدهٔ من', exact: false }] : []),
   { href: '/account/consultations', label: 'درخواست‌ها', exact: false },

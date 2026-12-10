@@ -16,7 +16,7 @@ jobs:
       - run: bash scripts/sync-design.sh --check
       - run: node --test tests/*.test.mjs
 
-  admin-frontend-build:
+  frontend-builds:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +29,10 @@ jobs:
         working-directory: admin-frontend
       - run: npm run build
         working-directory: admin-frontend
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
 
   club-python-tests:
     runs-on: ubuntu-latest

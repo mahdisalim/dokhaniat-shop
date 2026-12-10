@@ -629,9 +629,23 @@ def _mission_values(body: dict) -> dict:
     allowed = {"type", "params", "points", "starts_at", "ends_at", "claim_days", "yearly_cap", "is_active"}
     if set(body) - allowed or body.get("type") not in ALLOWED_MISSION_TYPES:
         raise HTTPException(422, detail={"code": "invalid_mission"})
-    if int(body.get("points", 0)) < 0 or int(body.get("claim_days", 7)) < 0:
+    try:
+        points = int(body.get("points", 0))
+        claim_days = int(body.get("claim_days", 7))
+        yearly_cap = body.get("yearly_cap")
+        yearly_cap = int(yearly_cap) if yearly_cap is not None else None
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, detail={"code": "invalid_mission_values"}) from exc
+    if points < 0 or claim_days < 0 or (yearly_cap is not None and yearly_cap < 0):
         raise HTTPException(422, detail={"code": "invalid_mission_values"})
     values = dict(body)
+    values["points"] = points
+    values["claim_days"] = claim_days
+    values["yearly_cap"] = yearly_cap
+    if not isinstance(values.get("params", {}), dict):
+        raise HTTPException(422, detail={"code": "invalid_mission_params"})
+    if "is_active" in values and not isinstance(values["is_active"], bool):
+        raise HTTPException(422, detail={"code": "invalid_mission_values"})
     values["params_json"] = json.dumps(values.pop("params", {}), ensure_ascii=False)
     for key in ("starts_at", "ends_at"):
         values[key] = _parse_utc(values.get(key))
