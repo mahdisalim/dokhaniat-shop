@@ -7,7 +7,7 @@ from app.config import settings
 from app.db import get_db
 from app.main import app
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubSettings, ClubTier, Mission,
-                               PlanLevel, PlanPrice)
+                               PlanLevel, PlanPrice, WholesaleTier, ClubOrderSync)
 
 
 def token(role="super_admin"):
@@ -51,6 +51,32 @@ def test_b2b_settings_are_persisted_and_mission_validation_is_enforced(db):
         assert created.status_code == 200
         assert created.json()["params"] == {"min_toman": 1000}
         assert db.query(Mission).count() == 1
+    app.dependency_overrides.clear()
+
+
+def test_wholesale_tiers_admin_and_customer_summary(db):
+    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True))
+    db.add(ClubOrderSync(vendor_order_id=90, order_id=9, user_id=1, channel="wholesale",
+                         eligible_base_toman=250_000, touched_at=datetime.now(timezone.utc).isoformat()))
+    db.add(ClubOrderSync(vendor_order_id=91, order_id=9, user_id=1, channel="retail",
+                         eligible_base_toman=900_000, touched_at=datetime.now(timezone.utc).isoformat()))
+    db.commit()
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        bad = client.post("/admin/club/wholesale-tiers", headers=headers,
+                          json={"name_fa": "نقره‌ای", "min_spend_toman": 0, "discount_percent": 101})
+        assert bad.status_code == 422
+        created = client.post("/admin/club/wholesale-tiers", headers=headers,
+                              json={"name_fa": "نقره‌ای", "min_spend_toman": 100_000,
+                                    "discount_percent": 5, "discount_cap_toman": 20_000})
+        assert created.status_code == 200
+        assert created.json()["active"] is False
+        client.patch(f"/admin/club/wholesale-tiers/{created.json()['id']}", headers=headers,
+                     json={"active": True})
+        summary = client.get("/club/me/wholesale", headers={"Authorization": f"Bearer {token('customer')}"})
+        assert summary.status_code == 200
+        assert summary.json()["spend_365d_toman"] == 250_000
+        assert summary.json()["tier"]["discount_percent"] == 5
     app.dependency_overrides.clear()
 
 

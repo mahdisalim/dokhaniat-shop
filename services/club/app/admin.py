@@ -19,7 +19,7 @@ from app.jalali import TEHRAN, to_jalali
 from app.points import core, engine as points_engine
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubReferral,
     ClubReferralCampaign, ClubReward, ClubRewardPurchase, ClubSettings, ClubTier, EarlyAccessItem,
-    Mission, PlanLevel, PlanPerk, PlanPrice, Subscription, SubscriptionPerkUsage)
+    Mission, PlanLevel, PlanPerk, PlanPrice, Subscription, SubscriptionPerkUsage, WholesaleTier)
 from app.subscriptions import PERK_TYPES
 
 router = APIRouter(prefix="/admin/club", tags=["club-admin"])
@@ -250,6 +250,44 @@ def _crud_patch(db: Session, model: Any, row_id: int, body: dict, allowed: set[s
 TIER_FIELDS = {"name_fa", "min_spend_toman", "earn_multiplier_percent", "reward_discount_percent", "active", "benefits_text_fa", "sort_order"}
 REWARD_FIELDS = {"title_fa", "points_cost", "discount_kind", "discount_value", "max_cap_toman", "min_order_toman", "code_valid_days", "min_tier_id", "stock_total", "per_user_limit", "channel_scope", "members_only", "active", "starts_at", "ends_at", "sort_order"}
 CAMPAIGN_FIELDS = {"name_fa", "active", "starts_at", "ends_at", "inviter_kind", "inviter_points", "inviter_discount_kind", "inviter_discount_value", "inviter_max_cap_toman", "inviter_min_order_toman", "inviter_code_valid_days", "invitee_kind", "invitee_points", "invitee_discount_kind", "invitee_discount_value", "invitee_max_cap_toman", "invitee_min_order_toman", "invitee_code_valid_days", "max_rewards_per_inviter"}
+
+WHOLESALE_TIER_FIELDS = {"name_fa", "min_spend_toman", "discount_percent", "discount_cap_toman", "active", "sort_order"}
+
+
+@router.get("/wholesale-tiers")
+def list_wholesale_tiers(_: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    return [_out(row) for row in db.query(WholesaleTier).order_by(WholesaleTier.sort_order, WholesaleTier.id).all()]
+
+
+@router.post("/wholesale-tiers")
+def create_wholesale_tier(body: dict, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    if "discount_percent" in body and not 0 <= int(body["discount_percent"]) <= 100:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount"})
+    if "min_spend_toman" in body and int(body["min_spend_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_spend"})
+    if body.get("discount_cap_toman") is not None and int(body["discount_cap_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount_cap"})
+    return _crud_create(db, WholesaleTier, body, WHOLESALE_TIER_FIELDS,
+                        {"name_fa", "min_spend_toman", "discount_percent"}, defaults={"active": False})
+
+
+@router.patch("/wholesale-tiers/{row_id}")
+def patch_wholesale_tier(row_id: int, body: dict, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    if "discount_percent" in body and not 0 <= int(body["discount_percent"]) <= 100:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount"})
+    if "min_spend_toman" in body and int(body["min_spend_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_spend"})
+    if "discount_cap_toman" in body and body["discount_cap_toman"] is not None and int(body["discount_cap_toman"]) < 0:
+        raise HTTPException(422, detail={"code": "invalid_wholesale_discount_cap"})
+    return _crud_patch(db, WholesaleTier, row_id, body, WHOLESALE_TIER_FIELDS)
+
+
+@router.delete("/wholesale-tiers/{row_id}")
+def disable_wholesale_tier(row_id: int, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    row = _require(db.get(WholesaleTier, row_id), "wholesale_tier")
+    row.active = False
+    db.commit()
+    return {"id": row_id, "active": False}
 
 
 @router.get("/tiers")

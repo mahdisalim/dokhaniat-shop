@@ -62,6 +62,7 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         sync = ClubOrderSync(vendor_order_id=vo_id, order_id=int(order["order_id"]), user_id=user_id)
         db.add(sync)
         db.flush()
+    sync.channel = channel
     if vendor_order.get("self_dealing"):
         batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()
         if batch and batch.status == "pending":

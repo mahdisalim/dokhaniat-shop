@@ -256,7 +256,30 @@ def _period_key(now: datetime) -> str:
 @router.post("/internal/club/checkout-quote", dependencies=[Depends(_internal)])
 def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     now = _now()
-    if body.channel != "retail" or not _enabled(db):
+    if body.channel == "wholesale":
+        from sqlalchemy import func
+        from app.points.models import ClubOrderSync, ClubSettings, WholesaleTier
+        cfg = db.get(ClubSettings, 1)
+        spend_since = (now - timedelta(days=365)).isoformat()
+        spend = int(db.query(func.coalesce(func.sum(ClubOrderSync.eligible_base_toman), 0)).filter(
+            ClubOrderSync.user_id == body.user_id, ClubOrderSync.channel == "wholesale",
+            ClubOrderSync.touched_at >= spend_since, ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0)
+        tiers = db.query(WholesaleTier).filter(WholesaleTier.active.is_(True),
+            WholesaleTier.min_spend_toman <= spend).order_by(WholesaleTier.min_spend_toman.desc(),
+            WholesaleTier.sort_order, WholesaleTier.id).all()
+        tier = tiers[0] if tiers else None
+        discount = 0
+        if tier and body.subtotal_toman > 0:
+            discount = body.subtotal_toman * max(0, min(100, int(tier.discount_percent))) // 100
+            if tier.discount_cap_toman is not None:
+                discount = min(discount, max(0, int(tier.discount_cap_toman)))
+        snapshot = {"wholesale_tier_id": tier.id, "wholesale_tier_name_fa": tier.name_fa,
+                    "wholesale_discount_toman": discount, "spend_365d_toman": spend} if tier else {}
+        return {"member": bool(tier), "member_discount_toman": discount,
+                "platform_shipping_discount_toman": 0, "point_multiplier_percent": 100,
+                "cashback_percent": 0, "cashback_cap_per_order": 0, "reservations": [],
+                "snapshot": snapshot, "wholesale_tier": snapshot}
+    if not _enabled(db):
         return {"member": False, "member_discount_toman": 0, "platform_shipping_discount_toman": 0,
                 "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
                 "reservations": [], "snapshot": {}}
