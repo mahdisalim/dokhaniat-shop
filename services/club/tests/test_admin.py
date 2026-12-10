@@ -60,6 +60,26 @@ def test_b2b_settings_are_persisted_and_mission_validation_is_enforced(db):
     app.dependency_overrides.clear()
 
 
+def test_retail_tiers_cannot_be_enabled_without_club_and_window(db):
+    db.add(ClubSettings(id=1, enabled=False, earn_points=5, earn_every_toman=10_000,
+                        tiers_enabled=False, tier_window_days=None))
+    db.commit()
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        disabled_club = client.put("/admin/club/settings", headers=headers,
+                                   json={"tiers_enabled": True, "tier_window_days": 30})
+        assert disabled_club.status_code == 422
+        missing_window = client.put("/admin/club/settings", headers=headers,
+                                    json={"enabled": True, "tiers_enabled": True})
+        assert missing_window.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers,
+                             json={"enabled": True, "tiers_enabled": True, "tier_window_days": 30})
+        assert enabled.status_code == 200
+        assert enabled.json()["tiers_enabled"] is True
+        assert enabled.json()["tier_window_days"] == 30
+    app.dependency_overrides.clear()
+
+
 def test_admin_adjust_uses_spendable_batches_and_updates_balance(db):
     with client_for(db) as client:
         headers = {"Authorization": f"Bearer {token()}"}
