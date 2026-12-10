@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,12 @@ from app.points.models import (ClubSettings, FeaturedSlot, VendorB2BTierDiscount
 from app.subscriptions import _internal
 
 router = APIRouter()
+
+
+def _lock_vendor_plan_flow(db: Session, vendor_id: int) -> None:
+    # Serialize checkout and payment transitions for one vendor on PostgreSQL.
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(730042, :vendor_id)"), {"vendor_id": int(vendor_id)})
 
 
 def _next_jalali_month_start(now: datetime) -> datetime:
@@ -137,16 +144,27 @@ def checkout_plan(vendor_id: int, body: VendorCheckoutIn, db: Session = Depends(
         raise HTTPException(409, detail={"code": "vendor_program_disabled"})
     if body.vendor_id != vendor_id:
         raise HTTPException(422, detail={"code": "vendor_mismatch"})
+    _lock_vendor_plan_flow(db, vendor_id)
     existing = db.query(VendorPlanPurchase).filter_by(vendor_id=vendor_id, idempotency_key=body.idempotency_key).first()
     if existing:
         return {"purchase_id": existing.id, "amount": existing.final_price_toman, "status": existing.status}
+    now = datetime.now(timezone.utc)
+    pending = db.query(VendorPlanPurchase.id).filter(
+        VendorPlanPurchase.vendor_id == vendor_id,
+        VendorPlanPurchase.status == "created",
+        VendorPlanPurchase.expires_at > now,
+    ).first()
+    if pending:
+        raise HTTPException(409, detail={
+            "code": "vendor_plan_purchase_in_progress",
+            "message_fa": "پرداخت پلن قبلی فروشنده در حال انجام است",
+        })
     price = db.get(VendorPlanPrice, body.vendor_plan_price_id)
     if not price or not price.active:
         raise HTTPException(404, detail={"code": "vendor_plan_price_unavailable"})
     level = db.get(VendorPlanLevel, price.level_id)
     if not level or not level.is_active:
         raise HTTPException(409, detail={"code": "vendor_plan_unavailable"})
-    now = datetime.now(timezone.utc)
     calculated = _price(price, now)
     amount = calculated["final_price_toman"]
     if body.expected_final_price_toman is not None and body.expected_final_price_toman != amount:
@@ -202,6 +220,7 @@ def vendor_purchase_mark_paid(purchase_id: int, body: VendorMarkPaidIn, db: Sess
         return {"paid": True, "subscription_id": row.subscription_id, "already_paid": True}
     if row.status != "created":
         raise HTTPException(409, detail={"code": "vendor_purchase_not_payable"})
+    _lock_vendor_plan_flow(db, row.vendor_id)
     if body.verified_at.tzinfo is None:
         raise HTTPException(422, detail={"code": "verified_at_timezone_required"})
     expires_at = _aware(row.expires_at)
@@ -220,6 +239,16 @@ def vendor_purchase_mark_paid(purchase_id: int, body: VendorMarkPaidIn, db: Sess
         starts = max(current_end, now) if current_end else now
         anchor = current.anchor_day if current else to_jalali(*starts.astimezone(TEHRAN).timetuple()[:3])[2]
         ends = add_jalali_months(starts, row.duration_months, anchor)
+    else:
+        current = db.query(VendorPlanSubscription).filter(
+            VendorPlanSubscription.vendor_id == row.vendor_id,
+            VendorPlanSubscription.status == "active",
+            VendorPlanSubscription.ends_at > starts,
+        ).order_by(VendorPlanSubscription.ends_at.desc(), VendorPlanSubscription.id.desc()).first()
+        current_end = _aware(current.ends_at) if current else None
+        if current_end is not None and current_end > starts:
+            starts = current_end
+            ends = add_jalali_months(starts, row.duration_months, anchor)
     sub = VendorPlanSubscription(vendor_id=row.vendor_id, level_id=row.level_id, duration_months=row.duration_months,
         anchor_day=anchor, starts_at=starts, ends_at=ends, source="purchase", status="active")
     db.add(sub); db.flush()
