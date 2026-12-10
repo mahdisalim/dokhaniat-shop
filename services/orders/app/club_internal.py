@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import DiscountCode, Order, OrderItem, ReturnRequest, VendorOrder
+from app.rating_models import VendorScore
 from app.quotes import normalize_code
 
 router = APIRouter()
@@ -45,6 +46,12 @@ def _iso(value: datetime | None) -> str | None:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 def _cursor(raw: str | None):
     if not raw:
         return None, 0
@@ -70,9 +77,11 @@ def _feed_order(db: Session, order: Order) -> dict:
         suborders.append({
             "id": int(vo.id), "channel": vo.channel or order.channel or "retail", "vendor_id": int(vo.vendor_id),
             "status": vo.status, "cancel_fault": vo.cancel_fault, "self_dealing": bool(vo.self_dealing),
+            "commission_toman": int(vo.commission_toman or 0),
             "delivered_at": _iso(vo.delivered_at or vo.responsibility_transferred_at),
             "items": [{"id": int(item.id), "product_id": int(item.product_id),
                        "unit_price_toman": int(item.unit_price_toman or 0), "qty": int(item.qty or 0),
+                       "commission_toman": int(item.commission_toman or 0),
                        "list_unit_price_toman": int(item.list_unit_price_toman) if item.list_unit_price_toman is not None else None,
                        "member_price_applied": bool(item.member_price_applied)} for item in suborder_items],
         })
@@ -105,6 +114,57 @@ def club_order_feed(after: str | None = None, limit: int = Query(100, ge=1, le=5
     out = [_feed_order(db, order) for order in rows]
     next_cursor = f"{out[-1]['touched_at']}|{out[-1]['order_id']}" if out else after
     return {"orders": out, "next": next_cursor, "more": len(rows) == limit}
+
+
+@router.get("/internal/club/vendor-metrics")
+def club_vendor_metrics(db: Session = Depends(get_db)):
+    """Rolling seller metrics for the club's monthly, configurable tier evaluator."""
+    now = datetime.now(timezone.utc)
+    scores = {int(row.vendor_id): row for row in db.query(VendorScore).all()}
+    max_window = max((max(0, int(row.window_days or 0)) for row in scores.values()), default=0)
+    cutoff = now - timedelta(days=max_window)
+    delivered_rows = (db.query(VendorOrder).filter(VendorOrder.status.in_(("delivered", "completed")),
+        VendorOrder.delivered_at.is_not(None), VendorOrder.delivered_at >= cutoff).all() if max_window else [])
+    delivered: dict[int, list[VendorOrder]] = {}
+    for row in delivered_rows:
+        delivered.setdefault(int(row.vendor_id), []).append(row)
+    refund_rows = (db.query(ReturnRequest.vendor_id, ReturnRequest.refund_toman, ReturnRequest.updated_at)
+        .filter(ReturnRequest.status == "refunded", ReturnRequest.updated_at >= cutoff).all() if max_window else [])
+    refunds: dict[int, list[tuple[int, datetime | None]]] = {}
+    for vendor_id, amount, updated_at in refund_rows:
+        refunds.setdefault(int(vendor_id), []).append((max(0, int(amount or 0)), updated_at))
+    vendor_ids = set(scores) | set(delivered) | set(refunds)
+    out = []
+    for vendor_id in sorted(vendor_ids):
+        score = scores.get(vendor_id)
+        window_days = max(0, int(score.window_days or 0)) if score else 0
+        vendor_cutoff = now - timedelta(days=window_days)
+        orders = [row for row in delivered.get(vendor_id, [])
+                  if row.delivered_at and _aware(row.delivered_at) >= vendor_cutoff] if window_days else []
+        gross = sum(max(0, int(row.subtotal_toman or 0)) for row in orders)
+        refund = sum(amount for amount, stamp in refunds.get(vendor_id, [])
+                     if stamp is not None and _aware(stamp) >= vendor_cutoff) if window_days else 0
+        n_due = max(0, int(score.n_due or 0)) if score else 0
+        n_paid = max(0, int(score.n_paid or 0)) if score else 0
+        n_delivered = max(0, int(score.n_delivered or 0)) if score else len(orders)
+        n_cancel = max(0, int(score.n_cancel_vendor or 0)) if score else 0
+        n_late = max(0, n_due - max(0, int(score.n_on_time or 0))) if score else 0
+        n_return = max(0, int(score.n_return_vendor or 0)) if score else 0
+        active_since = _aware(score.active_since) if score and score.active_since else None
+        if active_since is None:
+            active_since = min((_aware(row.delivered_at) for row in orders if row.delivered_at), default=None)
+        out.append({
+            "vendor_id": vendor_id,
+            "window_days": window_days,
+            "delivered": n_delivered,
+            "sales_net_toman": max(0, gross - refund),
+            "score": float(score.score) if score and score.score is not None else None,
+            "cancel_rate_bp": n_cancel * 10000 // n_paid if n_paid else None,
+            "late_rate_bp": n_late * 10000 // n_due if n_due else None,
+            "return_rate_bp": n_return * 10000 // n_delivered if n_delivered else None,
+            "age_days": max(0, (now - active_since).days) if active_since else 0,
+        })
+    return {"evaluated_at": now.isoformat(), "vendors": out}
 
 
 class ClubDiscountCodeIn(BaseModel):

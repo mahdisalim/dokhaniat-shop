@@ -50,9 +50,13 @@ def overlay(product: dict | None, offer_id: int | None, offers: dict[int, dict])
         p["vendor_id"] = int(o["vendor_id"])
         p["offer_id"] = int(o["id"])
         p["vendor_name_fa"] = (o.get("vendor") or {}).get("name_fa", "")
+        p["member_price_toman"] = o.get("member_price_toman")
+        p["vendor_club_badge"] = (o.get("vendor") or {}).get("club_badge_fa") or ""
         return p
     sellable = bool(o.get("is_active")) and o.get("vendor_status") == "active"
     p["price_toman"] = int(o.get("price_toman") or 0)
+    p["member_price_toman"] = o.get("member_price_toman")
+    p["vendor_club_badge"] = (o.get("vendor") or {}).get("club_badge_fa") or ""
     p["stock"] = int(o.get("available") or 0) if sellable else 0
     p["vendor_id"] = int(o["vendor_id"])
     p["offer_id"] = int(o["id"])

@@ -113,6 +113,7 @@ def test_wholesale_tiers_require_enabled_club_and_nonzero_window(db):
         disabled_club = client.put("/admin/club/settings", headers=headers,
             json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
         assert disabled_club.status_code == 422
+        assert db.get(ClubSettings, 1) is None
         db.add(ClubSettings(id=1, enabled=True))
         db.commit()
         zero_window = client.put("/admin/club/settings", headers=headers,
