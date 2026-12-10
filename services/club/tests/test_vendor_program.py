@@ -153,9 +153,9 @@ def test_new_vendor_campaign_rebate_is_capped_and_paid_once_per_channel(db, monk
         created_at=now - timedelta(days=3)))
     db.add_all([
         ClubOrderSync(vendor_order_id=4401, order_id=440, vendor_id=44, user_id=7,
-            channel="retail", commission_base_toman=5_000, delivered_at=now - timedelta(days=2)),
+            channel="retail", commission_base_toman=5_000, delivered_at=now - timedelta(days=2, hours=12)),
         ClubOrderSync(vendor_order_id=4402, order_id=441, vendor_id=44, user_id=8,
-            channel="wholesale", commission_base_toman=3_000, delivered_at=now - timedelta(days=2)),
+            channel="wholesale", commission_base_toman=3_000, delivered_at=now - timedelta(days=2, hours=12)),
     ])
     db.commit()
     monkeypatch.setattr(settings, "payments_service_url", "http://payments")
