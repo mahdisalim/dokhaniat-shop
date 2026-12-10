@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.db import get_db
 from app.main import app
-from app.points.models import AffiliatePartner, AffiliateCategoryRate, AffiliateLink, ClubSettings
+from app.points.models import (AffiliateCommission, AffiliateCommissionAdjustment, AffiliatePartner,
+    AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLink, ClubSettings)
 from app.points.affiliate_engine import process_order
 from test_admin import token
 
@@ -62,3 +63,51 @@ def test_affiliate_commission_is_idempotent_self_purchase_blocked_and_waits_for_
     assert db.query(__import__("app.points.models", fromlist=["AffiliateCommission"]).AffiliateCommission).count() == 1
     self_order = {**order, "order_id": 101, "user_id": partner.user_id}
     assert process_order(db, self_order, {**vo, "id": 201}, cfg) is False
+
+
+def test_return_after_payout_keeps_paid_state_and_records_one_negative_adjustment(db):
+    cfg = ClubSettings(id=1, affiliate_enabled=True, affiliate_points_per_toman=1)
+    partner = AffiliatePartner(user_id=171, status="active", payout_mode="cash")
+    db.add_all([cfg, partner]); db.flush()
+    link = AffiliateLink(partner_id=partner.id, code="AFFPAID01", target_path="/")
+    payout = AffiliatePayout(partner_id=partner.id, mode="cash", amount_toman=500, status="paid")
+    db.add_all([link, payout]); db.flush()
+    commission = AffiliateCommission(partner_id=partner.id, order_id=710, vendor_order_id=720,
+        base_toman=10000, rate_percent=5, amount_toman=500, payout_mode="cash", status="paid")
+    db.add(commission); db.flush()
+    db.add(AffiliatePayoutItem(payout_id=payout.id, commission_id=commission.id)); db.commit()
+    order = {"order_id": 710, "user_id": 172, "affiliate_code": link.code, "returns": []}
+    vendor_order = {"id": 720, "status": "refunded", "items": []}
+
+    assert process_order(db, order, vendor_order, cfg)
+    assert process_order(db, order, vendor_order, cfg)
+    db.refresh(commission)
+    adjustments = db.query(AffiliateCommissionAdjustment).all()
+    assert commission.status == "paid"
+    assert commission.amount_toman == 500
+    assert len(adjustments) == 1
+    assert adjustments[0].amount_toman == -500
+    assert adjustments[0].status == "needs_review"
+
+
+def test_return_after_payout_request_holds_cash_payout_without_regressing_commission(db):
+    cfg = ClubSettings(id=1, affiliate_enabled=True)
+    partner = AffiliatePartner(user_id=181, status="active", payout_mode="cash")
+    db.add_all([cfg, partner]); db.flush()
+    link = AffiliateLink(partner_id=partner.id, code="AFFREQ01", target_path="/")
+    payout = AffiliatePayout(partner_id=partner.id, mode="cash", amount_toman=700, status="requested")
+    db.add_all([link, payout]); db.flush()
+    commission = AffiliateCommission(partner_id=partner.id, order_id=810, vendor_order_id=820,
+        base_toman=14000, rate_percent=5, amount_toman=700, payout_mode="cash", status="payout_requested")
+    db.add(commission); db.flush()
+    db.add(AffiliatePayoutItem(payout_id=payout.id, commission_id=commission.id)); db.commit()
+    order = {"order_id": 810, "user_id": 182, "affiliate_code": link.code, "returns": []}
+    vendor_order = {"id": 820, "status": "refunded", "items": []}
+
+    assert process_order(db, order, vendor_order, cfg)
+    db.refresh(commission); db.refresh(payout)
+    adjustment = db.query(AffiliateCommissionAdjustment).one()
+    assert commission.status == "payout_requested"
+    assert payout.status == "review_required"
+    assert adjustment.amount_toman == -700
+    assert adjustment.status == "needs_review"

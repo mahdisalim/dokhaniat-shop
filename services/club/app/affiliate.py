@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.points.models import (AffiliateAttribution, AffiliateClick, AffiliateCommission, AffiliateLink,
-    AffiliatePartner, AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLevel, ClubAccount, ClubLedger, ClubSettings)
+    AffiliateCommissionAdjustment, AffiliatePartner, AffiliatePayout, AffiliatePayoutItem,
+    AffiliateCategoryRate, AffiliateLevel, ClubSettings)
 from app.admin import require_admin
 from app.subscriptions import _internal
 
@@ -165,7 +166,10 @@ def payout(body: PayoutIn, user_id: int = Depends(_user_id), db: Session = Depen
     _enabled(db)
     partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active").first()
     if not partner: raise HTTPException(403, detail={"code": "affiliate_not_active"})
-    commissions = db.query(AffiliateCommission).filter_by(partner_id=partner.id, status="approved").all()
+    commissions = db.query(AffiliateCommission).filter(
+        AffiliateCommission.partner_id == partner.id,
+        AffiliateCommission.status.in_(["approved", "payout_rejected"]),
+    ).all()
     if not commissions: raise HTTPException(409, detail={"code": "no_approved_commissions"})
     total = sum(int(c.amount_toman) for c in commissions)
     row = AffiliatePayout(partner_id=partner.id, mode=body.mode, amount_toman=total)
@@ -247,21 +251,54 @@ def set_payout_status(payout_id: int, body: PayoutStatusIn, _admin: dict = Depen
     row = db.get(AffiliatePayout, payout_id)
     if not row: raise HTTPException(404, detail={"code": "payout_not_found"})
     if row.status not in {"requested", "approved"}: raise HTTPException(409, detail={"code": "payout_already_resolved"})
+    if row.status == "approved" and row.mode == "points":
+        raise HTTPException(409, detail={"code": "points_payout_already_credited"})
     if body.status == "paid" and row.mode == "points":
         raise HTTPException(409, detail={"code": "points_payout_uses_approval"})
     if body.status == "approved" and row.mode == "points":
-        partner = db.get(AffiliatePartner, row.partner_id)
         cfg = _enabled(db)
-        points = row.amount_toman * int(cfg.affiliate_points_per_toman or 0)
-        account = db.get(ClubAccount, partner.user_id)
-        if not account: account = ClubAccount(user_id=partner.user_id, balance_cache=0); db.add(account); db.flush()
-        account.balance_cache = int(account.balance_cache or 0) + points
-        db.add(ClubLedger(user_id=partner.user_id, kind="affiliate", channel="retail", points=points,
-            ref_type="affiliate_payout", ref_id=row.id, note="پاداش همکار فروش", actor="admin"))
+        points_per_toman = int(cfg.affiliate_points_per_toman or 0)
+        if points_per_toman <= 0:
+            raise HTTPException(409, detail={"code": "affiliate_points_conversion_not_configured"})
+        partner = db.get(AffiliatePartner, row.partner_id)
+        if not partner:
+            raise HTTPException(409, detail={"code": "affiliate_partner_not_found"})
+        from app.points import core
+        core.credit(db, partner.user_id, row.amount_toman * points_per_toman, "affiliate",
+            "affiliate_payout", row.id, "retail", note="Affiliate payout", actor="admin")
     row.status = body.status
     if body.status in {"approved", "paid", "rejected"}:
         ids = [x.commission_id for x in db.query(AffiliatePayoutItem).filter_by(payout_id=row.id).all()]
         for commission in db.query(AffiliateCommission).filter(AffiliateCommission.id.in_(ids)).all():
-            commission.status = "paid" if body.status == "paid" or (body.status == "approved" and row.mode == "points") else ("approved" if body.status == "rejected" else "payout_requested")
+            commission.status = ("paid" if body.status == "paid" or (body.status == "approved" and row.mode == "points")
+                else ("payout_rejected" if body.status == "rejected" else "payout_requested"))
     db.commit(); return {"id": row.id, "status": row.status}
+
+
+@router.get("/admin/club/affiliate/adjustments")
+def admin_commission_adjustments(_admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = (db.query(AffiliateCommissionAdjustment)
+        .filter_by(status="needs_review")
+        .order_by(AffiliateCommissionAdjustment.id.asc()).limit(500).all())
+    return [{"id": x.id, "commission_id": x.commission_id, "amount_toman": x.amount_toman,
+        "reason": x.reason, "status": x.status, "created_at": x.created_at.isoformat() if x.created_at else None}
+        for x in rows]
+
+
+class AdjustmentStatusIn(BaseModel):
+    status: str = Field(pattern="^(accepted|dismissed)$")
+
+
+@router.put("/admin/club/affiliate/adjustments/{adjustment_id}")
+def resolve_commission_adjustment(adjustment_id: int, body: AdjustmentStatusIn,
+    _admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.get(AffiliateCommissionAdjustment, adjustment_id)
+    if not row:
+        raise HTTPException(404, detail={"code": "affiliate_adjustment_not_found"})
+    if row.status != "needs_review":
+        raise HTTPException(409, detail={"code": "affiliate_adjustment_already_resolved"})
+    row.status = body.status
+    row.resolved_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": row.id, "status": row.status}
 

@@ -533,6 +533,18 @@ class AffiliateCommission(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AffiliateCommissionAdjustment(Base):
+    __tablename__ = "aff_commission_adjustments"
+    __table_args__ = (UniqueConstraint("commission_id", name="uq_aff_commission_adjustment_commission"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    commission_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount_toman: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(24), default="needs_review", server_default="needs_review", index=True)
+    reason: Mapped[str] = mapped_column(String(48), default="return_after_payout", server_default="return_after_payout")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AffiliatePayout(Base):
     __tablename__ = "aff_payouts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

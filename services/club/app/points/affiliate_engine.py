@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from app.points.engine import eligible_base
-from app.points.models import AffiliateAttribution, AffiliateCategoryRate, AffiliateCommission, AffiliateLevel, AffiliateLink, AffiliatePartner, ClubSettings
+from app.points.models import (AffiliateAttribution, AffiliateCategoryRate, AffiliateCommission,
+    AffiliateCommissionAdjustment, AffiliateLevel, AffiliateLink, AffiliatePartner, AffiliatePayout,
+    AffiliatePayoutItem, ClubBatch, ClubLedger, ClubSettings)
 
 DELIVERED = {"delivered", "completed"}
 RETURNED = {"approved", "return_in_transit", "received", "refund_pending", "refunded"}
@@ -38,18 +40,65 @@ def process_order(db: Session, order: dict, vendor_order: dict, cfg: ClubSetting
             base_toman=base, rate_percent=rate, amount_toman=base * rate // 100,
             payout_mode=partner.payout_mode, status="pending")
         db.add(row); db.flush()
-    else:
+    elif row.status in {"pending", "approved", "payout_rejected"}:
         row.base_toman, row.amount_toman = base, base * int(row.rate_percent) // 100
     status = vendor_order.get("status") or order.get("status")
-    if status in {"cancelled", "canceled", "refunded"} or any(r.get("status") in RETURNED and int(r.get("vendor_order_id") or 0) == vo_id for r in order.get("returns", [])):
-        row.status = "reversed"
+    returned = status in {"cancelled", "canceled", "refunded"} or any(
+        r.get("status") in RETURNED and int(r.get("vendor_order_id") or 0) == vo_id
+        for r in order.get("returns", []))
+    if returned:
+        if row.status in {"paid", "payout_requested"}:
+            _record_paid_reversal(db, row)
+        elif row.status in {"pending", "approved", "payout_rejected"}:
+            row.status = "reversed"
         return True
     delivered = _date(vendor_order.get("delivered_at"))
-    if status in DELIVERED and delivered and delivered + timedelta(days=max(0, int(cfg.return_window_days or 0))) <= datetime.now(timezone.utc):
+    if row.status == "pending" and status in DELIVERED and delivered and delivered + timedelta(days=max(0, int(cfg.return_window_days or 0))) <= datetime.now(timezone.utc):
         row.status, row.finalized_at = "approved", row.finalized_at or datetime.now(timezone.utc)
     elif status in DELIVERED and delivered and row.status == "pending":
         row.finalized_at = delivered + timedelta(days=max(0, int(cfg.return_window_days or 0)))
     return True
+
+
+def _record_paid_reversal(db: Session, commission: AffiliateCommission) -> None:
+    """Keep paid/requested commissions immutable and put a negative adjustment in admin review."""
+    existing = db.query(AffiliateCommissionAdjustment).filter_by(commission_id=commission.id).first()
+    if existing:
+        return
+    adjustment = AffiliateCommissionAdjustment(
+        commission_id=commission.id,
+        amount_toman=-abs(int(commission.amount_toman or 0)),
+        reason="return_after_payout",
+        status="needs_review",
+    )
+    db.add(adjustment)
+    db.flush()
+
+    payout_item = db.query(AffiliatePayoutItem).filter_by(commission_id=commission.id).first()
+    payout = db.get(AffiliatePayout, payout_item.payout_id) if payout_item else None
+    if payout and commission.status == "payout_requested" and payout.status in {"requested", "approved"}:
+        payout.status = "review_required"
+
+    # Points payouts use the same wallet ledger/batch invariant as all other credits.
+    # Older/manual cash payouts stay in the review queue; no bank transfer is reversed here.
+    if payout and payout.mode == "points" and payout.status == "approved":
+        source = db.query(ClubLedger).filter_by(
+            kind="affiliate", ref_type="affiliate_payout", ref_id=payout.id).first()
+        batch = db.get(ClubBatch, source.batch_id) if source and source.batch_id else None
+        if batch:
+            from app.points import core
+            cfg = db.get(ClubSettings, 1)
+            points_per_toman = int(cfg.affiliate_points_per_toman or 0) if cfg else 0
+            core.reverse_batch(
+                db,
+                batch.user_id,
+                batch,
+                abs(int(commission.amount_toman or 0)) * points_per_toman,
+                kind="affiliate_reversal",
+                ref_type="affiliate_reversal",
+                ref_id=commission.id,
+                note="Affiliate commission reversed after return",
+            )
 
 
 def finalize_due(db: Session, cfg: ClubSettings) -> int:
