@@ -25,6 +25,9 @@ export type DeliveryOptions = {
   groups: DeliveryGroup[];
   platform_parcel: { needed: boolean; vendors?: string[]; fee_toman?: number | null; methods?: ShipMethod[] };
   breakdown: DeliveryBreakdown | null;
+  club?: { enabled?: boolean; member?: boolean; member_discount_toman?: number; platform_shipping_discount_toman?: number;
+    points_estimate?: number;
+    discount_selection_reason?: string; unavailable?: boolean };
   unavailable?: string[];
 };
 

@@ -119,6 +119,40 @@ def test_cart_checkout_mark_paid():
     assert body.get("paid_at")
 
 
+def test_checkout_preserves_main_total_when_club_is_unavailable(monkeypatch):
+    from app import club_client
+    import httpx
+
+    h = auth()
+    totals = []
+    cases = ("blank", "timeout", "server_error")
+    for mode in cases:
+        assert client.post("/cart/items", json={"product_id": 1, "qty": 2}, headers=h).status_code == 200
+        if mode == "blank":
+            monkeypatch.setattr(club_client.settings, "club_service_url", "")
+        elif mode == "timeout":
+            monkeypatch.setattr(club_client.settings, "club_service_url", "http://club")
+
+            def timeout(*_args, **_kwargs):
+                raise httpx.TimeoutException("club timed out")
+
+            monkeypatch.setattr(club_client.httpx, "post", timeout)
+        else:
+            monkeypatch.setattr(club_client.settings, "club_service_url", "http://club")
+
+            def server_error(url, **_kwargs):
+                request = httpx.Request("POST", url)
+                return httpx.Response(500, request=request)
+
+            monkeypatch.setattr(club_client.httpx, "post", server_error)
+
+        response = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+        assert response.status_code == 200
+        totals.append(response.json()["total_toman"])
+
+    assert totals[1:] == [totals[0], totals[0]]
+
+
 def test_order_status_history_invoice_fbt():
     import jwt
     from app.models import Order, OrderItem, OrderStatusHistory, AuditLog

@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.db import get_db
 from app.main import app
+from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubSettings, ClubTier, Mission,
+                               PlanLevel, PlanPrice)
 from app.points import core
-from app.points.models import ClubAccount, ClubBatch, ClubSettings, Mission, PlanLevel, PlanPrice
 
 
 def token(role="super_admin"):
@@ -113,4 +114,45 @@ def test_subscription_price_matrix_requires_exact_durations_and_valid_discounts(
         assert valid.status_code == 200
         assert [row["duration_months"] for row in valid.json()] == [1, 3, 12]
         assert db.query(PlanPrice).filter_by(level_id=level.id).count() == 3
+    app.dependency_overrides.clear()
+
+
+def test_customer_club_summary_is_scoped_to_authenticated_user(db):
+    now = datetime.now(timezone.utc)
+    db.add_all([ClubSettings(id=1, enabled=True),
+                ClubTier(id=3, name_fa="طلایی", min_spend_toman=500_000, earn_multiplier_percent=125),
+                ClubAccount(user_id=1, balance_cache=40, tier_id=3),
+                ClubBatch(user_id=1, points_total=40, points_left=40, status="available",
+                          earned_at=now, finalize_at=now, expires_at=now + timedelta(days=10)),
+                ClubBatch(user_id=1, points_total=20, points_left=20, status="pending",
+                          earned_at=now, finalize_at=now + timedelta(days=2)),
+                ClubLedger(user_id=1, kind="earn", channel="retail", points=40, note="test")])
+    db.commit()
+    with client_for(db) as client:
+        response = client.get("/me", headers={"Authorization": f"Bearer {token()}"})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["balance"] == 40
+        assert body["pending_points"] == 20
+        assert body["expiring_points_30d"] == 40
+        assert body["tier"]["name_fa"] == "طلایی"
+        assert len(body["recent_ledger"]) == 1
+    app.dependency_overrides.clear()
+
+
+def test_public_plans_include_admin_title_terms_and_current_server_prices(db):
+    db.add_all([ClubSettings(id=1, enabled=True, club_title_fa="باشگاه آزمایشی", terms_text_fa="شرایط نمونه"),
+                PlanLevel(id=4, code="silver", title_fa="نقره‌ای", description_fa="سطح نقره‌ای", active=True),
+                PlanPrice(level_id=4, duration_months=1, price_toman=120_000, discount_type="percent",
+                          discount_value=25, active=True)])
+    db.commit()
+    with client_for(db) as client:
+        response = client.get("/plans")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["club_title_fa"] == "باشگاه آزمایشی"
+        assert body["terms_text_fa"] == "شرایط نمونه"
+        price = body["plans"][0]["prices"][0]
+        assert price["final_price_toman"] == 90_000
+        assert price["per_month_toman"] == 90_000
     app.dependency_overrides.clear()

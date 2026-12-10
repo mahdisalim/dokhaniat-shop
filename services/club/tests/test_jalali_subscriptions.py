@@ -6,11 +6,11 @@ from fastapi import HTTPException
 
 from app.jalali import TEHRAN, add_jalali_months, to_gregorian, to_jalali
 from app.points import core
-from app.points.models import (ClubLedger, ClubSettings, PlanLevel, PlanPerk, PlanPrice, Subscription,
-                               SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase)
+from app.points.models import (ClubLedger, ClubSettings, EarlyAccessItem, PlanLevel, PlanPerk, PlanPrice,
+                               Subscription, SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase)
 from app.subscriptions import (CheckoutQuoteIn, MarkPaidIn, PurchaseIn, ReservationIn, _now, _price_view,
-                               claim_monthly_points, checkout_quote, create_purchase, purchase_mark_paid,
-                               purchase_payable, reserve_perks)
+                               claim_monthly_points, checkout_quote, create_purchase, early_access_items,
+                               purchase_mark_paid, purchase_payable, reserve_perks)
 
 
 @pytest.mark.parametrize(
@@ -51,6 +51,24 @@ def test_price_view_applies_fixed_discount_without_exceeding_price():
     view = _price_view(price, datetime(2026, 12, 10, tzinfo=TEHRAN))
     assert view["final_price_toman"] == 0
     assert view["per_month_toman"] == 0
+
+
+def test_early_access_lists_only_items_inside_member_window(db):
+    now = _now()
+    level = PlanLevel(code="early", title_fa="اشتراک آزمایشی", active=True)
+    db.add(level)
+    db.flush()
+    db.add_all([
+        ClubSettings(id=1, enabled=True),
+        PlanPerk(level_id=level.id, type="early_access", params_json='{"hours":2}', sort_order=0),
+        Subscription(user_id=12, level_id=level.id, duration_months=1,
+            status="active", starts_at=now - timedelta(days=1), ends_at=now + timedelta(days=5), anchor_day=19),
+        EarlyAccessItem(product_id=101, offer_id=1001, public_starts_at=now + timedelta(hours=1), active=True),
+        EarlyAccessItem(product_id=102, offer_id=None, public_starts_at=now + timedelta(hours=3), active=True),
+    ])
+    db.flush()
+    result = early_access_items(12, db)
+    assert [item["product_id"] for item in result["items"]] == [101]
 
 
 def test_perk_reservation_enforces_monthly_count(db):
@@ -118,6 +136,24 @@ def test_free_shipping_discount_uses_selected_group_fee_not_full_parcel(db):
         ]), db=db)
     assert response["platform_shipping_discount_toman"] == 80
     assert len(response["reservations"]) == 1
+
+
+def test_checkout_quote_returns_server_side_points_estimate_only_when_club_is_enabled(db):
+    cfg = ClubSettings(id=1, enabled=True, earn_every_toman=1000, earn_points=1,
+                       points_cap_per_order=10)
+    db.add(cfg)
+    db.flush()
+    body = CheckoutQuoteIn(user_id=260, checkout_token="cart-estimate-token", subtotal_toman=5500,
+                           platform_shipping_toman=0)
+
+    active = checkout_quote(body, db)
+    assert active["enabled"] is True
+    assert active["points_estimate"] == 5
+
+    cfg.enabled = False
+    inactive = checkout_quote(body, db)
+    assert inactive["enabled"] is False
+    assert inactive["points_estimate"] == 0
 
 
 def test_sequential_renewals_extend_the_latest_paid_end(db):

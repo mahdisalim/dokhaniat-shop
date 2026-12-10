@@ -13,6 +13,7 @@ const ITEMS = [
   { href: '/account/orders', label: 'سفارش‌ها', exact: false },
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
+  { href: '/account/club', label: 'باشگاه من', exact: false },
   { href: '/account/profile', label: 'تنظیمات حساب', exact: false },
   ...(FEATURES.wholesale ? [{ href: '/account/wholesale', label: 'خرید عمدهٔ من', exact: false }] : []),
   { href: '/account/consultations', label: 'درخواست‌ها', exact: false },
@@ -27,6 +28,16 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
+  const [clubEnabled, setClubEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!FEATURES.club) return;
+    let cancelled = false;
+    api<{ enabled?: boolean }>('/club/plans', { auth: false })
+      .then((result) => { if (!cancelled) setClubEnabled(result.enabled === true); })
+      .catch(() => { if (!cancelled) setClubEnabled(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const next = (pathname || '/account') + window.location.search;
@@ -53,6 +64,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
 
   const isActive = (it: typeof ITEMS[number]) =>
     it.exact ? pathname === it.href : pathname.startsWith(it.href);
+  const visibleItems = ITEMS.filter((it) => it.href !== '/account/club' || clubEnabled);
 
   return (
     <div className="account-layout">
@@ -69,7 +81,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
           </div>
         </div>
         <nav className="account-sidebar-nav">
-          {ITEMS.map((it) => (
+          {visibleItems.map((it) => (
             <Link key={it.href} href={it.href} className={isActive(it) ? 'is-active' : ''} aria-current={isActive(it) ? 'page' : undefined}>
               {it.label}
             </Link>
@@ -83,7 +95,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
         <details className="account-mobile-nav">
           <summary>بخش‌های حساب</summary>
           <nav className="account-sidebar-nav" aria-label="بخش‌های حساب">
-          {ITEMS.map((it) => (
+          {visibleItems.map((it) => (
             <Link key={it.href} href={it.href} className={`chip ${isActive(it) ? 'active' : ''}`}>
               {it.label}
             </Link>

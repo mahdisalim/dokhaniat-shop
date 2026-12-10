@@ -17,8 +17,9 @@ from app.config import settings
 from app.db import get_db
 from app.jalali import TEHRAN, add_jalali_months, to_jalali
 from app.points import core
-from app.points.models import (EarlyAccessItem, PlanLevel, PlanPerk, PlanPrice, Subscription,
-                               SubscriptionMonthlyClaim, SubscriptionPerkUsage, SubscriptionPurchase)
+from app.points.models import (ClubAccount, ClubOrderSync, ClubTier, EarlyAccessItem, PlanLevel, PlanPerk,
+                               PlanPrice, Subscription, SubscriptionMonthlyClaim, SubscriptionPerkUsage,
+                               SubscriptionPurchase)
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -114,8 +115,9 @@ def perks_for_subscription(db: Session, sub: Subscription | None) -> list[dict]:
 
 @router.get("/plans")
 def list_plans(db: Session = Depends(get_db)):
-    if not _enabled(db):
-        return {"enabled": False, "plans": []}
+    cfg = core.get_settings(db)
+    if not cfg.enabled:
+        return {"enabled": False, "club_title_fa": cfg.club_title_fa, "terms_text_fa": cfg.terms_text_fa, "plans": []}
     now = _now()
     levels = db.query(PlanLevel).filter_by(active=True).order_by(PlanLevel.sort_order, PlanLevel.id).all()
     plans = []
@@ -128,7 +130,7 @@ def list_plans(db: Session = Depends(get_db)):
         plans.append({"level_id": level.id, "level_code": level.code, "title_fa": level.title_fa,
                       "description_fa": level.description_fa, "featured": bool(level.featured),
                       "perks": _perk_rows(db, level.id), "prices": active_prices})
-    return {"enabled": True, "plans": plans}
+    return {"enabled": True, "club_title_fa": cfg.club_title_fa, "terms_text_fa": cfg.terms_text_fa, "plans": plans}
 
 
 class PurchaseIn(BaseModel):
@@ -206,6 +208,26 @@ def my_subscription(user_id: int = Depends(_user_id), db: Session = Depends(get_
             "level_code": level.code if level else "", "title_fa": level.title_fa if level else "",
             "starts_at": sub.starts_at.isoformat(), "ends_at": sub.ends_at.isoformat(),
             "duration_months": sub.duration_months, "perks": _perk_rows(db, sub.level_id)}}
+
+
+@router.get("/early-access")
+def early_access_items(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+    now = _now()
+    if not _enabled(db):
+        return {"enabled": False, "items": []}
+    sub = active_subscription(db, user_id, now)
+    if sub is None:
+        return {"enabled": True, "items": []}
+    hours = max((max(0, int((perk.get("params") or {}).get("hours") or 0))
+                 for perk in perks_for_subscription(db, sub) if perk["type"] == "early_access"), default=0)
+    if hours <= 0:
+        return {"enabled": True, "items": []}
+    rows = (db.query(EarlyAccessItem).filter(EarlyAccessItem.active.is_(True),
+            EarlyAccessItem.public_starts_at > now,
+            EarlyAccessItem.public_starts_at <= now + timedelta(hours=hours))
+            .order_by(EarlyAccessItem.public_starts_at, EarlyAccessItem.id).all())
+    return {"enabled": True, "items": [{"product_id": row.product_id, "offer_id": row.offer_id,
+            "public_starts_at": row.public_starts_at.isoformat()} for row in rows]}
 
 
 @router.post("/subscriptions/me/claim-monthly")
@@ -306,20 +328,53 @@ def _period_key(now: datetime) -> str:
     return f"{jy:04d}-{jm:02d}"
 
 
+def _points_estimate(db: Session, user_id: int, subtotal_toman: int, member_discount_toman: int,
+                     point_multiplier_percent: int, cashback_percent: int, cashback_cap_per_order: int,
+                     cashback_cap_per_month: int, now: datetime) -> int:
+    cfg = core.get_settings(db)
+    base = max(0, int(subtotal_toman or 0) - int(member_discount_toman or 0))
+    points = core.points_for(base, cfg.earn_every_toman, cfg.earn_points, cfg.points_cap_per_order)
+    if cfg.tiers_enabled and int(cfg.tier_window_days or 0) > 0:
+        account = db.get(ClubAccount, int(user_id))
+        tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
+        if tier and tier.active:
+            points = points * min(1000, max(0, int(tier.earn_multiplier_percent or 0))) // 100
+    points = points * min(1000, max(100, int(point_multiplier_percent or 100))) // 100
+    cashback_percent = min(100, max(0, int(cashback_percent or 0)))
+    if not points or not cashback_percent or not cfg.earn_every_toman or not cfg.earn_points:
+        return points
+    cap_value = max(0, int(cashback_cap_per_order or 0)) or None
+    monthly_cap = max(0, int(cashback_cap_per_month or 0))
+    if monthly_cap:
+        from sqlalchemy import func
+        used = int(db.query(func.coalesce(func.sum(ClubOrderSync.cashback_points_planned), 0)).filter(
+            ClubOrderSync.user_id == int(user_id), ClubOrderSync.cashback_period == _period_key(now)).scalar() or 0)
+        remaining = max(0, monthly_cap - used)
+        cap_value = min(cap_value, remaining) if cap_value is not None else remaining
+    cashback_toman = base * cashback_percent // 100
+    cashback = 0 if cap_value == 0 else core.points_for(
+        cashback_toman, cfg.earn_every_toman, cfg.earn_points, cap_value)
+    return points + cashback
+
+
 @router.post("/internal/club/checkout-quote", dependencies=[Depends(_internal)])
 def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     now = _now()
-    if body.channel != "retail" or not _enabled(db):
-        return {"member": False, "member_discount_toman": 0, "platform_shipping_discount_toman": 0,
+    enabled = _enabled(db)
+    if body.channel != "retail" or not enabled:
+        return {"enabled": enabled, "member": False, "member_discount_toman": 0,
+                "platform_shipping_discount_toman": 0,
                 "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
-                "reservations": [], "snapshot": {}}
+                "points_estimate": 0, "reservations": [], "snapshot": {}}
     sub = active_subscription(db, body.user_id, now)
     if not sub:
         # Early-access items remain hidden until their public time, even without an active subscription.
         _check_early_access(db, body.items, [], now)
-        return {"member": False, "member_discount_toman": 0, "platform_shipping_discount_toman": 0,
+        estimate = _points_estimate(db, body.user_id, body.subtotal_toman, 0, 100, 0, 0, 0, now)
+        return {"enabled": True, "member": False, "member_discount_toman": 0,
+                "platform_shipping_discount_toman": 0,
                 "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
-                "reservations": [], "snapshot": {}}
+                "points_estimate": estimate, "reservations": [], "snapshot": {}}
     perks = perks_for_subscription(db, sub)
     params = {p["type"]: p["params"] for p in perks}
     member_discount = 0
@@ -374,15 +429,17 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     cashback = min(100, max(0, int(params.get("points_cashback", {}).get("percent") or 0)))
     cashback_cap = max(0, int(params.get("points_cashback", {}).get("cap_per_order") or 0))
     cashback_month_cap = max(0, int(params.get("points_cashback", {}).get("cap_per_month") or 0))
+    points_estimate = _points_estimate(db, body.user_id, body.subtotal_toman, member_discount, mult,
+                                       cashback, cashback_cap, cashback_month_cap, now)
     snapshot = {"subscription_id": sub.id, "level_id": sub.level_id, "perks": perks,
                 "point_multiplier_percent": mult, "cashback_percent": cashback,
                 "cashback_cap_per_order": cashback_cap, "cashback_cap_per_month": cashback_month_cap,
                 "member_discount_toman": member_discount,
                 "platform_shipping_discount_toman": platform_discount, "period_key": period}
-    return {"member": True, "subscription_id": sub.id, "member_discount_toman": member_discount,
+    return {"enabled": True, "member": True, "subscription_id": sub.id, "member_discount_toman": member_discount,
             "platform_shipping_discount_toman": platform_discount, "point_multiplier_percent": mult,
             "cashback_percent": cashback, "cashback_cap_per_order": cashback_cap,
-            "cashback_cap_per_month": cashback_month_cap,
+            "cashback_cap_per_month": cashback_month_cap, "points_estimate": points_estimate,
             "reservations": reservations, "snapshot": snapshot}
 
 
