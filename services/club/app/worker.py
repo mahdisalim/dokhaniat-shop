@@ -353,6 +353,7 @@ def run_once(client: httpx.Client | None = None) -> int:
             affiliate_engine.finalize_due(db, setting)
             affiliate_engine.evaluate_monthly_levels(db, setting)
             post_affiliate_vendor_fees(client, db, bool(setting.affiliate_enabled))
+            points_engine.recalculate_retail_tiers(db, setting)
             core.expire_due(db)
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(

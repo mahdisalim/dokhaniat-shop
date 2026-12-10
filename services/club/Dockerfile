@@ -3,6 +3,8 @@ FROM ${PYTHON_BASE_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
+# Offline overlay builds rely on PYTHON_BASE_IMAGE being preloaded with these
+# runtime dependencies; this repository does not ship a vendor wheelhouse.
 ARG PIP_NO_INDEX=0
 # Offline installs are only supported when the supplied base image already contains
 # every requirement. This Dockerfile does not provide a local wheelhouse.

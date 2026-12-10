@@ -15,3 +15,7 @@ balances oldest-expiring first.
 
 Migration `001_foundation` creates only schema; it does not seed fake customers, orders, tiers,
 rewards, or business settings.
+
+For offline overlay builds, `PIP_NO_INDEX=1` requires the selected `PYTHON_BASE_IMAGE` to already
+contain the runtime packages listed in `requirements.txt`. The repository does not include a
+`vendor/` wheelhouse; the CI workflow prepares the dependency base before building the overlay.
