@@ -26,6 +26,8 @@ def test_monthly_mission_is_idempotent_waits_for_returns_and_claims_once(db, mon
     assert finalize_due(db, now=now + timedelta(days=3)) == 1
     progress = db.query(MissionProgress).one()
     assert progress.count == 2 and progress.completed_at
+    # The real background worker commits its finalized progress before API reads.
+    db.commit()
     def override_db():
         yield db
     app.dependency_overrides[get_db] = override_db
