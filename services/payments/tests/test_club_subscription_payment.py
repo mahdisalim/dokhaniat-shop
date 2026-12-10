@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from urllib.parse import parse_qs, urlsplit
+
 import test_payments as base
 from app.models import Payment
 
@@ -65,7 +67,7 @@ def test_late_verified_callback_reaches_club_grace_check(monkeypatch):
     }, headers=base.auth())
     assert started.status_code == 200
     redirect = started.json()["redirect_url"]
-    authority = redirect.split("?", 1)[1].split("=", 1)[1]
+    authority = parse_qs(urlsplit(redirect).query)["Authority"][0]
     callback = base.client.get("/callback", params={"Authority": authority, "Status": "OK"}, follow_redirects=False)
     assert callback.status_code == 302 and "paid=35" in callback.headers["location"]
     sent = [body for url, body in base.FakeClient.post_bodies if "/purchases/35/mark-paid" in url]
