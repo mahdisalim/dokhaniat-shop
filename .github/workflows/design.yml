@@ -33,6 +33,10 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - run: npm ci
+        working-directory: vendor-panel
+      - run: npm run build
+        working-directory: vendor-panel
 
   club-python-tests:
     runs-on: ubuntu-latest
@@ -51,6 +55,9 @@ jobs:
             test_command: python -m pytest tests/test_club_templates.py
           - service: payments
             directory: services/payments
+            test_command: python -m pytest tests
+          - service: vendor
+            directory: services/vendor
             test_command: python -m pytest tests
     name: ${{ matrix.service }} tests
     defaults:
