@@ -399,6 +399,7 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
     cart = WC.get_cart(db, uid, body.channel) if body.channel == "wholesale" else _get_or_create_cart(db, uid)
     if not cart.items:
         return {"groups": [], "platform_parcel": {"needed": False}, "breakdown": None}
+    pack_rows = {}
     if body.channel == "wholesale":
         _, pack_rows, groups = WC.validate_checkout(db, cart, uid)
     else:
