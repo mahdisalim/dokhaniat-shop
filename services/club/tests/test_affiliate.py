@@ -14,7 +14,9 @@ def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch)
     partner = AffiliatePartner(user_id=51, kind="creator", status="active", age_confirmed_at=datetime.now(timezone.utc))
     db.add(partner); db.commit()
     monkeypatch.setattr(settings, "internal_api_token", "affiliate-test-secret")
-    app.dependency_overrides[get_db] = lambda: iter([db])
+    def override_db():
+        yield db
+    app.dependency_overrides[get_db] = override_db
     try:
         with TestClient(app) as client:
             user_token = jwt.encode({"sub": "51", "role": "customer", "type": "access",
