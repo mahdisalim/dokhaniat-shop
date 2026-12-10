@@ -365,6 +365,8 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
     modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in body.delivery_modes) if m in DELIVERY_MODES]
     if not modes or len(modes) != len(set(body.delivery_modes)):
         _err(422, "روش تحویل نامعتبر است", "bad_delivery_modes")
+    if "in_person_pickup" in modes:
+        _err(422, "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "vendor_pickup_disabled")
     if "in_person_pickup" in modes and not body.pickup_address.strip():
         _err(422, "برای تحویل حضوری نشانی محل تحویل را وارد کنید", "pickup_address_required")
     if "platform_fulfilment" in modes:

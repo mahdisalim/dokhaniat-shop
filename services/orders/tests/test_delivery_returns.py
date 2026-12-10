@@ -39,6 +39,7 @@ def _db():
 
 @pytest.fixture(autouse=True)
 def _setup(monkeypatch):
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {i: dict(OFFERS[int(i)]) for i in ids if i and int(i) in OFFERS})
     monkeypatch.setattr(dc_mod, "fetch_quote", fake_quote)
     monkeypatch.setattr(settings, "vendor_events_inline", False)
@@ -169,7 +170,9 @@ def test_fulfilment_consolidated_parcel_and_platform_return():
     db.close()
 
 
-def test_pickup_handover_visible_defect_rule_vendor_decision_and_escalation():
+def test_pickup_handover_visible_defect_rule_vendor_decision_and_escalation(monkeypatch):
+    # Preserve coverage for already-open pickup orders and their existing lifecycle.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     h = _h("42")
     assert client.post("/cart/items", json={"product_id": 3, "qty": 2, "offer_id": 61}, headers=h).status_code == 200
     d = client.post("/checkout/delivery-options", json={"vendor_modes": {"12": "in_person_pickup"}}, headers=h).json()
@@ -206,6 +209,24 @@ def test_pickup_handover_visible_defect_rule_vendor_decision_and_escalation():
     a = client.post(f"/admin/returns/{rid}/decision", json={"action": "approve", "resolution": "replace"}, headers=ADMIN).json()
     assert a["status"] == "approved" and a["at_fault"] == "vendor" and a["refund_toman"] == 0
     assert client.post(f"/returns/{rid}/escalate", json={"note": "دوباره"}, headers=h).status_code == 409
+
+
+def test_seller_pickup_hidden_and_rejected_for_new_orders(monkeypatch):
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
+    h = _h("43")
+    assert client.post("/cart/items", json={"product_id": 3, "qty": 1, "offer_id": 61}, headers=h).status_code == 200
+
+    options = client.post("/checkout/delivery-options", json={}, headers=h)
+    assert options.status_code == 200, options.text
+    all_options = [o for group in options.json()["groups"] for o in group["options"]]
+    assert all(o["mode"] != "in_person_pickup" for o in all_options)
+
+    explicit = {"vendor_modes": {"12": "in_person_pickup"}}
+    for path in ("/checkout/delivery-options", "/checkout"):
+        response = client.post(path, json=explicit, headers=h)
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["code"] == "vendor_pickup_disabled"
+        assert "تحویل حضوری" in response.json()["detail"]["message_fa"]
 
 
 def test_vendor_direct_needs_rate_and_unknown_mode_falls_back(monkeypatch):

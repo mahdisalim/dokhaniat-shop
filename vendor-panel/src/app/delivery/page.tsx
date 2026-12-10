@@ -27,7 +27,7 @@ export default function DeliveryPage() {
   const [msg, setMsg] = useState<{ t: string; err?: boolean }>({ t: '' });
 
   function apply(r: Delivery) {
-    setD(r); setModes(r.modes);
+    setD(r); setModes(r.modes.filter((m) => m !== 'in_person_pickup'));
     setVd((x) => ({ ...x, ...r.vendor_direct, coverage_cities: r.vendor_direct.coverage_cities || [],
       methods: r.vendor_direct.methods?.length ? r.vendor_direct.methods : [newMethod(0)] } as VD));
     setPk((x) => ({ ...x, ...r.in_person_pickup } as PK));
@@ -52,7 +52,7 @@ export default function DeliveryPage() {
       <p className="muted" style={{ margin: 0 }}>هزینه و زمان هر روش ارسال را تعیین کنید.</p>
       <details className="muted"><summary>بیشتر بدانید</summary><p>برای هر روش، توضیح، شرایط، هزینه و زمان تحویل را خودتان بنویسید؛ همین متن هنگام خرید به مشتری نشان داده می‌شود.</p></details>
       {d.missing.length ? <Msg kind="err" text={`برای نمایش «ارسال توسط خودم» به مشتری، این مورد را کامل کنید: ${d.missing.join('، ')}`} /> : null}
-      {d.available_modes.map((m) => {
+      {d.available_modes.filter((m) => m.value !== 'in_person_pickup').map((m) => {
         const on = modes.includes(m.value);
         return (
           <section key={m.value} className={`card vp-mode ${on ? 'on' : ''}`} aria-labelledby={`m-${m.value}`}>

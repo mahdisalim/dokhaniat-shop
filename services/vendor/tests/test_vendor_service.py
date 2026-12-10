@@ -124,8 +124,9 @@ def _fill_wizard(u, app_body=None):
     r = client.put("/me/onboarding/finance", json={"iban": IBAN, "holder_name": "علی نمونه", "bank_name": "بانک"}, headers=u)
     assert r.status_code == 200 and r.json()["finance"]["iban_masked"].endswith(IBAN[-4:])
     ops = {"sales_mode": "both", "delivery_modes": ["vendor_shipping", "in_person_pickup"], "coverage_cities": ["تهران"]}
-    assert client.put("/me/onboarding/operations", json=ops, headers=u).status_code == 422  # pickup address
-    assert client.put("/me/onboarding/operations", json={**ops, "pickup_address": "تهران، خیابان نمونه"}, headers=u).status_code == 200
+    blocked = client.put("/me/onboarding/operations", json=ops, headers=u)
+    assert blocked.status_code == 422 and blocked.json()["detail"]["code"] == "vendor_pickup_disabled"
+    assert client.put("/me/onboarding/operations", json={**ops, "delivery_modes": ["vendor_shipping"]}, headers=u).status_code == 200
     exp = (date.today() + timedelta(days=400)).isoformat()
     for t in ("business_license", "sales_permit"):
         st = client.post("/me/licenses", json={"type": t, "number": "12345", "expires_at": exp}, headers=u).json()
@@ -244,14 +245,15 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert detail["offers"] and detail["documents"]
     # Phase 2b: delivery terms per mode (vendor-written), platform fulfilment only when the platform enabled it
     d = client.get("/me/delivery", headers=u).json()
-    assert d["modes"] == ["vendor_direct", "in_person_pickup"] and d["platform_fulfilment_allowed"] is False
+    assert d["modes"] == ["vendor_direct"] and d["platform_fulfilment_allowed"] is False
+    assert all(m["value"] != "in_person_pickup" for m in d["available_modes"])
     assert "روش‌های ارسال توسط خودم" in d["missing"]
-    body = {"modes": ["vendor_direct", "in_person_pickup"],
+    body = {"modes": ["vendor_direct"],
             "vendor_direct": {"terms_fa": "ارسال با پیک در همان روز", "rate_toman": 50000, "eta_days_min": 1, "eta_days_max": 2,
                               "coverage_cities": ["تهران"]},
             "in_person_pickup": {"address": "تهران، خیابان نمونه", "hours_fa": "۱۰ تا ۱۸", "map_url": "http://x"}}
-    assert client.put("/me/delivery", json=body, headers=u).json()["detail"]["code"] == "bad_map_url"
-    body["in_person_pickup"]["map_url"] = ""
+    pickup = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "in_person_pickup"]}, headers=u)
+    assert pickup.status_code == 422 and pickup.json()["detail"]["code"] == "vendor_pickup_disabled"
     assert client.put("/me/delivery", json={**body, "vendor_direct": {**body["vendor_direct"], "rate_toman": None}},
                       headers=u).json()["detail"]["code"] == "rate_required"
     assert client.put("/me/delivery", json={**body, "modes": ["platform_fulfilment"]}, headers=u).json()["detail"]["code"] == \
@@ -284,8 +286,8 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert [x["id"] for x in r2["vendor_direct"]["methods"]] == [x["id"] for x in ms]
     r = client.put("/me/delivery", json=body, headers=u)
     put = [c for c in fake.calls if c[:2] == ("PUT", "/internal/vendors/9/delivery")][-1][2]
-    assert put["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
-    assert put["delivery"]["vendor_direct"]["coverage_cities"] == ["تهران"] and put["delivery"]["in_person_pickup"]["hours_fa"]
+    assert put["fulfillment_modes"] == ["vendor_direct"]
+    assert put["delivery"]["vendor_direct"]["coverage_cities"] == ["تهران"]
     fake.pf = True
     r = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "platform_fulfilment"]}, headers=u)
     assert r.status_code == 200 and r.json()["modes"] == ["vendor_direct", "platform_fulfilment"]

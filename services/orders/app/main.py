@@ -393,6 +393,8 @@ class DeliveryOptionsIn(BaseModel):
 @app.post("/checkout/delivery-options")
 def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     """Phase 2b: per-seller delivery modes (price, ETA, terms, pickup point) + the exact totals."""
+    from app import delivery_checkout as DC
+    DC.reject_disabled_pickup(body.vendor_modes)
     uid = _user_id(payload)
     if body.channel == "wholesale":
         WC.enabled()
@@ -405,7 +407,6 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
     else:
         cart, _ = _reconcile_cart(db, cart, commit=True)
         _, groups = _cart_groups(cart)
-    from app import delivery_checkout as DC
     dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (body.vendor_modes or {}).items()})
     items_total = sum(g["subtotal"] for g in groups.values())
     code_amt = 0
@@ -478,6 +479,8 @@ def checkout_delivery_options(body: DeliveryOptionsIn, db: Session = Depends(get
 
 @app.post("/checkout", response_model=OrderOut)
 def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    from app import delivery_checkout as DC
+    DC.reject_disabled_pickup(body.vendor_modes)
     uid = _user_id(payload)
     from app import club_client
     affiliate_code = club_client.resolve_affiliate(request.cookies.get("dkh_aff"), uid)
@@ -538,7 +541,6 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
         (i.product_id, line_vendor.get(i.product_id, item_vendor(None))[0],
          i.qty * pack_rows.get(i.product_id, {}).get("units_per_pack", 1)) for i in cart.items
     ], channel=body.channel)
-    from app import delivery_checkout as DC
     dplan = DC.plan(groups, _checkout_city(db, uid, body), {int(k): v for k, v in (getattr(body, "vendor_modes", None) or {}).items()})
     DC.require_complete(dplan)
     items_total = sum(g["subtotal"] for g in groups.values())

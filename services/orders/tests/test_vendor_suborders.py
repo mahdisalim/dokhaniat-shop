@@ -54,6 +54,8 @@ def _db():
 
 
 def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
+    # This lifecycle regression covers pickup orders that were already open when W0 is deployed.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {50: dict(OFFER)} if 50 in [int(i) for i in ids if i] else {})
     monkeypatch.setattr(settings, "vendor_events_inline", False)
     base.FakeClient.catalog[1] = {"id": 1, "sku": "DEMO", "name_fa": "نمونه", "price_toman": 1000, "stock": 10, "on_hand": 10,

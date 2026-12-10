@@ -305,7 +305,8 @@ export function FinanceStep({ st, onState, onNext }: StepProps) {
 export function OperationsStep({ st, onState, onNext }: StepProps) {
   const o = st.operations;
   const locked = !st.sections.operations.editable;
-  const [v, setV] = useState({ ...o, delivery_modes: o.delivery_modes.length ? o.delivery_modes : ['vendor_direct'] });
+  const [v, setV] = useState({ ...o, delivery_modes: o.delivery_modes.filter((m) => m !== 'in_person_pickup').length
+    ? o.delivery_modes.filter((m) => m !== 'in_person_pickup') : ['vendor_direct'] });
   const s = useSave(onState);
   const toggle = (m: string) => setV({ ...v, delivery_modes: v.delivery_modes.includes(m) ? v.delivery_modes.filter((x) => x !== m) : [...v.delivery_modes, m] });
   async function save(e: React.FormEvent) {
@@ -326,7 +327,7 @@ export function OperationsStep({ st, onState, onNext }: StepProps) {
       <fieldset className="full vp-fieldset" disabled={locked}>
         <legend className="label">روش‌های تحویل</legend>
         <div className="stack" style={{ gap: 'var(--space-1)' }}>
-          {Object.entries(MODE_FA).filter(([k]) => k !== 'platform_fulfilment' || v.delivery_modes.includes(k)).map(([k, l]) => (
+          {Object.entries(MODE_FA).filter(([k]) => k !== 'in_person_pickup' && (k !== 'platform_fulfilment' || v.delivery_modes.includes(k))).map(([k, l]) => (
             <label key={k} className="vp-check"><input type="checkbox" checked={v.delivery_modes.includes(k)} onChange={() => toggle(k)} />{l}</label>
           ))}
           <small className="muted">هزینه، زمان و شرایط ارسال را در صفحهٔ «روش‌های ارسال» می‌نویسید. «ارسال یکجا توسط فروشگاه» پس از تأیید و فعال‌سازی توسط فروشگاه قابل انتخاب است.</small>
