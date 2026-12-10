@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from app.points import core
 from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings
+from app.jalali import TEHRAN, to_jalali
 
 DELIVERED = {"delivered", "completed"}
 RETURN_POINTS = {"approved", "return_in_transit", "received", "refund_pending", "refunded"}
@@ -80,6 +81,8 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             _write_ledger(db, user_id=user_id, kind="reverse", channel=channel, points=-delta,
                           ref_type=f"self-dealing:{touched}", ref_id=vo_id, note="خرید خودفروشی")
         sync.skipped_reason = "self_dealing"
+        sync.cashback_points_planned = 0
+        sync.cashback_period = ""
         sync.eligible_base_toman = 0
         sync.points_planned = 0
         sync.touched_at = touched
@@ -96,13 +99,45 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
     else:
         points = core.points_for(base, settings.earn_every_toman, settings.earn_points,
                                  settings.points_cap_per_order)
+    snapshot = order.get("club_snapshot") or {}
+    if isinstance(snapshot, str):
+        try:
+            import json
+            snapshot = json.loads(snapshot or "{}")
+        except ValueError:
+            snapshot = {}
+    if channel != "wholesale":
+        points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
     delivered_at = _dt(vendor_order.get("delivered_at"))
     status = vendor_order.get("status") or order.get("status")
     cancel_fault = vendor_order.get("cancel_fault")
     if status not in DELIVERED or cancel_fault in {"vendor", "platform", "system"}:
         points = 0
+    cashback_points = 0
+    cashback_period = ""
+    cashback_percent = min(100, max(0, int(snapshot.get("cashback_percent") or 0))) if channel != "wholesale" else 0
+    if points > 0 and cashback_percent > 0 and settings.earn_every_toman and settings.earn_points:
+        cashback_period_dt = delivered_at or core.now_utc()
+        jy, jm, _ = to_jalali(*cashback_period_dt.astimezone(TEHRAN).timetuple()[:3])
+        cashback_period = f"{jy:04d}-{jm:02d}"
+        cashback_toman = max(0, base * cashback_percent // 100)
+        cap_order = max(0, int(snapshot.get("cashback_cap_per_order") or 0))
+        cap_month = max(0, int(snapshot.get("cashback_cap_per_month") or 0))
+        cap_value = cap_order or None
+        if cap_month:
+            from sqlalchemy import func
+            used = int(db.query(func.coalesce(func.sum(ClubOrderSync.cashback_points_planned), 0)).filter(
+                ClubOrderSync.user_id == user_id, ClubOrderSync.cashback_period == cashback_period,
+                ClubOrderSync.vendor_order_id != vo_id).scalar() or 0)
+            remaining = max(0, cap_month - used)
+            cap_value = min(cap_value, remaining) if cap_value is not None else remaining
+        cashback_points = 0 if cap_value == 0 else core.points_for(
+            cashback_toman, settings.earn_every_toman, settings.earn_points, cap_value)
+        points += cashback_points
     sync.eligible_base_toman = base
     sync.points_planned = points
+    sync.cashback_points_planned = cashback_points
+    sync.cashback_period = cashback_period
     sync.touched_at = touched
     sync.skipped_reason = "" if points else ("self_dealing" if vendor_order.get("self_dealing") else "ineligible")
     batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()

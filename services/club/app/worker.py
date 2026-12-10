@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.points import core, engine as points_engine
 from app.points.models import ClubCursor
+from app.points.models import SubscriptionPerkUsage
 
 log = logging.getLogger("club.worker")
 HEARTBEAT = "/tmp/club-heartbeat"
@@ -59,6 +60,9 @@ def run_once(client: httpx.Client | None = None) -> int:
                 return processed
             points_engine.finalize_due(db, setting)
             core.expire_due(db)
+            db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
+                SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(
+                    {"status": "released"}, synchronize_session=False)
             db.commit()
             return processed
     except Exception:

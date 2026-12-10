@@ -220,7 +220,8 @@ def pick_method(cfg: CommerceSettings, code: str | None) -> ShippingMethod | Non
 
 
 def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code: str | None,
-            *, platform_parcel: bool = True, vendor_shipping: int = 0) -> dict[str, Any]:
+            *, platform_parcel: bool = True, vendor_shipping: int = 0,
+            platform_shipping_discount_toman: int = 0) -> dict[str, Any]:
     """items_total and discount in toman. Returns the full breakdown; with defaults
     shipping = vat = 0 and total = items_total - discount (unchanged behaviour).
 
@@ -235,6 +236,8 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
         platform_fee = int(method.fee_toman)
         if method.free_over_toman is not None and net >= int(method.free_over_toman):
             platform_fee = 0
+    platform_discount = min(platform_fee, max(0, int(platform_shipping_discount_toman or 0)))
+    platform_fee -= platform_discount
     vendor_shipping = max(0, int(vendor_shipping or 0))
     shipping = platform_fee + vendor_shipping
     vat_percent = float(cfg.vat.percent) if (cfg.vat.enabled and cfg.vat.percent > 0) else 0.0
@@ -245,6 +248,7 @@ def compute(cfg: CommerceSettings, items_total: int, discount: int, method_code:
         "discount_toman": discount,
         "shipping_toman": shipping,
         "platform_shipping_toman": platform_fee,
+        "platform_shipping_discount_toman": platform_discount,
         "vendor_shipping_toman": vendor_shipping,
         "shipping_method": method.code if method else None,
         "shipping_label_fa": method.label_fa if method else "",

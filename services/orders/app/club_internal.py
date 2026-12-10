@@ -88,6 +88,7 @@ def _feed_order(db: Session, order: Order) -> dict:
             "total_toman": int(order.total_toman or 0), "discount_toman": int(order.discount_toman or 0),
             "shipping_toman": int(order.shipping_toman or 0), "vat_toman": int(order.vat_toman or 0),
             "affiliate_code": order.affiliate_code, "quote_id": order.quote_id,
+            "club_snapshot": order.club_snapshot_json or "{}",
             "vendor_orders": suborders, "returns": returns}
 
 

@@ -83,6 +83,8 @@ class ClubOrderSync(Base):
     touched_at: Mapped[str] = mapped_column(String(64), default="", server_default="")
     eligible_base_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     points_planned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cashback_points_planned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    cashback_period: Mapped[str] = mapped_column(String(12), default="", server_default="")
     reversed_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     skipped_reason: Mapped[str] = mapped_column(String(48), default="", server_default="")
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -191,3 +193,116 @@ class ClubReferral(Base):
     inviter_rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     invitee_rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PlanLevel(Base):
+    __tablename__ = "plan_levels"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    title_fa: Mapped[str] = mapped_column(String(120))
+    description_fa: Mapped[str] = mapped_column(Text, default="", server_default="")
+    trial_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    featured: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PlanPerk(Base):
+    __tablename__ = "sub_plan_perks"
+    __table_args__ = (UniqueConstraint("level_id", "type", name="uq_sub_plan_perk_type"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    type: Mapped[str] = mapped_column(String(32))
+    params_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class PlanPrice(Base):
+    __tablename__ = "plan_prices"
+    __table_args__ = (
+        UniqueConstraint("level_id", "duration_months", name="uq_plan_price_level_duration"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    duration_months: Mapped[int] = mapped_column(Integer)
+    price_toman: Mapped[int] = mapped_column(BigInteger)
+    discount_type: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    discount_value: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    discount_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discount_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    level_id: Mapped[int] = mapped_column(Integer, index=True)
+    anchor_day: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
+    source: Mapped[str] = mapped_column(String(16), default="purchase", server_default="purchase")
+    duration_months: Mapped[int] = mapped_column(Integer)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubscriptionPurchase(Base):
+    __tablename__ = "sub_purchases"
+    __table_args__ = (UniqueConstraint("user_id", "idempotency_key", name="uq_sub_purchase_idempotency"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    level_id: Mapped[int] = mapped_column(Integer)
+    plan_price_id: Mapped[int] = mapped_column(Integer)
+    duration_months: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16), default="new", server_default="new")
+    base_price_toman: Mapped[int] = mapped_column(BigInteger)
+    discount_type: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    discount_value: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    final_price_toman: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(16), default="created", server_default="created", index=True)
+    payment_id: Mapped[int | None] = mapped_column(Integer)
+    idempotency_key: Mapped[str] = mapped_column(String(80))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    subscription_id: Mapped[int | None] = mapped_column(Integer)
+    age_confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    starts_at_snapshot: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at_snapshot: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    anchor_day_snapshot: Mapped[int] = mapped_column(Integer)
+    snapshot_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubscriptionPerkUsage(Base):
+    __tablename__ = "sub_perk_usage"
+    __table_args__ = (UniqueConstraint("perk_type", "vendor_order_id", name="uq_sub_perk_vendor_order"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subscription_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    perk_type: Mapped[str] = mapped_column(String(32))
+    period_key: Mapped[str] = mapped_column(String(12))
+    order_id: Mapped[int | None] = mapped_column(Integer)
+    vendor_id: Mapped[int | None] = mapped_column(Integer)
+    vendor_order_id: Mapped[int | None] = mapped_column(Integer)
+    checkout_token: Mapped[str] = mapped_column(String(80), index=True)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    funded_by: Mapped[str] = mapped_column(String(16), default="platform", server_default="platform")
+    status: Mapped[str] = mapped_column(String(16), default="reserved", server_default="reserved", index=True)
+    reserved_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EarlyAccessItem(Base):
+    __tablename__ = "early_access_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    offer_id: Mapped[int | None] = mapped_column(Integer)
+    public_starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")

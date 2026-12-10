@@ -62,7 +62,7 @@ def toggle_gateway(code: str, body: GatewayToggle, db: Session = Depends(get_db)
     return gw
 
 # ---------------------------------------------------------------- Phase 3a: hardened payment flow
-PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_needs_refund")
+PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_needs_refund")
 NOT_PAYABLE_FA = {
     "paid": "این سفارش قبلاً پرداخت شده است.",
     "expired": "مهلت پرداخت این سفارش تمام شده است؛ سفارش را دوباره ثبت کنید.",
@@ -84,6 +84,29 @@ def _payable(order_id: int) -> dict | None:
     return r.json()
 
 
+def _club_purchase_payable(purchase_id: int, purpose: str = "club_subscription") -> dict:
+    base = settings.club_service_url.strip().rstrip("/")
+    if not base:
+        _fa_err(400, "club_payments_disabled", "پرداخت اشتراک در حال حاضر فعال نیست.")
+    with httpx.Client(timeout=10.0) as client:
+        resource = "vendor-purchases" if purpose == "vendor_plan" else "purchases"
+        r = client.get(f"{base}/internal/club/{resource}/{int(purchase_id)}/payable", headers=internal_headers())
+    if r.status_code == 404:
+        return {"payable": False, "reason": "not_found"}
+    if r.status_code != 200:
+        _fa_err(502, "club_unavailable", "ارتباط با سرویس باشگاه برقرار نشد؛ دوباره تلاش کنید.")
+    return r.json()
+
+
+def _payment_back(payment: Payment, kind: str, extra: str = "") -> RedirectResponse:
+    if payment.purpose in ("club_subscription", "vendor_plan"):
+        status = "paid" if kind == "paid" else "failed"
+        suffix = f"&{extra}" if extra else ""
+        destination = "/vendor/club" if payment.purpose == "vendor_plan" else "/club"
+        return RedirectResponse(f"{settings.public_base_url}{destination}?{status}={payment.subject_id}{suffix}", status_code=302)
+    return _back(kind, payment.order_id, extra)
+
+
 def _alert(title: str, body: str, entity_id: str) -> None:
     try:
         with httpx.Client(timeout=5.0) as client:
@@ -98,25 +121,50 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
     gw_row = db.query(Gateway).filter(Gateway.code == body.gateway_code, Gateway.is_enabled.is_(True)).first()
     if not gw_row:
         _fa_err(400, "gateway_unavailable", "این درگاه پرداخت در دسترس نیست.")
-    order = _payable(body.order_id)
-    if not order:
-        _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
     uid = int(payload["sub"])
-    if int(order["user_id"]) != uid and not is_super_admin(payload.get("role")):
-        raise HTTPException(403)
-    if not order.get("payable"):
-        reason = order.get("reason") or "not_pending"
-        _fa_err(409, f"order_{reason}", NOT_PAYABLE_FA.get(reason, NOT_PAYABLE_FA["not_pending"]))
-    amount = int(order["total_toman"])
+    if body.purpose == "order":
+        if body.order_id <= 0 or body.subject_id is not None:
+            _fa_err(422, "invalid_payment_target", "سفارش پرداخت معتبر نیست.")
+        target = _payable(body.order_id)
+        if not target:
+            _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
+        if int(target["user_id"]) != uid and not is_super_admin(payload.get("role")):
+            raise HTTPException(403)
+        if not target.get("payable"):
+            reason = target.get("reason") or "not_pending"
+            _fa_err(409, f"order_{reason}", NOT_PAYABLE_FA.get(reason, NOT_PAYABLE_FA["not_pending"]))
+        payment_order_id, subject_id = int(target["id"]), None
+        amount = int(target["total_toman"])
+        description = f"Order {target['id']}"
+    else:
+        if body.purpose not in ("club_subscription", "vendor_plan") or body.order_id not in (0, None) or not body.subject_id:
+            _fa_err(422, "invalid_payment_target", "نوع پرداخت اشتراک معتبر نیست.")
+        target = _club_purchase_payable(body.subject_id, body.purpose)
+        if not target.get("payable"):
+            _fa_err(409, f"subscription_{target.get('reason') or 'not_payable'}", "این خرید اشتراک دیگر قابل پرداخت نیست.")
+        if int(target["user_id"]) != uid and not is_super_admin(payload.get("role")):
+            raise HTTPException(403)
+        payment_order_id, subject_id = 0, int(body.subject_id)
+        amount = int(target["amount_toman"])
+        description = f"Club subscription {subject_id}"
     if body.idempotency_key:
-        same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key, Payment.order_id == body.order_id,
-                                         Payment.user_id == uid).order_by(Payment.id.desc()).first())
+        same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key,
+                                         Payment.purpose == body.purpose, Payment.subject_id == subject_id,
+                                         Payment.order_id == payment_order_id, Payment.user_id == uid)
+                .order_by(Payment.id.desc()).first())
         if same and same.status in ("initiated", "redirected") and same.amount_toman == amount and same.redirect_url:
+            return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
+    # One live gateway attempt per purchase, even if a client retries with a new key.
+    if body.purpose != "order":
+        same = (db.query(Payment).filter(Payment.purpose == body.purpose, Payment.subject_id == subject_id,
+                Payment.user_id == uid, Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
+        if same and same.redirect_url:
             return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
     callback_url = f"{settings.public_base_url}/api/payments/callback"
     gateway = get_gateway(body.gateway_code)
-    started = gateway.start(amount_toman=amount, order_id=int(order["id"]), callback_url=callback_url, description=f"Order {order['id']}")
-    payment = Payment(order_id=int(order["id"]), user_id=uid, amount_toman=amount, gateway_code=body.gateway_code,
+    started = gateway.start(amount_toman=amount, order_id=payment_order_id or int(subject_id or 0), callback_url=callback_url, description=description)
+    payment = Payment(order_id=payment_order_id, purpose=body.purpose, subject_id=subject_id, user_id=uid,
+                      amount_toman=amount, gateway_code=body.gateway_code,
                       status="redirected", authority=started.authority, redirect_url=started.redirect_url,
                       idempotency_key=body.idempotency_key)
     db.add(payment)
@@ -125,7 +173,9 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
     except IntegrityError:
         # a concurrent click with the same key won the race → hand back that attempt
         db.rollback()
-        same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key, Payment.order_id == body.order_id)
+        same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key,
+                    Payment.order_id == payment_order_id, Payment.purpose == body.purpose,
+                    Payment.subject_id == subject_id)
                 .order_by(Payment.id.desc()).first())
         if not same or not same.redirect_url:
             _fa_err(409, "payment_in_progress", "پرداخت این سفارش در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.")
@@ -139,24 +189,50 @@ def _back(kind: str, order_id: int, extra: str = "") -> RedirectResponse:
 
 
 def _mark_paid(payment: Payment, db: Session) -> RedirectResponse:
+    if payment.purpose in ("club_subscription", "vendor_plan"):
+        base = settings.club_service_url.strip().rstrip("/")
+        try:
+            resource = "vendor-purchases" if payment.purpose == "vendor_plan" else "purchases"
+            with httpx.Client(timeout=15.0) as client:
+                r = client.post(f"{base}/internal/club/{resource}/{int(payment.subject_id)}/mark-paid", headers=internal_headers())
+        except Exception as exc:
+            payment.status = "paid_club_sync_failed"
+            payment.note = f"club mark-paid error: {type(exc).__name__}"[:255]
+            db.commit()
+            return _payment_back(payment, "paid", "pending=1")
+        if r.status_code == 200:
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            return _payment_back(payment, "paid")
+        if r.status_code == 409:
+            payment.status = "paid_needs_refund"
+            payment.note = "club purchase no longer payable"
+            db.commit()
+            _alert("پرداخت اشتراک نیازمند بازپرداخت", f"پرداخت #{payment.id} برای خرید اشتراک #{payment.subject_id} نیازمند بررسی است.", str(payment.id))
+            return _payment_back(payment, "failed", "refund=1")
+        payment.status = "paid_club_sync_failed"
+        payment.note = f"club mark-paid HTTP {r.status_code}"
+        db.commit()
+        return _payment_back(payment, "paid", "pending=1")
     with httpx.Client(timeout=15.0) as client:
         r = client.post(f"{settings.orders_service_url}/internal/mark-paid/{payment.order_id}", headers=internal_headers())
     if r.status_code == 200:
         payment.status = "paid"
         payment.note = ""
         db.commit()
-        return _back("paid", payment.order_id)
+        return _payment_back(payment, "paid")
     if r.status_code == 409:
         # money captured but the order expired / was cancelled meanwhile → refund (Phase 3b ledger)
         payment.status = "paid_needs_refund"
         payment.note = "سفارش پیش از تأیید پرداخت لغو یا منقضی شده بود"
         db.commit()
         _alert("پرداخت نیازمند بازپرداخت", f"پرداخت #{payment.id} برای سفارش #{payment.order_id} پس از لغو/انقضای سفارش انجام شد.", str(payment.id))
-        return _back("failed", payment.order_id, "&refund=1")
+        return _payment_back(payment, "failed", "refund=1")
     payment.status = "paid_order_sync_failed"
     payment.note = f"mark-paid HTTP {r.status_code}"
     db.commit()
-    return _back("paid", payment.order_id, "&pending=1")
+    return _payment_back(payment, "paid", "pending=1")
 
 
 @app.get("/callback")
@@ -170,18 +246,18 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(404, "Payment not found")
     # Idempotent: a repeated callback never verifies or books the money twice.
     if payment.status == "paid":
-        return _back("paid", payment.order_id)
-    if payment.status == "paid_order_sync_failed":
+        return _payment_back(payment, "paid")
+    if payment.status in ("paid_order_sync_failed", "paid_club_sync_failed"):
         return _mark_paid(payment, db)
     if payment.status not in ("initiated", "redirected"):
-        return _back("failed", payment.order_id, "&refund=1" if payment.status == "paid_needs_refund" else "")
+        return _payment_back(payment, "failed", "refund=1" if payment.status == "paid_needs_refund" else "")
     gateway = get_gateway(payment.gateway_code)
     result = gateway.verify(amount_toman=payment.amount_toman, authority=authority, callback_data=params)
     payment.raw_callback = json.dumps(params, ensure_ascii=False)
     if not result.success:
         payment.status = "failed"
         db.commit()
-        return _back("failed", payment.order_id)
+        return _payment_back(payment, "failed")
     payment.ref_id = result.ref_id
     payment.verified_at = datetime.now(timezone.utc)
     payment.verified_amount_toman = int(result.amount_toman) if result.amount_toman is not None else int(payment.amount_toman)
@@ -190,7 +266,30 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
         payment.note = f"expected {payment.amount_toman} got {payment.verified_amount_toman}"
         db.commit()
         _alert("مغایرت مبلغ پرداخت", f"پرداخت #{payment.id} سفارش #{payment.order_id}: مبلغ تأییدشده با مبلغ سفارش یکی نیست.", str(payment.id))
-        return _back("failed", payment.order_id)
+        return _payment_back(payment, "failed")
+    if payment.purpose in ("club_subscription", "vendor_plan"):
+        try:
+            purchase = _club_purchase_payable(int(payment.subject_id), payment.purpose)
+        except HTTPException:
+            payment.status = "paid_club_sync_failed"
+            payment.note = "club payable state unavailable after gateway verification"
+            db.commit()
+            _alert("بررسی پرداخت اشتراک ناموفق", f"پرداخت #{payment.id} تأیید شد اما سرویس باشگاه در دسترس نبود.", str(payment.id))
+            return _payment_back(payment, "paid", "pending=1")
+        if not purchase.get("payable"):
+            payment.status = "paid_needs_refund"
+            payment.note = f"club purchase is not payable: {purchase.get('reason') or 'unknown'}"[:255]
+            db.commit()
+            _alert("پرداخت اشتراک نیازمند بازپرداخت", f"پرداخت #{payment.id} برای خرید اشتراک #{payment.subject_id} نیازمند بازپرداخت است.", str(payment.id))
+            return _payment_back(payment, "failed", "refund=1")
+        if int(purchase.get("amount_toman") or 0) != int(payment.amount_toman):
+            payment.status = "amount_mismatch"
+            payment.note = f"club amount {purchase.get('amount_toman')} != {payment.amount_toman}"[:255]
+            db.commit()
+            _alert("مغایرت مبلغ پرداخت اشتراک", f"پرداخت #{payment.id} با مبلغ خرید اشتراک برابر نیست.", str(payment.id))
+            return _payment_back(payment, "failed")
+        db.commit()
+        return _mark_paid(payment, db)
     order = _payable(payment.order_id) or {}
     if order.get("reason") == "paid":
         other = db.query(Payment).filter(Payment.order_id == payment.order_id, Payment.id != payment.id,
@@ -200,13 +299,13 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
             payment.note = f"پرداخت تکراری؛ سفارش قبلاً با پرداخت #{other.id} پرداخت شده بود"
             db.commit()
             _alert("پرداخت تکراری", f"سفارش #{payment.order_id} دو بار پرداخت شد (#{other.id} و #{payment.id}).", str(payment.id))
-            return _back("paid", payment.order_id, "&refund=1")
+            return _payment_back(payment, "paid", "refund=1")
     if order and int(order.get("total_toman") or 0) != int(payment.amount_toman) and order.get("reason") != "paid":
         payment.status = "amount_mismatch"
         payment.note = f"order total {order.get('total_toman')} != {payment.amount_toman}"
         db.commit()
         _alert("مغایرت مبلغ سفارش", f"مبلغ سفارش #{payment.order_id} پس از شروع پرداخت تغییر کرده است.", str(payment.id))
-        return _back("failed", payment.order_id)
+        return _payment_back(payment, "failed")
     db.commit()
     return _mark_paid(payment, db)
 

@@ -3,7 +3,7 @@ name: Shared design assets
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/club-p2-subscription]
 
 jobs:
   verify:
@@ -27,10 +27,13 @@ jobs:
             test_command: python -m pytest tests
           - service: orders
             directory: services/orders
-            test_command: python -m pytest tests/test_club_hooks.py
+            test_command: python -m pytest tests/test_club_hooks.py tests/test_club_subscription_pricing.py
           - service: notifications
             directory: services/notifications
             test_command: python -m pytest tests/test_club_templates.py
+          - service: payments
+            directory: services/payments
+            test_command: python -m pytest tests
     name: ${{ matrix.service }} tests
     defaults:
       run:

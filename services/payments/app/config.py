@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     payment_gateway: str = "fake"
     fake_gateway_auto_approve: bool = True
     orders_service_url: str = "http://orders:8000"
+    club_service_url: str = ""
     public_base_url: str = "http://shop.local"
     auth_service_url: str = "http://auth:8000"
     # Phase 3a: daily reconciliation (dev defaults)
