@@ -3,7 +3,7 @@ import pytest
 from fastapi import HTTPException
 from conftest import INTERNAL_HEADERS as IH
 import test_orders as base
-from app.models import DiscountCode, Order
+from app.models import DiscountCode, Order, OrderItem, VendorOrder
 from app.quotes import validate_discount_code
 from app.main import _apply_club_line_prices, _apply_vendor_member_shipping
 
@@ -22,6 +22,47 @@ def test_club_order_feed_is_private_and_cursor_tracks_paid_orders():
     order = next(item for item in payload["orders"] if item["order_id"] == order_id)
     assert order["paid_at"] and order["touched_at"] and order["user_id"] == 88401
     assert payload["next"].endswith(f"|{order_id}")
+
+
+def test_order_feed_reports_prior_paid_orders_for_true_first_order_missions():
+    db = base.TestingSession()
+    uid = 9901001
+    first = Order(user_id=uid, status="paid", paid_at=datetime(2026, 12, 8, tzinfo=timezone.utc), total_toman=3000)
+    second = Order(user_id=uid, status="paid", paid_at=datetime(2026, 12, 9, tzinfo=timezone.utc), total_toman=4000)
+    db.add_all([first, second]); db.commit()
+    first_id, second_id = first.id, second.id
+    db.close()
+    response = base.client.get("/internal/club/order-feed", headers=IH)
+    assert response.status_code == 200
+    rows = {row["order_id"]: row for row in response.json()["orders"]}
+    assert rows[first_id]["previous_paid_order_count"] == 0
+    assert rows[second_id]["previous_paid_order_count"] == 1
+
+
+def test_verified_buyer_requires_paid_delivered_product_order():
+    db = base.TestingSession()
+    uid = 9901002
+    paid = Order(user_id=uid, status="paid", paid_at=datetime.now(timezone.utc), total_toman=5000)
+    unpaid = Order(user_id=uid + 1, status="pending", paid_at=None, total_toman=5000)
+    db.add_all([paid, unpaid]); db.flush()
+    delivered = VendorOrder(order_id=paid.id, vendor_id=77, status="delivered", channel="retail")
+    unpaid_delivered = VendorOrder(order_id=unpaid.id, vendor_id=78, status="delivered", channel="retail")
+    db.add_all([delivered, unpaid_delivered]); db.flush()
+    db.add_all([
+        OrderItem(order_id=paid.id, vendor_order_id=delivered.id, product_id=991,
+            sku="MISSION-991", name_fa="Verified item", unit_price_toman=5000, qty=1),
+        OrderItem(order_id=unpaid.id, vendor_order_id=unpaid_delivered.id, product_id=992,
+            sku="MISSION-992", name_fa="Unpaid item", unit_price_toman=5000, qty=1),
+    ])
+    db.commit()
+    db.close()
+    assert base.client.get("/internal/club/verified-buyer", params={"user_id": uid, "product_id": 991}).status_code == 403
+    verified = base.client.get("/internal/club/verified-buyer", params={"user_id": uid, "product_id": 991}, headers=IH)
+    unpaid_result = base.client.get("/internal/club/verified-buyer", params={"user_id": uid + 1, "product_id": 992}, headers=IH)
+    other_product = base.client.get("/internal/club/verified-buyer", params={"user_id": uid, "product_id": 992}, headers=IH)
+    assert verified.status_code == 200 and verified.json() == {"verified_buyer": True}
+    assert unpaid_result.json() == {"verified_buyer": False}
+    assert other_product.json() == {"verified_buyer": False}
 
 
 def test_discount_code_channel_scope_defaults_to_all_and_enforces_club_scope():

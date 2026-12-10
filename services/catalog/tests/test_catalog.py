@@ -1,4 +1,5 @@
 import os
+import json
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
@@ -31,6 +32,87 @@ def admin_headers():
 
 def test_health():
     assert client.get("/health").json()["service"] == "catalog"
+
+
+def test_approved_review_verifies_buyer_and_writes_replayable_mission_event(monkeypatch):
+    import httpx
+    from app.config import settings
+    from app.models import MissionEventOutbox, Product, Review
+    db = TestingSession()
+    product = Product(sku=f"MISSION-{os.urandom(4).hex()}", name_fa="Review mission product")
+    db.add(product); db.flush()
+    review = Review(product_id=product.id, user_id=74001, status="pending", rating=5, body_fa="verified")
+    db.add(review); db.commit()
+    review_id = review.id
+    product_id = product.id
+    db.close()
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"verified_buyer": True}
+    captured = []
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: (captured.append((a, k)) or Response()))
+    monkeypatch.setattr(settings, "orders_service_url", "http://orders:8000")
+    previous_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
+    try:
+        response = client.patch(f"/admin/reviews/{review_id}?status=approved", headers=admin_headers())
+        assert response.status_code == 200
+        assert response.json()["verified_buyer"] is True
+        assert captured and captured[0][1]["params"] == {"user_id": 74001, "product_id": product_id}
+        db = TestingSession()
+        outbox = db.query(MissionEventOutbox).one()
+        assert outbox.event_key == f"verified_review:{review_id}"
+        assert json.loads(outbox.payload_json) == {"user_id": 74001, "event_type": "verified_review",
+            "ref_id": f"review:{review_id}", "product_id": product_id, "verified_buyer": True}
+        db.close()
+        headers = {"X-Internal-Token": os.environ["INTERNAL_API_TOKEN"]}
+        assert client.get("/internal/club/mission-events").status_code == 403
+        page = client.get("/internal/club/mission-events", headers=headers)
+        assert page.status_code == 200 and page.json()["events"][0]["payload"]["verified_buyer"] is True
+        assert client.get("/internal/club/mission-events", headers=headers,
+            params={"after_id": page.json()["next"]}).json()["events"] == []
+    finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_override
+        db.close()
+
+
+def test_approved_unverified_review_does_not_create_mission_event(monkeypatch):
+    import httpx
+    from app.config import settings
+    from app.models import MissionEventOutbox, Product, Review
+    db = TestingSession()
+    product = Product(sku=f"UNVERIFIED-{os.urandom(4).hex()}", name_fa="Unverified review product")
+    db.add(product); db.flush()
+    review = Review(product_id=product.id, user_id=74002, status="pending", rating=5)
+    db.add(review); db.commit()
+    review_id, product_id = review.id, product.id
+    db.close()
+    class Response:
+        def raise_for_status(self): return None
+        def json(self): return {"verified_buyer": False}
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: Response())
+    monkeypatch.setattr(settings, "orders_service_url", "http://orders:8000")
+    previous_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
+    try:
+        response = client.patch(f"/admin/reviews/{review_id}?status=approved", headers=admin_headers())
+        assert response.status_code == 200 and response.json()["verified_buyer"] is False
+        check_db = TestingSession()
+        try:
+            assert check_db.query(MissionEventOutbox).filter_by(event_key=f"verified_review:{review_id}").count() == 0
+        finally:
+            check_db.close()
+    finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_override
+        db.close()
 
 def test_category_product_crud():
     h = admin_headers()

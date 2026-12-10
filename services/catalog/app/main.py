@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.inventory import get_backend
 from app.inventory.local import REASON_IMPORT, REASON_INITIAL, REASON_MANUAL
-from app.models import Category, Subcategory, Product, ProductImage, SiteContent, Review, StockNotify, CategorySpecAttr
+from app.models import (Category, Subcategory, Product, ProductImage, SiteContent, Review, StockNotify,
+                        CategorySpecAttr, MissionEventOutbox)
 from app.site_content import normalize_site_payload
 from app.schemas import (
     CategoryOut, CategoryIn, SubcategoryOut, SubcategoryIn,
@@ -33,6 +34,7 @@ from app.product_write import clean_product_payload, assert_product_unique, appl
 from app.builder.api import router as builder_router
 from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
+import logging
 
 app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Catalog Service", version="0.1.0", **docs_kwargs())
 from app.creator_content import router as creator_content_router
@@ -552,6 +554,26 @@ def moderate_review(review_id: int, status: str = Query(...), db: Session = Depe
     if not r:
         raise HTTPException(404)
     r.status = status
+    verified_buyer = False
+    if status == "approved" and r.user_id and settings.orders_service_url:
+        import httpx
+        from app.internal_auth import internal_headers
+        try:
+            check = httpx.get(f"{settings.orders_service_url.rstrip('/')}/internal/club/verified-buyer",
+                headers=internal_headers(), params={"user_id": int(r.user_id), "product_id": int(r.product_id)}, timeout=1.5)
+            check.raise_for_status()
+            verified_buyer = check.json().get("verified_buyer") is True
+        except httpx.HTTPError:
+            # Moderation is fail-open; no verified review reward is emitted until purchase verification succeeds.
+            logging.getLogger("catalog.reviews").warning("buyer verification failed for review_id=%s", r.id)
+    r.verified_buyer = verified_buyer
+    if status == "approved" and verified_buyer:
+        event_key = f"verified_review:{r.id}"
+        if not db.query(MissionEventOutbox.id).filter_by(event_key=event_key).first():
+            db.add(MissionEventOutbox(event_key=event_key, payload_json=json.dumps({
+                "user_id": int(r.user_id), "event_type": "verified_review", "ref_id": f"review:{r.id}",
+                "product_id": int(r.product_id), "verified_buyer": True,
+            }, separators=(",", ":"), ensure_ascii=False)))
     db.commit()
     # recompute avg
     p = db.query(Product).filter(Product.id == r.product_id).first()
@@ -562,6 +584,16 @@ def moderate_review(review_id: int, status: str = Query(...), db: Session = Depe
         db.commit()
     db.refresh(r)
     return r
+
+
+@app.get("/internal/club/mission-events")
+def club_mission_events(after_id: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
+                        db: Session = Depends(get_db)):
+    rows = (db.query(MissionEventOutbox).filter(MissionEventOutbox.id > after_id)
+        .order_by(MissionEventOutbox.id).limit(limit + 1).all())
+    page, more = rows[:limit], len(rows) > limit
+    events = [{"id": int(row.id), "event_key": row.event_key, "payload": json.loads(row.payload_json or "{}")} for row in page]
+    return {"events": events, "next": int(page[-1].id) if page else after_id, "more": more}
 
 @app.get("/categories/{cat_id}/spec-attrs", response_model=list[SpecAttrOut])
 def list_spec_attrs(cat_id: int, db: Session = Depends(get_db)):

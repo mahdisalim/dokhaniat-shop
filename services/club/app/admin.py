@@ -694,9 +694,33 @@ def _mission_values(body: dict) -> dict:
         raise HTTPException(422, detail={"code": "mission_claim_days_required"})
     if not isinstance(values.get("params", {}), dict):
         raise HTTPException(422, detail={"code": "invalid_mission_params"})
+    params = dict(values.get("params", {}))
+    target_key = "target_count" if "target_count" in params else "count" if "count" in params else None
+    if target_key:
+        try:
+            target_count = int(params[target_key])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, detail={"code": "invalid_mission_target"}) from exc
+        if target_count <= 0:
+            raise HTTPException(422, detail={"code": "invalid_mission_target"})
+        params["target_count"] = target_count
+        params.pop("count", None)
+    if values.get("is_active") and points <= 0:
+        raise HTTPException(422, detail={"code": "mission_points_required"})
+    if values.get("is_active") and values["type"] == "orders_in_month" and target_key is None:
+        raise HTTPException(422, detail={"code": "mission_target_required"})
+    if values.get("is_active") and values["type"] == "buy_product":
+        try:
+            product_id = int(params.get("product_id") or 0)
+        except (TypeError, ValueError):
+            product_id = 0
+        if product_id <= 0:
+            raise HTTPException(422, detail={"code": "mission_product_required"})
+        params["product_id"] = product_id
     if "is_active" in values and not isinstance(values["is_active"], bool):
         raise HTTPException(422, detail={"code": "invalid_mission_values"})
-    values["params_json"] = json.dumps(values.pop("params", {}), ensure_ascii=False)
+    values["params_json"] = json.dumps(params, ensure_ascii=False)
+    values.pop("params", None)
     for key in ("starts_at", "ends_at"):
         values[key] = _parse_utc(values.get(key))
     if values.get("starts_at") and values.get("ends_at") and values["starts_at"] > values["ends_at"]:

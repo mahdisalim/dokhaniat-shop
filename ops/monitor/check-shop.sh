@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shop health push for Uptime Kuma (#16). Runs from cron every 5 minutes.
-# Checks: 10 shop containers healthy (+ migrate exit codes), restart counts, disk, RAM, daily backup
+# Checks shop containers healthy (Club when enabled), migration exits, restarts, disk, RAM, backup
 # freshness, gateway 5xx in the last 5 minutes. Pushes up/down + a short message.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +14,18 @@ MEM_MIN=${MEM_MIN:-10}            # % available RAM
 BACKUP_MAX_H=${BACKUP_MAX_H:-26}  # hours since last good daily backup
 ERR5XX_MAX=${ERR5XX_MAX:-20}      # gateway 5xx per 5 min
 EXPECT="shop-gateway shop-frontend shop-admin-frontend shop-auth shop-catalog shop-orders shop-payments shop-postgres shop-redis shop-orders-worker shop-notifications shop-notifications-worker"
+# The Club Compose profile is optional. Read only its public feature flag from .env;
+# never source the deployment file into this monitoring process.
+CLUB_ENABLED=$(
+  sed -n 's/^FEATURE_CLUB=//p' "$SHOP/.env" 2>/dev/null |
+    tail -n 1 | tr -d '[:space:]"' | tr '[:upper:]' '[:lower:]' || true
+)
+if [[ "$CLUB_ENABLED" == "true" || "$CLUB_ENABLED" == "1" ]]; then
+  EXPECT+=" shop-club shop-club-worker"
+  CLUB_REQUIRED=1
+else
+  CLUB_REQUIRED=0
+fi
 
 problems=()
 info=()
@@ -40,6 +52,10 @@ for m in shop-auth-migrate shop-catalog-migrate shop-orders-migrate shop-payment
   ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$m" 2>/dev/null || echo "missing/0")
   [[ "$ex" == "exited/0" || "$ex" == "running/0" || "$ex" == "missing/0" ]] || problems+=("$m:$ex")
 done
+if (( CLUB_REQUIRED )); then
+  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' shop-club-migrate 2>/dev/null || echo "missing/0")
+  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("shop-club-migrate:$ex")
+fi
 
 disk=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
 (( disk > DISK_MAX )) && problems+=("disk ${disk}%")

@@ -12,7 +12,7 @@ from app.db import SessionLocal, engine as db_engine
 from app import subscriptions
 from app import vendor_program
 from app.jalali import TEHRAN, to_jalali
-from app.points import core, engine as points_engine, affiliate_engine
+from app.points import core, engine as points_engine, affiliate_engine, missions_engine
 from app.points.models import (ClubCursor, ClubOrderSync, VendorCampaign, VendorCampaignEnrollment,
     VendorRebate, VendorStatus, VendorTier)
 from app.points.models import SubscriptionPerkUsage
@@ -53,6 +53,46 @@ def _rewind_cursor(value: str | None, lag_seconds: int) -> str:
         return ""
     stamp = key[0] - timedelta(seconds=max(0, int(lag_seconds)))
     return f"{stamp.isoformat()}|0"
+
+
+def sync_catalog_mission_events(client: httpx.Client, db) -> int:
+    """Consume catalog's transactional outbox with a cursor committed alongside mission events."""
+    catalog_url = (settings.catalog_service_url or "").strip().rstrip("/")
+    if not catalog_url:
+        return 0
+    cursor = db.get(ClubCursor, "catalog_missions")
+    try:
+        after_id = max(0, int(cursor.value or 0)) if cursor else 0
+    except (TypeError, ValueError):
+        after_id = 0
+    processed = 0
+    try:
+        for _page in range(5):
+            response = client.get(f"{catalog_url}/internal/club/mission-events",
+                params={"after_id": after_id, "limit": 200}, headers=_headers())
+            response.raise_for_status()
+            payload = response.json()
+            events = payload.get("events") or []
+            for row in events:
+                event = row.get("payload") or {}
+                if event.get("verified_buyer") is True:
+                    processed += missions_engine.track_external(db, user_id=int(event["user_id"]),
+                        event_type=str(event["event_type"]), ref_id=str(event["ref_id"]),
+                        product_id=int(event["product_id"]) if event.get("product_id") is not None else None,
+                        verified_buyer=True)
+                after_id = max(after_id, int(row["id"]))
+            if cursor is None:
+                cursor = ClubCursor(key="catalog_missions", value="0")
+                db.add(cursor)
+            cursor.value = str(after_id)
+            db.commit()
+            if not payload.get("more") or not events:
+                break
+        return processed
+    except Exception:
+        db.rollback()
+        log.exception("catalog mission outbox sync failed; the cursor will retry next worker iteration")
+        return 0
 
 
 def sync_vendor_tiers(client: httpx.Client, db, enabled: bool) -> int:
@@ -335,6 +375,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                     for vo in order.get("vendor_orders", []):
                         processed += int(points_engine.process_order(db, order, vo, setting))
                         processed += int(affiliate_engine.process_order(db, order, vo, setting))
+                    processed += missions_engine.track_order(db, order, setting)
                 if cursor is None:
                     cursor = ClubCursor(key="orders", value="")
                     db.add(cursor)
@@ -349,8 +390,10 @@ def run_once(client: httpx.Client | None = None) -> int:
             if not caught_up:
                 # Do not finalize or expire while an older order-feed page may still hold a return/cancel.
                 return processed
+            processed += sync_catalog_mission_events(client, db)
             points_engine.finalize_due(db, setting)
             affiliate_engine.finalize_due(db, setting)
+            missions_engine.finalize_due(db)
             affiliate_engine.evaluate_monthly_levels(db, setting)
             post_affiliate_vendor_fees(client, db, bool(setting.affiliate_enabled))
             points_engine.recalculate_retail_tiers(db, setting)
@@ -358,6 +401,7 @@ def run_once(client: httpx.Client | None = None) -> int:
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(
                     {"status": "released"}, synchronize_session=False)
+            setting.worker_last_run_at = datetime.now(timezone.utc)
             db.commit()
             return processed
     except Exception:

@@ -3,7 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, event, or_, text
+from sqlalchemy import and_, event, func, or_, text
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import get_db
@@ -95,11 +96,16 @@ def _feed_order(db: Session, order: Order) -> dict:
     returns = []
     for ret in db.query(ReturnRequest).filter(ReturnRequest.order_id == order.id).order_by(ReturnRequest.id):
         returns.append({"id": int(ret.id), "vendor_order_id": int(ret.vendor_order_id), "status": ret.status,
+                        "refund_status": ret.refund_status,
                         "resolution": ret.resolution, "refund_toman": int(ret.refund_toman or 0),
                         "items": [{"order_item_id": int(line.order_item_id), "qty": int(line.qty or 0),
                                    "unit_price_toman": int(line.unit_price_toman or (all_items.get(line.order_item_id).unit_price_toman if all_items.get(line.order_item_id) else 0))}
                                   for line in ret.items]})
+    prior_paid_orders = db.query(func.count(Order.id)).filter(Order.user_id == order.user_id,
+        Order.paid_at.is_not(None), or_(Order.paid_at < order.paid_at,
+            and_(Order.paid_at == order.paid_at, Order.id < order.id))).scalar() or 0
     return {"order_id": int(order.id), "channel": order.channel or "retail", "user_id": int(order.user_id),
+            "previous_paid_order_count": int(prior_paid_orders),
             "status": order.status, "paid_at": _iso(order.paid_at), "touched_at": _iso(order.club_touched_at),
             "total_toman": int(order.total_toman or 0), "discount_toman": int(order.discount_toman or 0),
             "shipping_toman": int(order.shipping_toman or 0), "vat_toman": int(order.vat_toman or 0),
@@ -121,6 +127,17 @@ def club_order_feed(after: str | None = None, limit: int = Query(100, ge=1, le=5
     out = [_feed_order(db, order) for order in rows]
     next_cursor = f"{out[-1]['touched_at']}|{out[-1]['order_id']}" if out else after
     return {"orders": out, "next": next_cursor, "more": len(rows) == limit}
+
+
+@router.get("/internal/club/verified-buyer")
+def club_verified_buyer(user_id: int = Query(..., ge=1), product_id: int = Query(..., ge=1),
+                        db: Session = Depends(get_db)):
+    """Return true only for a paid order with that product in a delivered vendor sub-order."""
+    match = (db.query(OrderItem.id).join(Order, Order.id == OrderItem.order_id)
+        .join(VendorOrder, VendorOrder.id == OrderItem.vendor_order_id)
+        .filter(Order.user_id == user_id, Order.paid_at.is_not(None), OrderItem.product_id == product_id,
+            VendorOrder.status.in_(("delivered", "completed"))).first())
+    return {"verified_buyer": match is not None}
 
 
 @router.get("/internal/club/vendor-metrics")

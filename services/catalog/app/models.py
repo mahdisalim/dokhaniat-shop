@@ -121,8 +121,17 @@ class Review(Base):
     rating: Mapped[int] = mapped_column(Integer, default=5)
     body_fa: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|approved|rejected
+    verified_buyer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     product: Mapped[Product] = relationship(back_populates="reviews")
+
+
+class MissionEventOutbox(Base):
+    __tablename__ = "mission_event_outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 class StockNotify(Base):
     __tablename__ = "stock_notify"

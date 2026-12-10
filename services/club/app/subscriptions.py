@@ -310,6 +310,12 @@ def purchase_mark_paid(purchase_id: int, body: MarkPaidIn, db: Session = Depends
     row.status = "paid"
     row.paid_at = _now()
     row.subscription_id = sub.id
+    cfg = core.get_settings(db)
+    if cfg.enabled:
+        from app.points.missions_engine import track_external, finalize_due
+        track_external(db, user_id=int(row.user_id), event_type="subscription_purchase",
+                       ref_id=f"subscription-purchase:{row.id}")
+        finalize_due(db)
     db.commit()
     return {"paid": True, "subscription_id": sub.id, "already_paid": False}
 

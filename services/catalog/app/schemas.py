@@ -196,6 +196,7 @@ class ReviewOut(BaseModel):
     rating: int
     body_fa: str
     status: str
+    verified_buyer: bool = False
     created_at: datetime
     model_config = {"from_attributes": True}
 

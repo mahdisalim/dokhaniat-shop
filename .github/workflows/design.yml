@@ -13,6 +13,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check shell syntax for pre-deploy and monitoring scripts
+        run: |
+          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh; do
+            bash -n "$script"
+          done
       - run: bash scripts/sync-design.sh --check
       - run: node --test tests/*.test.mjs
 
@@ -125,8 +130,70 @@ jobs:
           docker build --build-arg PYTHON_BASE_IMAGE=ci-orders:latest --build-arg PIP_NO_INDEX=1 -t ci-club:latest services/club
           bash scripts/build-overlay-images.sh club club-worker club-migrate
           docker image inspect marketplace-club:latest
+      - name: Render and validate gateway templates
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/gateway/templates:/etc/nginx/templates:ro" \
+            -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+            -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e ADMIN_DOMAIN_ALIASES= \
+            -e CREATOR_DOMAIN=creator.local -e FEATURE_CREATORS=false -e GATEWAY_RESOLVER=127.0.0.11 \
+            -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
+            -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
+            -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+            -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
+            -e UPSTREAM_VENDOR=http://vendor:8000 \
+            -e UPSTREAM_CLUB=http://club:8000 \
+            nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q'
       - name: Upgrade and downgrade club migrations on PostgreSQL
         run: |
           docker run --rm --network host \
             -e DATABASE_URL=postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/club \
             ci-club:latest sh -c 'python -m app.ensure_db && alembic upgrade head && alembic downgrade base'
+
+  database-migrations:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: club
+            directory: services/club
+            requirements: requirements-dev.txt
+          - service: orders
+            directory: services/orders
+            requirements: requirements-dev.txt
+          - service: payments
+            directory: services/payments
+            requirements: requirements-dev.txt
+          - service: catalog
+            directory: services/catalog
+            requirements: requirements-dev.txt
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: marketplace
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: migration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U marketplace -d migration_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ${{ matrix.directory }}/requirements*.txt
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r ${{ matrix.requirements }}
+      - name: Upgrade and downgrade all service migrations on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+        run: alembic upgrade head && alembic downgrade base
