@@ -22,6 +22,20 @@ def test_jalali_calendar_round_trip(gregorian, jalali):
     assert to_gregorian(*jalali) == gregorian
 
 
+@pytest.mark.parametrize(
+    ("jalali", "gregorian"),
+    [
+        ((1399, 1, 1), (2020, 3, 20)),
+        ((1399, 12, 30), (2021, 3, 20)),
+        ((1408, 1, 1), (2029, 3, 20)),
+        ((1408, 12, 30), (2030, 3, 20)),
+    ],
+)
+def test_jalali_calendar_boundaries_for_legacy_and_future_years(jalali, gregorian):
+    assert to_gregorian(*jalali) == gregorian
+    assert to_jalali(*gregorian) == jalali
+
+
 def test_monthly_subscription_keeps_anchor_day_after_short_month():
     gy, gm, gd = to_gregorian(1405, 6, 31)
     start = datetime(gy, gm, gd, 12, 30, tzinfo=TEHRAN)
