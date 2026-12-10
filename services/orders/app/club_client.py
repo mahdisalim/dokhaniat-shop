@@ -13,7 +13,8 @@ def _base() -> str:
 
 
 def _neutral(unavailable: bool = False) -> dict:
-    return {"member": False, "member_discount_toman": 0, "platform_shipping_discount_toman": 0,
+    return {"enabled": False, "member": False, "member_discount_toman": 0,
+            "platform_shipping_discount_toman": 0, "points_estimate": 0,
             "point_multiplier_percent": 100, "cashback_percent": 0, "cashback_cap_per_order": 0,
             "cashback_cap_per_month": 0, "reservations": [], "snapshot": {}, "unavailable": unavailable}
 
