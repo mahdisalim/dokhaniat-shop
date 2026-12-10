@@ -11,6 +11,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { useToast } from '@/context/ToastContext';
 import { FEATURES } from '@/lib/features';
 import WholesaleCart from '@/components/shop/WholesaleCart';
+import type { DeliveryOptions } from '@/lib/delivery';
 
 type Notice = { code: string; message_fa: string; old_price_toman?: number; new_price_toman?: number; available?: number };
 type CartItem = {
@@ -70,6 +71,7 @@ function CartView() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [notifyFor, setNotifyFor] = useState<number | null>(null);
+  const [clubBenefits, setClubBenefits] = useState<DeliveryOptions['club'] | null>(null);
   const acked = useRef(false);
 
   async function refresh() {
@@ -92,6 +94,18 @@ function CartView() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setClubBenefits(null);
+    if (!FEATURES.club || guest || !cart?.items.length) return () => { cancelled = true; };
+    api<DeliveryOptions>('/orders/checkout/delivery-options', {
+      method: 'POST', body: JSON.stringify({ channel: 'retail' }),
+    }).then((result) => {
+      if (!cancelled && result.club?.enabled) setClubBenefits(result.club);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [cart, guest]);
 
   useEffect(() => {
     if (!cart?.has_changes || acked.current) return;
@@ -144,6 +158,11 @@ function CartView() {
 
   const summary = cart!.changes_summary || [];
   const blocked = !!cart!.checkout_blocked;
+  const clubLines = !!clubBenefits?.enabled && (
+    (clubBenefits.member_discount_toman || 0) > 0 ||
+    (clubBenefits.platform_shipping_discount_toman || 0) > 0 ||
+    (clubBenefits.points_estimate || 0) > 0
+  );
 
   return (
     <div className="stack fade-up">
@@ -207,6 +226,12 @@ function CartView() {
           </tbody>
         </table>
       </div>
+      {clubLines && <section className="card stack" aria-label="مزایای باشگاه">
+        <strong>مزایای باشگاه</strong>
+        {(clubBenefits?.member_discount_toman || 0) > 0 ? <div>تخفیف قیمت اعضا: {formatToman(clubBenefits!.member_discount_toman!)} تومان</div> : null}
+        {(clubBenefits?.platform_shipping_discount_toman || 0) > 0 ? <div>تخفیف ارسال: {formatToman(clubBenefits!.platform_shipping_discount_toman!)} تومان</div> : null}
+        {(clubBenefits?.points_estimate || 0) > 0 ? <div>برآورد امتیاز این سفارش پس از تحویل: {clubBenefits!.points_estimate!.toLocaleString('fa-IR')}</div> : null}
+      </section>}
       <div className="card stack cart-sticky-checkout">
         {blocked && <div role="alert" style={{ color: 'var(--color-danger)' }}>سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.</div>}
         <div className="row" style={{ justifyContent: 'space-between' }}>
