@@ -97,13 +97,21 @@ def test_approved_unverified_review_does_not_create_mission_event(monkeypatch):
         def json(self): return {"verified_buyer": False}
     monkeypatch.setattr(httpx, "get", lambda *a, **k: Response())
     monkeypatch.setattr(settings, "orders_service_url", "http://orders:8000")
+    previous_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
     try:
         response = client.patch(f"/admin/reviews/{review_id}?status=approved", headers=admin_headers())
         assert response.status_code == 200 and response.json()["verified_buyer"] is False
-        db = TestingSession()
-        assert db.query(MissionEventOutbox).filter_by(event_key=f"verified_review:{review_id}").count() == 0
-        db.close()
+        check_db = TestingSession()
+        try:
+            assert check_db.query(MissionEventOutbox).filter_by(event_key=f"verified_review:{review_id}").count() == 0
+        finally:
+            check_db.close()
     finally:
+        if previous_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_override
         db.close()
 
 def test_category_product_crud():

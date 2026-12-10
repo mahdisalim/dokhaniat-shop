@@ -711,6 +711,7 @@ def _mission_values(body: dict) -> dict:
     if "is_active" in values and not isinstance(values["is_active"], bool):
         raise HTTPException(422, detail={"code": "invalid_mission_values"})
     values["params_json"] = json.dumps(params, ensure_ascii=False)
+    values.pop("params", None)
     for key in ("starts_at", "ends_at"):
         values[key] = _parse_utc(values.get(key))
     if values.get("starts_at") and values.get("ends_at") and values["starts_at"] > values["ends_at"]:

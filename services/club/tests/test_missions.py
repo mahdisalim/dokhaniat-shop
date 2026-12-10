@@ -129,10 +129,10 @@ def test_monthly_mission_requires_explicit_target_before_activation(db):
     try:
         with TestClient(app) as client:
             headers = {"Authorization": f"Bearer {token('admin')}"}
-            missing = client.post("/admin/missions", headers=headers,
+            missing = client.post("/admin/club/missions", headers=headers,
                 json={"type": "orders_in_month", "points": 10, "claim_days": 5, "is_active": True})
             assert missing.status_code == 422 and missing.json()["detail"]["code"] == "mission_target_required"
-            configured = client.post("/admin/missions", headers=headers,
+            configured = client.post("/admin/club/missions", headers=headers,
                 json={"type": "orders_in_month", "points": 10, "claim_days": 5,
                       "params": {"target_count": 4}, "is_active": True})
             assert configured.status_code == 200 and configured.json()["params"]["target_count"] == 4
