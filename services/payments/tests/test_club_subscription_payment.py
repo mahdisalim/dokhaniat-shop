@@ -3,7 +3,7 @@ from app.models import Payment
 
 
 def test_subscription_payment_targets_club_purchase(monkeypatch):
-    monkeypatch.setattr(base.main_mod, "_club_purchase_payable", lambda purchase_id: {
+    monkeypatch.setattr(base.main_mod, "_club_purchase_payable", lambda purchase_id, purpose="club_subscription": {
         "payable": True, "id": purchase_id, "user_id": 7, "amount_toman": 12000,
     })
     response = base.client.post("/pay", json={

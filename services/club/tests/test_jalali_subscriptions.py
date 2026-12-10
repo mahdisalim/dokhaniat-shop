@@ -11,7 +11,7 @@ from app.subscriptions import ReservationIn, _now, _price_view, reserve_perks
 
 @pytest.mark.parametrize(
     ("gregorian", "jalali"),
-    [((2026, 3, 21), (1405, 1, 1)), ((2025, 3, 20), (1404, 1, 1)), ((2026, 12, 10), (1405, 9, 19))],
+    [((2026, 3, 21), (1405, 1, 1)), ((2025, 3, 20), (1403, 12, 30)), ((2026, 12, 10), (1405, 9, 19))],
 )
 def test_jalali_calendar_round_trip(gregorian, jalali):
     assert to_jalali(*gregorian) == jalali
