@@ -5,7 +5,7 @@ import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useToast } from '@/context/ToastContext';
 import { useEffect, useState } from 'react';
 
-type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string };
+type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string; wholesale_tiers_enabled: boolean; wholesale_window_days: number };
 type B2B = { enabled: boolean; toman_per_point: number | null; cap_per_order: number | null; quote_earn: boolean; points_per_order: number | null; return_window_days: number | null };
 type Mission = { id: number; type: string; params: Record<string, unknown>; points: number; claim_days: number; yearly_cap: number | null; is_active: boolean; starts_at: string | null; ends_at: string | null };
 type Plan = { id: number; code: string; title_fa: string; active: boolean; featured: boolean; trial_days: number; description_fa: string };
@@ -121,7 +121,10 @@ export default function ClubAdminPage() {
       <button className="btn" disabled={busy} onClick={() => save('b2b-points-settings', { enabled: b2b.enabled, toman_per_point: b2b.toman_per_point, cap_per_order: b2b.cap_per_order, quote_earn: b2b.quote_earn })}>ذخیره تنظیمات عمده</button>
     </section>
     <section className="card stack"><h2>سطح‌های خرید عمده</h2>
-      <p className="muted">مبنای سطح، خرید عمدهٔ ثبت‌شده در ۳۶۵ روز اخیر است. سطح‌های جدید ابتدا غیرفعال‌اند.</p>
+      <label className="row"><input type="checkbox" checked={settings.wholesale_tiers_enabled} onChange={(e) => setSettings({ ...settings, wholesale_tiers_enabled: e.target.checked })} /> فعال‌سازی سطح و تخفیف خرید عمده</label>
+      <label className="label">بازهٔ محاسبهٔ خرید (روز، صفر یعنی خاموش)<input className="input" type="number" min="0" max="3650" value={settings.wholesale_window_days} onChange={(e) => setSettings({ ...settings, wholesale_window_days: Number(e.target.value) || 0 })} /></label>
+      <p className="muted">مبنای سطح فقط خرید عمدهٔ تحویل‌شده و خالص از مرجوعی‌ها در بازهٔ بالا است. سطح‌های جدید ابتدا غیرفعال‌اند.</p>
+      <button className="btn secondary" disabled={busy} onClick={() => save('settings', settings)}>ذخیره تنظیمات سطح عمده</button>
       <form className="row" style={{ flexWrap: 'wrap' }} onSubmit={addWholesaleTier}>
         <label className="label">نام<input className="input" required value={wholesaleTier.name_fa} onChange={(e) => setWholesaleTier({ ...wholesaleTier, name_fa: e.target.value })} /></label>
         <label className="label">حداقل خرید (تومان)<input className="input" type="number" min="0" value={wholesaleTier.min_spend_toman} onChange={(e) => setWholesaleTier({ ...wholesaleTier, min_spend_toman: Number(e.target.value) })} /></label>

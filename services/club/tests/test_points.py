@@ -184,6 +184,28 @@ def test_partial_return_reduces_pending_award_and_self_dealing_never_awards(db):
     assert db.query(ClubBatch).filter_by(vendor_order_id=99).count() == 0
 
 
+def test_wholesale_spend_projection_only_counts_delivered_net_orders(db):
+    cfg = ClubSettings(id=1, enabled=True, b2b_points_enabled=False,
+                       earn_on_quote_orders=False, b2b_quote_earn=False)
+    db.add(cfg)
+    record = order(channel="wholesale")
+    record["quote_id"] = 1
+    record["returns"] = [{"vendor_order_id": 71, "status": "approved",
+                          "items": [{"order_item_id": 1, "qty": 1, "unit_price_toman": 40_000}]}]
+    vo = vendor_order("wholesale")
+    assert engine.process_order(db, record, vo, cfg)
+    sync = db.query(ClubOrderSync).filter_by(vendor_order_id=71).one()
+    assert sync.eligible_base_toman == 60_000
+    assert sync.eligible_at == datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+    record2 = order("2026-12-11T00:00:00+00:00", channel="wholesale")
+    vo2 = vendor_order("wholesale")
+    vo2.update(id=72, status="cancelled", delivered_at=None)
+    assert engine.process_order(db, record2, vo2, cfg)
+    cancelled = db.query(ClubOrderSync).filter_by(vendor_order_id=72).one()
+    assert cancelled.eligible_base_toman == 0 and cancelled.eligible_at is None
+
+
 def test_expiry_writes_one_negative_ledger_row_and_keeps_wallet_zero(db):
     now = datetime.now(timezone.utc)
     db.add(ClubAccount(user_id=12, balance_cache=4))

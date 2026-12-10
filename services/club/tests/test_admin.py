@@ -78,11 +78,15 @@ def test_admin_adjust_uses_spendable_batches_and_updates_balance(db):
 
 
 def test_wholesale_tiers_admin_and_customer_summary(db):
-    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True))
+    now = datetime.now(timezone.utc)
+    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True,
+                         wholesale_tiers_enabled=True, wholesale_window_days=365))
     db.add(ClubOrderSync(vendor_order_id=90, order_id=9, user_id=1, channel="wholesale",
-                         eligible_base_toman=250_000, touched_at=datetime.now(timezone.utc).isoformat()))
+                         eligible_base_toman=250_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
     db.add(ClubOrderSync(vendor_order_id=91, order_id=9, user_id=1, channel="retail",
-                         eligible_base_toman=900_000, touched_at=datetime.now(timezone.utc).isoformat()))
+                         eligible_base_toman=900_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
     db.commit()
     with client_for(db) as client:
         headers = {"Authorization": f"Bearer {token()}"}
@@ -100,6 +104,25 @@ def test_wholesale_tiers_admin_and_customer_summary(db):
         assert summary.status_code == 200
         assert summary.json()["spend_365d_toman"] == 250_000
         assert summary.json()["tier"]["discount_percent"] == 5
+    app.dependency_overrides.clear()
+
+
+def test_wholesale_tiers_require_enabled_club_and_nonzero_window(db):
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        disabled_club = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert disabled_club.status_code == 422
+        db.add(ClubSettings(id=1, enabled=True))
+        db.commit()
+        zero_window = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 0})
+        assert zero_window.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert enabled.status_code == 200
+        assert enabled.json()["wholesale_tiers_enabled"] is True
+        assert enabled.json()["wholesale_window_days"] == 30
     app.dependency_overrides.clear()
 
 

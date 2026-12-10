@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -332,15 +332,18 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
     now = _now()
     if body.channel == "wholesale":
         from sqlalchemy import func
-        from app.points.models import ClubOrderSync, ClubSettings, WholesaleTier
-        cfg = db.get(ClubSettings, 1)
-        spend_since = (now - timedelta(days=365)).isoformat()
+        from app.points.models import ClubOrderSync, WholesaleTier
+        cfg = core.get_settings(db)
+        window_days = max(0, int(cfg.wholesale_window_days or 0))
+        enabled = bool(cfg.enabled and cfg.wholesale_tiers_enabled and window_days > 0)
+        spend_since = now - timedelta(days=window_days) if enabled else now
         spend = int(db.query(func.coalesce(func.sum(ClubOrderSync.eligible_base_toman), 0)).filter(
             ClubOrderSync.user_id == body.user_id, ClubOrderSync.channel == "wholesale",
-            ClubOrderSync.touched_at >= spend_since, ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0)
+            ClubOrderSync.eligible_at >= spend_since, ClubOrderSync.eligible_at <= now,
+            ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0) if enabled else 0
         tiers = db.query(WholesaleTier).filter(WholesaleTier.active.is_(True),
             WholesaleTier.min_spend_toman <= spend).order_by(WholesaleTier.min_spend_toman.desc(),
-            WholesaleTier.sort_order, WholesaleTier.id).all()
+            WholesaleTier.sort_order, WholesaleTier.id).all() if enabled else []
         tier = tiers[0] if tiers else None
         discount = 0
         if tier and body.subtotal_toman > 0:
@@ -348,7 +351,8 @@ def checkout_quote(body: CheckoutQuoteIn, db: Session = Depends(get_db)):
             if tier.discount_cap_toman is not None:
                 discount = min(discount, max(0, int(tier.discount_cap_toman)))
         snapshot = {"wholesale_tier_id": tier.id, "wholesale_tier_name_fa": tier.name_fa,
-                    "wholesale_discount_toman": discount, "spend_365d_toman": spend} if tier else {}
+                    "wholesale_discount_toman": discount, "spend_window_days": window_days,
+                    "spend_window_toman": spend} if tier else {}
         return {"member": bool(tier), "member_discount_toman": discount,
                 "platform_shipping_discount_toman": 0, "point_multiplier_percent": 100,
                 "cashback_percent": 0, "cashback_cap_per_order": 0, "reservations": [],

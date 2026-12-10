@@ -65,12 +65,16 @@ def club_me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
 def wholesale_me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
     cfg = core.get_settings(db)
     now = datetime.now(timezone.utc)
-    spend_since = (now - timedelta(days=365)).isoformat()
+    window_days = max(0, int(cfg.wholesale_window_days or 0))
+    enabled = bool(cfg.enabled and cfg.wholesale_tiers_enabled and window_days > 0)
+    spend_since = now - timedelta(days=window_days) if enabled else now
     spend = int(db.query(func.coalesce(func.sum(ClubOrderSync.eligible_base_toman), 0)).filter(
         ClubOrderSync.user_id == user_id, ClubOrderSync.channel == "wholesale",
-        ClubOrderSync.touched_at >= spend_since, ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0)
+        ClubOrderSync.eligible_at >= spend_since, ClubOrderSync.eligible_at <= now,
+        ClubOrderSync.skipped_reason != "self_dealing").scalar() or 0) if enabled else 0
     tiers = db.query(WholesaleTier).filter(WholesaleTier.active.is_(True)).order_by(
         WholesaleTier.min_spend_toman, WholesaleTier.sort_order, WholesaleTier.id).all()
+    tiers = tiers if enabled else []
     tier = max((row for row in tiers if row.min_spend_toman <= spend),
                key=lambda row: (row.min_spend_toman, -row.sort_order, -row.id), default=None)
     next_tier = next((row for row in tiers if row.min_spend_toman > spend), None)
@@ -82,8 +86,10 @@ def wholesale_me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)
         ClubBatch.user_id == user_id, ClubBatch.channel == "wholesale", ClubBatch.status == "available",
         (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now)).scalar() or 0)
     db.commit()
-    return {"enabled": bool(cfg.b2b_points_enabled), "balance": max(0, points) if cfg.b2b_points_enabled else 0,
-            "pending_points": pending if cfg.b2b_points_enabled else 0, "spend_365d_toman": spend,
+    return {"enabled": bool(cfg.b2b_points_enabled), "tiers_enabled": enabled,
+            "window_days": window_days, "balance": max(0, points) if cfg.b2b_points_enabled else 0,
+            "pending_points": pending if cfg.b2b_points_enabled else 0, "spend_window_toman": spend,
+            "spend_365d_toman": spend,
             "tier": ({"id": tier.id, "name_fa": tier.name_fa, "discount_percent": tier.discount_percent,
                       "discount_cap_toman": tier.discount_cap_toman} if tier else None),
             "next_tier": ({"id": next_tier.id, "name_fa": next_tier.name_fa,

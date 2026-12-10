@@ -74,6 +74,8 @@ class SettingsIn(BaseModel):
     tiers_enabled: bool | None = None
     tier_window_days: int | None = Field(None, ge=1, le=3650)
     tier_grace_days: int | None = Field(None, ge=0, le=3650)
+    wholesale_tiers_enabled: bool | None = None
+    wholesale_window_days: int | None = Field(None, ge=0, le=3650)
 
 
 class B2BPointsIn(BaseModel):
@@ -177,6 +179,12 @@ def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Ses
     values = body.model_dump(exclude_unset=True)
     if values.get("enabled") is True and not (values.get("earn_every_toman", row.earn_every_toman) and values.get("earn_points", row.earn_points)):
         raise HTTPException(422, detail={"code": "points_rate_required", "message_fa": "برای روشن‌کردن باشگاه، نرخ و مقدار امتیاز را ثبت کنید"})
+    tiers_enabled = values.get("wholesale_tiers_enabled", row.wholesale_tiers_enabled)
+    window_days = values.get("wholesale_window_days", row.wholesale_window_days)
+    club_enabled = values.get("enabled", row.enabled)
+    if tiers_enabled and (not club_enabled or int(window_days or 0) <= 0):
+        raise HTTPException(422, detail={"code": "wholesale_tier_settings_required",
+            "message_fa": "برای فعال‌کردن سطح عمده، باشگاه و بازهٔ زمانی خرید را تنظیم کنید"})
     for key, value in values.items():
         setattr(row, key, value)
     if values.get("enabled") is True and row.activated_at is None:
