@@ -14,6 +14,7 @@ type Settings = {
   vat: { enabled: boolean; percent: number; apply_to_shipping: boolean; label_fa: string };
   official_invoice: { enabled: boolean; seller: Seller };
   compliance?: { age_confirm_required: boolean; age_confirm_text_fa: string };
+  member_discount_stacks_with_codes?: boolean;
   platform_fees?: {
     platform_warehouse_toman: number; platform_fulfilment_toman: number;
     wholesale?: { platform_warehouse_toman?: number | null; platform_fulfilment_toman?: number | null };
@@ -158,6 +159,16 @@ export default function CommerceSettings() {
             <input className="input" maxLength={300} value={s.compliance?.age_confirm_text_fa || ''} placeholder="خالی = متن پیش‌فرض فروشگاه"
               onChange={(e) => setS({ ...s, compliance: { ...(s.compliance || NO_AGE), age_confirm_text_fa: e.target.value } })} /></label>
           <p className="muted" style={{ margin: 0 }}>⚖ متن نهایی و اینکه تأیید در پرداخت کافی است یا نه، نیاز به بررسی حقوقی دارد.</p>
+        </fieldset>
+
+        <fieldset className="stack commerce-box" id="club-discounts">
+          <legend>تخفیف عضویت باشگاه</legend>
+          <label className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <input type="checkbox" checked={!!s.member_discount_stacks_with_codes}
+              onChange={(e) => setS({ ...s, member_discount_stacks_with_codes: e.target.checked })} />
+            <span>تخفیف عضویت با کد تخفیف جمع شود</span>
+          </label>
+          <p className="muted" style={{ margin: 0 }}>اگر خاموش باشد، فقط تخفیف بزرگ‌تر اعمال می‌شود و دلیل انتخاب در برآورد پرداخت نمایش داده می‌شود.</p>
         </fieldset>
 
         <fieldset className="stack commerce-box" id="platform-fees">

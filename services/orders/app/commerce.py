@@ -105,6 +105,23 @@ class CommerceSettings(BaseModel):
     official_invoice: OfficialInvoiceSettings = Field(default_factory=OfficialInvoiceSettings)
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
     platform_fees: PlatformFeeSettings = Field(default_factory=PlatformFeeSettings)
+    member_discount_stacks_with_codes: bool = False
+
+
+def resolve_checkout_discount(cfg: CommerceSettings, *, code_toman: int, member_toman: int,
+                               manual_toman: int = 0) -> tuple[int, str]:
+    """Resolve club vs. coupon discounts. Manual quote discounts remain independent."""
+    code = max(0, int(code_toman or 0))
+    member = max(0, int(member_toman or 0))
+    manual = max(0, int(manual_toman or 0))
+    if cfg.member_discount_stacks_with_codes:
+        reason = "discounts_stacked" if code and member else ""
+        return manual + code + member, reason
+    if code and member:
+        if member > code:
+            return manual + member, "member_discount_selected"
+        return manual + code, "discount_code_selected"
+    return manual + code + member, ""
 
 
 def load(db: Session) -> CommerceSettings:

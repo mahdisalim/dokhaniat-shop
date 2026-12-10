@@ -64,11 +64,15 @@ def retry_pending_club_payments(db: Session) -> int:
                                     Payment.status == "paid_club_sync_failed").all()
     recovered = 0
     for payment in rows:
+        if payment.verified_at is None:
+            log.error("club payment %s has no verified_at; activation retry skipped", payment.id)
+            continue
         resource = "vendor-purchases" if payment.purpose == "vendor_plan" else "purchases"
         try:
             with httpx.Client(timeout=15.0) as client:
                 response = client.post(f"{base}/internal/club/{resource}/{int(payment.subject_id)}/mark-paid",
-                                       headers=internal_headers())
+                                       headers=internal_headers(),
+                                       json={"verified_at": _aware(payment.verified_at).isoformat()})
         except Exception:
             log.warning("club payment activation retry failed for payment %s", payment.id)
             continue

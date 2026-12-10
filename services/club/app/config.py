@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     orders_service_url: str = "http://orders:8000"
     worker_interval_sec: int = 60
+    order_feed_lag_sec: int = 300
 
 
 settings = Settings()
