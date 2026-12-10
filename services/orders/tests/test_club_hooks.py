@@ -39,6 +39,26 @@ def test_order_feed_reports_prior_paid_orders_for_true_first_order_missions():
     assert rows[second_id]["previous_paid_order_count"] == 1
 
 
+def test_referral_eligibility_and_order_ownership_are_internal_and_read_only():
+    db = base.TestingSession()
+    owned = Order(user_id=9901010, status="pending", total_toman=3000)
+    db.add(owned)
+    db.commit()
+    order_id = owned.id
+    db.close()
+
+    assert base.client.get("/internal/club/users/9901010/eligibility").status_code == 403
+    eligible = base.client.get("/internal/club/users/9901011/eligibility", headers=IH)
+    existing = base.client.get("/internal/club/users/9901010/eligibility", headers=IH)
+    own_order = base.client.get(f"/internal/club/users/9901010/orders/{order_id}/ownership", headers=IH)
+    other_order = base.client.get(f"/internal/club/users/9901011/orders/{order_id}/ownership", headers=IH)
+
+    assert eligible.status_code == 200 and eligible.json() == {"eligible": True, "has_prior_order": False}
+    assert existing.status_code == 200 and existing.json() == {"eligible": False, "has_prior_order": True}
+    assert own_order.status_code == 200 and own_order.json() == {"owned": True}
+    assert other_order.status_code == 200 and other_order.json() == {"owned": False}
+
+
 def test_verified_buyer_requires_paid_delivered_product_order():
     db = base.TestingSession()
     uid = 9901002

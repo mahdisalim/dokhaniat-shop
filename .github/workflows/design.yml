@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci && npm run build
+      - run: npm ci && npx tsc --noEmit && npm run build
         working-directory: frontend
       - run: npm ci && npm run build
         working-directory: admin-frontend
@@ -105,14 +105,14 @@ jobs:
       - name: Install club test dependencies
         run: python -m pip install -r requirements-dev.txt
         working-directory: services/club
-      - name: Verify monthly shipping quota locking on PostgreSQL
+      - name: Verify club concurrency on PostgreSQL
         env:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/club
           RUN_POSTGRES_PERK_TESTS: '1'
         run: |
           python -m app.ensure_db
           alembic upgrade head
-          pytest -q tests/test_postgres_perk_concurrency.py
+          pytest -q tests/test_postgres_perk_concurrency.py tests/test_postgres_vendor_plan_concurrency.py tests/test_postgres_reward_stock.py
         working-directory: services/club
       - name: Prepare an orders dependency base
         run: |

@@ -258,7 +258,10 @@ def redeem_reward(reward_id: int, body: RedeemBody, user_id: int = Depends(_user
         reward = db.get(ClubReward, reward_id)
         return _issue_code(db, purchase, reward, cfg, now)
 
-    reward = db.get(ClubReward, reward_id)
+    # Lock order is account first, then the shared reward row. Admin edits lock only
+    # the reward row, so redemption cannot race another customer through stock checks.
+    reward = (db.query(ClubReward).filter(ClubReward.id == reward_id)
+              .with_for_update().populate_existing().first())
     if reward is None or not _reward_visible(db, reward, user_id, body.channel, now):
         raise HTTPException(404, detail={"code": "reward_not_found", "message_fa": "جایزه در دسترس نیست"})
     spent = db.query(ClubRewardPurchase.id).filter(

@@ -10,6 +10,7 @@ import ConsultFab from '@/components/shop/ConsultFab';
 import RouteScroll from '@/components/shop/RouteScroll';
 import AppErrorBoundary from '@/components/AppErrorBoundary';
 import AuthSessionGuard from '@/components/AuthSessionGuard';
+import ReferralCapture from '@/components/club/ReferralCapture';
 import { ToastProvider } from '@/context/ToastContext';
 import { CartUIProvider } from '@/context/CartUIContext';
 import '@/styles/globals.css';
@@ -59,6 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <AppErrorBoundary>
           <AuthSessionGuard />
           <ToastProvider>
+            <ReferralCapture />
             <CartUIProvider>
               <RouteScroll />
               <Header initialSite={initialSite} />

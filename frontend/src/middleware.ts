@@ -15,4 +15,8 @@ export function middleware(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ['/builder/:path*', '/demo/:path*', '/projects/:path*', '/solutions/:path*', '/downloads/:path*', '/consult/:path*'] };
+export const config = { matcher: [
+  '/builder/:path*', '/demo/:path*', '/projects/:path*', '/solutions/:path*',
+  '/downloads/:path*', '/consult/:path*', '/club/:path*', '/account/club/:path*',
+  '/account/wholesale/:path*', '/account/business/:path*',
+] };

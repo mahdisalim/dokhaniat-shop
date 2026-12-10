@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import SessionLocal, engine as db_engine
 from app import subscriptions
 from app import vendor_program
+from app import referral_engine
 from app.jalali import TEHRAN, to_jalali
 from app.points import core, engine as points_engine, affiliate_engine, missions_engine
 from app.points.models import (ClubCursor, ClubOrderSync, VendorCampaign, VendorCampaignEnrollment,
@@ -375,6 +376,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                     for vo in order.get("vendor_orders", []):
                         processed += int(points_engine.process_order(db, order, vo, setting))
                         processed += int(affiliate_engine.process_order(db, order, vo, setting))
+                    processed += int(referral_engine.process_order(db, order, setting))
                     processed += missions_engine.track_order(db, order, setting)
                 if cursor is None:
                     cursor = ClubCursor(key="orders", value="")
@@ -392,6 +394,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 return processed
             processed += sync_catalog_mission_events(client, db)
             points_engine.finalize_due(db, setting)
+            processed += referral_engine.finalize_due(db, client, setting)
             affiliate_engine.finalize_due(db, setting)
             missions_engine.finalize_due(db)
             affiliate_engine.evaluate_monthly_levels(db, setting)

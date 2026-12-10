@@ -140,6 +140,20 @@ def club_verified_buyer(user_id: int = Query(..., ge=1), product_id: int = Query
     return {"verified_buyer": match is not None}
 
 
+@router.get("/internal/club/users/{user_id}/eligibility")
+def club_user_eligibility(user_id: int, db: Session = Depends(get_db)):
+    """Whether a user has never had an order; used only when claiming a club referral."""
+    has_prior_order = db.query(Order.id).filter(Order.user_id == user_id).first() is not None
+    return {"eligible": not has_prior_order, "has_prior_order": has_prior_order}
+
+
+@router.get("/internal/club/users/{user_id}/orders/{order_id}/ownership")
+def club_order_ownership(user_id: int, order_id: int, db: Session = Depends(get_db)):
+    """Return only a boolean so the Club service can enforce customer order privacy."""
+    owned = db.query(Order.id).filter(Order.id == order_id, Order.user_id == user_id).first() is not None
+    return {"owned": owned}
+
+
 @router.get("/internal/club/vendor-metrics")
 def club_vendor_metrics(db: Session = Depends(get_db)):
     """Rolling seller metrics for the club's monthly, configurable tier evaluator."""
