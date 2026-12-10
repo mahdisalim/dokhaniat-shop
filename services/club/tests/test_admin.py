@@ -8,6 +8,7 @@ from app.db import get_db
 from app.main import app
 from app.points.models import (ClubAccount, ClubBatch, ClubLedger, ClubSettings, ClubTier, Mission,
                                PlanLevel, PlanPrice, WholesaleTier, ClubOrderSync)
+from app.points import core
 
 
 def token(role="super_admin"):
@@ -50,16 +51,42 @@ def test_b2b_settings_are_persisted_and_mission_validation_is_enforced(db):
                               json={"type": "first_order", "points": 50, "params": {"min_toman": 1000}})
         assert created.status_code == 200
         assert created.json()["params"] == {"min_toman": 1000}
-        assert db.query(Mission).count() == 1
+        missing_claim_window = client.post("/admin/club/missions", headers=headers,
+            json={"type": "first_order", "points": 50, "is_active": True})
+        assert missing_claim_window.status_code == 422
+        active = client.post("/admin/club/missions", headers=headers,
+            json={"type": "first_order", "points": 50, "claim_days": 2, "is_active": True})
+        assert active.status_code == 200
+        assert db.query(Mission).count() == 2
+    app.dependency_overrides.clear()
+
+
+def test_admin_adjust_uses_spendable_batches_and_updates_balance(db):
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        credited = client.post("/admin/club/adjust", headers=headers,
+            json={"user_id": 44, "points": 25, "reason": "اعطای دستی"})
+        assert credited.status_code == 200 and credited.json()["balance"] == 25
+        deducted = client.post("/admin/club/adjust", headers=headers,
+            json={"user_id": 44, "points": -6, "reason": "اصلاح دستی"})
+        assert deducted.status_code == 200 and deducted.json()["balance"] == 19
+        assert core.balance(db, 44) == 19
+        assert sum(row.points_left for row in db.query(ClubBatch).filter_by(
+            user_id=44, status="available").all()) == 19
+        assert db.query(ClubAccount).filter_by(user_id=44).one().balance_cache == 19
     app.dependency_overrides.clear()
 
 
 def test_wholesale_tiers_admin_and_customer_summary(db):
-    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True))
+    now = datetime.now(timezone.utc)
+    db.add(ClubSettings(id=1, enabled=True, b2b_points_enabled=True,
+                         wholesale_tiers_enabled=True, wholesale_window_days=365))
     db.add(ClubOrderSync(vendor_order_id=90, order_id=9, user_id=1, channel="wholesale",
-                         eligible_base_toman=250_000, touched_at=datetime.now(timezone.utc).isoformat()))
+                         eligible_base_toman=250_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
     db.add(ClubOrderSync(vendor_order_id=91, order_id=9, user_id=1, channel="retail",
-                         eligible_base_toman=900_000, touched_at=datetime.now(timezone.utc).isoformat()))
+                         eligible_base_toman=900_000, eligible_at=now - timedelta(days=10),
+                         touched_at=now.isoformat()))
     db.commit()
     with client_for(db) as client:
         headers = {"Authorization": f"Bearer {token()}"}
@@ -77,6 +104,40 @@ def test_wholesale_tiers_admin_and_customer_summary(db):
         assert summary.status_code == 200
         assert summary.json()["spend_365d_toman"] == 250_000
         assert summary.json()["tier"]["discount_percent"] == 5
+    app.dependency_overrides.clear()
+
+
+def test_wholesale_tiers_require_enabled_club_and_nonzero_window(db):
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        disabled_club = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert disabled_club.status_code == 422
+        assert db.get(ClubSettings, 1) is None
+        db.add(ClubSettings(id=1, enabled=True))
+        db.commit()
+        zero_window = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 0})
+        assert zero_window.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers,
+            json={"wholesale_tiers_enabled": True, "wholesale_window_days": 30})
+        assert enabled.status_code == 200
+        assert enabled.json()["wholesale_tiers_enabled"] is True
+        assert enabled.json()["wholesale_window_days"] == 30
+    app.dependency_overrides.clear()
+
+
+def test_affiliate_requires_explicit_positive_configuration_before_activation(db):
+    db.add(ClubSettings(id=1, enabled=True))
+    db.commit()
+    with client_for(db) as client:
+        headers = {"Authorization": f"Bearer {token()}"}
+        missing = client.put("/admin/club/settings", headers=headers, json={"affiliate_enabled": True})
+        assert missing.status_code == 422
+        enabled = client.put("/admin/club/settings", headers=headers, json={
+            "affiliate_enabled": True, "affiliate_attribution_days": 30, "affiliate_points_per_toman": 2,
+        })
+        assert enabled.status_code == 200 and enabled.json()["affiliate_enabled"] is True
     app.dependency_overrides.clear()
 
 

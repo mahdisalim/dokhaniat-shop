@@ -74,10 +74,13 @@ class SettingsIn(BaseModel):
     tiers_enabled: bool | None = None
     tier_window_days: int | None = Field(None, ge=1, le=3650)
     tier_grace_days: int | None = Field(None, ge=0, le=3650)
+    payment_grace_seconds: int | None = Field(None, ge=0)
     vendor_program_enabled: bool | None = None
+    wholesale_tiers_enabled: bool | None = None
+    wholesale_window_days: int | None = Field(None, ge=0, le=3650)
     affiliate_enabled: bool | None = None
-    affiliate_attribution_days: int | None = Field(None, ge=1, le=90)
-    affiliate_points_per_toman: int | None = Field(None, ge=1, le=100000)
+    affiliate_attribution_days: int | None = Field(None, ge=0)
+    affiliate_points_per_toman: int | None = Field(None, ge=0)
 
 
 class B2BPointsIn(BaseModel):
@@ -177,10 +180,28 @@ def get_settings(_: dict = Depends(require_admin), db: Session = Depends(get_db)
 
 @router.put("/settings")
 def put_settings(body: SettingsIn, admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    row = _settings(db)
+    row = db.get(ClubSettings, 1)
+    is_new = row is None
+    if row is None:
+        # Validate against an unsaved disabled row so rejected settings do not
+        # leave a partially-created settings record in the caller's session.
+        row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
     values = body.model_dump(exclude_unset=True)
+    if values.get("affiliate_enabled") is True:
+        attribution_days = values.get("affiliate_attribution_days", row.affiliate_attribution_days)
+        points_per_toman = values.get("affiliate_points_per_toman", row.affiliate_points_per_toman)
+        if int(attribution_days or 0) <= 0 or int(points_per_toman or 0) <= 0:
+            raise HTTPException(422, detail={"code": "affiliate_configuration_required"})
     if values.get("enabled") is True and not (values.get("earn_every_toman", row.earn_every_toman) and values.get("earn_points", row.earn_points)):
         raise HTTPException(422, detail={"code": "points_rate_required", "message_fa": "برای روشن‌کردن باشگاه، نرخ و مقدار امتیاز را ثبت کنید"})
+    tiers_enabled = values.get("wholesale_tiers_enabled", row.wholesale_tiers_enabled)
+    window_days = values.get("wholesale_window_days", row.wholesale_window_days)
+    club_enabled = values.get("enabled", row.enabled)
+    if tiers_enabled and (not club_enabled or int(window_days or 0) <= 0):
+        raise HTTPException(422, detail={"code": "wholesale_tier_settings_required",
+            "message_fa": "برای فعال‌کردن سطح عمده، باشگاه و بازهٔ زمانی خرید را تنظیم کنید"})
+    if is_new:
+        db.add(row)
     for key, value in values.items():
         setattr(row, key, value)
     if values.get("enabled") is True and row.activated_at is None:
@@ -387,40 +408,21 @@ def list_customers(q: str | None = None, limit: int = Query(100, ge=1, le=500),
 
 @router.post("/adjust")
 def adjust_points(body: AdjustmentIn, admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    account = core.ensure_account(db, body.user_id)
-    db.query(ClubAccount).filter_by(user_id=body.user_id).with_for_update().one()
     now = datetime.now(timezone.utc)
     event = uuid.uuid4().hex[:30]
     if body.points > 0:
-        batch = ClubBatch(user_id=body.user_id, points_total=body.points, points_left=body.points,
-            status="available", channel="retail", source_kind="admin_adjust", earned_at=now,
-            finalize_at=now, expires_at=core.expiry_at(now, _settings(db).expiry_days))
-        db.add(batch)
-        db.flush()
-        db.add(ClubLedger(user_id=body.user_id, kind="adjust", channel="retail", points=body.points,
-            batch_id=batch.id, ref_type=f"admin_adjust:{event}", ref_id=batch.id,
-            note=body.reason, actor=str(admin.get("sub") or "admin"), created_at=now))
+        core.credit(db, body.user_id, body.points, "adjust", f"admin_adjust:{event}", 0,
+                    "retail", _settings(db).expiry_days, note=body.reason,
+                    actor=str(admin.get("sub") or "admin"), now=now)
     else:
         needed = -body.points
-        batches = db.query(ClubBatch).filter(ClubBatch.user_id == body.user_id,
-            ClubBatch.status == "available", ClubBatch.points_left > 0,
-            (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now)).with_for_update().all()
-        far_future = datetime.max.replace(tzinfo=timezone.utc)
-        batches.sort(key=lambda item: (item.expires_at or far_future, item.id))
-        if sum(int(item.points_left) for item in batches) < needed:
+        try:
+            core.fifo_take(db, body.user_id, needed, reference=f"admin-adjust:{event}", now=now,
+                ledger_kind="adjust", actor=str(admin.get("sub") or "admin"), note=body.reason)
+        except ValueError:
             db.rollback()
             raise HTTPException(409, detail={"code": "insufficient_points"})
-        for batch in batches:
-            if needed <= 0:
-                break
-            take = min(needed, int(batch.points_left))
-            batch.points_left -= take
-            if batch.points_left == 0:
-                batch.status = "spent"
-            db.add(ClubLedger(user_id=body.user_id, kind="adjust", channel=batch.channel, points=-take,
-                batch_id=batch.id, ref_type=f"admin_adjust:{event}", ref_id=batch.id,
-                note=body.reason, actor=str(admin.get("sub") or "admin"), created_at=now))
-            needed -= take
+    account = core.ensure_account(db, body.user_id)
     account.balance_cache = core.balance(db, body.user_id, now)
     db.commit()
     return {"user_id": body.user_id, "balance": account.balance_cache, "adjusted": body.points}
@@ -435,23 +437,18 @@ def reverse_order_points(vendor_order_id: int, body: dict, admin: dict = Depends
     batch = db.query(ClubBatch).filter_by(vendor_order_id=vendor_order_id).with_for_update().first()
     if not batch or batch.status in ("reversed", "expired"):
         return {"vendor_order_id": vendor_order_id, "reversed": False, "points": 0}
+    original_status = batch.status
     delta = max(0, int(batch.points_total or 0) - int(sync.reversed_points or 0))
     if delta == 0:
         return {"vendor_order_id": vendor_order_id, "reversed": False, "points": 0}
     now = datetime.now(timezone.utc)
-    deducted = min(delta, int(batch.points_left or 0)) if batch.status == "available" else 0
-    batch.points_left = max(0, int(batch.points_left or 0) - deducted)
-    batch.shortfall_points = int(batch.shortfall_points or 0) + delta - deducted
-    batch.status = "reversed"
     sync.reversed_points = int(sync.reversed_points or 0) + delta
-    account = core.ensure_account(db, sync.user_id)
-    account.balance_cache = max(0, int(account.balance_cache or 0) - deducted)
-    db.add(ClubLedger(user_id=sync.user_id, kind="reverse", channel=batch.channel, points=-delta,
-        batch_id=batch.id, ref_type=f"admin_reverse:{vendor_order_id}", ref_id=vendor_order_id,
-        note=reason, actor=str(admin.get("sub") or "admin"), created_at=now))
+    deducted = core.reverse_batch(db, sync.user_id, batch, delta, kind="reverse",
+        ref_type=f"admin_reverse:{vendor_order_id}", ref_id=vendor_order_id, note=reason, now=now)
     db.commit()
+    shortfall = delta - deducted if original_status == "available" else 0
     return {"vendor_order_id": vendor_order_id, "reversed": True, "points": delta, "deducted": deducted,
-            "shortfall": delta - deducted}
+            "shortfall": shortfall}
 
 
 @router.get("/referrals")
@@ -673,7 +670,7 @@ def _mission_values(body: dict) -> dict:
         raise HTTPException(422, detail={"code": "invalid_mission"})
     try:
         points = int(body.get("points", 0))
-        claim_days = int(body.get("claim_days", 7))
+        claim_days = int(body.get("claim_days", 0))
         yearly_cap = body.get("yearly_cap")
         yearly_cap = int(yearly_cap) if yearly_cap is not None else None
     except (TypeError, ValueError) as exc:
@@ -684,11 +681,36 @@ def _mission_values(body: dict) -> dict:
     values["points"] = points
     values["claim_days"] = claim_days
     values["yearly_cap"] = yearly_cap
+    if values.get("is_active") and claim_days <= 0:
+        raise HTTPException(422, detail={"code": "mission_claim_days_required"})
     if not isinstance(values.get("params", {}), dict):
         raise HTTPException(422, detail={"code": "invalid_mission_params"})
+    params = dict(values.get("params", {}))
+    target_key = "target_count" if "target_count" in params else "count" if "count" in params else None
+    if target_key:
+        try:
+            target_count = int(params[target_key])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, detail={"code": "invalid_mission_target"}) from exc
+        if target_count <= 0:
+            raise HTTPException(422, detail={"code": "invalid_mission_target"})
+        params["target_count"] = target_count
+        params.pop("count", None)
+    if values.get("is_active") and points <= 0:
+        raise HTTPException(422, detail={"code": "mission_points_required"})
+    if values.get("is_active") and values["type"] == "orders_in_month" and target_key is None:
+        raise HTTPException(422, detail={"code": "mission_target_required"})
+    if values.get("is_active") and values["type"] == "buy_product":
+        try:
+            product_id = int(params.get("product_id") or 0)
+        except (TypeError, ValueError):
+            product_id = 0
+        if product_id <= 0:
+            raise HTTPException(422, detail={"code": "mission_product_required"})
+        params["product_id"] = product_id
     if "is_active" in values and not isinstance(values["is_active"], bool):
         raise HTTPException(422, detail={"code": "invalid_mission_values"})
-    values["params_json"] = json.dumps(values.pop("params", {}), ensure_ascii=False)
+    values["params_json"] = json.dumps(params, ensure_ascii=False)
     for key in ("starts_at", "ends_at"):
         values[key] = _parse_utc(values.get(key))
     if values.get("starts_at") and values.get("ends_at") and values["starts_at"] > values["ends_at"]:

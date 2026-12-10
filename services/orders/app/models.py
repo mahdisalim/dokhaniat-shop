@@ -97,6 +97,7 @@ class OrderItem(Base):
     channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
     product_id: Mapped[int] = mapped_column(Integer)
+    category_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     sku: Mapped[str] = mapped_column(String(64))
     name_fa: Mapped[str] = mapped_column(String(255))
     unit_price_toman: Mapped[int] = mapped_column(BigInteger)

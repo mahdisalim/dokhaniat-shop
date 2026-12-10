@@ -27,7 +27,7 @@
 
 ## ۳. دیتابیس
 - DB جدید `club` روی همان Postgres تک‌هاست (`shop_pgdata`) با کاربر موجود؛ `infra/postgres/init-databases.sql` یک خط `CREATE DATABASE club;` برای نصب تازه، و `ensure_db` برای VM فعلی.
-- migrations club: `001_foundation`, `002_subscriptions`, `003_admin_configuration`, `004_wholesale_tiers`, `005_vendor_program`, `006_affiliate` (همکاران فروش) و `007_mission_events` (مأموریت‌های قابل‌سنجه و ثبت رخداد idempotent). هرکدام `downgrade()` کامل دارند.
+- migrations club: `001_foundation`, `002_subscriptions`, `003_payment_grace`, `004_subscription_monthly_claims`, `005_admin_configuration`, `006_wholesale_tiers`, `007_vendor_program`, `008_affiliate`, `008_vendor_growth`, `009_affiliate_adjustments`, `010_stack_merge`, `011_affiliate_expansion` و `012_mission_events`. هرکدام `downgrade()` کامل دارند.
 - **کانتینر، DB یا env جدیدی برای ماتریس قیمت یا امتیاز عمده لازم نیست**؛ همه در DB club و ادمین.
 - migrations سرویس‌های دیگر (همه افزایشی، nullable/default، با downgrade):
   - orders `020_club_hooks` ← `019b_rating_identity` (شامل `discount_codes.club_channel_scope` default 'all')
@@ -74,7 +74,7 @@ env gateway: `UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}`. **نکته:** 
 ## ۹. worker (`club-worker`) — کارهای زمان‌بندی‌شده
 | کار | دوره | توضیح |
 |---|---|---|
-| خواندن order-feed | `CLUB_WORKER_INTERVAL_SEC` (60) | امتیاز در انتظار/قطعی/برگشت (**`channel=retail` → نرخ خرده؛ `channel=wholesale` → نرخ عمدهٔ `b2b_toman_per_point` اگر `b2b_points_enabled`؛ هر دو به همان کیف**)، کمیسیون، مصرف/آزادسازی مزایا، مأموریت‌ها |
+| خواندن order-feed | `CLUB_WORKER_INTERVAL_SEC` (60) | از cursor با پنجرهٔ بازخوانی `CLUB_ORDER_FEED_LAG_SEC` (۳۰۰ ثانیه) می‌خواند تا اختلاف زمان flush و commit از دست نرود؛ cursor فقط جلو می‌رود و `ClubOrderSync.touched_at` بازخوانی را idempotent می‌کند. امتیاز در انتظار/قطعی/برگشت (**`channel=retail` → نرخ خرده؛ `channel=wholesale` → نرخ عمدهٔ `b2b_toman_per_point` اگر `b2b_points_enabled`؛ هر دو به همان کیف**)، کمیسیون، مصرف/آزادسازی مزایا، مأموریت‌ها |
 | آزادسازی رزروهای bind نشده | هر دور | بعد از `CLUB_RESERVATION_TTL_SEC` (900) |
 | انقضای امتیاز + هشدار | روزانه | FIFO |
 | بازمحاسبهٔ سطح مشتری و عمده | روزانه + بعد از قطعی/برگشت | |
@@ -87,7 +87,7 @@ env gateway: `UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}`. **نکته:** 
 | همگام‌سازی جایگاه ویژه با catalog | با هر تغییر + روزانه | |
 | شروع/پایان کمپین حراج فروشندگان و لیست دسترسی زودتر | هر دور | تغییر وضعیت بر اساس زمان؛ push به catalog در صورت نیاز |
 | انقضای دعوت‌های Targeted همکاری | روزانه | |
-- قفل: Postgres advisory lock (الگوی `services/payments/app/recon.py` با `pg_try_advisory_lock`) تا فقط یک worker اجرا شود.
+- قفل: قفل session-level در Postgres با `pg_try_advisory_lock`؛ تا پایان اجرای worker و آزادسازی در `finally` نگه داشته می‌شود.
 - heartbeat: `/tmp/club-heartbeat`.
 
 ## ۱۰. healthcheck و مانیتورینگ
@@ -103,6 +103,7 @@ env gateway: `UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}`. **نکته:** 
 | `CLUB_SERVICE_URL` | orders, payments, vendor, creator | خالی (= باشگاه خاموش) ؛ روی VM `http://club:8000` |
 | `UPSTREAM_CLUB` | gateway | `http://club:8000` |
 | `CLUB_WORKER_INTERVAL_SEC` | club-worker | 60 |
+| `CLUB_ORDER_FEED_LAG_SEC` | club-worker | 300 ثانیه؛ پنجرهٔ بازخوانی cursor برای تراکنش‌هایی که commit آن‌ها از `touched_at` عقب می‌افتد |
 | `CLUB_RESERVATION_TTL_SEC` | club | 900 |
 | `CLUB_TIMEOUT_SEC` / `CLUB_MEMBER_CACHE_SEC` | orders | 2 / 60 |
 | `AFF_COOKIE_NAME` | club, frontend | `dkh_aff` |

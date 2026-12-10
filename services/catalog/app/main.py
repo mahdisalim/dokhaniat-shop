@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.inventory import get_backend
 from app.inventory.local import REASON_IMPORT, REASON_INITIAL, REASON_MANUAL
-from app.models import Category, Subcategory, Product, ProductImage, SiteContent, Review, StockNotify, CategorySpecAttr
+from app.models import (Category, Subcategory, Product, ProductImage, SiteContent, Review, StockNotify,
+                        CategorySpecAttr, MissionEventOutbox)
 from app.site_content import normalize_site_payload
 from app.schemas import (
     CategoryOut, CategoryIn, SubcategoryOut, SubcategoryIn,
@@ -260,10 +261,14 @@ def _internal_product_dict(p: Product, db: Session | None = None) -> dict:
     data = ProductOut.model_validate(p).model_dump()
     data["is_active"] = bool(p.is_active)
     data["deleted_at"] = p.deleted_at.isoformat() if getattr(p, "deleted_at", None) else None
+    # Checkout needs the category to evaluate vendor-funded category campaigns.
+    data["category_id"] = (db.query(Subcategory.category_id).filter(Subcategory.id == p.subcategory_id).scalar()
+                            if db is not None and p.subcategory_id else None)
     # Marketplace (Phase 0): which vendor/offer sells this line by default (buy box).
     offer = default_offer(db, p.id) if db is not None else None
     data["vendor_id"] = offer.vendor_id if offer else settings.platform_vendor_id
     data["offer_id"] = offer.id if offer else None
+    data["member_price_toman"] = offer.member_price_toman if offer else None
     # Phase 1: a cart line without an explicit offer is sold by the platform vendor at the product price.
     if db is not None:
         from app.models import Offer as _Offer
@@ -549,6 +554,26 @@ def moderate_review(review_id: int, status: str = Query(...), db: Session = Depe
     if not r:
         raise HTTPException(404)
     r.status = status
+    verified_buyer = False
+    if status == "approved" and r.user_id and settings.orders_service_url:
+        import httpx
+        from app.internal_auth import internal_headers
+        try:
+            check = httpx.get(f"{settings.orders_service_url.rstrip('/')}/internal/club/verified-buyer",
+                headers=internal_headers(), params={"user_id": int(r.user_id), "product_id": int(r.product_id)}, timeout=1.5)
+            check.raise_for_status()
+            verified_buyer = check.json().get("verified_buyer") is True
+        except httpx.HTTPError:
+            # Moderation is fail-open; no verified review reward is emitted until purchase verification succeeds.
+            logging.getLogger("catalog.reviews").warning("buyer verification failed for review_id=%s", r.id)
+    r.verified_buyer = verified_buyer
+    if status == "approved" and verified_buyer:
+        event_key = f"verified_review:{r.id}"
+        if not db.query(MissionEventOutbox.id).filter_by(event_key=event_key).first():
+            db.add(MissionEventOutbox(event_key=event_key, payload_json=json.dumps({
+                "user_id": int(r.user_id), "event_type": "verified_review", "ref_id": f"review:{r.id}",
+                "product_id": int(r.product_id), "verified_buyer": True,
+            }, separators=(",", ":"), ensure_ascii=False)))
     db.commit()
     # recompute avg
     p = db.query(Product).filter(Product.id == r.product_id).first()
@@ -557,19 +582,18 @@ def moderate_review(review_id: int, status: str = Query(...), db: Session = Depe
         p.review_count = len(approved)
         p.avg_rating = (sum(x.rating for x in approved) / len(approved)) if approved else 0.0
         db.commit()
-    if status == "approved" and r.user_id and settings.club_service_url:
-        import httpx
-        from app.internal_auth import internal_headers
-        try:
-            httpx.post(f"{settings.club_service_url.rstrip('/')}/internal/club/missions/events",
-                headers=internal_headers(), timeout=1.5,
-                json={"user_id": int(r.user_id), "event_type": "verified_review",
-                      "ref_id": f"review:{r.id}", "product_id": int(r.product_id)}).raise_for_status()
-        except httpx.HTTPError:
-            # Review moderation remains successful; the event can be replayed with the review's stable ID.
-            logging.getLogger("catalog.reviews").warning("club mission event delivery failed for review_id=%s", r.id)
     db.refresh(r)
     return r
+
+
+@app.get("/internal/club/mission-events")
+def club_mission_events(after_id: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
+                        db: Session = Depends(get_db)):
+    rows = (db.query(MissionEventOutbox).filter(MissionEventOutbox.id > after_id)
+        .order_by(MissionEventOutbox.id).limit(limit + 1).all())
+    page, more = rows[:limit], len(rows) > limit
+    events = [{"id": int(row.id), "event_key": row.event_key, "payload": json.loads(row.payload_json or "{}")} for row in page]
+    return {"events": events, "next": int(page[-1].id) if page else after_id, "more": more}
 
 @app.get("/categories/{cat_id}/spec-attrs", response_model=list[SpecAttrOut])
 def list_spec_attrs(cat_id: int, db: Session = Depends(get_db)):

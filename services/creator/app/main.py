@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 from app.completion import require_verified_email
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +35,29 @@ def catalog(method, path, **kwargs):
             "درخواست کاتالوگ انجام نشد",
         )
     return response.json()
+
+
+def club_call(method: str, path: str, request: Request, body: dict | None = None):
+    base = (settings.club_service_url or "").strip().rstrip("/")
+    if not base or not settings.internal_api_token:
+        raise HTTPException(503, detail={"code": "club_service_unavailable"})
+    headers = {"X-Internal-Token": settings.internal_api_token}
+    authorization = request.headers.get("authorization")
+    if authorization:
+        headers["Authorization"] = authorization
+    try:
+        response = httpx.request(method, base + path, headers=headers, json=body, timeout=8)
+    except httpx.RequestError as exc:
+        raise HTTPException(503, detail={"code": "club_service_unavailable"}) from exc
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if not response.is_success:
+        detail = payload.get("detail") if isinstance(payload, dict) else None
+        raise HTTPException(response.status_code if response.status_code < 500 else 503,
+                            detail=detail or {"code": "club_request_failed"})
+    return payload
 
 
 def view(row):
@@ -91,6 +114,43 @@ class Note(BaseModel):
 @app.get("/health")
 def health():
     return {"ok": True, "service": "creator"}
+
+
+@app.get("/me/affiliate")
+def get_my_affiliate(request: Request, db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("GET", "/club/affiliate/me", request)
+
+
+@app.post("/me/affiliate/apply")
+def apply_my_affiliate(body: dict, request: Request, db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("POST", "/club/affiliate/apply", request, body)
+
+
+@app.post("/me/affiliate/links")
+def create_my_affiliate_link(body: dict, request: Request, db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("POST", "/club/affiliate/links", request, body)
+
+
+@app.get("/me/affiliate/report")
+def my_affiliate_report(request: Request, db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("GET", "/club/affiliate/report", request)
+
+
+@app.get("/me/affiliate/invites")
+def my_affiliate_invites(request: Request, db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("GET", "/club/affiliate/invites", request)
+
+
+@app.put("/me/affiliate/invites/{invite_id}")
+def respond_my_affiliate_invite(invite_id: int, body: dict, request: Request,
+                                db: Session = Depends(get_db), user=Depends(creator)):
+    own(db, user, True)
+    return club_call("PUT", f"/club/affiliate/invites/{int(invite_id)}", request, body)
 
 
 @app.get("/me/profile")

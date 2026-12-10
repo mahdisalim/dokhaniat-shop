@@ -20,6 +20,11 @@ def plans(_: VendorProfile = Depends(require_approved)):
     return core.call("GET", settings.club_service_url, "/internal/club/vendor-plans")
 
 
+@router.get("/club/status")
+def status(_: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url, "/internal/club/vendor-program/status")
+
+
 @router.get("/club")
 def summary(profile: VendorProfile = Depends(require_approved)):
     return core.call("GET", settings.club_service_url,
@@ -32,8 +37,31 @@ def member_program(body: dict = Body(...), profile: VendorProfile = Depends(requ
         f"/internal/club/vendors/{_vendor_id(profile)}/member-program", json=body)
 
 
+@router.get("/club/member-program")
+def get_member_program(profile: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url,
+        f"/internal/club/vendors/{_vendor_id(profile)}/member-program")
+
+
 @router.post("/club/plans/checkout")
 def checkout(body: dict = Body(...), profile: VendorProfile = Depends(require_approved)):
     payload = {**body, "vendor_id": _vendor_id(profile), "payer_user_id": profile.user_id}
     return core.call("POST", settings.club_service_url,
         f"/internal/club/vendors/{_vendor_id(profile)}/plan-checkout", json=payload, ok=(200, 201))
+
+
+@router.get("/club/affiliate-invites")
+def affiliate_invites(profile: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url,
+        f"/internal/club/vendors/{_vendor_id(profile)}/affiliate-invites")
+
+
+@router.get("/club/affiliate-creators")
+def affiliate_creators(_: VendorProfile = Depends(require_approved)):
+    return core.call("GET", settings.club_service_url, "/internal/club/affiliate-creators")
+
+
+@router.post("/club/affiliate-invites")
+def create_affiliate_invite(body: dict = Body(...), profile: VendorProfile = Depends(require_approved)):
+    return core.call("POST", settings.club_service_url,
+        f"/internal/club/vendors/{_vendor_id(profile)}/affiliate-invites", json=body, ok=(200, 201))

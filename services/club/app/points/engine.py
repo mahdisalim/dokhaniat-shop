@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from app.points import core
-from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings
+from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubOrderSync, ClubSettings, ClubTier
 from app.jalali import TEHRAN, to_jalali
 
 DELIVERED = {"delivered", "completed"}
@@ -63,6 +63,30 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         db.add(sync)
         db.flush()
     sync.channel = channel
+    sync.vendor_id = int(vendor_order.get("vendor_id") or 0) or None
+    delivered_at = _dt(vendor_order.get("delivered_at"))
+    sync.delivered_at = delivered_at
+    sync.commission_period = ""
+    sync.commission_base_toman = 0
+    if delivered_at and str(vendor_order.get("status") or "").lower() in DELIVERED \
+            and str(vendor_order.get("cancel_fault") or "").lower() not in {"vendor", "platform", "system"}:
+        commission_by_item = {int(item.get("id") or 0): item for item in (vendor_order.get("items") or [])}
+        returned_qty: dict[int, int] = {}
+        for ret in order.get("returns") or []:
+            if int(ret.get("vendor_order_id") or 0) != vo_id or ret.get("status") not in RETURN_POINTS:
+                continue
+            for line in ret.get("items") or []:
+                item_id = int(line.get("order_item_id") or 0)
+                returned_qty[item_id] = returned_qty.get(item_id, 0) + max(0, int(line.get("qty") or 0))
+        commission_base = 0
+        for item_id, item in commission_by_item.items():
+            qty = max(0, int(item.get("qty") or 0))
+            commission = max(0, int(item.get("commission_toman") or 0))
+            returned = min(qty, returned_qty.get(item_id, 0))
+            commission_base += max(0, commission - (commission * returned // qty if qty else 0))
+        sync.commission_base_toman = commission_base
+        jy, jm, _ = to_jalali(*delivered_at.astimezone(TEHRAN).timetuple()[:3])
+        sync.commission_period = f"{jy:04d}-{jm:02d}"
     if vendor_order.get("self_dealing"):
         batch = db.query(ClubBatch).filter_by(vendor_order_id=vo_id).first()
         if batch and batch.status == "pending":
@@ -73,23 +97,21 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
                           ref_id=vo_id, note="خرید خودفروشی")
         elif batch and batch.status == "available":
             delta = max(0, int(batch.points_total) - int(sync.reversed_points or 0))
-            deducted = min(delta, int(batch.points_left or 0))
-            batch.points_left, batch.status = 0, "reversed"
-            batch.shortfall_points = int(batch.shortfall_points or 0) + delta - deducted
+            core.reverse_batch(db, user_id, batch, delta, kind="reverse",
+                ref_type=f"self-dealing:{touched}", ref_id=vo_id, note="خرید خودفروشی")
             sync.reversed_points = int(sync.reversed_points or 0) + delta
-            account = core.ensure_account(db, user_id)
-            account.balance_cache = max(0, int(account.balance_cache or 0) - deducted)
-            _write_ledger(db, user_id=user_id, kind="reverse", channel=channel, points=-delta,
-                          ref_type=f"self-dealing:{touched}", ref_id=vo_id, note="خرید خودفروشی")
         sync.skipped_reason = "self_dealing"
         sync.cashback_points_planned = 0
         sync.cashback_period = ""
         sync.eligible_base_toman = 0
+        sync.eligible_at = None
         sync.points_planned = 0
         sync.touched_at = touched
         return True
-    base = eligible_base(order, vendor_order)
-    if order.get("quote_id") and not settings.earn_on_quote_orders:
+    wholesale_spend = eligible_base(order, vendor_order)
+    base = wholesale_spend
+    quote_earning = settings.b2b_quote_earn if channel == "wholesale" else settings.earn_on_quote_orders
+    if order.get("quote_id") and not quote_earning:
         base = 0
     if channel == "wholesale":
         if not settings.b2b_points_enabled:
@@ -107,11 +129,13 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             snapshot = json.loads(snapshot or "{}")
         except ValueError:
             snapshot = {}
-    if channel != "wholesale":
-        points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
-    delivered_at = _dt(vendor_order.get("delivered_at"))
-    status = vendor_order.get("status") or order.get("status")
-    cancel_fault = vendor_order.get("cancel_fault")
+    account = db.get(ClubAccount, user_id)
+    tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
+    tier_multiplier = min(1000, max(0, int(tier.earn_multiplier_percent or 0))) if tier else 100
+    points = points * tier_multiplier // 100
+    points = points * min(1000, max(100, int(snapshot.get("point_multiplier_percent") or 100))) // 100
+    status = str(vendor_order.get("status") or order.get("status") or "").lower()
+    cancel_fault = str(vendor_order.get("cancel_fault") or "").lower()
     if status not in DELIVERED or cancel_fault in {"vendor", "platform", "system"}:
         points = 0
     cashback_points = 0
@@ -135,7 +159,11 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
         cashback_points = 0 if cap_value == 0 else core.points_for(
             cashback_toman, settings.earn_every_toman, settings.earn_points, cap_value)
         points += cashback_points
-    sync.eligible_base_toman = base
+    wholesale_eligible = (channel == "wholesale" and status in DELIVERED and
+                          cancel_fault not in {"vendor", "platform", "system"} and
+                          delivered_at is not None and wholesale_spend > 0)
+    sync.eligible_base_toman = (wholesale_spend if wholesale_eligible else 0) if channel == "wholesale" else base
+    sync.eligible_at = delivered_at if wholesale_eligible else None
     sync.points_planned = points
     sync.cashback_points_planned = cashback_points
     sync.cashback_period = cashback_period
@@ -165,16 +193,11 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             target_reversed = int(batch.points_total) - points
             delta = max(0, target_reversed - int(sync.reversed_points or 0))
             if delta:
-                deducted = min(delta, int(batch.points_left))
-                batch.points_left -= deducted
-                account = core.ensure_account(db, user_id)
-                account.balance_cache = max(0, int(account.balance_cache or 0) - deducted)
+                core.reverse_batch(db, user_id, batch, delta, kind="reverse",
+                    ref_type=f"return:{touched}", ref_id=vo_id, note="برگشت کالا")
                 sync.reversed_points = int(sync.reversed_points or 0) + delta
-                batch.shortfall_points = int(batch.shortfall_points or 0) + delta - deducted
                 if points <= 0:
                     batch.status = "reversed"
-                _write_ledger(db, user_id=user_id, kind="reverse", channel=channel, points=-delta,
-                              ref_type=f"return:{touched}", ref_id=vo_id, note="برگشت کالا")
     elif batch is not None:
         if batch.status == "pending":
             _write_ledger(db, user_id=user_id, kind="reverse", channel=channel, points=-int(batch.points_total),
@@ -183,14 +206,9 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             sync.reversed_points = int(batch.points_total)
         elif batch.status == "available":
             delta = max(0, int(batch.points_total) - int(sync.reversed_points or 0))
-            deducted = int(batch.points_left)
-            batch.points_left, batch.status = 0, "reversed"
-            batch.shortfall_points = int(batch.shortfall_points or 0) + delta - deducted
+            core.reverse_batch(db, user_id, batch, delta, kind="reverse",
+                ref_type=f"cancel:{touched}", ref_id=vo_id, note="لغو سفارش پس از قطعی شدن امتیاز")
             sync.reversed_points = int(sync.reversed_points or 0) + delta
-            account = core.ensure_account(db, user_id)
-            account.balance_cache = max(0, int(account.balance_cache or 0) - deducted)
-            _write_ledger(db, user_id=user_id, kind="reverse", channel=channel, points=-delta,
-                          ref_type=f"cancel:{touched}", ref_id=vo_id, note="لغو سفارش پس از قطعی شدن امتیاز")
     return True
 
 
@@ -202,14 +220,9 @@ def finalize_due(db: Session, settings: ClubSettings, now: datetime | None = Non
         if batch.points_total <= 0:
             batch.status = "reversed"
             continue
-        batch.status = "available"
-        batch.points_left = batch.points_total
-        batch.expires_at = core.expiry_at(now, settings.expiry_days)
-        batch_user = core.ensure_account(db, batch.user_id)
-        batch_user.balance_cache = max(0, int(batch_user.balance_cache or 0) + batch.points_total)
-        _write_ledger(db, user_id=batch.user_id, kind="earn_final", channel=batch.channel,
-                      points=batch.points_total, ref_type="vendor_order", ref_id=batch.vendor_order_id,
-                      note="امتیاز قطعی سفارش")
+        core.credit(db, batch.user_id, batch.points_total, "earn_final", "vendor_order",
+                    int(batch.vendor_order_id), batch.channel, settings.expiry_days,
+                    batch=batch, note="امتیاز قطعی سفارش", actor="worker", now=now)
         sync = db.get(ClubOrderSync, batch.vendor_order_id)
         if sync:
             sync.finalized_at = now

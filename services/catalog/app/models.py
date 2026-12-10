@@ -121,8 +121,17 @@ class Review(Base):
     rating: Mapped[int] = mapped_column(Integer, default=5)
     body_fa: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|approved|rejected
+    verified_buyer: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     product: Mapped[Product] = relationship(back_populates="reviews")
+
+
+class MissionEventOutbox(Base):
+    __tablename__ = "mission_event_outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 class StockNotify(Base):
     __tablename__ = "stock_notify"
@@ -461,6 +470,9 @@ class Vendor(Base):
     sales_n_bucket: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     rating_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rating_active_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    club_badge_fa: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    club_tier_code: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    club_member_prices_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_platform_store: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     platform_fulfilment_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     returns_policy_fa: Mapped[str] = mapped_column(Text, default="")
@@ -483,6 +495,7 @@ class Offer(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id", ondelete="CASCADE"), index=True)
     price_toman: Mapped[int] = mapped_column(BigInteger, default=0)
+    member_price_toman: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     stock: Mapped[int] = mapped_column(Integer, default=0)
     reserved: Mapped[int] = mapped_column(Integer, default=0)
     mirrors_product: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -590,3 +603,17 @@ class PlacementNotice(Base):
     __tablename__="creator_placement_notices"
     video_id:Mapped[int]=mapped_column(primary_key=True)
     product_id:Mapped[int]=mapped_column(primary_key=True)
+
+
+class PromotedPlacement(Base):
+    __tablename__ = "promoted_placements"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    vendor_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    offer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    placement: Mapped[str] = mapped_column(String(16), index=True)
+    category_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(16))
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="inactive", server_default="inactive", index=True)

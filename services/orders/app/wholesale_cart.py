@@ -112,6 +112,7 @@ def summarize(db: Session, cart: Cart, offers: dict[int, dict], profile) -> tupl
             "id": item.id, "product_id": item.product_id, "sku": item.sku, "name_fa": item.name_fa,
             "qty": item.qty, "unit_price_toman": price, "offer_id": item.offer_id, "vendor_id": vendor_id,
             "vendor_name_fa": vendor_name, "unavailable": problem is not None, "problem": problem,
+            "member_price_toman": offer.get("member_price_toman") if offer else None,
             "pack_unit": offer["pack_unit"] if offer else "piece", "units_per_pack": offer["units_per_pack"] if offer else 1,
             "min_order_qty": offer["min_order_qty"] if offer else 1, "old_price_toman": old_price,
             "available": available_packs(offer) if price else None,
@@ -123,7 +124,9 @@ def summarize(db: Session, cart: Cart, offers: dict[int, dict], profile) -> tupl
             group["modes"] = modes if group["modes"] is None else [mode for mode in group["modes"] if mode in modes]
             group["subtotal"] += item.qty * price
             group["items"].append({"product_id": item.product_id, "offer_id": item.offer_id,
-                "name_fa": item.name_fa, "qty": item.qty, "channel": "wholesale"})
+                "name_fa": item.name_fa, "qty": item.qty, "channel": "wholesale",
+                "unit_price_toman": price, "member_price_toman": offer.get("member_price_toman"),
+                "category_id": offer.get("category_id")})
     return output, groups
 
 

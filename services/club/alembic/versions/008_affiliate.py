@@ -2,16 +2,16 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "006_affiliate"
-down_revision = "005_vendor_program"
+revision = "008_affiliate"
+down_revision = "007_vendor_program"
 branch_labels = None
 depends_on = None
 
 
 def upgrade():
     op.add_column("club_settings", sa.Column("affiliate_enabled", sa.Boolean(), nullable=False, server_default=sa.false()))
-    op.add_column("club_settings", sa.Column("affiliate_attribution_days", sa.Integer(), nullable=False, server_default="30"))
-    op.add_column("club_settings", sa.Column("affiliate_points_per_toman", sa.Integer(), nullable=False, server_default="1"))
+    op.add_column("club_settings", sa.Column("affiliate_attribution_days", sa.Integer(), nullable=False, server_default="0"))
+    op.add_column("club_settings", sa.Column("affiliate_points_per_toman", sa.Integer(), nullable=False, server_default="0"))
     op.create_table("aff_partners",
         sa.Column("id", sa.Integer(), primary_key=True), sa.Column("user_id", sa.Integer(), nullable=False, unique=True),
         sa.Column("kind", sa.String(16), nullable=False, server_default="customer"), sa.Column("status", sa.String(16), nullable=False, server_default="pending"),
