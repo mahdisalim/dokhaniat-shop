@@ -27,7 +27,7 @@ export default function ClubAdminPage() {
   const [selectedPlan, setSelectedPlan] = useState('');
   const [planForm, setPlanForm] = useState({ code: '', title_fa: '', description_fa: '', trial_days: 0 });
   const [busy, setBusy] = useState(false);
-  const [mission, setMission] = useState({ type: 'first_order', points: 100, claim_days: 7, yearly_cap: '', params: '{}' });
+  const [mission, setMission] = useState({ type: 'first_order', points: 0, claim_days: 0, yearly_cap: '', params: '{}' });
   async function refresh() {
     const [s, b, m, p] = await Promise.all([
       api<Settings>(`${base}/settings`), api<B2B>(`${base}/b2b-points-settings`), api<Mission[]>(`${base}/missions`), api<Plan[]>(`${base}/plan-levels`),
@@ -49,7 +49,7 @@ export default function ClubAdminPage() {
     e.preventDefault(); setBusy(true);
     try {
       await api(`${base}/missions`, { method: 'POST', body: JSON.stringify({ ...mission, points: Number(mission.points), claim_days: Number(mission.claim_days), yearly_cap: mission.yearly_cap ? Number(mission.yearly_cap) : null, params: JSON.parse(mission.params), is_active: false }) });
-      setMission({ type: 'first_order', points: 100, claim_days: 7, yearly_cap: '', params: '{}' }); toast.push('مأموریت ساخته شد', 'ok'); await refresh();
+      setMission({ type: 'first_order', points: 0, claim_days: 0, yearly_cap: '', params: '{}' }); toast.push('مأموریت ساخته شد', 'ok'); await refresh();
     } catch (e: any) { toast.push(String(e.message || e), 'danger'); }
     finally { setBusy(false); }
   }
