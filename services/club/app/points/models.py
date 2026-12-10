@@ -30,6 +30,7 @@ class ClubSettings(Base):
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tier_recalc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     worker_last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payment_grace_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_by_admin_id: Mapped[int | None] = mapped_column(Integer)
 
@@ -279,6 +280,14 @@ class SubscriptionPurchase(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SubscriptionMonthlyClaim(Base):
+    __tablename__ = "sub_monthly_claims"
+    subscription_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    period_key: Mapped[str] = mapped_column(String(12), primary_key=True)
+    points: Mapped[int] = mapped_column(Integer)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SubscriptionPerkUsage(Base):
     __tablename__ = "sub_perk_usage"
     __table_args__ = (UniqueConstraint("perk_type", "vendor_order_id", name="uq_sub_perk_vendor_order"),)
@@ -317,7 +326,7 @@ class Mission(Base):
     points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    claim_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    claim_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     yearly_cap: Mapped[int | None] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
