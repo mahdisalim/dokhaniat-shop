@@ -21,6 +21,7 @@ from app.ledger import (
     release_hold,
 )
 from app.models import (
+    LedgerSyncState,
     WalletAccount,
     WalletBalance,
     WalletGiftLot,
@@ -611,6 +612,33 @@ def test_customer_refund_mirror_is_feature_gated_and_claims_payments_row(monkeyp
     assert ledger_sync._payments_target({**row, "status": "refunded", "reference": f"wallet:{txn_id}"}) == (
         "customer", "91", "refund", 250,
     )
+
+
+def test_wallet_order_refund_has_one_owner_and_does_not_create_a_second_refund_credit(monkeypatch, session):
+    from app import ledger_sync
+
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_pay_orders", True)
+    row = {"id": 703, "ref_key": "wallet-order-refund-703", "party": "customer", "customer_id": 92,
+           "payment_id": 803, "payment_gateway_code": "wallet", "amount_toman": 350,
+           "status": "refund_due", "reference": ""}
+    refund_calls = []
+    marked = []
+    monkeypatch.setattr(ledger_sync, "refund_order", lambda session, **kwargs: (
+        refund_calls.append(kwargs) or {"transaction_id": 9876}
+    ))
+    monkeypatch.setattr(ledger_sync, "_post_wallet_refund", lambda entry_id, txn_id: marked.append((entry_id, txn_id)))
+    monkeypatch.setattr(ledger_sync, "_request", lambda _url, _params: {
+        "entries": [row], "next_updated": "2026-12-11T08:00:00+00:00", "next_id": 703, "more": False,
+    })
+
+    assert ledger_sync._payments_target(row) is None
+    assert ledger_sync.sync_payments(session) == 0
+    assert len(refund_calls) == 1 and refund_calls[0]["payment_id"] == 803
+    assert marked == [(703, 9876)]
+    state = session.get(LedgerSyncState, "payments:wallet-order-refund-703")
+    assert state.synced_holder_type is None and state.synced_amount == 0
+    assert session.scalar(select(func.count()).select_from(WalletTransaction)) == 0
 
 
 def test_legacy_payments_payout_adopts_reserved_balance_and_can_release(session):

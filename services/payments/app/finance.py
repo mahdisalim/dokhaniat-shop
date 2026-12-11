@@ -11,7 +11,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from app.config import settings
 from app.db import get_db
 from app.internal_auth import internal_headers
 from app.models import LedgerEntry, Payment, Payout, PayoutItem
-from app.security import require_admin
+from app.security import get_auth_payload, require_admin
 
 router = APIRouter()
 BUCKETS = ("pending", "payable", "in_payout", "paid")
@@ -57,6 +57,15 @@ class ClubLedgerEntryIn(BaseModel):
 
 
 class WalletRefundedIn(BaseModel):
+    txn_id: int = Field(gt=0)
+
+
+class WalletCardSelectedIn(BaseModel):
+    ref_key: str = Field(min_length=1, max_length=96)
+    txn_id: int = Field(gt=0)
+
+
+class WalletPaymentCardSelectedIn(BaseModel):
     txn_id: int = Field(gt=0)
 
 
@@ -108,6 +117,47 @@ def mark_wallet_refund_done(eid: int, body: WalletRefundedIn, db: Session = Depe
     row.status, row.reference = "refunded", reference
     db.commit()
     return {"id": row.id, "status": row.status, "reference": row.reference}
+
+
+@router.post("/internal/ledger/entries/wallet-card-selected")
+def mark_wallet_card_selected(body: WalletCardSelectedIn, db: Session = Depends(get_db)):
+    """Reopen the original card-refund queue after the customer returns wallet credit to card."""
+    row = (db.query(LedgerEntry).filter(
+        LedgerEntry.ref_key == body.ref_key, LedgerEntry.party == "customer",
+    ).with_for_update().first())
+    if row is None:
+        _err(404, "not_found", "ردیف بازپرداخت پیدا نشد.")
+    if row.return_id:
+        _err(409, "via_returns", "بازپرداخت مرجوعی از صفحهٔ مرجوعی‌ها ثبت می‌شود.")
+    wallet_reference = f"wallet:{int(body.txn_id)}"
+    card_reference = f"wallet-card:{int(body.txn_id)}"
+    if row.status == "refund_due" and row.reference == card_reference:
+        return {"id": row.id, "status": row.status, "reference": row.reference}
+    if row.status != "refunded" or row.reference != wallet_reference:
+        _err(409, "wallet_refund_changed", "وضعیت بازپرداخت تغییر کرده است؛ صفحه را تازه‌سازی کنید.")
+    row.status, row.reference = "refund_due", card_reference
+    db.commit()
+    return {"id": row.id, "status": row.status, "reference": row.reference}
+
+
+@router.post("/internal/refunds/payments/{pid}/wallet-card-selected")
+def mark_wallet_payment_card_selected(pid: int, body: WalletPaymentCardSelectedIn,
+                                      db: Session = Depends(get_db)):
+    payment = (db.query(Payment).filter(
+        Payment.id == pid, Payment.purpose.in_(("order", "wallet_topup")),
+        Payment.gateway_code != "wallet",
+    ).with_for_update().first())
+    if payment is None:
+        _err(404, "not_found", "پرداخت برای بازپرداخت پیدا نشد.")
+    wallet_reference = f"wallet:{int(body.txn_id)}"
+    card_reference = f"wallet-card:{int(body.txn_id)}"
+    if payment.status == "paid_needs_refund" and payment.note == card_reference:
+        return {"id": int(payment.id), "status": payment.status, "reference": payment.note}
+    if payment.status != "refunded" or payment.note != wallet_reference:
+        _err(409, "wallet_refund_changed", "وضعیت بازپرداخت تغییر کرده است؛ صفحه را تازه‌سازی کنید.")
+    payment.status, payment.note = "paid_needs_refund", card_reference
+    db.commit()
+    return {"id": int(payment.id), "status": payment.status, "reference": payment.note}
 
 
 def entry_out(e: LedgerEntry) -> dict:
@@ -369,6 +419,143 @@ class RefundDoneIn(BaseModel):
     reference: str = Field(..., min_length=3, max_length=128)
 
 
+def _customer_id(payload: dict) -> int:
+    try:
+        return int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(401, "Invalid customer identity")
+
+
+def _wallet_txn_id(note: str | None) -> int | None:
+    value = str(note or "")
+    if not value.startswith("wallet:"):
+        return None
+    try:
+        return int(value.split(":", 1)[1])
+    except ValueError:
+        return None
+
+
+@router.get("/me/refunds")
+def customer_refunds(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    customer_id = _customer_id(payload)
+    order_ids = [int(value) for (value,) in db.query(Payment.order_id).filter(
+        Payment.user_id == customer_id, Payment.purpose == "order", Payment.order_id > 0,
+    ).distinct().all()]
+    card_order_ids = set()
+    if order_ids:
+        card_order_ids = {int(value) for (value,) in db.query(Payment.order_id).filter(
+            Payment.user_id == customer_id, Payment.purpose == "order",
+            Payment.order_id.in_(order_ids), Payment.gateway_code != "wallet",
+            Payment.status.in_(("paid", "paid_needs_refund", "refunded")),
+        ).distinct().all()}
+    entries = []
+    if order_ids:
+        rows = (db.query(LedgerEntry).filter(
+            LedgerEntry.order_id.in_(order_ids), LedgerEntry.party == "customer",
+            LedgerEntry.return_id.is_(None),
+            ((LedgerEntry.status == "refunded") & LedgerEntry.reference.like("wallet:%")) |
+            ((LedgerEntry.status == "refund_due") & LedgerEntry.reference.like("wallet-card:%")),
+        ).order_by(LedgerEntry.id.desc()).limit(100).all())
+        for row in rows:
+            card_pending = row.reference.startswith("wallet-card:")
+            raw_txn_id = row.reference.split(":", 1)[1] if ":" in row.reference else ""
+            try:
+                txn_id = int(raw_txn_id)
+            except ValueError:
+                continue
+            entries.append({
+                "entry_id": int(row.id),
+                "order_id": int(row.order_id),
+                "transaction_id": txn_id,
+                "amount_toman": abs(int(row.amount_toman or 0)),
+                "destination": "card_pending" if card_pending else "wallet",
+                "can_return_to_card": int(row.order_id) in card_order_ids,
+                "status": row.status,
+                "created_at": _iso(row.updated_at or row.created_at),
+            })
+
+    payments = (db.query(Payment).filter(
+        Payment.user_id == customer_id,
+        Payment.purpose.in_(("order", "wallet_topup")),
+        Payment.gateway_code != "wallet",
+        or_(
+            Payment.status == "paid_needs_refund",
+            ((Payment.status == "refunded") & Payment.note.like("wallet:%")),
+        ),
+    ).order_by(Payment.id.desc()).limit(100).all())
+    return {
+        "ledger": entries,
+        "payments": [{
+            "id": int(row.id),
+            "order_id": int(row.order_id),
+            "purpose": row.purpose,
+            "amount_toman": int(row.verified_amount_toman or row.amount_toman),
+            "status": row.status,
+            "destination": "wallet" if row.status == "refunded" and (row.note or "").startswith("wallet:") else "card_pending",
+            "transaction_id": _wallet_txn_id(row.note),
+            "created_at": _iso(row.created_at),
+        } for row in payments],
+    }
+
+
+@router.post("/me/refunds/payments/{pid}/wallet")
+def customer_refund_payment_to_wallet(pid: int, db: Session = Depends(get_db),
+                                       payload: dict = Depends(get_auth_payload)):
+    customer_id = _customer_id(payload)
+    payment = (db.query(Payment).filter(
+        Payment.id == pid, Payment.user_id == customer_id,
+        Payment.purpose.in_(("order", "wallet_topup")), Payment.gateway_code != "wallet",
+    ).with_for_update().first())
+    if payment is None:
+        _err(404, "not_found", "پرداخت برای حساب شما پیدا نشد.")
+    if payment.status == "refunded" and (payment.note or "").startswith("wallet:"):
+        try:
+            txn_id = int(payment.note.split(":", 1)[1])
+        except ValueError:
+            _err(409, "wallet_refund_invalid", "اطلاعات بازپرداخت کیف پول معتبر نیست.")
+        return {"id": int(payment.id), "status": payment.status, "transaction_id": txn_id,
+                "amount_toman": int(payment.verified_amount_toman or payment.amount_toman)}
+    if payment.status != "paid_needs_refund":
+        _err(409, "not_due", "این پرداخت در انتظار بازپرداخت نیست.")
+    enabled_for_payment = (
+        payment.purpose == "order" and settings.feature_wallet_pay_orders
+    ) or (
+        payment.purpose == "wallet_topup" and settings.feature_wallet_customer_topup
+    )
+    if not settings.feature_wallet or not enabled_for_payment:
+        _err(503, "wallet_refund_unavailable", "بازپرداخت به کیف پول فعلاً فعال نیست.")
+    amount = int(payment.verified_amount_toman or payment.amount_toman or 0)
+    if amount <= 0:
+        _err(409, "invalid_refund_amount", "مبلغ بازپرداخت معتبر نیست.")
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base or not internal_headers():
+        _err(503, "wallet_unavailable", "بازپرداخت کیف پول فعلاً در دسترس نیست.")
+    try:
+        with httpx.Client(timeout=20, headers=internal_headers()) as client:
+            response = client.post(
+                f"{base}/internal/holders/customer/{customer_id}/payment-refunds/{int(payment.id)}",
+                json={"amount_toman": amount},
+            )
+    except Exception:
+        _err(503, "wallet_unavailable", "بازپرداخت کیف پول فعلاً در دسترس نیست؛ دوباره تلاش کنید.")
+    if response.status_code != 200:
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            detail = None
+        if 400 <= response.status_code < 500 and detail:
+            raise HTTPException(response.status_code, detail=detail)
+        _err(503, "wallet_unavailable", "بازپرداخت کیف پول فعلاً در دسترس نیست؛ دوباره تلاش کنید.")
+    txn_id = int(response.json().get("transaction_id") or 0)
+    if txn_id <= 0:
+        _err(503, "wallet_unavailable", "شناسهٔ بازپرداخت کیف پول دریافت نشد؛ دوباره تلاش کنید.")
+    payment.status, payment.note = "refunded", f"wallet:{txn_id}"
+    db.commit()
+    return {"id": int(payment.id), "status": payment.status, "transaction_id": txn_id,
+            "amount_toman": amount}
+
+
 @router.get("/admin/refunds")
 def admin_refunds(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     due = db.query(LedgerEntry).filter(LedgerEntry.party == "customer").order_by(LedgerEntry.status.desc(), LedgerEntry.id.desc()).limit(200).all()
@@ -392,9 +579,39 @@ def admin_refund_entry_done(eid: int, body: RefundDoneIn, db: Session = Depends(
     return entry_out(e)
 
 
+def _finalize_wallet_card_refund(payment: Payment) -> None:
+    try:
+        txn_id = int((payment.note or "").split(":", 1)[1])
+    except (IndexError, ValueError):
+        _err(409, "wallet_card_refund_invalid", "اطلاعات درخواست بازپرداخت کارت معتبر نیست.")
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base or not internal_headers():
+        _err(503, "wallet_unavailable", "تسویهٔ بازپرداخت کارت کیف پول فعلاً در دسترس نیست.")
+    try:
+        with httpx.Client(timeout=20, headers=internal_headers()) as client:
+            response = client.post(
+                f"{base}/internal/holders/customer/{int(payment.user_id)}/payment-refunds/{int(payment.id)}/card-paid",
+                json={"txn_id": txn_id},
+            )
+    except Exception:
+        _err(503, "wallet_unavailable", "تسویهٔ بازپرداخت کارت کیف پول فعلاً در دسترس نیست؛ دوباره تلاش کنید.")
+    if response.status_code != 200:
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            detail = None
+        if 400 <= response.status_code < 500 and detail:
+            raise HTTPException(response.status_code, detail=detail)
+        _err(503, "wallet_unavailable", "تسویهٔ بازپرداخت کارت کیف پول فعلاً در دسترس نیست؛ دوباره تلاش کنید.")
+
+
 @router.post("/admin/refunds/payments/{pid}/done")
 def admin_refund_payment_done(pid: int, body: RefundDoneIn, db: Session = Depends(get_db), _: dict = Depends(require_admin)):
     p = db.query(Payment).filter(Payment.id == pid).with_for_update().first() or _err(404, "not_found", "پرداخت پیدا نشد.")
+    if (p.note or "").startswith("wallet:"):
+        _err(409, "wallet_refunded", "این مبلغ به کیف پول برگشته است و بازپرداخت کارت دوباره مجاز نیست.")
+    if p.status == "paid_needs_refund" and (p.note or "").startswith("wallet-card:"):
+        _finalize_wallet_card_refund(p)
     if p.status != "paid_needs_refund":
         _err(409, "not_due", "این پرداخت در انتظار بازپرداخت نیست.")
     p.status, p.note = "refunded", f"بازپرداخت شد · {body.reference.strip()}"[:255]
