@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.config import settings
 from app.models import VendorAuditLog, VendorLicense, VendorProfile
 
 log = logging.getLogger("vendor.selling")
+_TEHRAN = ZoneInfo("Asia/Tehran")
 BLOCK_FA = {"license_expired": "مجوز الزامی منقضی شده است؛ تا تأیید مجوز جدید، فروش متوقف است"}
 
 
@@ -139,14 +141,78 @@ def send_reminders(db: Session, p: VendorProfile, today: date | None = None) -> 
     return sent
 
 
+def sync_wallet_debt(db: Session, p: VendorProfile, now: datetime | None = None) -> dict[str, int]:
+    """Mirror configured Wallet product visibility and send due debt reminders."""
+    if not p.catalog_vendor_id:
+        return {"hidden": 0, "reminders": 0, "failed": 0}
+    if not (settings.feature_wallet and settings.feature_wallet_vendor):
+        code, _ = core.request(
+            "PATCH", settings.catalog_service_url,
+            f"/internal/vendors/{p.catalog_vendor_id}", json={"wallet_hidden": False},
+        )
+        if code != 200:
+            log.warning("catalog wallet visibility reset failed for profile %s: http %s", p.id, code)
+            return {"hidden": 0, "reminders": 0, "failed": 1}
+        return {"hidden": 0, "reminders": 0, "failed": 0}
+
+    code, data = core.request(
+        "GET", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/debt-status",
+    )
+    debt = data.get("debt_toman") if isinstance(data, dict) else None
+    reminder_days = data.get("reminder_days") if isinstance(data, dict) else None
+    hide_products = data.get("hide_products") if isinstance(data, dict) else None
+    if (code != 200 or not isinstance(debt, int) or isinstance(debt, bool) or debt < 0
+            or not isinstance(hide_products, bool)
+            or (reminder_days is not None and (not isinstance(reminder_days, int)
+                                                or isinstance(reminder_days, bool) or reminder_days <= 0))):
+        log.warning("wallet debt status unavailable for profile %s: http %s", p.id, code)
+        return {"hidden": 0, "reminders": 0, "failed": 1}
+
+    catalog_code, _ = core.request(
+        "PATCH", settings.catalog_service_url,
+        f"/internal/vendors/{p.catalog_vendor_id}", json={"wallet_hidden": hide_products},
+    )
+    failed = int(catalog_code != 200)
+    if failed:
+        log.warning("catalog wallet visibility sync failed for profile %s: http %s", p.id, catalog_code)
+
+    now = now or datetime.now(_TEHRAN)
+    if now.tzinfo is None:
+        raise ValueError("wallet debt reminder time must be timezone-aware")
+    tehran_now = now.astimezone(_TEHRAN)
+    reminders = 0
+    if debt > 0 and isinstance(reminder_days, int) and not isinstance(reminder_days, bool) and reminder_days > 0 \
+            and 8 <= tehran_now.hour < 24:
+        last = p.wallet_debt_reminder_at
+        if last is not None and last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        due = last is None or tehran_now.astimezone(timezone.utc) - last >= timedelta(days=reminder_days)
+        if due:
+            p.wallet_debt_reminder_at = tehran_now.astimezone(timezone.utc)
+            notify_vendor(
+                p,
+                "vendor_wallet_debt_reminder",
+                {"shop_name_vendor": p.shop_name_fa, "debt_toman": str(debt), "panel_url": panel_url("/finance")},
+                key=f"vendor_wallet_debt:{p.id}:{tehran_now.date().isoformat()}",
+            )
+            reminders = 1
+    return {"hidden": int(hide_products and catalog_code == 200), "reminders": reminders, "failed": failed}
+
+
 def sweep(db: Session, today: date | None = None) -> dict:
     """Daily job: reminders, licence blocks, catalog reconcile. Safe to run any time."""
-    out = {"blocked": 0, "unblocked": 0, "reminders": 0, "synced": 0, "sync_failed": 0}
+    out = {"blocked": 0, "unblocked": 0, "reminders": 0, "synced": 0, "sync_failed": 0,
+           "wallet_hidden": 0, "wallet_reminders": 0, "wallet_sync_failed": 0}
     for p in db.query(VendorProfile).all():
         if p.status == "approved":
             out["reminders"] += send_reminders(db, p, today)
             if evaluate_block(db, p, today):
                 out["blocked" if p.selling_blocked_reason else "unblocked"] += 1
+            wallet = sync_wallet_debt(db, p)
+            out["wallet_hidden"] += wallet["hidden"]
+            out["wallet_reminders"] += wallet["reminders"]
+            out["wallet_sync_failed"] += wallet["failed"]
         if p.catalog_vendor_id and p.catalog_status != desired_catalog_status(p):
             if sync_catalog(db, p):
                 out["synced"] += 1

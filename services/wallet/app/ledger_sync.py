@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import select
@@ -13,7 +13,7 @@ from app.config import settings
 from app.internal_auth import internal_headers
 from app.ledger import PostingSpec, post_txn
 from app.order_payments import refund_order
-from app.models import LedgerSyncCursor, LedgerSyncState
+from app.models import LedgerSyncCursor, LedgerSyncFailure, LedgerSyncState, WalletTransaction
 
 log = logging.getLogger("wallet.ledger_sync")
 PAGE_SIZE = 300
@@ -48,9 +48,17 @@ def _payments_target(row: dict) -> tuple[str, str, str, int] | None:
             return "system", f"payout_clearing:vendor:{vendor_id}", "clearing", amount
     elif party == "customer":
         customer_id = str(row.get("customer_id") or row.get("user_id") or "")
-        if status == "refund_due" and customer_id:
+        reference = str(row.get("reference") or "")
+        # A customer-selected card refund has left the wallet and must stay in the
+        # legacy card queue. A wallet refund remains mirrored after its queue row
+        # is atomically marked refunded in Payments.
+        if status == "refund_due" and reference.startswith("wallet-card:"):
+            return None
+        if status == "refunded" and reference.startswith("wallet:") and customer_id:
             return "customer", customer_id, "refund", amount
-        # A manually completed card refund must remove the wallet refund due.
+        if (status == "refund_due" and customer_id and settings.feature_wallet
+                and (settings.feature_wallet_pay_orders or settings.feature_wallet_customer_topup)):
+            return "customer", customer_id, "refund", amount
     return None
 
 
@@ -150,15 +158,153 @@ def _request(url: str, params: dict) -> dict:
     return payload
 
 
-def sync_payments(session: Session) -> int:
-    cursor = session.get(LedgerSyncCursor, "payments")
-    after_updated = cursor.updated_at.isoformat() if cursor and cursor.updated_at else None
-    after_id = cursor.row_id if cursor else 0
+def _post_wallet_refund(entry_id: int, txn_id: int) -> None:
+    if not settings.internal_api_token:
+        raise RuntimeError("INTERNAL_API_TOKEN is required for wallet refund sync")
+    url = f"{settings.payments_service_url.rstrip('/')}/internal/ledger/entries/{entry_id}/wallet-refunded"
+    with httpx.Client(timeout=20, headers=internal_headers()) as client:
+        response = client.post(url, json={"txn_id": txn_id})
+        response.raise_for_status()
+
+
+def _wallet_refund_txn_id(session: Session, ref_key: str) -> int:
+    state = session.get(LedgerSyncState, ref_key)
+    if not state or state.synced_holder_type != "customer" or state.synced_bucket != "refund":
+        raise RuntimeError("wallet refund transaction is not present in the mirror")
+    digest = hashlib.sha256(ref_key.encode()).hexdigest()
+    key = f"mirror:payments:{digest}:v{int(state.sync_version or 0)}"
+    txn_id = session.scalar(select(WalletTransaction.id).where(WalletTransaction.idempotency_key == key))
+    if txn_id is None:
+        raise RuntimeError("wallet refund transaction id is missing")
+    return int(txn_id)
+
+
+def _process_payment_row(session: Session, row: dict) -> bool:
+    if row.get("party") not in {"vendor", "customer"}:
+        return False
+    ref = f"payments:{row['ref_key']}"
+    status = str(row.get("status") or "")
+    if row.get("party") == "customer" and row.get("payment_gateway_code") == "wallet":
+        if status in {"refund_due", "refunded"} and not row.get("reference"):
+            payment_id = row.get("payment_id")
+            customer_id = row.get("customer_id")
+            amount_toman = abs(int(row.get("amount_toman") or 0))
+            if not payment_id or not customer_id or amount_toman <= 0:
+                raise RuntimeError("wallet order refund is missing its payment, customer, or amount")
+            refund_order(
+                session, holder_id=str(customer_id), payment_id=int(payment_id),
+                amount_toman=amount_toman, refund_ref=str(row["ref_key"]),
+            )
+        # Wallet-funded orders and their refunds are already accounted for by
+        # the wallet hold/refund ledger. Keep the source status without mirroring
+        # the same amount a second time.
+        return sync_row(session, source="payments", ref_key=ref, status=status, target=None)
+    return sync_row(session, source="payments", ref_key=ref, status=status, target=_payments_target(row))
+
+
+def _after_payment_sync(session: Session, row: dict) -> None:
+    target = _payments_target(row)
+    if (row.get("party") == "customer" and row.get("status") == "refund_due" and target
+            and target[0] == "customer" and target[2] == "refund"):
+        ref = f"payments:{row['ref_key']}"
+        _post_wallet_refund(int(row["id"]), _wallet_refund_txn_id(session, ref))
+
+
+def _process_club_payload(session: Session, payload: dict) -> bool:
+    if payload.get("event_type") == "adjustment":
+        row, adjustment = payload["row"], payload["adjustment"]
+        ref = f"club:adjustment:{adjustment.get('id')}"
+        merged = {**row, **adjustment, "row_type": "adjustment"}
+        status = f"{adjustment.get('status') or ''}:{row.get('status') or ''}"
+        return sync_row(session, source="club", ref_key=ref, status=status, target=_club_target(merged))
+    row = payload
+    ref = f"club:{row.get('row_type')}:{row.get('id')}"
+    status = f"{row.get('status') or ''}:{row.get('commission_status') or ''}"
+    return sync_row(session, source="club", ref_key=ref, status=status, target=_club_target(row))
+
+
+def _record_failure(session: Session, *, source: str, ref_key: str, payload: dict, error: Exception) -> None:
+    now = datetime.now(timezone.utc)
+    failure = session.get(LedgerSyncFailure, ref_key)
+    message = f"{type(error).__name__}: {error}"[:2000]
+    if failure is None:
+        session.add(LedgerSyncFailure(
+            ref_key=ref_key, source=source, payload_json=payload, last_error=message,
+            attempts=1, last_attempt_at=now,
+        ))
+    else:
+        failure.source = source
+        failure.payload_json = payload
+        failure.last_error = message
+        failure.attempts = int(failure.attempts or 0) + 1
+        failure.last_attempt_at = now
+        failure.resolved_at = None
+    session.flush()
+
+
+def _attempt_sync_row(
+    session: Session, *, source: str, ref_key: str, payload: dict, processor, after_commit=None,
+) -> tuple[bool, bool]:
+    try:
+        with session.begin_nested():
+            written = bool(processor(session, payload))
+        # Commit wallet state before notifying Payments. The notification is
+        # idempotent, and a lost response must retry with the same txn id.
+        session.commit()
+        if after_commit:
+            after_commit(session, payload)
+        failure = session.get(LedgerSyncFailure, ref_key)
+        if failure and failure.resolved_at is None:
+            failure.resolved_at = datetime.now(timezone.utc)
+        session.commit()
+        return written, False
+    except Exception as exc:
+        # The nested transaction has rolled back this source row only. Persist a
+        # retry record and keep the rest of the page moving.
+        _record_failure(session, source=source, ref_key=ref_key, payload=payload, error=exc)
+        session.commit()
+        log.warning("ledger sync quarantined one %s row (%s): %s", source, ref_key, type(exc).__name__)
+        return False, True
+
+
+def _retry_sync_failures(session: Session, *, source: str, processor, after_commit=None) -> tuple[set[str], int]:
+    failures = (session.query(LedgerSyncFailure)
+                .filter(LedgerSyncFailure.source == source, LedgerSyncFailure.resolved_at.is_(None))
+                .order_by(LedgerSyncFailure.last_attempt_at.asc()).limit(PAGE_SIZE).all())
+    failed_refs: set[str] = set()
     written = 0
+    for failure in failures:
+        ref_key = failure.ref_key
+        payload = dict(failure.payload_json or {})
+        changed, failed = _attempt_sync_row(
+            session, source=source, ref_key=ref_key, payload=payload, processor=processor, after_commit=after_commit,
+        )
+        written += int(changed)
+        if failed:
+            failed_refs.add(ref_key)
+    return failed_refs, written
+
+
+def sync_payments(session: Session) -> int:
+    failed_refs, written = _retry_sync_failures(
+        session, source="payments", processor=_process_payment_row, after_commit=_after_payment_sync,
+    )
+    cursor = session.get(LedgerSyncCursor, "payments")
+    after_updated = cursor.updated_at if cursor and cursor.updated_at else None
+    high_updated = after_updated
+    if high_updated and high_updated.tzinfo is None:
+        high_updated = high_updated.replace(tzinfo=timezone.utc)
+    high_id = cursor.row_id if cursor else 0
+    after_id = cursor.row_id if cursor else 0
+    if after_updated:
+        if after_updated.tzinfo is None:
+            after_updated = after_updated.replace(tzinfo=timezone.utc)
+        after_updated = after_updated - timedelta(seconds=max(0, settings.ledger_sync_overlap_sec))
+        after_id = 0
     for _ in range(MAX_SYNC_PAGES):
         params = {"limit": PAGE_SIZE, "after_id": after_id}
         if after_updated:
-            params["after_updated"] = after_updated
+            params["after_updated"] = after_updated.isoformat()
         payload = _request(f"{settings.payments_service_url.rstrip('/')}/internal/ledger/export", params)
         rows = payload.get("entries") or []
         for row in rows:
@@ -168,22 +314,22 @@ def sync_payments(session: Session) -> int:
             if party == "vendor" and not settings.feature_wallet_vendor:
                 continue
             ref = f"payments:{row['ref_key']}"
-            status = str(row.get("status") or "")
-            if party == "customer" and row.get("payment_gateway_code") == "wallet":
-                if status in {"refund_due", "refunded"} and not row.get("reference"):
-                    payment_id = row.get("payment_id")
-                    customer_id = row.get("customer_id")
-                    if payment_id and customer_id:
-                        refund_order(
-                            session, holder_id=str(customer_id), payment_id=int(payment_id),
-                            amount_toman=abs(int(row.get("amount_toman") or 0)), refund_ref=str(row["ref_key"]),
-                        )
-                elif row.get("reference"):
-                    sync_row(session, source="payments", ref_key=ref, status=status, target=None)
+            if ref in failed_refs:
                 continue
-            written += int(sync_row(session, source="payments", ref_key=ref, status=status, target=_payments_target(row)))
+            changed, failed = _attempt_sync_row(
+                session, source="payments", ref_key=ref, payload=row, processor=_process_payment_row,
+                after_commit=_after_payment_sync,
+            )
+            written += int(changed)
+            if failed:
+                failed_refs.add(ref)
         next_updated = _dt(payload.get("next_updated"))
         next_id = int(payload.get("next_id") or 0)
+        if not payload.get("more") and high_updated:
+            if next_updated is None or next_updated < high_updated:
+                next_updated, next_id = high_updated, high_id
+            elif next_updated == high_updated:
+                next_id = max(next_id, high_id)
         cursor = cursor or LedgerSyncCursor(source="payments")
         cursor.updated_at, cursor.row_id = next_updated, next_id
         session.add(cursor)
@@ -195,9 +341,9 @@ def sync_payments(session: Session) -> int:
 
 
 def sync_club(session: Session) -> int:
+    failed_refs, written = _retry_sync_failures(session, source="club", processor=_process_club_payload)
     cursor = session.get(LedgerSyncCursor, "club")
     after_id = cursor.row_id if cursor else 0
-    written = 0
     for _ in range(MAX_SYNC_PAGES):
         payload = _request(
             f"{settings.club_service_url.rstrip('/')}/internal/affiliate/commissions/export",
@@ -206,23 +352,25 @@ def sync_club(session: Session) -> int:
         rows = payload.get("rows") or []
         for row in rows:
             ref = f"club:{row.get('row_type')}:{row.get('id')}"
-            written += int(sync_row(
-                session,
-                source="club",
-                ref_key=ref,
-                status=f"{row.get('status') or ''}:{row.get('commission_status') or ''}",
-                target=_club_target(row),
-            ))
+            if ref not in failed_refs:
+                changed, failed = _attempt_sync_row(
+                    session, source="club", ref_key=ref, payload=row, processor=_process_club_payload,
+                )
+                written += int(changed)
+                if failed:
+                    failed_refs.add(ref)
             for adjustment in row.get("adjustments") or []:
                 adjustment_ref = f"club:adjustment:{adjustment.get('id')}"
-                adjustment_row = {**row, **adjustment, "row_type": "adjustment"}
-                written += int(sync_row(
-                    session,
-                    source="club",
-                    ref_key=adjustment_ref,
-                    status=f"{adjustment.get('status') or ''}:{row.get('status') or ''}",
-                    target=_club_target(adjustment_row),
-                ))
+                if adjustment_ref in failed_refs:
+                    continue
+                adjustment_payload = {"event_type": "adjustment", "row": row, "adjustment": adjustment}
+                changed, failed = _attempt_sync_row(
+                    session, source="club", ref_key=adjustment_ref, payload=adjustment_payload,
+                    processor=_process_club_payload,
+                )
+                written += int(changed)
+                if failed:
+                    failed_refs.add(adjustment_ref)
         next_id = int(payload.get("next_id") or 0)
         if payload.get("more") and next_id <= after_id:
             raise RuntimeError("Club commission export returned a non-advancing page cursor")

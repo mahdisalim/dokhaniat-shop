@@ -83,6 +83,36 @@ def test_internal_vendor_offer_flow_and_buy_box():
     assert r.json()["price_toman"] == 95000 and r.json()["is_active"] is False
 
 
+def test_wallet_hidden_vendor_is_removed_from_public_and_checkout_reads():
+    c = _c()
+    pid = _product(c, sku="VE-WALLET-HIDDEN", stock=4)
+    with S() as db:
+        platform_offer = db.query(Offer).filter_by(product_id=pid, mirrors_product=True).one()
+        platform_offer.is_active = False
+        db.commit()
+    vendor = c.post("/internal/vendors", json={"slug": "wallet-hidden-shop", "name_fa": "فروشگاه بدهکار",
+                                                "owner_user_id": 8401}, headers=H)
+    assert vendor.status_code == 200, vendor.text
+    vendor_id = vendor.json()["id"]
+    offer = c.post(f"/internal/vendors/{vendor_id}/offers", json={"product_id": pid, "price_toman": 1000,
+        "stock": 4, "fulfillment_modes": ["vendor_direct"]}, headers=H)
+    assert offer.status_code == 200, offer.text
+    offer_id = offer.json()["id"]
+    assert [row["id"] for row in c.get(f"/products/{pid}/offers").json()] == [offer_id]
+
+    hidden = c.patch(f"/internal/vendors/{vendor_id}", json={"wallet_hidden": True}, headers=H)
+    assert hidden.status_code == 200 and hidden.json()["wallet_hidden"] is True
+    assert c.get(f"/products/{pid}/offers").json() == []
+    assert c.get("/vendors/wallet-hidden-shop/products").status_code == 404
+    assert "wallet-hidden-shop" not in {row["slug"] for row in c.get("/vendors").json()}
+    assert c.get("/products", params={"q": "VE-WALLET-HIDDEN"}).json() == []
+
+    internal = c.get("/internal/offers", params={"ids": str(offer_id)}, headers=H).json()
+    assert internal[0]["vendor_status"] == "suspended" and internal[0]["wallet_hidden"] is True
+    assert c.get("/vendor/me", headers=tok("vendor", "8401")).json()["offers"][0]["id"] == offer_id
+    assert c.get(f"/admin/vendors/{vendor_id}/offers", headers=tok("super_admin")).json()[0]["id"] == offer_id
+
+
 def test_club_member_price_survives_program_disable():
     c = _c()
     pid = _product(c, sku="VE-CLUB-MEMBER")

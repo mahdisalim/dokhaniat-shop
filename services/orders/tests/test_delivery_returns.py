@@ -180,6 +180,8 @@ def test_pickup_handover_visible_defect_rule_vendor_decision_and_escalation(monk
     assert g["chosen"] == "in_person_pickup" and d["platform_parcel"]["needed"] is False
     assert d["breakdown"]["shipping_toman"] == 0  # pickup is free and no platform parcel → no store fee
     order = client.post("/checkout", json={"shipping_address": "اصفهان", "vendor_modes": {"12": "in_person_pickup"}}, headers=h).json()
+    # Existing pickup order lifecycle remains available after new pickup orders are disabled.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert order["shipping_toman"] == 0 and order["total_toman"] == 1400
     vo = order["vendor_orders"][0]["id"]
     client.post(f"/internal/mark-paid/{order['id']}", headers=IH)
