@@ -217,9 +217,6 @@ def buy_offer(
             _fail(404, "platform_offer_not_found", "این پیشنهاد برای حساب شما در دسترس نیست.")
         if not _active_at(offer, now):
             _fail(409, "platform_offer_inactive", "مهلت خرید این پیشنهاد تمام شده یا هنوز شروع نشده است.")
-        sold = _used_capacity(db, offer.id)
-        if offer.capacity is not None and sold >= int(offer.capacity):
-            _fail(409, "platform_offer_sold_out", "ظرفیت این پیشنهاد تکمیل شده است.")
         if offer.per_holder_limit is not None:
             holder_count = int(db.scalar(select(func.count(OfferPurchase.id)).where(
                 OfferPurchase.offer_id == offer.id,
@@ -229,6 +226,9 @@ def buy_offer(
             )) or 0)
             if holder_count >= int(offer.per_holder_limit):
                 _fail(409, "platform_offer_holder_limit", "سقف خرید این پیشنهاد برای حساب شما تکمیل شده است.")
+        sold = _used_capacity(db, offer.id)
+        if offer.capacity is not None and sold >= int(offer.capacity):
+            _fail(409, "platform_offer_sold_out", "ظرفیت این پیشنهاد تکمیل شده است.")
 
         request_digest = hashlib.sha256(f"{holder_type}:{holder_id}:{idempotency_key}".encode()).hexdigest()
         hold_key = "platform-offer-hold:" + hashlib.sha256(
