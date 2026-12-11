@@ -99,6 +99,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: node --test src/lib/brand-defaults.test.mjs
+        working-directory: frontend
       - run: npm ci && npx tsc --noEmit && npm run build
         working-directory: frontend
       - run: npm ci && npm run build

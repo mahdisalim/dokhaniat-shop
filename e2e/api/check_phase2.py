@@ -101,7 +101,7 @@ def main() -> int:
         c, body, _ = html(f"/product/{quote(p.get('slug') or str(p['id']))}")
         t = re.search(r"<title>(.*?)</title>", body or "", re.S)
         title = t.group(1) if t else ""
-        rec("#19 product page title is the product name", c == 200 and p["name_fa"].split()[0] in title and title != "آی‌سنس", title[:60])
+    rec("#19 product page title is the product name", c == 200 and p["name_fa"].split()[0] in title and title != (os.environ.get("BRAND_NAME_FA") or "فروشگاه"), title[:60])
         rec("#19 product page has og:title, og:image, canonical", 'property="og:title"' in body and 'property="og:image"' in body and 'rel="canonical"' in body)
         c, sp, _ = req(f"/api/catalog/products/by-slug/{quote(p.get('slug') or 'x')}")
         rec("#20 catalog by-slug lookup", (c == 200 and sp.get("id") == p["id"]) if p.get("slug") else True, f"http {c}")

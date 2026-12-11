@@ -182,7 +182,7 @@ TYPES["vendor_lead"] = {
         ]},
         {"title_fa": "محصولات و ارسال", "fields": [
             {"key": "categories_note", "kind": "text", "label_fa": "چه محصولاتی عرضه می‌کنید؟", "required": True, "max_len": 300,
-             "placeholder_fa": "مثلاً تنباکوی قلیان، ذغال و لوازم قلیان"},
+             "placeholder_fa": "مثلاً نام کالا یا دسته"},
             # Sales channel (pricing model) — separate from delivery modes below.
             {"key": "sales_channel", "kind": "select", "label_fa": "به چه کسانی می‌فروشید؟", "required": False,
              "options": _opt(("retail", "مشتری تکی (خرده)"), ("wholesale", "فروشگاه و کافه (عمده)"), ("both", "هر دو"))},

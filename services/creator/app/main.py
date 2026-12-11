@@ -14,8 +14,9 @@ from app.db import get_db
 from app.models import Article, Decision, Profile, ProductRequest, Video
 from app import notify_client
 from app.security import require_admin, require_roles
+from app.branding import BRAND_NAME
 
-app = FastAPI(title="Creator")
+app = FastAPI(title=f"{BRAND_NAME} Creator Service")
 creator = require_roles("content_creator")
 
 

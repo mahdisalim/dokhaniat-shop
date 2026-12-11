@@ -7,11 +7,11 @@ const env = (k: string | undefined, d: string) => (k && k.trim() ? k.trim() : d)
 
 export const BRAND = {
   /** Display name (Persian). */
-  name: env(process.env.NEXT_PUBLIC_BRAND_NAME, 'دخانیات'),
+  name: env(process.env.NEXT_PUBLIC_BRAND_NAME, 'فروشگاه'),
   /** Short tagline under the name / in <title>. */
-  tagline: env(process.env.NEXT_PUBLIC_BRAND_TAGLINE, 'بازارچهٔ چندفروشندهٔ دخانیات'),
+  tagline: env(process.env.NEXT_PUBLIC_BRAND_TAGLINE, ''),
   /** Theme id, matches html[data-brand-theme] blocks in styles/themes/*.css. */
-  theme: env(process.env.NEXT_PUBLIC_BRAND_THEME, 'tobacco-lounge'),
+  theme: env(process.env.NEXT_PUBLIC_BRAND_THEME, 'default'),
   /** Prefix for localStorage keys and window events (keeps two brands on one domain apart). */
   key: env(process.env.NEXT_PUBLIC_BRAND_KEY, 'mkt'),
   /** Public storefront URL (admin uses it for "open on site" links). */

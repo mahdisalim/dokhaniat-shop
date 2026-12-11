@@ -22,7 +22,7 @@ from app.main import app
 from app.seed import _sync_catalog
 
 ROOT = Path(__file__).resolve().parents[3]
-SITE = yaml.safe_load((ROOT / "content" / "site.yaml").read_text(encoding="utf-8"))
+SITE = yaml.safe_load((ROOT / "content" / "verticals" / "smart-building" / "site.yaml").read_text(encoding="utf-8"))
 engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

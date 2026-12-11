@@ -3,15 +3,23 @@
  * can be overridden at build time with NEXT_PUBLIC_* env vars (see .env.example), so the same
  * marketplace can be re-skinned for another vertical without code changes.
  */
+import { resolveBrandDefaults } from './brand-defaults.mjs';
+
 const env = (k: string | undefined, d: string) => (k && k.trim() ? k.trim() : d);
+
+const resolvedBrand = resolveBrandDefaults({
+  name: process.env.NEXT_PUBLIC_BRAND_NAME,
+  tagline: process.env.NEXT_PUBLIC_BRAND_TAGLINE,
+  theme: process.env.NEXT_PUBLIC_BRAND_THEME,
+});
 
 export const BRAND = {
   /** Display name (Persian). */
-  name: env(process.env.NEXT_PUBLIC_BRAND_NAME, 'دخانیات'),
+  name: resolvedBrand.name,
   /** Short tagline under the name / in <title>. */
-  tagline: env(process.env.NEXT_PUBLIC_BRAND_TAGLINE, 'بازارچهٔ چندفروشندهٔ دخانیات'),
+  tagline: resolvedBrand.tagline,
   /** Theme id, matches html[data-brand-theme] blocks in styles/themes/*.css. */
-  theme: env(process.env.NEXT_PUBLIC_BRAND_THEME, 'tobacco-lounge'),
+  theme: resolvedBrand.theme,
   /** Prefix for localStorage keys and window events (keeps two brands on one domain apart). */
   key: env(process.env.NEXT_PUBLIC_BRAND_KEY, 'mkt'),
   /** Public storefront URL (admin uses it for "open on site" links). */

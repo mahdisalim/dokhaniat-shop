@@ -38,6 +38,7 @@ services:
     build: ./services/creator
     command: ["migrate"]
     environment: &creator_environment
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
       MEDIA_ACCEL_REDIRECT: "true"
       AWS_SHARED_CREDENTIALS_FILE: /run/secrets/creator-s3
       MEDIA_LOCAL_DIR: ${MEDIA_LOCAL_DIR:-/data/creator-media}
@@ -96,8 +97,11 @@ services:
     build:
       context: ./creator-panel
       args:
-        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME:-}
-        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-default}
+        NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
+        NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
+        NEXT_PUBLIC_BRAND_TAGLINE: ${BRAND_TAGLINE_FA:-}
         NEXT_PUBLIC_SHOP_URL: ${SHOP_URL:-}
         NEXT_PUBLIC_FEATURE_WALLET: ${FEATURE_WALLET:-false}
         NEXT_PUBLIC_FEATURE_WALLET_CREATOR: ${FEATURE_WALLET_CREATOR:-false}
@@ -346,6 +350,10 @@ services:
       CONSULT_TYPES: ${CONSULT_TYPES:-}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
+      BRAND_KEY: ${BRAND_KEY:-mkt}
+      ORDER_CODE_PREFIX: ${ORDER_CODE_PREFIX:-ORD}
+      QUOTE_CODE_PREFIX: ${QUOTE_CODE_PREFIX:-Q}
+      AFFILIATE_COOKIE_NAME: ${AFFILIATE_COOKIE_NAME:-}
       PLATFORM_VENDOR_ID: ${PLATFORM_VENDOR_ID:-1}
       # Phase 1: suborder.upsert webhook of the vendor ecosystem (empty = events stay in the outbox).
       VENDOR_EVENTS_URL: ${VENDOR_EVENTS_URL:-}
@@ -437,6 +445,16 @@ services:
         condition: service_healthy
     environment: &notifications-env
       SHOP_NAME_FA: ${BRAND_NAME_FA:-فروشگاه}
+      MAIL_BRAND_COLOR: ${MAIL_BRAND_COLOR:-#a67730}
+      MAIL_BG_COLOR: ${MAIL_BG_COLOR:-#fcf9f5}
+      MAIL_TEXT_COLOR: ${MAIL_TEXT_COLOR:-#2a1c0f}
+      MAIL_MUTED_COLOR: ${MAIL_MUTED_COLOR:-#877868}
+      MAIL_BORDER_COLOR: ${MAIL_BORDER_COLOR:-#f0e9e2}
+      MAIL_SOFT_BG_COLOR: ${MAIL_SOFT_BG_COLOR:-#fbf7f2}
+      MAIL_FOOTER_BG_COLOR: ${MAIL_FOOTER_BG_COLOR:-#fcfaf8}
+      MAIL_LOGO_URL: ${MAIL_LOGO_URL:-}
+      ORDER_CODE_PREFIX: ${ORDER_CODE_PREFIX:-ORD}
+      QUOTE_CODE_PREFIX: ${QUOTE_CODE_PREFIX:-Q}
       DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL:?NOTIFICATIONS_DATABASE_URL must be set in .env}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
@@ -451,7 +469,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-آی‌سنس}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       # auto = Kavenegar once KAVENEGAR_API_KEY is set, otherwise delivery is skipped.
       SMS_PROVIDER: ${NOTIF_SMS_PROVIDER:-auto}
@@ -523,6 +541,9 @@ services:
       postgres: {condition: service_healthy}
     environment: &club-env
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/club
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
+      BRAND_KEY: ${BRAND_KEY:-mkt}
+      AFFILIATE_COOKIE_NAME: ${AFFILIATE_COOKIE_NAME:-}
       JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
@@ -676,6 +697,7 @@ services:
         condition: service_healthy
     environment:
       <<: &wallet-env
+        BRAND_NAME: ${BRAND_NAME:-Marketplace}
         DATABASE_URL: ${WALLET_DATABASE_URL:-postgresql+psycopg://${WALLET_RUNTIME_USER:-wallet_app}:${WALLET_RUNTIME_PASSWORD:-CHANGE_ME_RUNTIME_PASSWORD}@wallet-postgres:5432/wallet}
         WALLET_RUNTIME_USER: ${WALLET_RUNTIME_USER:-wallet_app}
         WALLET_RUNTIME_PASSWORD: ${WALLET_RUNTIME_PASSWORD:-CHANGE_ME_RUNTIME_PASSWORD}
@@ -760,7 +782,7 @@ services:
         PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
         NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
         NEXT_PUBLIC_BRAND_TAGLINE: ${BRAND_TAGLINE_FA:-}
-        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-default}
         NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
         NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
         NEXT_PUBLIC_FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
@@ -813,7 +835,7 @@ services:
         PUBLIC_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
         NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME_FA:-}
         NEXT_PUBLIC_BRAND_TAGLINE: ${BRAND_TAGLINE_FA:-}
-        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-tobacco-lounge}
+        NEXT_PUBLIC_BRAND_THEME: ${BRAND_THEME:-default}
         NEXT_PUBLIC_BRAND_KEY: ${BRAND_KEY:-mkt}
         NEXT_PUBLIC_BRAND_LOGO: ${BRAND_LOGO:-}
         NEXT_PUBLIC_FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
@@ -915,9 +937,9 @@ volumes:
   creator_media:
   orders_b2b_media:
   wallet_pgdata:
-    name: ${WALLET_PGDATA_VOLUME:-dokhaniat_wallet_pgdata}
+    name: ${WALLET_PGDATA_VOLUME:-marketplace_wallet_pgdata}
   wallet_wal_archive:
-    name: ${WALLET_WAL_ARCHIVE_VOLUME:-dokhaniat_wallet_wal_archive}
+    name: ${WALLET_WAL_ARCHIVE_VOLUME:-marketplace_wallet_wal_archive}
   shop_pgdata:
     name: ${PGDATA_VOLUME:-marketplace_pgdata}
   shop_media:

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { bk } from '@/lib/brand';
+import { BRAND, bk } from '@/lib/brand';
 import { clearAuth, getAuth } from '@/lib/api';
 import { creatorApi } from '@/lib/creator';
 
@@ -22,6 +22,10 @@ export default function Header() {
   }, [path]);
   return (
     <header className="container">
+      <Link href="/" className="row" style={{ alignItems: 'center', gap: 8 }}>
+        <img src={BRAND.logo} alt="" width={32} height={32} />
+        <strong>{BRAND.name}</strong>
+      </Link>
       <nav
         className="row"
         aria-label="پنل تولیدکننده"

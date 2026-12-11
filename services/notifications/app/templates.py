@@ -336,24 +336,70 @@ def _tidy_text(s: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(ln.rstrip() for ln in s.splitlines())).strip()
 
 
+def _mail_colors() -> dict[str, str]:
+    defaults = {
+        "brand": "#a67730",
+        "background": "#fcf9f5",
+        "text": "#2a1c0f",
+        "muted": "#877868",
+        "border": "#f0e9e2",
+        "soft_background": "#fbf7f2",
+        "footer_background": "#fcfaf8",
+    }
+    fields = {
+        "brand": "mail_brand_color",
+        "background": "mail_bg_color",
+        "text": "mail_text_color",
+        "muted": "mail_muted_color",
+        "border": "mail_border_color",
+        "soft_background": "mail_soft_bg_color",
+        "footer_background": "mail_footer_bg_color",
+    }
+    return {
+        key: value if re.fullmatch(r"#[0-9a-fA-F]{6}", value := str(getattr(settings, fields[key], ""))) else default
+        for key, default in defaults.items()
+    }
+
+
 def wrap_html(inner: str, data: dict) -> str:
     shop = html.escape(str(data.get("shop_name") or settings.shop_name_fa))
     site_url = public_url(str(data.get("site_url") or ""))
-    footer_shop = (f'<a href="{html.escape(site_url, quote=True)}" style="color:#a67730">{shop}</a>'
+    colors = _mail_colors()
+    replacements = {
+        "#a67730": colors["brand"],
+        "#fcf9f5": colors["background"],
+        "#2a1c0f": colors["text"],
+        "#877868": colors["muted"],
+        "#f0e9e2": colors["border"],
+        "#fbf7f2": colors["soft_background"],
+        "#fcfaf8": colors["footer_background"],
+    }
+
+    def recolor_styles(match: re.Match) -> str:
+        style = match.group(0)
+        for old, new in replacements.items():
+            style = style.replace(old, new)
+        return style
+
+    inner = re.sub(r'style="[^"]*"', recolor_styles, inner)
+    logo_url = public_url(str(settings.mail_logo_url or ""))
+    logo_html = (f'<img src="{html.escape(logo_url, quote=True)}" alt="" width="32" height="32" '
+                 'style="object-fit:contain;vertical-align:middle;margin-inline-start:10px">' if logo_url else "")
+    footer_shop = (f'<a href="{html.escape(site_url, quote=True)}" style="color:{colors["brand"]}">{shop}</a>'
                    if site_url else shop)
     # Simple, self-contained HTML: no remote images, fonts or tracking.
     return (
         '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>{shop}</title></head>'
-        '<body style="margin:0;padding:0;background:#fcf9f5;font-family:Tahoma,Arial,sans-serif;color:#2a1c0f">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fcf9f5;padding:24px 0">'
+        f'<body style="margin:0;padding:0;background:{colors["background"]};font-family:Tahoma,Arial,sans-serif;color:{colors["text"]}">'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{colors["background"]};padding:24px 0">'
         '<tr><td align="center">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" dir="rtl" '
-        'style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #f0e9e2">'
-        f'<tr><td style="background:#a67730;color:#ffffff;padding:18px 24px;font-size:20px;font-weight:700;text-align:right">{shop}</td></tr>'
+        f'style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {colors["border"]}">'
+        f'<tr><td style="background:{colors["brand"]};color:#ffffff;padding:18px 24px;font-size:20px;font-weight:700;text-align:right">{logo_html}{shop}</td></tr>'
         f'<tr><td style="padding:24px;font-size:15px;line-height:1.9;text-align:right">{inner}</td></tr>'
-        '<tr><td style="padding:14px 24px;background:#fcfaf8;color:#877868;font-size:12px;text-align:right">'
+        f'<tr><td style="padding:14px 24px;background:{colors["footer_background"]};color:{colors["muted"]};font-size:12px;text-align:right">'
         f'این پیام به‌صورت خودکار از {footer_shop} ارسال شده است.'
         "</td></tr></table></td></tr></table></body></html>"
     )

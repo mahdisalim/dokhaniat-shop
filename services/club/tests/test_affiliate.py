@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.config import settings
 from app.db import get_db
+from app import affiliate as affiliate_module
 from app.main import app
 from app.points.models import (AffiliateAttribution, AffiliateCommission, AffiliateCommissionAdjustment, AffiliatePartner,
     AffiliatePayout, AffiliatePayoutItem, AffiliateCategoryRate, AffiliateLink, ClubSettings,
@@ -32,9 +33,10 @@ def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch)
             code = created.json()["code"]
             response = client.get(f"/r/{code}", follow_redirects=False)
             assert response.status_code == 302 and response.headers["location"] == "/product/4"
-            assert "dkh_aff=" in response.headers["set-cookie"]
+            cookie_name = affiliate_module.AFFILIATE_COOKIE_NAME
+            assert f"{cookie_name}=" in response.headers["set-cookie"]
             assert client.get("/club/affiliate/report", headers=user).json()["clicks"] == 1
-            visitor = response.cookies["dkh_aff"]
+            visitor = response.cookies[cookie_name]
             resolved = client.get("/internal/club/affiliate/resolve", params={"visitor": visitor, "user_id": 52},
                                   headers={"X-Internal-Token": "affiliate-test-secret"})
             assert resolved.json()["affiliate_code"] == code
@@ -67,7 +69,7 @@ def test_affiliate_redirect_without_attribution_window_fails_open(db, monkeypatc
             response = client.get("/r/AFFOPEN01", follow_redirects=False)
             assert response.status_code == 302
             assert response.headers["location"] == "/products/4"
-            assert "dkh_aff=" not in response.headers.get("set-cookie", "")
+            assert f"{affiliate_module.AFFILIATE_COOKIE_NAME}=" not in response.headers.get("set-cookie", "")
             assert db.query(AffiliateAttribution).count() == 0
     finally:
         app.dependency_overrides.clear()

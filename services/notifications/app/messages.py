@@ -1,6 +1,6 @@
 """Canonical short Persian copy shared by email and Kavenegar Verify Lookup.
 
-SMS templates are configured in Kavenegar with the literal brand «دخانیات».
+SMS templates can include vertical-specific brand text configured outside this service.
 Email rendering substitutes ``{shop_name}`` from the white-label settings.
 """
 from __future__ import annotations
