@@ -33,6 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - service: auth
+            directory: services/auth
+            requirements: requirements-dev.txt
           - service: club
             directory: services/club
             requirements: requirements-dev.txt
@@ -181,6 +184,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - service: auth
+            directory: services/auth
+            requirements: requirements-dev.txt
           - service: club
             directory: services/club
             requirements: requirements-dev.txt
@@ -260,6 +266,20 @@ jobs:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
           JWT_SECRET: ci-migration-placeholder
         run: alembic upgrade head && alembic downgrade base
+
+  vendor-gateway-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render and validate vendor gateway template
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/vendor-gateway/templates:/etc/nginx/templates:ro" \
+            -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+            -e VENDOR_DOMAIN=seller.local -e GATEWAY_RESOLVER=127.0.0.11 \
+            -e CORE_AUTH_URL=http://auth:8000 \
+            -e UPSTREAM_VENDOR_PANEL=http://vendor-panel:3000 \
+            -e UPSTREAM_VENDOR=http://vendor:8000 \
+            nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q'
 
   wallet-pitr:
     runs-on: ubuntu-latest

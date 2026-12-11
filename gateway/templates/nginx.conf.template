@@ -166,9 +166,9 @@ http {
     listen 80;
     server_name ${CREATOR_DOMAIN};
     set $creator_enabled "${FEATURE_CREATORS}";
-    if ($creator_enabled != true) { return 404; }
+    if ($creator_enabled !~* "^(on|1|true)$") { return 404; }
     include /etc/nginx/snippets/security-headers.conf;
-    location ~ ^/api/auth/(creator/register/(?:request|verify|complete)|account/identifiers/(?:request|verify)|me|login|refresh)$ {
+    location ~ ^/api/auth/(creator/register/(?:request|verify|complete)|account/identifiers/(?:request|verify)|password/(?:forgot|reset)|me|login|refresh)$ {
       limit_req zone=auth_rl burst=20 nodelay;
       set $up ${UPSTREAM_AUTH};
       rewrite ^/api/auth/(.*)$ /$1 break;

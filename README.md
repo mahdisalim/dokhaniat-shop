@@ -132,6 +132,12 @@ docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
 (در زمان بیلد خوانده می‌شوند). فرم‌های عمومی درخواست با `CONSULT_TYPES` انتخاب می‌شوند. جزئیات و ایده‌های
 استفادهٔ دوباره: بخش 10b [معماری](docs/architecture.md).
 
+## پیامک و ایمیل ورود
+
+در محیط واقعی، `SMS_PROVIDER=auto` به مسیر تحویل notifications می‌رود و فقط در صورت تأیید تحویل کد، درخواست ثبت‌نام موفق می‌شود؛ فالبک محلی فقط با انتخاب صریح `SMS_PROVIDER=devlog` برای QA فعال است و کد را در لاگ ماسک می‌کند. ثبت‌نام تلفنی در حالت `PHONE_SIGNUP_MODE=auto` تا زمان تنظیم `KAVENEGAR_API_KEY` خاموش می‌ماند. برای پیامک واقعی، `KAVENEGAR_API_KEY`، `KAVENEGAR_OTP_TEMPLATE` و در صورت نیاز `KAVENEGAR_SENDER` را تنظیم کنید؛ قالب‌های `KAVENEGAR_SIGNUP_TEMPLATE`، `KAVENEGAR_LOGIN_TEMPLATE`، `KAVENEGAR_RESET_TEMPLATE` و `KAVENEGAR_VERIFY_TEMPLATE` اختیاری‌اند و به قالب عمومی برمی‌گردند.
+
+برای ایمیل واقعی، `AUTH_MAIL_PROVIDER=smtp` و `NOTIF_MAIL_PROVIDER=auto` را همراه `SMTP_HOST`، `SMTP_PORT`، `SMTP_USER`، `SMTP_PASSWORD` و `SMTP_FROM` تنظیم کنید. در نبود تحویل، سرویس موفقیت ساختگی گزارش نمی‌کند. `FEATURE_CREATORS` مقدارهای `true`، `on` و `1` را می‌پذیرد.
+
 ## تست
 
 ```bash

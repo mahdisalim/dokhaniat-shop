@@ -49,7 +49,8 @@ def test_internal_only():
     assert client.get("/internal/admin/templates", headers={"X-Internal-Token": "nope"}).status_code == 403
 
 
-def test_otp_email_devlog_delivered_and_redacted(capsys):
+def test_otp_email_devlog_delivered_and_redacted(monkeypatch, capsys):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     r = client.post("/internal/send", headers=H, json={
         "event": "otp_signup", "to": [{"channel": "email", "address": "QA@Isense.ir"}],
         "data": {"code": "654321", "ttl_min": 5}, "idempotency_key": "otp:1", "priority": 1,
@@ -58,7 +59,8 @@ def test_otp_email_devlog_delivered_and_redacted(capsys):
     assert r.status_code == 200, r.text
     mid = r.json()["messages"][0]["id"]
     out = capsys.readouterr().out
-    assert "[MAIL:DevLog] to=qa@isense.ir" in out and "654321" in out
+    assert "[MAIL:DevLog] to=qa@isense.ir" in out and "••••••" in out
+    assert "654321" not in out
     d = client.get(f"/internal/admin/messages/{mid}", headers=H).json()
     assert d["status"] == "sent" and d["provider"] == "devlog" and d["attempts"] == 1
     assert d["data"]["code"] != "654321"
@@ -124,6 +126,7 @@ def test_retry_backoff_then_dead(monkeypatch):
 
 
 def test_user_resolution_and_staff_fanout(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setattr(contacts, "user_contact", lambda uid: {"email": "c@x.io", "phone": "", "full_name": "علی", "is_active": True})
     client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "Sales@Isense.ir", "events": ["staff_new_order"]})
     client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "tickets@isense.ir", "events": ["staff_new_ticket"]})
@@ -163,7 +166,9 @@ def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     assert client.delete("/internal/admin/templates/consult_received/email", headers=H).json()["customized"] is False
 
 
-def test_admin_test_send_and_status():
+def test_admin_test_send_and_status(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    monkeypatch.setenv("SMS_PROVIDER", "devlog")
     r = client.post("/internal/admin/test", headers=H, json={"channel": "sms", "address": "09120000000", "message": "hi"})
     assert r.status_code == 200 and r.json()["status"] == "sent" and r.json()["audience"] == "test"
     st = client.get("/internal/admin/status", headers=H).json()
@@ -174,13 +179,18 @@ def test_admin_test_send_and_status():
 
 def test_provider_auto_selection(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
-    assert providers.mail_provider().name == "devlog"  # no user/password yet
+    assert providers.mail_provider().name == "off"  # no credentials; never fake a send
     monkeypatch.setenv("SMTP_USER", "u@gmail.com")
     monkeypatch.setenv("SMTP_PASSWORD", "x")
     assert providers.mail_provider().name == "smtp"
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     assert providers.mail_provider().name == "devlog"
+    monkeypatch.delenv("SMS_PROVIDER", raising=False)
+    monkeypatch.delenv("KAVENEGAR_API_KEY", raising=False)
+    assert providers.sms_provider().name == "off"
+    monkeypatch.setenv("SMS_PROVIDER", "devlog")
     assert providers.sms_provider().name == "devlog"
+    monkeypatch.setenv("SMS_PROVIDER", "auto")
     monkeypatch.setenv("KAVENEGAR_API_KEY", "k")
     assert providers.sms_provider().name == "kavenegar"
 
@@ -206,6 +216,7 @@ def test_kavenegar_lookup_and_send(monkeypatch):
     p = KavenegarProvider(client=C())
     res = p.send(OutMessage(channel="sms", to="+989121234567", text="کد: 1", otp_code="111222"))
     assert res.ref == "99"
+    assert calls[0][1]["token"].isascii() and calls[0][1]["token"].isdigit()
     assert calls[0][0].endswith("verify/lookup.json") and calls[0][1] == {"receptor": "09121234567", "token": "111222", "template": "isense-otp"}
     p.send(OutMessage(channel="sms", to="+989121234567", text="سلام"))
     assert calls[1][0].endswith("sms/send.json") and calls[1][1]["message"] == "سلام"
@@ -253,6 +264,45 @@ def test_kavenegar_per_event_templates(monkeypatch):
     p.send(OutMessage(channel="sms", to="+989121234567", text="x", event="otp_signup", otp_code="654321"))
     assert c.calls[0] == ("verify/lookup.json", {"receptor": "09121234567", "token": "123456", "template": "otp-reset", "token2": "5"})
     assert c.calls[1][1]["template"] == "otp-default" and c.calls[1][1]["token"] == "654321"
+
+
+@pytest.mark.parametrize("status", [402, 413, 416, 431, 432])
+def test_kavenegar_configuration_errors_are_permanent(monkeypatch, status):
+    from app.providers.kavenegar import KavenegarProvider
+
+    class BadResponse:
+        status_code = 200
+
+        def json(self):
+            return {"return": {"status": status, "message": "permanent provider error"}}
+
+    class Client:
+        def post(self, url, data=None, timeout=None):
+            return BadResponse()
+
+    monkeypatch.setenv("KAVENEGAR_API_KEY", "test-key")
+    with pytest.raises(DeliveryError) as exc:
+        KavenegarProvider(client=Client())._post("verify/lookup.json", {"receptor": "09120000000"})
+    assert exc.value.permanent is True
+
+
+def test_kavenegar_rate_limit_remains_retryable(monkeypatch):
+    from app.providers.kavenegar import KavenegarProvider
+
+    class RateLimited:
+        status_code = 200
+
+        def json(self):
+            return {"return": {"status": 429, "message": "rate limit"}}
+
+    class Client:
+        def post(self, url, data=None, timeout=None):
+            return RateLimited()
+
+    monkeypatch.setenv("KAVENEGAR_API_KEY", "test-key")
+    with pytest.raises(DeliveryError) as exc:
+        KavenegarProvider(client=Client())._post("verify/lookup.json", {"receptor": "09120000000"})
+    assert exc.value.permanent is False
 
 
 def test_sms_goes_live_with_key_otp_and_staff(monkeypatch):

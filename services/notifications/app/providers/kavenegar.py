@@ -76,8 +76,10 @@ class KavenegarProvider(Provider):
         ret = (body or {}).get("return") or {}
         status = int(ret.get("status") or r.status_code)
         if status != 200:
-            # 400-418 are request problems (bad number, template, credit); 5xx retryable.
-            permanent = status in (400, 401, 403, 404, 405, 406, 407, 411, 412, 414, 418, 422, 424, 426, 428)
+            # Kavenegar 4xx responses are request/configuration failures (including credit,
+            # sender, template and IP restrictions). Retrying those cannot help; leave timeout,
+            # too-early and rate-limit responses retryable.
+            permanent = 400 <= status < 500 and status not in (408, 425, 429)
             raise DeliveryError(f"Kavenegar status {status}: {str(ret.get('message') or '')[:160]}", permanent=permanent)
         entries = (body or {}).get("entries") or []
         return entries[0] if entries else {}

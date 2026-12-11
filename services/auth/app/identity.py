@@ -1,6 +1,7 @@
 """Register, password login, forgot/reset, and account identifier/password APIs."""
 from __future__ import annotations
 
+import logging
 from datetime import timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -56,6 +57,7 @@ from app.security import (
 )
 
 router = APIRouter()
+log = logging.getLogger("marketplace.auth.identity")
 
 MSG_PICK_ONE = "یکی از ایمیل یا شماره موبایل را وارد کنید (نه هر دو)."
 MSG_ALREADY = "این ایمیل یا شماره قبلاً ثبت شده است"
@@ -388,8 +390,15 @@ def password_forgot(body: ForgotIn, request: Request, db: Session = Depends(get_
         channel, target = parse_identifier(body.identifier, body.email, body.phone)
     except HTTPException:
         return generic
-    if channel == "sms" and not phone_signup_enabled():
-        _phone_soon(MSG_PHONE_RESET_SOON)
+    if channel == "sms":
+        phone_enabled = phone_signup_enabled()
+        if (request.headers.get("X-Auth-Persona") or "").strip().lower() == "vendor":
+            # The vendor gateway overwrites this header and the public storefront gateway strips it.
+            # This keeps vendor password recovery aligned with its independent phone setting.
+            from app.vendor_signup import vendor_phone_signup_enabled
+            phone_enabled = vendor_phone_signup_enabled()
+        if not phone_enabled:
+            _phone_soon(MSG_PHONE_RESET_SOON)
     user_pre = find_user_by_target(db, channel, target)
     if not (user_pre and user_pre.is_active and identifier_verified(user_pre, channel)):
         # No code is sent, but still count per IP so enumeration is throttled.
@@ -411,6 +420,8 @@ def password_forgot(body: ForgotIn, request: Request, db: Session = Depends(get_
         except HTTPException as exc:
             if exc.status_code == 429:
                 raise
+            if exc.status_code == 503:
+                log.warning("OTP delivery failed for generic password recovery request")
     elif user and user.is_active and identifier_verified(user, channel) and not user.password_hash:
         # Legacy OTP user with no password: still allow set-via-reset on verified identifier
         try:
@@ -428,6 +439,8 @@ def password_forgot(body: ForgotIn, request: Request, db: Session = Depends(get_
         except HTTPException as exc:
             if exc.status_code == 429:
                 raise
+            if exc.status_code == 503:
+                log.warning("OTP delivery failed for generic password recovery request")
     return generic
 
 

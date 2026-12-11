@@ -1,4 +1,4 @@
-"""Pluggable SMS providers. Default: DevLog. Stubs: Kavenegar, SMS.ir via SMS_PROVIDER env."""
+"""Pluggable SMS providers. DevLog is available only when explicitly selected."""
 from __future__ import annotations
 import os
 import logging
@@ -22,25 +22,13 @@ class DevLogProvider(SmsProvider):
         return {"ok": True, "provider": "devlog", "phone": phone}
 
 
-class KavenegarStub(SmsProvider):
-    def send(self, phone: str, message: str) -> dict:
-        api_key = os.environ.get("KAVENEGAR_API_KEY", "")
-        if not api_key:
-            log.warning("Kavenegar stub: KAVENEGAR_API_KEY unset; falling back to DevLog")
-            return DevLogProvider().send(phone, message)
-        # Real HTTP call intentionally not implemented yet
-        log.info("Kavenegar stub would send to %s (key present)", phone)
-        return {"ok": True, "provider": "kavenegar_stub", "phone": phone}
+class UnavailableProvider(SmsProvider):
+    def __init__(self, provider: str):
+        self.provider = provider
 
-
-class SmsIrStub(SmsProvider):
     def send(self, phone: str, message: str) -> dict:
-        api_key = os.environ.get("SMSIR_API_KEY", "")
-        if not api_key:
-            log.warning("SMS.ir stub: SMSIR_API_KEY unset; falling back to DevLog")
-            return DevLogProvider().send(phone, message)
-        log.info("SMS.ir stub would send to %s (key present)", phone)
-        return {"ok": True, "provider": "smsir_stub", "phone": phone}
+        log.warning("SMS delivery unavailable for provider %s", self.provider)
+        return {"ok": False, "provider": self.provider}
 
 
 class OffProvider(SmsProvider):
@@ -50,11 +38,13 @@ class OffProvider(SmsProvider):
 
 
 def get_sms_provider() -> SmsProvider:
-    name = (os.environ.get("SMS_PROVIDER") or "devlog").strip().lower()
+    name = (os.environ.get("SMS_PROVIDER") or "auto").strip().lower()
+    if name == "devlog":
+        return DevLogProvider()
     if name in ("off", "disabled", "none"):
         return OffProvider()
-    if name in ("kavenegar", "kaveh"):
-        return KavenegarStub()
+    if name in ("kavenegar", "kaveh", "auto"):
+        return UnavailableProvider("kavenegar")
     if name in ("smsir", "sms.ir", "sms_ir"):
-        return SmsIrStub()
-    return DevLogProvider()
+        return UnavailableProvider("smsir")
+    return UnavailableProvider("unknown")

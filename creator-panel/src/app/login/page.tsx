@@ -20,7 +20,9 @@ export default function Login() {
     [phone, setPhone] = useState(''),
     [ticket, setTicket] = useState(''),
     [msg, setMsg] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [recover, setRecover] = useState(false),
+    [recoverySent, setRecoverySent] = useState(false);
   const post = <T,>(path: string, body: unknown) =>
     api<T>(path, { method: 'POST', auth: false, body: JSON.stringify(body) });
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -29,6 +31,24 @@ export default function Login() {
     setBusy(true);
     setMsg('');
     try {
+      if (recover) {
+        if (!recoverySent) {
+          await post('/auth/password/forgot', { identifier: phone });
+          setRecoverySent(true);
+          setMsg('اگر این شماره در حساب تولیدکننده تأیید شده باشد، کد بازیابی پیامک می‌شود.');
+        } else {
+          await post('/auth/password/reset', {
+            identifier: phone,
+            code: f.get('recoveryCode'),
+            new_password: f.get('newPassword'),
+          });
+          setRecover(false);
+          setRecoverySent(false);
+          setStep('login');
+          setMsg('رمز عبور تغییر کرد. حالا با رمز جدید وارد شوید.');
+        }
+        return;
+      }
       if (step === 'phone') {
         const r = await post<{ dev_code?: string }>(
           '/auth/creator/register/request',
@@ -68,7 +88,7 @@ export default function Login() {
   }
   return (
     <form className="card stack" onSubmit={submit}>
-      <h1>{titles[step]}</h1>
+      <h1>{recover ? 'بازیابی رمز تولیدکننده' : titles[step]}</h1>
       <label>
         شماره موبایل
         <input
@@ -77,12 +97,12 @@ export default function Login() {
           dir="ltr"
           autoComplete="tel"
           required
-          readOnly={step === 'verify' || step === 'password'}
+          readOnly={recover ? recoverySent : step === 'verify' || step === 'password'}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
         />
       </label>
-      {step === 'verify' && (
+      {!recover && step === 'verify' && (
         <label>
           کد پیامکی
           <input
@@ -94,7 +114,19 @@ export default function Login() {
           />
         </label>
       )}
-      {(step === 'password' || step === 'login') && (
+      {recover && recoverySent && (
+        <>
+          <label>
+            کد بازیابی پیامکی
+            <input className="input" name="recoveryCode" autoComplete="one-time-code" inputMode="numeric" required />
+          </label>
+          <label>
+            رمز جدید
+            <input className="input" name="newPassword" type="password" autoComplete="new-password" minLength={8} required />
+          </label>
+        </>
+      )}
+      {!recover && (step === 'password' || step === 'login') && (
         <label>
           رمز عبور
           <input
@@ -111,19 +143,22 @@ export default function Login() {
       )}
       <p role="status">{msg}</p>
       <button className="btn" disabled={busy}>
-        {actions[step]}
+        {recover ? recoverySent ? 'تغییر رمز' : 'ارسال کد بازیابی' : actions[step]}
       </button>
-      <button
-        type="button"
-        className="btn ghost"
-        onClick={() => {
-          setStep(step === 'login' ? 'phone' : 'login');
-          setTicket('');
-          setMsg('');
-        }}
-      >
-        {step === 'login' ? 'ساخت حساب جدید' : 'بازگشت به ورود'}
-      </button>
+      {recover ? (
+        <button type="button" className="btn ghost" onClick={() => { setRecover(false); setRecoverySent(false); setMsg(''); }}>
+          بازگشت به ورود
+        </button>
+      ) : (
+        <>
+          {step === 'login' && <button type="button" className="btn ghost" onClick={() => { setRecover(true); setRecoverySent(false); setMsg(''); }}>
+            رمز را فراموش کرده‌ام
+          </button>}
+          <button type="button" className="btn ghost" onClick={() => { setStep(step === 'login' ? 'phone' : 'login'); setTicket(''); setMsg(''); }}>
+            {step === 'login' ? 'ساخت حساب جدید' : 'بازگشت به ورود'}
+          </button>
+        </>
+      )}
     </form>
   );
 }

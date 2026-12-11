@@ -23,14 +23,29 @@ export default function LoginPage() {
   const [left, setLeft] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+  const [recover, setRecover] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   useEffect(() => { if (left <= 0) return; const h = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(h); }, [left]);
 
   async function done(t: TokenBundle) { saveAuth(t); router.push('/'); }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setNotice('');
     try {
-      if (method === 'password') {
+      if (recover && !recoverySent) {
+        await api('/auth/password/forgot', { method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier) }) });
+        setRecoverySent(true);
+        setNotice('اگر این شماره در حساب فروشنده تأیید شده باشد، کد بازیابی پیامک می‌شود.');
+      } else if (recover) {
+        await api('/auth/password/reset', { method: 'POST', auth: false, body: JSON.stringify({
+          identifier: asciiDigits(identifier), code: asciiDigits(recoveryCode), new_password: newPassword,
+        }) });
+        setRecover(false); setRecoverySent(false); setRecoveryCode(''); setNewPassword(''); setPassword('');
+        setNotice('رمز عبور تغییر کرد. حالا با رمز جدید وارد شوید.');
+      } else if (method === 'password') {
         await done(await api<TokenBundle>('/auth/login', { method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier), password }) }));
       } else if (!sent) {
         const r = await api<{ dev_code?: string }>('/auth/vendor/otp/request', { method: 'POST', auth: false, body: JSON.stringify({ phone: asciiDigits(phone) }) });
@@ -49,10 +64,21 @@ export default function LoginPage() {
     <div className="card stack vp-auth">
       <h1 style={{ margin: 0 }}>ورود فروشندگان</h1>
       <p className="muted" style={{ margin: 0 }}>با شماره موبایل حساب فروشندگی وارد شوید.</p>
-      <Tabs<Method> label="روش ورود" value={method} onChange={(m) => { setMethod(m); setErr(''); }}
-        options={[{ key: 'password', label: 'رمز عبور' }, { key: 'otp', label: 'کد پیامکی', disabled: cfg !== null && !otpOk, hint: cfg?.message_fa || 'ورود با پیامک موقتاً در دسترس نیست' }]} />
+      {!recover && <Tabs<Method> label="روش ورود" value={method} onChange={(m) => { setMethod(m); setErr(''); setNotice(''); }}
+        options={[{ key: 'password', label: 'رمز عبور' }, { key: 'otp', label: 'کد پیامکی', disabled: cfg !== null && !otpOk, hint: cfg?.message_fa || 'ورود با پیامک موقتاً در دسترس نیست' }]} />}
       <form className="stack" onSubmit={submit}>
-        {method === 'password' ? (
+        {recover ? (
+          <>
+            <div><label className="label" htmlFor="recovery-phone">شماره موبایل</label>
+              <input id="recovery-phone" className="input" dir="ltr" type="tel" inputMode="tel" autoComplete="tel" placeholder="09xxxxxxxxx" value={identifier} readOnly={recoverySent} onChange={(e) => setIdentifier(e.target.value)} required /></div>
+            {recoverySent && <>
+              <div><label className="label" htmlFor="recovery-code">کد بازیابی پیامکی</label>
+                <input id="recovery-code" className="input" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} required /></div>
+              <div><label className="label" htmlFor="new-password">رمز جدید</label>
+                <input id="new-password" className="input" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required /></div>
+            </>}
+          </>
+        ) : method === 'password' ? (
           <>
             <div><label className="label" htmlFor="id">شماره موبایل</label>
               <input id="id" className="input" dir="ltr" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="09xxxxxxxxx" aria-describedby="id-hint" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
@@ -73,8 +99,10 @@ export default function LoginPage() {
           </>
         )}
         <Msg kind="err" text={err} />
-        <button className="btn block" disabled={busy}>{busy ? 'لطفاً صبر کنید…' : method === 'otp' && !sent ? 'دریافت کد' : 'ورود'}</button>
-        {method === 'otp' && sent && (
+        {notice && <p className="muted" role="status">{notice}</p>}
+        <button className="btn block" disabled={busy}>{busy ? 'لطفاً صبر کنید…' : recover ? recoverySent ? 'تغییر رمز' : 'ارسال کد بازیابی' : method === 'otp' && !sent ? 'دریافت کد' : 'ورود'}</button>
+        {recover ? <button type="button" className="btn secondary" disabled={busy} onClick={() => { setRecover(false); setRecoverySent(false); setRecoveryCode(''); setNewPassword(''); setNotice(''); setErr(''); }}>بازگشت به ورود</button> : method === 'password' && <button type="button" className="btn secondary" disabled={busy} onClick={() => { setRecover(true); setRecoverySent(false); setNotice(''); setErr(''); }}>رمز را فراموش کرده‌ام</button>}
+        {!recover && method === 'otp' && sent && (
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <button type="button" className="btn secondary sm" disabled={left > 0 || busy} onClick={() => { setSent(false); setCode(''); setDemo(''); }}>{left > 0 ? `ارسال دوباره (${left.toLocaleString('fa-IR')})` : 'ارسال دوباره / تغییر شماره'}</button>
           </div>
