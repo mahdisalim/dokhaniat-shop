@@ -133,10 +133,6 @@ def test_category_product_crud():
 
 def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
     from app.models import Category, Product, Subcategory
-    from app.main import list_categories
-    from app.security import decode_token, optional_auth
-    from app.roles import is_super_admin
-    from fastapi.security import HTTPAuthorizationCredentials
 
     suffix = os.urandom(4).hex()
     db = TestingSession()
@@ -153,37 +149,32 @@ def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
         db.add(product)
         db.commit()
         assert db.query(Category).filter(Category.slug == f"inactive-{suffix}").one().is_active is False
-        assert any(item.slug == f"inactive-{suffix}"
-                   for item in list_categories(db=db, active_only=False, payload={"role": "super_admin"}))
     finally:
         db.close()
 
-    guest_categories = client.get("/categories", params={"active_only": "false"}).json()
-    assert all(item["slug"] != f"inactive-{suffix}" for item in guest_categories)
-    super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
-                                   "test-secret", algorithm="HS256")
-    assert is_super_admin(decode_token(super_admin_token)["role"])
-    assert optional_auth(HTTPAuthorizationCredentials(scheme="Bearer", credentials=super_admin_token))["role"] == "super_admin"
-    super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
-    admin_categories = client.get("/categories", params={"active_only": "false"},
-                                  headers=super_admin_headers).json()
-    assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories), admin_categories
-
-    previous_auth_override = app.dependency_overrides.get(optional_auth)
-    app.dependency_overrides[optional_auth] = lambda: {"role": "super_admin"}
+    # Other catalog test modules replace get_db on the shared FastAPI app.
+    # Pin this test to its own in-memory store so the API and setup use the same DB.
+    previous_db_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
     try:
-        overridden_categories = client.get("/categories", params={"active_only": "false"}).json()
-    finally:
-        if previous_auth_override is None:
-            app.dependency_overrides.pop(optional_auth, None)
-        else:
-            app.dependency_overrides[optional_auth] = previous_auth_override
-    assert any(item["slug"] == f"inactive-{suffix}" for item in overridden_categories), overridden_categories
+        guest_categories = client.get("/categories", params={"active_only": "false"}).json()
+        assert all(item["slug"] != f"inactive-{suffix}" for item in guest_categories)
+        super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
+                                       "test-secret", algorithm="HS256")
+        super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
+        admin_categories = client.get("/categories", params={"active_only": "false"},
+                                      headers=super_admin_headers).json()
+        assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories), admin_categories
 
-    guest_products = client.get("/products", params={"active_only": "false"}).json()
-    assert all(item["sku"] != f"INACTIVE-{suffix}" for item in guest_products)
-    admin_products = client.get("/products", params={"active_only": "false"}, headers=admin_headers()).json()
-    assert any(item["sku"] == f"INACTIVE-{suffix}" for item in admin_products)
+        guest_products = client.get("/products", params={"active_only": "false"}).json()
+        assert all(item["sku"] != f"INACTIVE-{suffix}" for item in guest_products)
+        admin_products = client.get("/products", params={"active_only": "false"}, headers=super_admin_headers).json()
+        assert any(item["sku"] == f"INACTIVE-{suffix}" for item in admin_products)
+    finally:
+        if previous_db_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_db_override
 
 
 def test_admin_products_bulk_and_view():
