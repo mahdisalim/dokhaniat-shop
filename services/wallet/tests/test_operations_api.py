@@ -3,12 +3,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import Base
-from app.ledger import PostingSpec, post_txn
+from app.ledger import PostingSpec, post_txn, reconcile_balances
 from app.models import ManualAdjustment, WalletAccount, WalletBalance, WalletGiftCampaign, WalletGiftGrant
 from app.operations_api import (
     ManualAdjustmentCreateIn,
@@ -37,6 +38,14 @@ def _enable_wallet(monkeypatch):
     monkeypatch.setattr(settings, "feature_wallet", True)
     monkeypatch.setattr(settings, "feature_wallet_vendor", True)
     monkeypatch.setattr(settings, "feature_wallet_creator", True)
+
+
+def test_manual_adjustment_rejects_zero_amount():
+    with pytest.raises(ValidationError):
+        ManualAdjustmentCreateIn(
+            holder_type="customer", holder_id="804", bucket="topup", amount_toman=0,
+            reason_fa="اصلاح پس از بررسی رسید بانکی",
+        )
 
 
 def test_admin_overview_sums_holder_buckets_debt_pending_gifts_and_reconciliation(session, monkeypatch):

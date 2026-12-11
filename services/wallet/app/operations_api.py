@@ -8,7 +8,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
@@ -45,8 +45,15 @@ class ManualAdjustmentCreateIn(BaseModel):
     holder_type: Literal["customer", "vendor", "creator"]
     holder_id: str = Field(min_length=1, max_length=128)
     bucket: str = Field(min_length=1, max_length=32)
-    amount_toman: int = Field(gt=-(2**63), le=2**63 - 1, ne=0)
+    amount_toman: int = Field(gt=-(2**63), le=2**63 - 1)
     reason_fa: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("amount_toman")
+    @classmethod
+    def amount_must_not_be_zero(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("amount_toman must not be zero")
+        return value
 
 
 class ManualAdjustmentDecisionIn(BaseModel):
