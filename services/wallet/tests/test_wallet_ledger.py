@@ -525,6 +525,7 @@ def test_payments_sync_quarantines_one_bad_row_and_retries_it(monkeypatch, sessi
     from app import ledger_sync
     from app.models import LedgerSyncCursor, LedgerSyncFailure
 
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
     broken = {"enabled": True}
     original_sync_row = ledger_sync.sync_row
 
@@ -637,7 +638,7 @@ def test_wallet_order_refund_has_one_owner_and_does_not_create_a_second_refund_c
     assert len(refund_calls) == 1 and refund_calls[0]["payment_id"] == 803
     assert marked == [(703, 9876)]
     state = session.get(LedgerSyncState, "payments:wallet-order-refund-703")
-    assert state.synced_holder_type is None and state.synced_amount == 0
+    assert state is None
     assert session.scalar(select(func.count()).select_from(WalletTransaction)) == 0
 
 

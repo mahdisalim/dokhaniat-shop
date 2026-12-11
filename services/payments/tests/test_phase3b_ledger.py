@@ -64,12 +64,14 @@ def test_customer_refunds_endpoint_shows_only_the_current_customer_wallet_refund
     db = _db()
     o = order([vo(73, 20_000, status="cancelled")])
     L.sync_order(db, o, now=NOW)
+    db.commit()
     due = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="customer", status="refund_due").one()
     due.status, due.reference = "refunded", "wallet:987"
     db.add(Payment(order_id=o["order_id"], purpose="order", user_id=73, amount_toman=20_000,
                    gateway_code="fake", status="paid"))
     wallet_order = order([vo(73, 10_000, status="cancelled")])
     L.sync_order(db, wallet_order, now=NOW)
+    db.commit()
     wallet_due = db.query(LedgerEntry).filter_by(
         order_id=wallet_order["order_id"], party="customer", status="refund_due",
     ).one()
