@@ -151,7 +151,6 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
 def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
-    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     u, admin = tok(31), tok(1, "super_admin")
     assert client.get("/me", headers=u).status_code == 404
     st = _fill_wizard(u, monkeypatch=monkeypatch)
@@ -459,6 +458,8 @@ def test_wholesale_inbox_handles_duplicate_and_out_of_order_events(monkeypatch):
     inbox = client.get("/wholesale-requests", headers=tok(3425)).json()
     assert inbox[0]["status"] == "approved"
     assert client.get("/wholesale-requests", headers=tok(3425), params={"status": "requested"}).json() == []
+    with Session() as db:
+        assert db.query(VendorNotification).filter_by(profile_id=profile_id, event="wholesale_request_new").count() == 1
 
 
 def test_wallet_debt_sweep_hides_products_and_reminds_at_tehran_hours(monkeypatch):
@@ -531,5 +532,3 @@ def test_wallet_debt_reminders_respect_quiet_hours_and_wallet_outage(monkeypatch
     db.query(VendorProfile).filter_by(id=profile.id).delete()
     db.commit()
     db.close()
-    with Session() as db:
-        assert db.query(VendorNotification).filter_by(profile_id=profile_id, event="wholesale_request_new").count() == 1
