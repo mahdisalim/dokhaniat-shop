@@ -88,7 +88,10 @@ def test_topup_gift_is_idempotent_and_posts_one_balanced_transaction(session, mo
     assert session.scalar(select(func.sum(WalletPosting.amount_toman))) == 0
     grant = session.scalar(select(WalletGiftGrant).where(WalletGiftGrant.source_ref == "901"))
     assert grant and grant.transaction_id == first["transaction_id"]
-    assert grant.expires_at == now + timedelta(days=5)
+    actual_expiry = grant.expires_at
+    if actual_expiry.tzinfo is None:  # SQLite drops timezone metadata for DateTime(timezone=True).
+        actual_expiry = actual_expiry.replace(tzinfo=timezone.utc)
+    assert actual_expiry == now + timedelta(days=5)
 
 
 def test_topup_gift_uses_inclusive_tehran_date_window_and_does_not_replay_outside_it(session, monkeypatch):
@@ -142,13 +145,14 @@ def test_campaign_target_type_is_honored_for_vendor_and_customer(session, monkey
     vendor_campaign = campaign(session, holder_types=["vendor"], fixed_amount=40)
     now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
 
-    customer_target = evaluate_topup_gifts(session, holder_type="vendor", holder_id="v-8",
+    customer_target = evaluate_topup_gifts(session, holder_type="customer", holder_id=73,
                                            payment_id=920, amount_toman=1000, now=now)
     vendor_target = evaluate_topup_gifts(session, holder_type="vendor", holder_id="v-8",
                                          payment_id=921, amount_toman=1000, now=now)
 
-    assert customer_target["gifted_toman"] == 0
+    assert customer_target["gifted_toman"] == 100
     assert vendor_target["gifted_toman"] == 40
+    assert gift_balance(session, "customer", 73) == 100
     assert gift_balance(session, "vendor", "v-8") == 40
     assert vendor_campaign.spent_toman == 40
     assert active_campaigns_for_holder(session, "vendor", now=now)
@@ -187,7 +191,7 @@ def test_manual_grant_is_credited_immediately_when_checker_is_disabled(session, 
     monkeypatch.setattr(settings, "feature_wallet", True)
     monkeypatch.setattr(settings, "feature_wallet_gifts", True)
     monkeypatch.setattr(settings, "maker_checker_enabled", False)
-    row = campaign(session, trigger="manual_grant", fixed_amount=65)
+    row = campaign(session, trigger="manual_grant", holder_types=["creator"], fixed_amount=65)
 
     grant = request_manual_grant(session, campaign_id=row.id, holder_type="creator", holder_id="creator-12",
                                  request_key="manual-unique-03", actor="admin-1")
