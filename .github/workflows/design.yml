@@ -13,11 +13,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check shell syntax for pre-deploy and monitoring scripts
+      - name: Check shell syntax for deployment, monitoring, and wallet scripts
         run: |
-          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh; do
+          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh scripts/backup.sh scripts/wallet-backup.sh scripts/restore-wallet-pitr.sh scripts/test-wallet-pitr-restore.sh; do
             bash -n "$script"
           done
+      - name: Validate wallet Compose profile
+        run: |
+          cp .env.example .env
+          sed -i 's/^OTP_PEPPER=.*/OTP_PEPPER=ci-otp-pepper/' .env
+          sed -i 's/^INTERNAL_API_TOKEN=.*/INTERNAL_API_TOKEN=ci-internal-token/' .env
+          docker compose --profile wallet config --quiet
       - run: bash scripts/sync-design.sh --check
       - run: node --test tests/*.test.mjs
 
@@ -48,6 +54,9 @@ jobs:
           - service: creator
             directory: services/creator
             requirements: requirements-test.txt
+          - service: wallet
+            directory: services/wallet
+            requirements: requirements-dev.txt
     name: ${{ matrix.service }} tests
     defaults:
       run:
@@ -128,8 +137,9 @@ jobs:
           BASE_IMAGE_TAG: latest
         run: |
           docker build --build-arg PYTHON_BASE_IMAGE=ci-orders:latest --build-arg PIP_NO_INDEX=1 -t ci-club:latest services/club
-          bash scripts/build-overlay-images.sh club club-worker club-migrate
+          bash scripts/build-overlay-images.sh club club-worker club-migrate wallet wallet-worker wallet-migrate
           docker image inspect marketplace-club:latest
+          docker image inspect marketplace-wallet:latest
       - name: Render and validate gateway templates
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE/gateway/templates:/etc/nginx/templates:ro" \
@@ -142,12 +152,23 @@ jobs:
             -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
             -e UPSTREAM_VENDOR=http://vendor:8000 \
             -e UPSTREAM_CLUB=http://club:8000 \
+            -e UPSTREAM_WALLET=http://wallet:8000 -e FEATURE_WALLET=false \
             nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q'
       - name: Upgrade and downgrade club migrations on PostgreSQL
         run: |
           docker run --rm --network host \
             -e DATABASE_URL=postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/club \
             ci-club:latest sh -c 'python -m app.ensure_db && alembic upgrade head && alembic downgrade base'
+      - name: Upgrade and downgrade wallet migration in the service image
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/postgres \
+            -e JWT_SECRET=ci-jwt-secret -e INTERNAL_API_TOKEN=ci-internal-token \
+            marketplace-wallet:latest migrate
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql+psycopg://marketplace:test-password@127.0.0.1:5432/postgres \
+            -e JWT_SECRET=ci-jwt-secret -e INTERNAL_API_TOKEN=ci-internal-token \
+            marketplace-wallet:latest sh -c 'alembic downgrade base'
 
   database-migrations:
     runs-on: ubuntu-latest
@@ -166,6 +187,9 @@ jobs:
             requirements: requirements-dev.txt
           - service: catalog
             directory: services/catalog
+            requirements: requirements-dev.txt
+          - service: wallet
+            directory: services/wallet
             requirements: requirements-dev.txt
     services:
       postgres:
@@ -197,3 +221,10 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
         run: alembic upgrade head && alembic downgrade base
+
+  wallet-pitr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise wallet base backup, WAL archive, and timestamp restore
+        run: bash scripts/test-wallet-pitr-restore.sh

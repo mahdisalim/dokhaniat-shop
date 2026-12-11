@@ -117,6 +117,37 @@ services:
     networks:
       - shop_net
 
+  wallet-postgres:
+    <<: *service-common
+    profiles: [wallet]
+    image: postgres:16-alpine
+    container_name: ${CONTAINER_PREFIX:-mkt}-wallet-postgres
+    environment:
+      POSTGRES_DB: wallet
+      POSTGRES_USER: ${WALLET_POSTGRES_USER:-marketplace}
+      POSTGRES_PASSWORD: ${WALLET_POSTGRES_PASSWORD:-CHANGE_ME_STRONG_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    entrypoint: ["/bin/sh", "-ec"]
+    command: >-
+      mkdir -p /var/lib/postgresql/wal-archive &&
+      chown postgres:postgres /var/lib/postgresql/wal-archive &&
+      exec /usr/local/bin/docker-entrypoint.sh postgres
+      -c wal_level=replica
+      -c archive_mode=on
+      -c archive_timeout=60s
+      -c "archive_command=if test -f /var/lib/postgresql/wal-archive/%f; then cmp -s %p /var/lib/postgresql/wal-archive/%f; else cp %p /var/lib/postgresql/wal-archive/%f; fi"
+    volumes:
+      - wallet_pgdata:/var/lib/postgresql/data
+      - wallet_wal_archive:/var/lib/postgresql/wal-archive
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d wallet"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 384m
+    cpus: 0.75
+
   redis:
     <<: *service-common
     image: redis:7-alpine
@@ -608,6 +639,83 @@ services:
     mem_limit: 128m
     cpus: 0.25
 
+  wallet-migrate:
+    <<: *service-common
+    profiles: [wallet]
+    build: ./services/wallet
+    image: ${IMAGE_PREFIX:-marketplace}-wallet:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-wallet-migrate
+    pull_policy: never
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      wallet-postgres:
+        condition: service_healthy
+    environment: &wallet-env
+      DATABASE_URL: ${WALLET_DATABASE_URL:-postgresql+psycopg://marketplace:CHANGE_ME_STRONG_PASSWORD@wallet-postgres:5432/wallet}
+      FEATURE_WALLET: ${FEATURE_WALLET:-false}
+      FEATURE_WALLET_CUSTOMER_TOPUP: ${FEATURE_WALLET_CUSTOMER_TOPUP:-false}
+      FEATURE_WALLET_PAY_ORDERS: ${FEATURE_WALLET_PAY_ORDERS:-false}
+      FEATURE_WALLET_MIXED_PAY: ${FEATURE_WALLET_MIXED_PAY:-false}
+      FEATURE_WALLET_VENDOR: ${FEATURE_WALLET_VENDOR:-false}
+      FEATURE_WALLET_CREATOR: ${FEATURE_WALLET_CREATOR:-false}
+      FEATURE_WALLET_OFFERS: ${FEATURE_WALLET_OFFERS:-false}
+      FEATURE_WALLET_GIFTS: ${FEATURE_WALLET_GIFTS:-false}
+      TOPUP_MIN_TOMAN: ${TOPUP_MIN_TOMAN:-}
+      TOPUP_MAX_TOMAN: ${TOPUP_MAX_TOMAN:-}
+      WALLET_MAX_BALANCE_TOMAN: ${WALLET_MAX_BALANCE_TOMAN:-}
+      WITHDRAW_MIN_TOMAN: ${WITHDRAW_MIN_TOMAN:-}
+      WITHDRAW_MAX_PER_DAY_TOMAN: ${WITHDRAW_MAX_PER_DAY_TOMAN:-}
+      WITHDRAW_MAX_REQUESTS_PER_DAY: ${WITHDRAW_MAX_REQUESTS_PER_DAY:-}
+      OPERATOR_REVIEW_WINDOW: ${OPERATOR_REVIEW_WINDOW:-}
+      HOLD_TTL_MINUTES: ${HOLD_TTL_MINUTES:-}
+      PAYABLE_AFTER_DAYS: ${PAYABLE_AFTER_DAYS:-}
+      SPEND_ORDER: ${SPEND_ORDER:-}
+      GIFT_REFUND_GRACE_DAYS: ${GIFT_REFUND_GRACE_DAYS:-}
+      AUTO_OFFSET_DEBT_FROM_DEPOSIT: ${AUTO_OFFSET_DEBT_FROM_DEPOSIT:-false}
+      DEBT_BLOCK_SPEND_ABOVE_TOMAN: ${DEBT_BLOCK_SPEND_ABOVE_TOMAN:-}
+      DEBT_BLOCK_NEW_LISTINGS_ABOVE_TOMAN: ${DEBT_BLOCK_NEW_LISTINGS_ABOVE_TOMAN:-}
+      DEBT_HIDE_PRODUCTS_ABOVE_TOMAN: ${DEBT_HIDE_PRODUCTS_ABOVE_TOMAN:-}
+      DEBT_REMINDER_DAYS: ${DEBT_REMINDER_DAYS:-}
+      MAKER_CHECKER_ENABLED: ${MAKER_CHECKER_ENABLED:-false}
+      PAYOUT_ADAPTER: ${PAYOUT_ADAPTER:-csv_manual}
+      CUSTOMER_REFUND_DEFAULT_DESTINATION: ${CUSTOMER_REFUND_DEFAULT_DESTINATION:-wallet}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
+
+  wallet:
+    <<: *service-common
+    profiles: [wallet]
+    build: ./services/wallet
+    image: ${IMAGE_PREFIX:-marketplace}-wallet:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-wallet
+    depends_on:
+      wallet-migrate:
+        condition: service_completed_successfully
+    environment: *wallet-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 192m
+    cpus: 0.5
+
+  wallet-worker:
+    <<: *service-common
+    profiles: [wallet]
+    image: ${IMAGE_PREFIX:-marketplace}-wallet:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-wallet-worker
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      wallet-migrate:
+        condition: service_completed_successfully
+    environment: *wallet-env
+    mem_limit: 128m
+    cpus: 0.25
+
   frontend:
     <<: *service-common
     build:
@@ -724,6 +832,8 @@ services:
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
       UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}
       UPSTREAM_PAYMENTS: ${UPSTREAM_PAYMENTS:-http://payments:8000}
+      UPSTREAM_WALLET: ${UPSTREAM_WALLET:-http://wallet:8000}
+      FEATURE_WALLET: ${FEATURE_WALLET:-false}
       # Phase 1: vendor ecosystem (compose.vendor.yml); unreachable default = admin vendor pages show an error.
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       CREATOR_DOMAIN: ${CREATOR_DOMAIN:-creator.local}
@@ -762,6 +872,10 @@ volumes:
   creator_pgdata:
   creator_media:
   orders_b2b_media:
+  wallet_pgdata:
+    name: ${WALLET_PGDATA_VOLUME:-dokhaniat_wallet_pgdata}
+  wallet_wal_archive:
+    name: ${WALLET_WAL_ARCHIVE_VOLUME:-dokhaniat_wallet_wal_archive}
   shop_pgdata:
     name: ${PGDATA_VOLUME:-marketplace_pgdata}
   shop_media:

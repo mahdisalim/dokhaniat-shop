@@ -96,6 +96,15 @@ location /api/payments/ {
   include /etc/nginx/snippets/proxy-headers.conf;
 }
 
+location /api/wallet/ {
+  set $wallet_enabled ${FEATURE_WALLET};
+  if ($wallet_enabled != true) { return 404; }
+  set $u_wallet ${UPSTREAM_WALLET};
+  rewrite ^/api/wallet/(.*)$ /$1 break;
+  proxy_pass $u_wallet;
+  include /etc/nginx/snippets/proxy-headers.conf;
+}
+
 location @rate_limited {
   default_type application/json;
   add_header Retry-After 60 always;
