@@ -13,6 +13,7 @@ import OrderFulfilment from '@/components/account/OrderFulfilment';
 import OrderReturns from '@/components/account/OrderReturns';
 import PayAgain from '@/components/account/PayAgain';
 import SellerReviewForm from '@/components/account/SellerReviewForm';
+import OrderPointsLine from '@/components/club/OrderPointsLine';
 import { MODE_FA, type Eligibility, type OrderDelivery, type ReturnRequest } from '@/lib/delivery';
 
 const PACK_LABEL: Record<string, string> = { carton: 'کارتن', pack: 'بسته', box: 'جعبه', piece: 'عدد' };
@@ -82,6 +83,7 @@ export default function OrderDetailPage() {
         <StatusChip status={summary} />
       </div>
       <PayAgain order={order} />
+      <OrderPointsLine orderId={order.id} />
       <section className="card stack">
         <div><span className="muted">تاریخ:</span> {formatJalali(order.created_at)}</div>
         <div><span className="muted">{t.account.tracking}:</span> {order.tracking_code ? <strong>{order.tracking_code}</strong> : 'پس از ارسال اعلام می‌شود'}</div>
