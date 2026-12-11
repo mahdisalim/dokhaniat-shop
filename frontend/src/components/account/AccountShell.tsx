@@ -14,6 +14,7 @@ const ITEMS = [
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
   { href: '/account/club', label: 'باشگاه من', exact: false },
+  { href: '/account/wallet', label: 'کیف پول', exact: false },
   { href: '/account/profile', label: 'تنظیمات حساب', exact: false },
   ...(FEATURES.wholesale ? [{ href: '/account/wholesale', label: 'خرید عمدهٔ من', exact: false }] : []),
   { href: '/account/consultations', label: 'درخواست‌ها', exact: false },
@@ -29,6 +30,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [clubEnabled, setClubEnabled] = useState(false);
+  const [walletEnabled, setWalletEnabled] = useState(false);
 
   useEffect(() => {
     if (!FEATURES.club) return;
@@ -36,6 +38,14 @@ export default function AccountShell({ children }: { children: React.ReactNode }
     api<{ enabled?: boolean }>('/club/plans', { auth: false })
       .then((result) => { if (!cancelled) setClubEnabled(result.enabled === true); })
       .catch(() => { if (!cancelled) setClubEnabled(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ wallet_enabled?: boolean }>('/wallet/me/finance')
+      .then((result) => { if (!cancelled) setWalletEnabled(result.wallet_enabled === true); })
+      .catch(() => { if (!cancelled) setWalletEnabled(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -64,7 +74,9 @@ export default function AccountShell({ children }: { children: React.ReactNode }
 
   const isActive = (it: typeof ITEMS[number]) =>
     it.exact ? pathname === it.href : pathname.startsWith(it.href);
-  const visibleItems = ITEMS.filter((it) => it.href !== '/account/club' || clubEnabled);
+  const visibleItems = ITEMS.filter((it) =>
+    (it.href !== '/account/club' || clubEnabled) && (it.href !== '/account/wallet' || walletEnabled)
+  );
 
   return (
     <div className="account-layout">

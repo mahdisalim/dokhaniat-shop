@@ -27,6 +27,8 @@ EVENTS: dict[str, dict] = {
                      "vars": ["order_id", "total", "tracking_code", "order_url", "customer_name"]},
     "order_status": {"label": "تغییر وضعیت سفارش (مشتری)", "audience": "customer",
                      "vars": ["order_id", "status_fa", "tracking_code", "note", "order_url", "customer_name"]},
+    "wallet_topup": {"label": "شارژ کیف پول مشتری", "audience": "customer",
+                     "vars": ["amount", "wallet_url"]},
     "consult_received": {"label": "دریافت درخواست (مشتری)", "audience": "customer",
                          "vars": ["consult_id", "contact_name", "project_type_fa", "consult_url"]},
     "quote_sent": {"label": "ارسال پیش‌فاکتور (مشتری)", "audience": "customer",
@@ -103,6 +105,12 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                   "html": "<p>{customer_name} عزیز،</p><p>وضعیت سفارش <b>#{order_id}</b> به <b>«{status_fa}»</b> تغییر کرد.</p>"
                           "<p>{note}</p><p>کد پیگیری: <b dir=\"ltr\">{tracking_code}</b></p>{button:order_url:مشاهده سفارش}"},
         "sms": {"subject": "", "text": "سفارش #{order_id} {shop_name}: {status_fa}. کد پیگیری: {tracking_code}", "html": ""},
+    },
+    "wallet_topup": {
+        "email": {"subject": "شارژ کیف پول شما تکمیل شد",
+                  "text": "کیف پول شما با مبلغ {amount} تومان شارژ شد.\nموجودی و جزئیات: {wallet_url}",
+                  "html": "<p>کیف پول شما با مبلغ <b>{amount} تومان</b> شارژ شد.</p>{button:wallet_url:مشاهده کیف پول}"},
+        "sms": {"subject": "", "text": "کیف پول شما با مبلغ {amount} تومان شارژ شد.", "html": ""},
     },
     "consult_received": {
         "email": {"subject": "درخواست #{consult_id} دریافت شد",

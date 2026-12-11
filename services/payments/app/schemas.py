@@ -12,7 +12,7 @@ class GatewayOut(BaseModel):
 
 class StartPaymentIn(BaseModel):
     order_id: int = 0
-    purpose: Literal["order", "club_subscription", "vendor_plan", "vendor_deposit"] = "order"
+    purpose: Literal["order", "club_subscription", "vendor_plan", "vendor_deposit", "wallet_topup"] = "order"
     subject_id: int | None = Field(None, ge=1)
     amount_toman: int | None = Field(default=None, gt=0)
     gateway_code: str = "fake"

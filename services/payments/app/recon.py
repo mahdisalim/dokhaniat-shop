@@ -120,6 +120,51 @@ def retry_pending_wallet_deposits(db: Session) -> int:
     return recovered
 
 
+def retry_pending_customer_topups(db: Session) -> int:
+    """Retry already verified customer wallet credits without revisiting gateway verification."""
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base:
+        return 0
+    rows = db.query(Payment).filter(Payment.purpose == "wallet_topup",
+                                    Payment.status == "paid_wallet_sync_failed").all()
+    recovered = 0
+    for payment in rows:
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                response = client.post(
+                    f"{base}/internal/holders/customer/{int(payment.user_id)}/topups",
+                    headers=internal_headers(),
+                    json={"payment_id": int(payment.id),
+                          "amount_toman": int(payment.verified_amount_toman or payment.amount_toman)},
+                )
+        except Exception:
+            log.warning("wallet customer topup retry failed for payment %s", payment.id)
+            continue
+        if response.status_code == 200:
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            from app.main import _ensure_wallet_topup_notification
+            _ensure_wallet_topup_notification(payment, db)
+            recovered += 1
+    return recovered
+
+
+def retry_pending_customer_topup_notifications(db: Session) -> int:
+    """Retry notices independently after the wallet credit is already recorded."""
+    from app.main import WALLET_TOPUP_NOTIFICATION_PENDING, _notify_wallet_topup
+
+    rows = db.query(Payment).filter(Payment.purpose == "wallet_topup", Payment.status == "paid",
+                                    Payment.note == WALLET_TOPUP_NOTIFICATION_PENDING).all()
+    sent = 0
+    for payment in rows:
+        if _notify_wallet_topup(payment):
+            payment.note = ""
+            db.commit()
+            sent += 1
+    return sent
+
+
 def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationRun:
     a, b = day_bounds(day)
     orders = {int(o["id"]): o for o in fetch_paid_orders(a, b)}
@@ -128,7 +173,8 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
     order_pays = [p for p in pays if p.purpose == "order"]
     club_pays = [p for p in pays if p.purpose in ("club_subscription", "vendor_plan")]
     vendor_deposits = [p for p in pays if p.purpose == "vendor_deposit"]
-    other_pays = [p for p in pays if p.purpose not in ("order", "club_subscription", "vendor_plan", "vendor_deposit")]
+    wallet_topups = [p for p in pays if p.purpose == "wallet_topup"]
+    other_pays = [p for p in pays if p.purpose not in ("order", "club_subscription", "vendor_plan", "vendor_deposit", "wallet_topup")]
     by_order: dict[int, list[Payment]] = {}
     for p in order_pays:
         by_order.setdefault(int(p.order_id), []).append(p)
@@ -150,6 +196,12 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
            "other_non_order_payments": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
                                          "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
                                         for p in other_pays],
+           "wallet_topups": [{"payment_id": p.id, "purpose": p.purpose, "customer_id": p.user_id,
+                              "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman)}
+                             for p in wallet_topups],
+           "wallet_topups_attention": [{"payment_id": p.id, "purpose": p.purpose, "customer_id": p.user_id,
+                                        "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman)}
+                                       for p in wallet_topups if p.status != "paid"],
            "payment_without_order": [], "order_without_payment": [], "amount_mismatch": [], "duplicates": [], "needs_refund": []}
     for oid, ps in by_order.items():
         good = [p for p in ps if p.status in ("paid", "paid_order_sync_failed")]
@@ -170,7 +222,7 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
         if oid not in by_order and not db.query(Payment.id).filter(Payment.order_id == oid, Payment.purpose == "order",
                 Payment.status.in_(("paid", "paid_order_sync_failed"))).first():
             out["order_without_payment"].append({"order_id": oid, "total_toman": int(orders[oid].get("total_toman") or 0)})
-    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund", "club_payments_attention", "vendor_deposits_attention"))
+    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund", "club_payments_attention", "vendor_deposits_attention", "wallet_topups_attention"))
     out["problems"] = problems
     run = db.query(ReconciliationRun).filter(ReconciliationRun.day == day).first()
     if not run:
@@ -221,6 +273,12 @@ def _tick() -> None:
                 retried_wallet = retry_pending_wallet_deposits(db)
                 if retried_wallet:
                     log.info("recovered %s wallet deposits", retried_wallet)
+                retried_topups = retry_pending_customer_topups(db)
+                if retried_topups:
+                    log.info("recovered %s customer wallet topups", retried_topups)
+                notified_topups = retry_pending_customer_topup_notifications(db)
+                if notified_topups:
+                    log.info("sent %s pending customer wallet topup notifications", notified_topups)
                 yesterday = datetime.now(tz()).date() - timedelta(days=1)
                 if not db.query(ReconciliationRun.id).filter(ReconciliationRun.day == yesterday).first():
                     reconcile(db, yesterday)
