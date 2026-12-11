@@ -26,5 +26,6 @@ class Settings(BaseSettings):
     platform_vendor_id: int = 1
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
+    ledger_export_lag_sec: int = 120
 
 settings = Settings()

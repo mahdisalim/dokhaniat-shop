@@ -456,6 +456,99 @@ def test_club_sync_resumes_bounded_pages_and_restarts_a_full_sweep(monkeypatch, 
     assert reconcile_balances(session) == []
 
 
+def test_payments_sync_quarantines_one_bad_row_and_retries_it(monkeypatch, session):
+    from app import ledger_sync
+    from app.models import LedgerSyncCursor, LedgerSyncFailure
+
+    broken = {"enabled": True}
+    original_sync_row = ledger_sync.sync_row
+
+    def sync_row_with_one_failure(db, **kwargs):
+        if broken["enabled"] and kwargs["ref_key"] == "payments:bad-row":
+            raise RuntimeError("temporary row failure")
+        return original_sync_row(db, **kwargs)
+
+    calls = {"count": 0}
+
+    def request(_url, params):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {"entries": [
+                {"id": 51, "ref_key": "bad-row", "party": "vendor", "vendor_id": 81,
+                 "amount_toman": 40, "status": "payable"},
+                {"id": 52, "ref_key": "good-row", "party": "vendor", "vendor_id": 81,
+                 "amount_toman": 60, "status": "payable"},
+            ], "next_updated": "2026-12-11T08:00:00+00:00", "next_id": 52, "more": False}
+        return {"entries": [], "next_updated": params.get("after_updated"),
+                "next_id": int(params.get("after_id") or 0), "more": False}
+
+    monkeypatch.setattr(ledger_sync, "sync_row", sync_row_with_one_failure)
+    monkeypatch.setattr(ledger_sync, "_request", request)
+    assert ledger_sync.sync_payments(session) == 1
+    failure = session.get(LedgerSyncFailure, "payments:bad-row")
+    assert failure is not None and failure.resolved_at is None and failure.attempts == 1
+    assert session.get(LedgerSyncCursor, "payments").row_id == 52
+    assert balance(session, "vendor", "81", "available") == 60
+
+    broken["enabled"] = False
+    assert ledger_sync.sync_payments(session) == 1
+    session.refresh(failure)
+    assert failure.resolved_at is not None and failure.attempts == 1
+    assert balance(session, "vendor", "81", "available") == 100
+    assert reconcile_balances(session) == []
+
+
+def test_payments_sync_rewinds_recent_cursor_window(monkeypatch, session):
+    from datetime import timedelta
+    from app import ledger_sync
+    from app.models import LedgerSyncCursor
+
+    previous = datetime.now(timezone.utc) - timedelta(minutes=2)
+    session.add(LedgerSyncCursor(source="payments", updated_at=previous, row_id=99))
+    session.commit()
+    observed = {}
+
+    def request(_url, params):
+        observed.update(params)
+        return {"entries": [], "next_updated": params.get("after_updated"),
+                "next_id": int(params.get("after_id") or 0), "more": False}
+
+    monkeypatch.setattr(ledger_sync, "_request", request)
+    monkeypatch.setattr(settings, "ledger_sync_overlap_sec", 900)
+    assert ledger_sync.sync_payments(session) == 0
+    rewound = datetime.fromisoformat(observed["after_updated"])
+    assert abs((rewound - (previous - timedelta(seconds=900))).total_seconds()) < 1
+    assert observed["after_id"] == 0
+    stored = session.get(LedgerSyncCursor, "payments")
+    assert abs((stored.updated_at.replace(tzinfo=timezone.utc) - previous).total_seconds()) < 1
+    assert stored.row_id == 99
+
+
+def test_customer_refund_mirror_is_feature_gated_and_claims_payments_row(monkeypatch, session):
+    from app import ledger_sync
+
+    row = {"id": 702, "ref_key": "customer-refund-702", "party": "customer", "customer_id": 91,
+           "amount_toman": 250, "status": "refund_due", "reference": ""}
+    monkeypatch.setattr(settings, "feature_wallet", False)
+    monkeypatch.setattr(settings, "feature_wallet_customer_topup", True)
+    assert ledger_sync._payments_target(row) is None
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    calls = []
+    monkeypatch.setattr(ledger_sync, "_post_wallet_refund", lambda entry_id, txn_id: calls.append((entry_id, txn_id)))
+    monkeypatch.setattr(ledger_sync, "_request", lambda _url, _params: {
+        "entries": [row], "next_updated": "2026-12-11T08:00:00+00:00", "next_id": 702, "more": False,
+    })
+
+    assert ledger_sync.sync_payments(session) == 1
+    assert calls and calls[0][0] == 702
+    assert balance(session, "customer", "91", "refund") == 250
+    txn_id = calls[0][1]
+    assert row["reference"] == ""
+    assert ledger_sync._payments_target({**row, "status": "refunded", "reference": f"wallet:{txn_id}"}) == (
+        "customer", "91", "refund", 250,
+    )
+
+
 def test_legacy_payments_payout_adopts_reserved_balance_and_can_release(session):
     from app.migrate_legacy import _new_legacy_hold
 
