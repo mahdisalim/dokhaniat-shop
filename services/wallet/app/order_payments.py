@@ -456,8 +456,9 @@ def select_card_refund(db: Session, *, holder_id: str, txn_id: int) -> dict:
             state.synced_status = "wallet-card"
             state.sync_version = int(state.sync_version or 0) + 1
             state.updated_at = utcnow()
-            _mark_payment_refund_card(state.ref_key.removeprefix("payments:"), int(txn_id))
+            payment_ref_key = state.ref_key.removeprefix("payments:")
             db.commit()
+            _mark_payment_refund_card(payment_ref_key, int(txn_id))
             return {"transaction_id": int(txn.id), "amount_toman": amount, "status": "card_refund_due"}
 
         digest = hashlib.sha256(state.ref_key.encode()).hexdigest()
@@ -474,7 +475,12 @@ def select_card_refund(db: Session, *, holder_id: str, txn_id: int) -> dict:
             WalletTransaction.holder_id == str(holder_id),
         )).scalar_one_or_none()
         if prior:
-            return {"transaction_id": int(prior.id), "amount_toman": int(state.synced_amount),
+            prior_id = int(prior.id)
+            prior_amount = int(state.synced_amount)
+            payment_ref_key = state.ref_key.removeprefix("payments:")
+            db.commit()
+            _mark_payment_refund_card(payment_ref_key, int(txn_id))
+            return {"transaction_id": prior_id, "amount_toman": prior_amount,
                     "status": "card_refund_due"}
 
     payment_refund = db.execute(select(WalletTransaction).where(
@@ -503,7 +509,10 @@ def select_card_refund(db: Session, *, holder_id: str, txn_id: int) -> dict:
             WalletTransaction.holder_id == str(holder_id),
         )).scalar_one_or_none()
         if prior:
-            return {"transaction_id": int(prior.id), "amount_toman": int(amount), "status": "card_refund_due"}
+            prior_id = int(prior.id)
+            db.commit()
+            _mark_payment_refund_payment_card(payment_id, int(txn_id))
+            return {"transaction_id": prior_id, "amount_toman": int(amount), "status": "card_refund_due"}
         try:
             txn = post_txn(
                 db, "customer_refund_card", [
@@ -516,8 +525,8 @@ def select_card_refund(db: Session, *, holder_id: str, txn_id: int) -> dict:
         except InsufficientBalance as exc:
             raise HTTPException(409, detail={"code": "refund_balance_insufficient",
                                              "message_fa": "موجودی بازپرداخت کیف پول کافی نیست؛ بخشی از این مبلغ خرج شده است."}) from exc
-        _mark_payment_refund_payment_card(payment_id, int(txn_id))
         db.commit()
+        _mark_payment_refund_payment_card(payment_id, int(txn_id))
         return {"transaction_id": int(txn.id), "amount_toman": int(amount), "status": "card_refund_due"}
     raise HTTPException(404, detail={"code": "refund_not_found",
                                      "message_fa": "این بازپرداخت برای حساب شما پیدا نشد یا قبلاً تعیین تکلیف شده است."})
