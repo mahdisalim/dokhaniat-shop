@@ -48,5 +48,5 @@ def verify(body: VerifiedSignupCodeIn, request: Request, db: Session = Depends(g
 
 
 @router.post("/complete", response_model=TokenOut)
-def complete(body: VerifiedSignupCompleteIn, db: Session = Depends(get_db)):
-    return signup_complete_core(body, db, PURPOSE, ROLE)
+def complete(body: VerifiedSignupCompleteIn, request: Request, db: Session = Depends(get_db)):
+    return signup_complete_core(body, db, PURPOSE, ROLE, request)

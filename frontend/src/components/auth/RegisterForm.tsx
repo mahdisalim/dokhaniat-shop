@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 import { t } from '@/lib/i18n';
@@ -12,6 +12,7 @@ import { usePhoneConfig } from '@/components/auth/usePhoneConfig';
 
 type Channel = 'email' | 'phone';
 type Pending = { identifier: string; dev_code?: string; resend_after_sec?: number };
+type TermsSummary = { version: string };
 
 export default function RegisterForm() {
   const router = useRouter();
@@ -24,9 +25,20 @@ export default function RegisterForm() {
   const [code, setCode] = useState('');
   const [ticket, setTicket] = useState('');
   const [password, setPassword] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [termsVersion, setTermsVersion] = useState('');
+  const [termsError, setTermsError] = useState('');
   const [busy, setBusy] = useState(false);
   const { left, setLeft } = useCountdown(0);
   const via = phoneOk ? channel : 'email';
+
+  useEffect(() => {
+    let active = true;
+    api<TermsSummary>('/auth/terms?persona=customer', { auth: false })
+      .then((terms) => { if (active) { setTermsVersion(terms.version); setTermsError(''); } })
+      .catch(() => { if (active) setTermsError('متن قوانین بارگذاری نشد؛ صفحه را تازه‌سازی کنید.'); });
+    return () => { active = false; };
+  }, []);
 
   async function sendCode(value: string) {
     setBusy(true);
@@ -67,7 +79,8 @@ export default function RegisterForm() {
     setBusy(true);
     try {
       const tokens = await api<TokenBundle>('/auth/register/verified/complete', {
-        method: 'POST', auth: false, body: JSON.stringify({ ticket, password }),
+        method: 'POST', auth: false,
+        body: JSON.stringify({ ticket, password, accept_terms: acceptTerms, terms_version: termsVersion }),
       });
       saveAuth(tokens);
       const guest = getGuestToken();
@@ -90,6 +103,7 @@ export default function RegisterForm() {
     setTicket('');
     setCode('');
     setPassword('');
+    setAcceptTerms(false);
     setLeft(0);
   }
 
@@ -101,7 +115,12 @@ export default function RegisterForm() {
         <input id="pass" className="input" type="password" autoComplete="new-password" value={password}
           onChange={(e) => setPassword(e.target.value)} required minLength={8} maxLength={128} />
         <p className="muted" style={{ fontSize: 12, margin: 0 }}>{t.auth.min8}</p>
-        <button className="btn lg block" type="submit" disabled={busy}>ساخت حساب</button>
+        <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+          <input id="accept-terms" type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+          <span><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
+        </div>
+        {termsError && <p role="alert" className="muted">{termsError}</p>}
+        <button className="btn lg block" type="submit" disabled={busy || !acceptTerms || !termsVersion}>ساخت حساب</button>
         <button className="chip" type="button" onClick={restart} disabled={busy}>شروع دوباره</button>
       </form>
     );

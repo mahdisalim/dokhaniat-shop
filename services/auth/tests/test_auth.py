@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import app
 from app import models  # noqa: F401
-from app.models import User, OtpChallenge
+from app.models import User, OtpChallenge, TermsAcceptance
 from app.security import hash_password
 from app.otp import now_utc
 
@@ -131,7 +131,7 @@ def test_signup_phone_then_password_login():
     v = client.post("/register/verified/verify", json={"identifier": phone, "code": code})
     assert v.status_code == 200 and "access_token" not in v.json()
     assert client.post("/login", json={"identifier": phone, "password": password}).status_code == 401
-    body = {"ticket": v.json()["ticket"], "password": password}
+    body = {"ticket": v.json()["ticket"], "password": password, "accept_terms": True}
     created = client.post("/register/verified/complete", json=body)
     assert created.status_code == 200, created.text
     user_id = created.json()["user_id"]
@@ -154,6 +154,126 @@ def test_signup_phone_then_password_login():
     me = client.get("/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"})
     assert me.json()["phone_verified"] is True
     assert me.json()["phone"].startswith("+989")
+
+
+def test_terms_document_is_public_persona_specific_and_brand_aware(monkeypatch):
+    from app import branding
+
+    monkeypatch.setattr(branding, "BRAND_FA", "فروشگاه آزمایشی")
+    expected = {
+        "customer": "خرید، تحویل و مرجوعی",
+        "vendor": "فروشگاه و سفارش‌ها",
+        "creator": "محتوا و معرفی",
+    }
+    versions = set()
+    for persona, heading in expected.items():
+        response = client.get(f"/terms?persona={persona}")
+        assert response.status_code == 200
+        document = response.json()
+        versions.add(document["version"])
+        assert "فروشگاه آزمایشی" in document["title"]
+        assert any(section["heading"] == "اطلاعات حساب" for section in document["sections"])
+        assert any(section["heading"] == heading for section in document["sections"])
+    assert len(versions) == 1
+    for path in ("/terms", "/terms?persona=admin"):
+        invalid = client.get(path)
+        assert invalid.status_code == 422
+        assert invalid.json()["detail"] == {
+            "message_fa": "نوع حساب برای نمایش قوانین معتبر نیست.", "code": "invalid_persona",
+        }
+
+
+def test_customer_signup_requires_current_terms_and_records_acceptance():
+    from app.otp import normalize_phone
+
+    phone = "0912" + f"{abs(hash(unique('terms_customer'))) % 10**7:07d}"
+    target = normalize_phone(phone)
+    version = client.get("/terms?persona=customer").json()["version"]
+    requested = client.post("/register/verified/request", json={"identifier": phone})
+    verified = client.post("/register/verified/verify", json={
+        "identifier": phone, "code": requested.json()["dev_code"],
+    })
+    payload = {"ticket": verified.json()["ticket"], "password": "password123"}
+
+    rejected = client.post("/register/verified/complete", json=payload)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "terms_not_accepted"
+    stale = client.post("/register/verified/complete", json={
+        **payload, "accept_terms": True, "terms_version": "old-version",
+    })
+    assert stale.status_code == 409
+    with TestingSession() as db:
+        assert db.query(User).filter_by(phone=target).first() is None
+        assert db.query(TermsAcceptance).join(User).filter(User.phone == target).count() == 0
+
+    created = client.post(
+        "/register/verified/complete",
+        json={**payload, "accept_terms": True, "terms_version": version},
+        headers={"user-agent": "terms-acceptance-test"},
+    )
+    assert created.status_code == 200, created.text
+    with TestingSession() as db:
+        acceptance = db.query(TermsAcceptance).filter_by(user_id=created.json()["user_id"]).one()
+        assert acceptance.persona == "customer"
+        assert acceptance.terms_version == version
+        assert acceptance.accepted_at is not None
+        assert acceptance.ip
+        assert acceptance.user_agent == "terms-acceptance-test"
+
+
+def test_creator_and_vendor_signups_require_and_record_terms(monkeypatch):
+    from app.otp import normalize_phone
+
+    monkeypatch.setenv("FEATURE_CREATORS", "on")
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "on")
+    creator_phone = "0913" + f"{abs(hash(unique('terms_creator'))) % 10**7:07d}"
+    creator_target = normalize_phone(creator_phone)
+    creator_terms = client.get("/terms?persona=creator").json()
+    creator_request = client.post("/creator/register/request", json={"identifier": creator_phone})
+    creator_proof = client.post("/creator/register/verify", json={
+        "identifier": creator_phone, "code": creator_request.json()["dev_code"],
+    })
+    creator_payload = {"ticket": creator_proof.json()["ticket"], "password": "password123"}
+    rejected_creator = client.post("/creator/register/complete", json=creator_payload)
+    assert rejected_creator.status_code == 422
+    assert rejected_creator.json()["detail"]["code"] == "terms_not_accepted"
+    with TestingSession() as db:
+        assert db.query(User).filter_by(phone=creator_target).first() is None
+    creator = client.post("/creator/register/complete", json={
+        **creator_payload, "accept_terms": True, "terms_version": creator_terms["version"],
+    })
+    assert creator.status_code == 200, creator.text
+
+    monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "on")
+    vendor_phone = "0914" + f"{abs(hash(unique('terms_vendor'))) % 10**7:07d}"
+    vendor_target = normalize_phone(vendor_phone)
+    vendor_terms = client.get("/terms?persona=vendor").json()
+    rejected_vendor = client.post("/vendor/register", json={
+        "phone": vendor_phone, "password": "password123",
+    })
+    assert rejected_vendor.status_code == 422
+    assert rejected_vendor.json()["detail"]["code"] == "terms_not_accepted"
+    with TestingSession() as db:
+        assert db.query(User).filter_by(phone=vendor_target).first() is None
+        assert db.query(OtpChallenge).filter_by(target=vendor_target).count() == 0
+
+    vendor = client.post("/vendor/register", json={
+        "phone": vendor_phone, "password": "password123", "accept_terms": True,
+        "terms_version": vendor_terms["version"],
+    })
+    assert vendor.status_code == 200, vendor.text
+    repeated = client.post("/vendor/register", json={
+        "phone": vendor_phone, "password": "password123", "accept_terms": True,
+        "terms_version": vendor_terms["version"],
+    })
+    assert repeated.status_code == 200, repeated.text
+    with TestingSession() as db:
+        user = db.query(User).filter_by(phone=vendor_target).one()
+        acceptances = db.query(TermsAcceptance).filter_by(user_id=user.id).all()
+        assert len(acceptances) == 1
+        acceptance = acceptances[0]
+        assert acceptance.persona == "vendor"
+        assert acceptance.terms_version == vendor_terms["version"]
 
 
 def test_resend_signup_code():
@@ -367,7 +487,7 @@ def test_otp_rate_limit_and_expiry_and_attempts():
     phone = "0918" + f"{abs(hash(email)) % 10**7:07d}"
     r = client.post("/register/verified/request", json={"identifier": phone})
     ticket = client.post("/register/verified/verify", json={"identifier": phone, "code": r.json()["dev_code"]}).json()["ticket"]
-    assert client.post("/register/verified/complete", json={"ticket": ticket, "password": "password123"}).status_code == 200
+    assert client.post("/register/verified/complete", json={"ticket": ticket, "password": "password123", "accept_terms": True}).status_code == 200
 
     # remaining room in rate window: signup used 1. Request login OTPs.
     codes = []
@@ -699,7 +819,7 @@ def test_sms_paths_go_live_with_kavenegar_key(monkeypatch):
     monkeypatch.setenv("OTP_RESEND_COOLDOWN_SEC", "0")
     code = sent_code(norm, "customer_verified_signup")
     verified = client.post("/register/verified/verify", json={"identifier": phone, "code": code})
-    tok = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": "password123"})
+    tok = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": "password123", "accept_terms": True})
     assert tok.status_code == 200
     assert client.post("/login", json={"identifier": phone, "password": "password123"}).status_code == 200
     o = client.post("/otp/request", json={"phone": phone})
@@ -849,9 +969,9 @@ def test_vendor_signup_is_phone_only_and_independent_of_customer_switch(monkeypa
     assert client.get("/signup-config").json()["phone_signup_enabled"] is False  # customers unchanged
     # customer route still refuses phone; vendor route refuses email
     assert client.post("/_test/legacy-register", json={"phone": phone, "password": "password123"}).status_code == 422
-    bad = client.post("/vendor/register", json={"phone": phone, "email": "a@example.com", "password": "password123"})
+    bad = client.post("/vendor/register", json={"phone": phone, "email": "a@example.com", "password": "password123", "accept_terms": True})
     assert bad.status_code == 422 and bad.json()["detail"]["code"] == "vendor_phone_only"
-    r = client.post("/vendor/register", json={"phone": phone, "password": "password123", "full_name": "فروشنده"})
+    r = client.post("/vendor/register", json={"phone": phone, "password": "password123", "full_name": "فروشنده", "accept_terms": True})
     assert r.status_code == 200, r.text
     assert r.json()["channel"] == "sms"
     assert client.post("/vendor/register/resend", json={"phone": phone}).status_code == 200
@@ -871,7 +991,7 @@ def test_vendor_signup_is_phone_only_and_independent_of_customer_switch(monkeypa
 def test_vendor_signup_switch_off_and_auto(monkeypatch):
     monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "off")
     phone = "0914" + f"{abs(hash(unique('w'))) % 10**7:07d}"
-    r = client.post("/vendor/register", json={"phone": phone, "password": "password123"})
+    r = client.post("/vendor/register", json={"phone": phone, "password": "password123", "accept_terms": True})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "vendor_phone_signup_disabled"
     assert client.post("/vendor/otp/request", json={"phone": phone}).status_code == 422
     assert client.get("/vendor/signup-config").json()["phone_signup_enabled"] is False
@@ -899,7 +1019,7 @@ def test_email_signup_verifies_before_password(monkeypatch):
     })
     assert verified.status_code == 200 and "access_token" not in verified.json()
     assert client.post("/login", json={"identifier": email, "password": password}).status_code == 401
-    created = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": password})
+    created = client.post("/register/verified/complete", json={"ticket": verified.json()["ticket"], "password": password, "accept_terms": True})
     assert created.status_code == 200, created.text
     me = client.get("/me", headers={"Authorization": f"Bearer {created.json()['access_token']}"})
     assert me.json()["email"] == email and me.json()["email_verified"]

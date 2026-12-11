@@ -55,6 +55,7 @@ from app.security import (
     MSG_USER_INACTIVE,
     verify_password,
 )
+from app.terms import record_terms_acceptance, require_terms_acceptance
 
 router = APIRouter()
 log = logging.getLogger("marketplace.auth.identity")
@@ -162,6 +163,8 @@ class VerifiedSignupCodeIn(VerifiedSignupIn):
 class VerifiedSignupCompleteIn(BaseModel):
     ticket: str
     password: str = Field(min_length=8, max_length=128)
+    accept_terms: bool = False
+    terms_version: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/register/verified/request", response_model=RegisterPendingOut)
@@ -193,11 +196,12 @@ def signup_verify_core(body, request, db, purpose, role):
 
 
 @router.post("/register/verified/complete", response_model=TokenOut)
-def verified_signup_complete(body: VerifiedSignupCompleteIn, db: Session = Depends(get_db)):
-    return signup_complete_core(body, db, CUSTOMER_SIGNUP, "customer")
+def verified_signup_complete(body: VerifiedSignupCompleteIn, request: Request, db: Session = Depends(get_db)):
+    return signup_complete_core(body, db, CUSTOMER_SIGNUP, "customer", request)
 
 
-def signup_complete_core(body, db, purpose, role):
+def signup_complete_core(body, db, purpose, role, request: Request | None = None):
+    terms_version = require_terms_acceptance(body.accept_terms, body.terms_version)
     payload = decode_token(body.ticket)
     if payload.get("type") != purpose:
         raise HTTPException(400, MSG_BAD_CODE)
@@ -219,6 +223,8 @@ def signup_complete_core(body, db, purpose, role):
     db.add(user)
     try:
         db.flush()
+        persona = "creator" if role == "content_creator" else role
+        record_terms_acceptance(db, user.id, persona, terms_version, request)
         challenge.user_id = user.id
         db.commit()
     except IntegrityError as exc:
@@ -240,7 +246,13 @@ def register(body: RegisterIn):
     raise HTTPException(422, {"code": "verified_signup_required", "message_fa": message})
 
 
-def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled: bool | None = None) -> RegisterPendingOut:
+def register_core(
+    body: RegisterIn,
+    request: Request,
+    db: Session,
+    phone_enabled: bool | None = None,
+    terms_acceptance: dict[str, str] | None = None,
+) -> RegisterPendingOut:
     channel, target, extra_phone = _channel_target_from_register(body, phone_enabled)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
@@ -252,6 +264,10 @@ def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled
         existing.password_hash = hash_password(body.password)
         if body.full_name:
             existing.full_name = body.full_name
+        if terms_acceptance:
+            record_terms_acceptance(
+                db, existing.id, terms_acceptance["persona"], terms_acceptance["terms_version"], request
+            )
         db.commit()
         user = existing
     else:
@@ -263,6 +279,11 @@ def register_core(body: RegisterIn, request: Request, db: Session, phone_enabled
             role="customer",
         )
         db.add(user)
+        db.flush()
+        if terms_acceptance:
+            record_terms_acceptance(
+                db, user.id, terms_acceptance["persona"], terms_acceptance["terms_version"], request
+            )
         db.commit()
         db.refresh(user)
     if extra_phone and not user.phone and not find_user_by_target(db, "sms", extra_phone):

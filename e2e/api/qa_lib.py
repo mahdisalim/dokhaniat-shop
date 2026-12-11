@@ -50,7 +50,7 @@ def complete_signup(identifier, code, password):
     if status != 200 or not isinstance(proof, dict) or not proof.get("ticket"):
         return status, proof, headers
     return req("/api/auth/register/verified/complete", "POST", {
-        "ticket": proof["ticket"], "password": password,
+        "ticket": proof["ticket"], "password": password, "accept_terms": True,
     })
 
 

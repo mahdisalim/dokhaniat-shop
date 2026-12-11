@@ -29,6 +29,7 @@ from app.otp import (
     MSG_BAD_PHONE,
 )
 from app.schemas import RegisterIn, RegisterPendingOut, ResendIn, TokenOut, VerifyIn
+from app.terms import record_terms_acceptance, require_terms_acceptance
 
 router = APIRouter(prefix="/vendor", tags=["vendor-signup"])
 
@@ -65,6 +66,8 @@ class VendorRegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(default="", max_length=255)
     email: str | None = None  # rejected: sellers sign up by phone only
+    accept_terms: bool = False
+    terms_version: str | None = Field(default=None, max_length=64)
 
 
 class PhoneIn(BaseModel):
@@ -88,12 +91,14 @@ def vendor_signup_config():
 
 @router.post("/register", response_model=RegisterPendingOut)
 def vendor_register(body: VendorRegisterIn, request: Request, db: Session = Depends(get_db)):
+    terms_version = require_terms_acceptance(body.accept_terms, body.terms_version)
     if body.email and body.email.strip():
         raise HTTPException(422, {"message": MSG_PHONE_ONLY, "message_fa": MSG_PHONE_ONLY, "code": "vendor_phone_only"})
     _gate()
     phone = _phone(body.phone)
     return register_core(RegisterIn(phone=phone, password=body.password, full_name=body.full_name), request, db,
-                         phone_enabled=True)
+                         phone_enabled=True,
+                         terms_acceptance={"persona": "vendor", "terms_version": terms_version})
 
 
 @router.post("/register/resend", response_model=RegisterPendingOut)
