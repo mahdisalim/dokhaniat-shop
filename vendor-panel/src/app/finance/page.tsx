@@ -17,6 +17,8 @@ type Fin = {
   totals: { sales: number; commission: number; service_fees: number; shipping: number; refunds: number; adjustments: number };
   withdrawal_rules?: { min_toman: number | null; max_per_day_toman: number | null; max_requests_per_day: number | null };
   entries: Entry[]; payouts: Payout[];
+  gift_campaigns?: { id: number; name_fa: string; trigger: string; starts_on: string; ends_on: string;
+    gift_valid_days: number | null; min_topup_toman: number | null; bonus_bp: number | null; fixed_amount: number | null }[];
   rules: { payable_after_days: number; min_payout_toman: number; note_fa: string };
   payout_account: { iban_masked: string; holder_name: string; bank_name: string };
 };
@@ -24,6 +26,7 @@ const STATUS_FA: Record<string, string> = { pending: 'در انتظار پایا
 const PAYOUT_FA: Record<string, string> = { requested: 'درخواست ثبت شد', approved: 'تأیید شد', batched: 'در دستهٔ واریز', pending: 'در انتظار واریز', paid: 'واریز شد', failed: 'ناموفق', rejected: 'رد شد', cancelled: 'لغو شد', expired: 'منقضی شد' };
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—');
 const signed = (n: number) => (n < 0 ? `− ${toman(-n)}` : toman(n));
+const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
 
 export default function FinancePage() {
   const { profile } = useVendor({ needApproved: true });
@@ -146,6 +149,19 @@ export default function FinancePage() {
           </button>
         </form>
         {depositMessage && <p role="status" className="muted">{depositMessage}</p>}
+      </section>}
+
+      {!!fin.gift_campaigns?.length && <section className="card stack" aria-labelledby="fin-gifts">
+        <h2 id="fin-gifts" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>کمپین‌های فعال برای شما</h2>
+        {fin.gift_campaigns.map((campaign) => <article className="card stack" key={campaign.id}>
+          <strong>{campaign.name_fa}</strong>
+          <p className="muted" style={{ margin: 0 }}>تا {jalaliDate(campaign.ends_on)}</p>
+          {campaign.trigger === 'topup_bonus' && <p className="muted" style={{ margin: 0 }}>
+            {campaign.fixed_amount !== null ? `هدیهٔ ثابت ${toman(campaign.fixed_amount)}` : `هدیهٔ ${faNum(campaign.bonus_bp || 0)} واحد پایه از مبلغ واریز`}
+            {campaign.min_topup_toman !== null ? `، حداقل واریز ${toman(campaign.min_topup_toman)}` : ''}
+          </p>}
+          {campaign.gift_valid_days !== null && <p className="muted" style={{ margin: 0 }}>هدیهٔ دریافتی تا {faNum(campaign.gift_valid_days)} روز قابل استفاده است.</p>}
+        </article>)}
       </section>}
 
       {!fin.wallet_mode && <section className="card stack" aria-labelledby="fin-sum">

@@ -286,7 +286,8 @@ def post_txn(
                 expires_at = lot.expires_at
                 if expires_at.tzinfo is None:
                     expires_at = expires_at.replace(tzinfo=timezone.utc)
-                if expires_at <= datetime.now(timezone.utc):
+                is_expiry_posting = kind == "gift_expire" and actor == "system:wallet-worker"
+                if expires_at <= datetime.now(timezone.utc) and not is_expiry_posting:
                     raise InsufficientBalance("لات هدیه منقضی شده و قابل خرج نیست")
             lot_updates[lot.id] = new_remaining
 

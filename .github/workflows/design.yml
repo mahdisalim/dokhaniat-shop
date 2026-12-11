@@ -86,6 +86,7 @@ jobs:
         env:
           NEXT_PUBLIC_FEATURE_WALLET: 'true'
           NEXT_PUBLIC_FEATURE_WALLET_VENDOR: 'true'
+          NEXT_PUBLIC_FEATURE_WALLET_GIFTS: 'true'
       - run: npm ci && npm run build
         working-directory: vendor-panel
       - run: npm ci && npm run build

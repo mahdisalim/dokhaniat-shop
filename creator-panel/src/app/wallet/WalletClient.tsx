@@ -7,6 +7,8 @@ type WalletEntry = { id: number; txn_id: number; kind: string; kind_fa: string; 
 type Withdrawal = { id: number; amount_toman: number; status: string; iban_masked: string; review_note: string; created_at: string | null };
 type WalletInfo = {
   balances: Record<string, number>;
+  gift_campaigns?: { id: number; name_fa: string; trigger: string; starts_on: string; ends_on: string;
+    gift_valid_days: number | null; min_topup_toman: number | null; bonus_bp: number | null; fixed_amount: number | null }[];
   entries: WalletEntry[];
   payouts: Withdrawal[];
   withdrawals_enabled: boolean;
@@ -20,6 +22,7 @@ const statusFa: Record<string, string> = {
   failed: 'ناموفق', rejected: 'رد شد', cancelled: 'لغو شد', expired: 'منقضی شد',
 };
 const dateFa = (value: string | null) => value ? new Date(value).toLocaleDateString('fa-IR') : '—';
+const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
 
 export default function WalletPage() {
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
@@ -97,6 +100,19 @@ export default function WalletPage() {
       <p>واریزشده: <b>{money(b.paid || 0)}</b></p>
       {b.gift ? <p>هدیهٔ غیرقابل برداشت: <b>{money(b.gift)}</b></p> : null}
     </div>
+
+    {!!wallet.gift_campaigns?.length && <div className="card stack">
+      <h2>کمپین‌های فعال برای شما</h2>
+      {wallet.gift_campaigns.map((campaign) => <article className="card stack" key={campaign.id}>
+        <strong>{campaign.name_fa}</strong>
+        <p className="muted">تا {jalaliDate(campaign.ends_on)}</p>
+        {campaign.trigger === 'topup_bonus' && <p className="muted">
+          {campaign.fixed_amount !== null ? `هدیهٔ ثابت ${money(campaign.fixed_amount)}` : `هدیهٔ ${new Intl.NumberFormat('fa-IR').format(campaign.bonus_bp || 0)} واحد پایه از مبلغ شارژ`}
+          {campaign.min_topup_toman !== null ? `، حداقل شارژ ${money(campaign.min_topup_toman)}` : ''}
+        </p>}
+        {campaign.gift_valid_days !== null && <p className="muted">هدیهٔ دریافتی تا {new Intl.NumberFormat('fa-IR').format(campaign.gift_valid_days)} روز قابل استفاده است.</p>}
+      </article>)}
+    </div>}
 
     <div className="card stack">
       <h2>حساب بانکی تسویه</h2>
