@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     club_service_url: str = "http://club:8000"
     vendor_service_url: str = "http://vendor:8000"
     creator_service_url: str = "http://creator:8000"
+    notifications_service_url: str = "http://notifications:8000"
     withdrawal_request_ttl_hours: int | None = None
     withdrawal_batch_min_toman: int | None = None
 

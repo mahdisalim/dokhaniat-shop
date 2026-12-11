@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import core, kyc, selling
+from app import core, kyc, notify, selling
 from app.config import settings
 from app.db import get_db
 from app.main import require_approved
@@ -24,6 +24,17 @@ def _wallet_enabled() -> bool:
 class WithdrawalIn(BaseModel):
     amount_toman: int = Field(gt=0)
     idempotency_key: str = Field(min_length=8, max_length=200)
+
+
+class WalletWithdrawalStatusIn(BaseModel):
+    holder_id: str = Field(min_length=1, max_length=64)
+    withdrawal_id: int = Field(gt=0)
+    amount_toman: int = Field(gt=0)
+    status: str = Field(min_length=1, max_length=24)
+    status_fa: str = Field(min_length=1, max_length=160)
+    reason_fa: str = Field(default="", max_length=1000)
+    variant: str = Field(default="", max_length=32)
+    idempotency_key: str = Field(min_length=8, max_length=160)
 
 
 def _wallet_offers_enabled() -> None:
@@ -101,6 +112,27 @@ def request_withdrawal(body: WithdrawalIn, p: VendorProfile = Depends(require_ap
             "code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."
         })
     return data
+
+
+@router.post("/internal/wallet/withdrawal-status")
+def wallet_withdrawal_status(body: WalletWithdrawalStatusIn, db: Session = Depends(get_db)):
+    """The wallet sends only its holder ID; this service owns vendor contact data."""
+    try:
+        catalog_vendor_id = int(body.holder_id)
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "invalid_vendor_id"}) from exc
+    profile = db.query(VendorProfile).filter(VendorProfile.catalog_vendor_id == catalog_vendor_id).first()
+    if not profile:
+        raise HTTPException(404, detail={"code": "vendor_not_found"})
+    notify.dispatch(profile, "withdrawal_status", {
+        "withdrawal_id": body.withdrawal_id,
+        "amount_toman": body.amount_toman,
+        "status_fa": body.status_fa,
+        "reason_fa": body.reason_fa,
+        "variant": body.variant or body.status,
+        "panel_url": selling.panel_url("/finance"),
+    }, key=body.idempotency_key, db=db)
+    return {"ok": True}
 
 
 @router.get("/finance/platform-offers")

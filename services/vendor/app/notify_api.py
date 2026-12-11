@@ -23,7 +23,7 @@ router = APIRouter()
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 MSG_EMAIL_OFF = ("ارسال ایمیل فعلاً در دسترس نیست. ایمیل شما ذخیره شد و پس از فعال شدن سامانهٔ ایمیل می‌توانید "
-                 "آن را تأیید کنید؛ تا آن زمان اعلان‌ها با پیامک و داخل پنل می‌رسند.")
+                 "آن را تأیید کنید؛ تا آن زمان اعلان‌ها را فقط داخل پنل می‌بینید.")
 MAX_ATTEMPTS = 5
 
 
@@ -56,8 +56,10 @@ def settings_out(p: VendorProfile) -> dict:
         "email_sending_available": notify.email_sending_enabled(),
         "email_message_fa": "" if notify.email_sending_enabled() else MSG_EMAIL_OFF,
         "code_pending": bool(p.notify_email_code_hash and _utc(p.notify_email_code_expires_at) and _utc(p.notify_email_code_expires_at) > _now()),
+        "sms_non_otp_enabled": bool(settings.notif_sms_non_otp_enabled),
         "sms_phone": p.phone or "",
-        "groups": [{"key": g, "label_fa": v["label_fa"], "hint_fa": v["hint_fa"], "in_app": True, "sms": bool(p.phone),
+        "groups": [{"key": g, "label_fa": v["label_fa"], "hint_fa": v["hint_fa"], "in_app": True,
+                    "sms": bool(p.phone and settings.notif_sms_non_otp_enabled),
                     "email": pr[g]["email"]} for g, v in notify.GROUPS.items()],
     }
 
@@ -101,10 +103,17 @@ def _send_code(db: Session, p: VendorProfile) -> None:
     p.notify_email_code_sent_at = _now()
     p.notify_email_attempts = 0
     db.commit()
-    core.notify({"event": "vendor_email_verify", "idempotency_key": f"vendor_email_verify:{p.id}:{int(_now().timestamp())}",
-                 "to": [{"channel": "email", "address": p.notify_email}], "channels": ["email"], "priority": 1,
-                 "sensitive": True, "expires_in_sec": settings.vendor_email_code_ttl_min * 60,
-                 "data": {"code": code, "shop_name_vendor": p.shop_name_fa, "ttl_min": settings.vendor_email_code_ttl_min}})
+    status, result = core.notify({"event": "vendor_email_verify", "idempotency_key": f"vendor_email_verify:{p.id}:{int(_now().timestamp())}",
+                                  "to": [{"channel": "email", "address": p.notify_email}], "channels": ["email"], "priority": 1,
+                                  "sensitive": True, "expires_in_sec": settings.vendor_email_code_ttl_min * 60,
+                                  "data": {"code": code, "shop_name_vendor": p.shop_name_fa, "ttl_min": settings.vendor_email_code_ttl_min}})
+    messages = result.get("messages", []) if isinstance(result, dict) else []
+    failed = status not in (200, 201, 202) or not messages or any(m.get("status") in ("skipped", "failed", "dead", "expired") for m in messages)
+    if failed:
+        p.notify_email_code_hash = ""
+        p.notify_email_code_expires_at = None
+        db.commit()
+        _err(503, MSG_EMAIL_OFF, "email_unavailable")
 
 
 @router.put("/me/notification-email")

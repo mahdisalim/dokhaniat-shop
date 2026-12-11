@@ -50,8 +50,9 @@ def auth(method, path, **kw):
     return call(method, settings.auth_service_url, path, **kw)
 
 
-def notify(payload: dict) -> None:
-    """Fire-and-forget; a notification failure never breaks the vendor flow."""
+def notify(payload: dict) -> tuple[int, object]:
+    """Send a small notification request and return its enqueue/delivery result."""
     code, _ = request("POST", settings.notifications_service_url, "/internal/send", json=payload)
     if code not in (200, 201, 202):
         log.warning("notification not queued: http %s", code)
+    return code, _

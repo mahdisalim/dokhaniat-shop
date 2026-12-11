@@ -1,9 +1,11 @@
-"""Vendor notifications: in-app inbox (always), SMS to the store mobile (as before), and email only when
-VENDOR_EMAIL_ENABLED is on, the vendor verified an email, and the vendor opted in for that type."""
+"""Vendor notifications: in-app inbox (always), approved non-OTP SMS only when enabled, and email only
+when VENDOR_EMAIL_ENABLED is on, the vendor verified an email, and the vendor opted in for that type."""
 from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
 
 from sqlalchemy.orm import Session, object_session
 
@@ -12,8 +14,10 @@ from app.config import settings
 from app.models import VendorNotification, VendorProfile
 
 log = logging.getLogger("vendor.notify")
+_staff_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vendor-staff-notif")
+staff_recorders: list[Callable[[dict], None]] = []
 
-# Preference groups shown to the vendor (one toggle per group for email; SMS + in-app stay on).
+# Preference groups shown to the vendor (one toggle per group for email; in-app stays on).
 GROUPS = {
     "new_order": {"label_fa": "سفارش جدید", "hint_fa": "وقتی سفارش پرداخت‌شده‌ای برای فروشگاه شما ثبت شود.",
                   "events": ["vendor_new_suborder"]},
@@ -70,6 +74,9 @@ def _text(event: str, data: dict) -> tuple[str, str]:
     if event == "vendor_fulfilment_update":
         return (f"زیرسفارش #{data.get('suborder_id', '')}: {data.get('status_fa', '')}",
                 " ".join(x for x in (str(data.get("scheduled_for") or ""), str(data.get("note") or "")) if x))
+    if event == "withdrawal_status":
+        return (f"وضعیت برداشت #{data.get('withdrawal_id', '')}: {data.get('status_fa', '')}",
+                f"مبلغ: {data.get('amount_toman', '')} تومان. {data.get('reason_fa', '')}".strip())
     return event, ""
 
 
@@ -84,10 +91,11 @@ def dispatch(p: VendorProfile, event: str, data: dict, key: str, db: Session | N
     data = {"shop_name_vendor": p.shop_name_fa, **data}
     channels = ["in_app"]
     to = []
-    if p.phone:
+    if p.phone and settings.notif_sms_non_otp_enabled:
         to.append({"channel": "sms", "address": p.phone})
         channels.append("sms")
-    if email_sending_enabled() and p.notify_email and p.notify_email_verified_at and wants_email(p, event):
+    if (email_sending_enabled() and p.notify_email and p.notify_email_verified_at
+            and (wants_email(p, event) or event == "withdrawal_status")):
         to.append({"channel": "email", "address": p.notify_email})
         channels.append("email")
     db = db or object_session(p)
@@ -97,7 +105,8 @@ def dispatch(p: VendorProfile, event: str, data: dict, key: str, db: Session | N
                                                             VendorNotification.dedupe_key == key[:160]).first()
             if not exists:
                 title, body = _text(event, data)
-                db.add(VendorNotification(profile_id=p.id, event=event, group=EVENT_GROUP.get(event, ""), title_fa=title[:255],
+                group = EVENT_GROUP.get(event, "wallet" if event == "withdrawal_status" else "")
+                db.add(VendorNotification(profile_id=p.id, event=event, group=group, title_fa=title[:255],
                                           body_fa=body, link=_link(data)[:255], dedupe_key=key[:160], channels=",".join(channels)))
                 db.commit()
         except Exception:  # noqa: BLE001
@@ -105,3 +114,21 @@ def dispatch(p: VendorProfile, event: str, data: dict, key: str, db: Session | N
             log.exception("in-app notification not stored")
     if to:
         core.notify({"event": event, "idempotency_key": key, "to": to, "data": data})
+
+
+def notify_staff(event: str, data: dict, key: str) -> None:
+    """Queue staff-only notifications outside the onboarding request path."""
+    channels = ["email"] + (["sms"] if settings.notif_sms_non_otp_enabled else [])
+    payload = {"event": event, "data": data, "staff": True, "channels": channels,
+               "idempotency_key": key[:160]}
+    for callback in list(staff_recorders):
+        try:
+            callback(payload)
+        except Exception:  # noqa: BLE001 - test recorder failures cannot affect onboarding
+            log.exception("staff notification recorder failed")
+    if staff_recorders or not (settings.notifications_service_url or "").strip():
+        return
+    try:
+        _staff_pool.submit(core.notify, payload)
+    except RuntimeError:  # interpreter shutting down
+        return

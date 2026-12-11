@@ -11,12 +11,14 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.completion import require_verified_email
 from app.config import settings
 from app.db import get_db
 from app.models import CreatorPayoutAccount, Decision, Profile
+from app import notify_client
 from app.security import require_roles
 
 router = APIRouter(tags=["creator wallet"])
@@ -32,6 +34,17 @@ class PayoutAccountIn(BaseModel):
 class WithdrawalIn(BaseModel):
     amount_toman: int = Field(gt=0)
     idempotency_key: str = Field(min_length=8, max_length=200)
+
+
+class InternalWithdrawalStatusIn(BaseModel):
+    holder_id: int = Field(gt=0)
+    withdrawal_id: int = Field(gt=0)
+    amount_toman: int = Field(gt=0)
+    status: str = Field(min_length=1, max_length=24)
+    status_fa: str = Field(min_length=1, max_length=160)
+    reason_fa: str = Field(default="", max_length=1000)
+    variant: str = Field(default="", max_length=32)
+    idempotency_key: str = Field(min_length=8, max_length=160)
 
 
 def _profile(db: Session, user: dict) -> Profile:
@@ -218,3 +231,37 @@ def internal_payout_accounts(request: Request, creator_ids: str = Query(..., max
                         action="read_for_payout", reason="Wallet payout CSV"))
     db.commit()
     return {"accounts": out}
+
+
+@router.post("/internal/wallet/withdrawal-status")
+def internal_wallet_withdrawal_status(body: InternalWithdrawalStatusIn, request: Request,
+                                      db: Session = Depends(get_db)):
+    expected = (settings.internal_api_token or "").strip()
+    presented = (request.headers.get("X-Internal-Token") or "").strip()
+    if not expected or not presented or not hmac.compare_digest(expected.encode(), presented.encode()):
+        raise HTTPException(403)
+    existing = db.query(Decision).filter(Decision.idempotency_key == body.idempotency_key).first()
+    if existing:
+        return {"ok": True, "duplicate": True}
+    profile = db.scalar(select(Profile).where(Profile.user_id == body.holder_id).with_for_update())
+    if profile is None:
+        raise HTTPException(404, detail={"code": "creator_not_found"})
+    summary = f"برداشت #{body.withdrawal_id}، {body.amount_toman} تومان: {body.status_fa}"
+    if body.reason_fa.strip():
+        summary += f"؛ {body.reason_fa.strip()}"
+    db.add(Decision(entity=Profile.__tablename__, entity_id=profile.id, actor=0,
+                    action="withdrawal_status", reason=summary[:4000],
+                    idempotency_key=body.idempotency_key))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return {"ok": True, "duplicate": True}
+    notify_client.withdrawal_status(user_id=int(profile.user_id), data={
+        "withdrawal_id": body.withdrawal_id,
+        "amount_toman": body.amount_toman,
+        "status_fa": body.status_fa,
+        "reason": body.reason_fa,
+        "variant": body.variant or body.status,
+    }, key=body.idempotency_key)
+    return {"ok": True}

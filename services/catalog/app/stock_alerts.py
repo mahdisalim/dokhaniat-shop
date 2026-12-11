@@ -2,10 +2,8 @@
 
 Customers leave an email or mobile number on an out-of-stock product. When the product's
 available stock (on_hand - reserved) becomes > 0 through *any* path (admin edit, import,
-order release/restock, quote hold release), pending alerts are sent and marked notified.
-
-Until real SMS/SMTP providers are live, the sender is "devlog": it only writes a log line
-(with the contact masked). Swap `_send` for the provider later; the DB flow stays the same.
+order release/restock, quote hold release), pending alerts are queued through notifications.
+Only accepted email notices are marked notified; skipped SMS alerts remain pending for later.
 """
 from __future__ import annotations
 
@@ -14,6 +12,8 @@ import sys
 import re
 import threading
 import time
+import os
+import hashlib
 from collections import deque
 from datetime import datetime, timezone
 
@@ -128,7 +128,10 @@ def notify_category(category_id: int, body: NotifyIn, request: Request,
         raise HTTPException(429, "برای این تماس، درخواست‌های زیادی ثبت شده است.")
     db.add(CategoryStockAlert(category_id=category.id, contact=contact, channel=channel))
     db.commit()
-    return {"ok": True, "message_fa": "با موجود شدن کالا در این دسته خبرتان می‌کنیم."}
+    message = "با موجود شدن کالا در این دسته خبرتان می‌کنیم."
+    if channel == "sms":
+        message = "درخواست ثبت شد، اما پیامک اعلان موجودی فعلاً فعال نیست. برای دریافت خبر، ایمیل ثبت کنید."
+    return {"ok": True, "message_fa": message}
 
 
 def notify_categories(db: Session) -> None:
@@ -177,7 +180,10 @@ def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str 
         uid = int(user["sub"])
     db.add(StockAlert(product_id=p.id, user_id=uid, channel=channel, contact=contact))
     db.commit()
-    return {"ok": True, "message_fa": "ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم."}
+    message = "ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم."
+    if channel == "sms":
+        message = "درخواست ثبت شد، اما پیامک اعلان موجودی فعلاً فعال نیست. برای دریافت خبر، ایمیل ثبت کنید."
+    return {"ok": True, "message_fa": message}
 
 
 @router.get("/admin/stock-alerts")
@@ -224,9 +230,38 @@ def admin_delete_alert(alert_id: int, db: Session = Depends(get_db), _: dict = D
 
 # ---------- notifier ----------
 def _send(alert: StockAlert | CategoryStockAlert, product: Product) -> bool:
-    """devlog provider: log only (contact masked). Replace with SMS/SMTP once live."""
-    log.info("BACK_IN_STOCK devlog channel=%s to=%s product=%s sku=%s", alert.channel, _mask(alert.contact), product.id, product.sku)
-    return True
+    """Queue an availability notice; only queue acceptance marks the alert complete."""
+    from app.config import settings
+    from app.internal_auth import internal_headers
+    import httpx
+
+    base = (settings.notifications_service_url or "").strip().rstrip("/")
+    if not base:
+        log.info("BACK_IN_STOCK devlog channel=%s to=%s product=%s sku=%s (notifications unavailable)",
+                 alert.channel, _mask(alert.contact), product.id, product.sku)
+        return False
+    sms_enabled = os.environ.get("NOTIF_SMS_NON_OTP_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    contact_hash = hashlib.sha256(alert.contact.encode("utf-8")).hexdigest()[:20]
+    enabled_key = ":sms-enabled" if alert.channel == "sms" and sms_enabled else ":sms-disabled" if alert.channel == "sms" else ""
+    key = f"back-in-stock:{getattr(alert, 'id', 0) or 'category'}:{product.id}:{contact_hash}{enabled_key}"
+    data = {"product_name": product.name_fa, "sku": product.sku or "—",
+            "product_url": f"{settings.public_base_url.rstrip('/')}/product/{product.id}"}
+    payload = {"event": "back_in_stock", "data": data,
+               "to": [{"channel": alert.channel, "address": alert.contact}],
+               "idempotency_key": key[:160]}
+    try:
+        response = httpx.post(f"{base}/internal/send", json=payload, headers=internal_headers(), timeout=3.0)
+        if response.status_code != 200:
+            log.warning("BACK_IN_STOCK notification service returned HTTP %s", response.status_code)
+            return False
+        messages = response.json().get("messages") or []
+        ok = any(m.get("channel") == alert.channel and m.get("status") in {"queued", "sent"} for m in messages)
+        if not ok:
+            log.info("BACK_IN_STOCK notification not queued channel=%s product=%s", alert.channel, product.id)
+        return ok
+    except Exception as exc:  # noqa: BLE001 - availability alerts never break catalog writes
+        log.warning("BACK_IN_STOCK notification unavailable: %s", type(exc).__name__)
+        return False
 
 
 def notify_products(db: Session, product_ids) -> int:

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.internal_auth import internal_headers
+from app import notify_client
 from app.ledger import (
     IdempotencyConflict,
     InsufficientBalance,
@@ -632,6 +633,11 @@ def internal_customer_topup(holder_id: str, body: CustomerTopupCreditIn, db: Ses
             payment_id=body.payment_id, amount_toman=body.amount_toman,
         )
         db.commit()
+        if int((result.get("gift") or {}).get("gifted_toman") or 0) > 0:
+            notify_client.customer_credit(
+                int(holder_id), int(result["gift"]["gifted_toman"]),
+                reference_key=f"wallet-credit:topup-gift:{int(body.payment_id)}",
+            )
         return result
     except GiftError as exc:
         db.rollback()
@@ -650,8 +656,11 @@ def internal_request_withdrawal(
 ):
     if holder_type not in {"vendor", "creator"}:
         _fa_error(422, "invalid_withdrawal_holder", "برداشت فقط برای فروشنده و کریتور فعال است.")
-    return _withdrawal_out(request_withdrawal(db, holder_type=holder_type, holder_id=holder_id,
-        amount_toman=body.amount_toman, idempotency_key=body.idempotency_key, requested_by=body.requested_by))
+    row = request_withdrawal(db, holder_type=holder_type, holder_id=holder_id,
+        amount_toman=body.amount_toman, idempotency_key=body.idempotency_key, requested_by=body.requested_by)
+    notify_client.withdrawal_status(row, status="requested")
+    notify_client.staff_withdrawal_request(row)
+    return _withdrawal_out(row)
 
 
 @router.post("/internal/holders/vendor/{holder_id}/deposits")
@@ -852,6 +861,7 @@ def decide_withdrawal(
                 after={"status": row.status, "reason_fa": row.review_note})
     db.commit()
     db.refresh(row)
+    notify_client.withdrawal_status(row)
     return _withdrawal_out(row)
 
 
@@ -907,6 +917,8 @@ def create_payout_batch(body: PayoutBatchIn, db: Session = Depends(get_db), admi
                 entity="payout_batch", entity_id=batch.id,
                 after={"status": batch.status, "items_count": batch.items_count, "total_toman": batch.total_toman})
     db.commit()
+    for withdrawal in rows:
+        notify_client.withdrawal_status(withdrawal, status="batched")
     return {"id": batch.id, "status": batch.status, "items_count": batch.items_count, "total_toman": total}
 
 
@@ -970,6 +982,7 @@ def cancel_payout_batch(
     items = db.execute(select(PayoutBatchItem).where(
         PayoutBatchItem.batch_id == batch.id
     ).order_by(PayoutBatchItem.id.asc()).with_for_update()).scalars().all()
+    affected_withdrawals = []
     for item in items:
         withdrawal = db.execute(select(WithdrawalRequest).where(
             WithdrawalRequest.id == item.withdrawal_id
@@ -986,11 +999,14 @@ def cancel_payout_batch(
         withdrawal.reviewed_at = datetime.now(timezone.utc)
         withdrawal.review_note = body.reason_fa.strip() or "دستهٔ واریز پیش از دریافت فایل لغو شد."
         item.status = "cancelled"
+        affected_withdrawals.append(withdrawal)
     batch.status = "cancelled"
     write_audit(db, actor_type="admin", actor_id=actor, action="payout_batch.cancelled",
                 entity="payout_batch", entity_id=batch.id,
                 after={"status": batch.status, "reason_fa": body.reason_fa.strip(), "items_count": len(items)})
     db.commit()
+    for withdrawal in affected_withdrawals:
+        notify_client.withdrawal_status(withdrawal, status="cancelled")
     return {"id": batch.id, "status": batch.status, "items_count": len(items)}
 
 
@@ -1171,4 +1187,5 @@ def resolve_payout_item(
                 after={"status": item.status, "bank_reference": item.bank_reference,
                        "failure_reason": item.failure_reason})
     db.commit()
+    notify_client.withdrawal_status(withdrawal, status=withdrawal.status)
     return {"id": item.id, "status": item.status, "batch_status": batch.status}

@@ -38,7 +38,30 @@ def _admin():
     return {"Authorization": f"Bearer {t}"}
 
 
-def test_notify_me_flow_and_restock_notifies():
+def test_notify_me_flow_and_restock_notifies(monkeypatch):
+    import httpx
+    from app.config import settings
+
+    calls = []
+    monkeypatch.setattr(settings, "notifications_service_url", "http://notifications:8000")
+    monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "false")
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, channel):
+            self.channel = channel
+
+        def json(self):
+            status = "skipped" if self.channel == "sms" and os.environ.get("NOTIF_SMS_NON_OTP_ENABLED") != "true" else "queued"
+            return {"messages": [{"channel": self.channel, "status": status}]}
+
+    def fake_post(url, *, json, **kwargs):
+        channel = json["to"][0]["channel"]
+        calls.append((url, channel, json["idempotency_key"]))
+        return Response(channel)
+
+    monkeypatch.setattr(httpx, "post", fake_post)
     c = _client()
     db = TS()
     p = Product(sku="SA-1", name_fa="کالای ناموجود", price_toman=1000, stock=0, reserved=0, is_active=True)
@@ -47,7 +70,7 @@ def test_notify_me_flow_and_restock_notifies():
     assert c.post(f"/products/{pid}/notify-me", json={"email": "bad"}).status_code == 422
     assert c.post(f"/products/{pid}/notify-me", json={"phone": "123"}).status_code == 422
     r = c.post(f"/products/{pid}/notify-me", json={"phone": "۰۹۱۲۱۲۳۴۵۶۷"})
-    assert r.status_code == 200 and r.json()["ok"]
+    assert r.status_code == 200 and r.json()["ok"] and "ایمیل ثبت کنید" in r.json()["message_fa"]
     r = c.post(f"/products/{pid}/notify-me", json={"phone": "+989121234567"})
     assert r.json().get("duplicate") is True
     assert c.post(f"/products/{pid}/notify-me", json={"email": "qa@example.test"}).status_code == 200
@@ -61,7 +84,19 @@ def test_notify_me_flow_and_restock_notifies():
     db.close()
     db = TS()
     rows = db.query(StockAlert).filter(StockAlert.product_id == pid).all()
-    assert rows and all(a.notified_at is not None for a in rows)
+    assert rows and sum(a.notified_at is not None for a in rows) == 1
+    assert next(a for a in rows if a.channel == "email").notified_at is not None
+    assert next(a for a in rows if a.channel == "sms").notified_at is None
+    assert {call[1] for call in calls} == {"email", "sms"}
+    # When SMS is later enabled, the still-pending alert gets a fresh idempotency key.
+    monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "true")
+    from app.stock_alerts import notify_products
+    db.close()
+    db = TS()
+    assert notify_products(db, [pid]) == 1
+    sms_keys = [call[2] for call in calls if call[1] == "sms"]
+    assert len(sms_keys) == 2 and sms_keys[0] != sms_keys[1]
+    db.close()
     db.close()
     # in stock now -> no new alert stored
     r = c.post(f"/products/{pid}/notify-me", json={"email": "qa2@example.test"})
@@ -69,8 +104,23 @@ def test_notify_me_flow_and_restock_notifies():
     app.dependency_overrides.pop(get_db, None)
 
 
-def test_empty_category_notifies_once_after_a_product_becomes_available():
+def test_empty_category_notifies_once_after_a_product_becomes_available(monkeypatch):
     from app.models import Category, CategoryStockAlert, Subcategory
+    import httpx
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "notifications_service_url", "http://notifications:8000")
+    calls = []
+
+    def fake_post(url, *, json, **kwargs):
+        channel = json["to"][0]["channel"]
+        calls.append((channel, json["idempotency_key"]))
+        status = "skipped" if channel == "sms" and os.environ.get("NOTIF_SMS_NON_OTP_ENABLED") != "true" else "queued"
+        return type("Response", (), {"status_code": 200,
+            "json": lambda self: {"messages": [{"channel": channel, "status": status}]}})()
+
+    monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "false")
+    monkeypatch.setattr(httpx, "post", fake_post)
 
     c = _client()
     with TS.begin() as db:
@@ -83,9 +133,19 @@ def test_empty_category_notifies_once_after_a_product_becomes_available():
     body = {"email": "category@example.test"}
     assert c.post(path, json=body).json()["ok"]
     assert c.post(path, json=body).json()["duplicate"]
+    sms = c.post(path, json={"phone": "+989121234567"}).json()
+    assert "ایمیل ثبت کنید" in sms["message_fa"]
     with TS.begin() as db:
         db.add(Product(sku="CATEGORY-ALERT", name_fa="نمونه", subcategory_id=sub_id, stock=4))
     with TS() as db:
+        pending = db.query(CategoryStockAlert).filter_by(category_id=category_id).all()
+        assert len(pending) == 1 and pending[0].channel == "sms"
+    monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "true")
+    from app.stock_alerts import notify_categories
+    with TS() as db:
+        notify_categories(db)
         assert db.query(CategoryStockAlert).filter_by(category_id=category_id).count() == 0
+    sms_keys = [key for channel, key in calls if channel == "sms"]
+    assert len(sms_keys) == 2 and sms_keys[0] != sms_keys[1]
     assert c.post(path, json=body).json()["already_in_stock"]
     app.dependency_overrides.pop(get_db, None)

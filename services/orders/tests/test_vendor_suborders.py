@@ -8,6 +8,7 @@ import test_orders as base  # noqa: F401  (sets up app, fake catalog client, sql
 from app.config import settings
 from app.db import get_db
 from app.main import app
+from app import notif_client
 import app.offers as offers_mod
 
 client = base.client
@@ -113,6 +114,59 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
     assert r.json()["delivered"] >= 4
     db.expire_all()
     assert all(e.status == "delivered" for e in db.query(EventOutbox).filter(EventOutbox.aggregate_id == vid))
+    db.close()
+
+
+def test_suborder_and_return_customer_notifications_are_post_commit(monkeypatch):
+    from app.models import ReturnRequest, VendorOrder
+    from app.vendor_orders import VendorStatusIn, change_status
+    from app.returns import DecisionIn, decide
+
+    calls = []
+    monkeypatch.setattr(notif_client, "base_url", lambda: "")  # record only; never send email in tests
+    monkeypatch.setattr(notif_client, "recorders", [calls.append])
+    offer = dict(OFFER, fulfillment_modes=["vendor_shipping"])
+    monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {50: offer} if ids else {})
+    monkeypatch.setattr(settings, "vendor_events_inline", False)
+    base.FakeClient.catalog[1] = {"id": 1, "sku": "DEMO", "name_fa": "نمونه", "price_toman": 1000,
+                                  "stock": 10, "on_hand": 10, "reserved": 0, "is_active": True,
+                                  "deleted_at": None, "platform_offer_id": 1}
+    h = _h("81")
+    assert client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=h).status_code == 200
+    order = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "vendor_direct"}}, headers=h)
+    assert order.status_code == 200, order.text
+    oid = order.json()["id"]
+    assert client.post(f"/internal/mark-paid/{oid}", headers=INTERNAL_HEADERS).status_code == 200
+
+    db = _db()
+    vo = db.query(VendorOrder).filter_by(order_id=oid).one()
+    change_status(db, vo, VendorStatusIn(vendor_id=9, status="accepted"))
+    assert calls == []  # no customer notice before the status transaction commits
+    db.commit()
+    assert len(calls) == 1 and calls[0]["event"] == "suborder_status"
+    accepted = calls[-1]
+    assert accepted["user_id"] == 81 and accepted["data"]["status_fa"] == "پذیرفته شد"
+    assert accepted["idempotency_key"].startswith(f"suborder:{vo.id}:status:")
+
+    change_status(db, vo, VendorStatusIn(vendor_id=9, status="shipped", tracking_code="TRK-1"))
+    db.commit()
+    assert calls[-1]["data"]["variant"] == "shipped" and calls[-1]["data"]["tracking_code"] == "TRK-1"
+    change_status(db, vo, VendorStatusIn(vendor_id=9, status="shipped", tracking_code="TRK-2"))
+    db.commit()
+    assert calls[-1]["data"]["variant"] == "tracking_updated" and calls[-1]["data"]["tracking_code"] == "TRK-2"
+    assert len({c["idempotency_key"] for c in calls}) == 3
+
+    ret = ReturnRequest(order_id=oid, vendor_order_id=vo.id, vendor_id=9, customer_id=81,
+                        status="requested", reason_code="damaged", reason_text="جعبه آسیب دیده",
+                        opened=True, decider="vendor")
+    db.add(ret)
+    db.commit()
+    decide(db, ret, DecisionIn(action="reject", note="کالا سالم تحویل شد"), "vendor")
+    assert len(calls) == 3
+    db.commit()
+    assert len(calls) == 4 and calls[-1]["event"] == "return_status"
+    assert calls[-1]["user_id"] == 81 and "کالا سالم تحویل شد" in calls[-1]["data"]["status_fa"]
+    assert calls[-1]["idempotency_key"].startswith(f"return:{ret.id}:status:")
     db.close()
 
 

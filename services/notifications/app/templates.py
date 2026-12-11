@@ -12,6 +12,7 @@ import re
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.messages import MESSAGES, spec_for
 from app.models import Template
 
 CHANNELS = ("email", "sms")
@@ -63,6 +64,19 @@ EVENTS: dict[str, dict] = {
                                  "vars": ["shop_name_vendor", "suborder_id", "status_fa", "scheduled_for", "note", "panel_url"]},
     "vendor_email_verify": {"label": "کد تأیید ایمیل اعلان‌ها (فروشنده)", "audience": "vendor",
                             "vars": ["code", "ttl_min", "shop_name_vendor"]},
+    "suborder_status": {"label": "تغییر وضعیت زیرسفارش (مشتری)", "audience": "customer",
+                         "vars": ["order_id", "suborder_id", "vendor_name", "status_fa", "tracking_code", "carrier", "order_url", "variant"]},
+    "return_status": {"label": "وضعیت مرجوعی (مشتری)", "audience": "customer",
+                       "vars": ["return_id", "status_fa", "reason", "order_id", "variant"]},
+    "withdrawal_status": {"label": "وضعیت درخواست برداشت", "audience": "vendor",
+                           "vars": ["amount_toman", "status_fa", "withdrawal_id", "variant"]},
+    "creator_review_status": {"label": "نتیجهٔ بررسی تولیدکننده", "audience": "creator",
+                               "vars": ["item_fa", "status_fa", "reason"]},
+    "staff_vendor_application": {"label": "درخواست فروشگاه برای بررسی", "audience": "staff",
+                                 "vars": ["shop_name_vendor", "vendor_id", "admin_url"]},
+    "staff_withdrawal_request": {"label": "درخواست برداشت برای بررسی", "audience": "staff",
+                                 "vars": ["amount_toman", "holder_type_fa", "holder_id", "withdrawal_id", "admin_url"]},
+    "account_security": {"label": "هشدار امنیتی حساب", "audience": "customer", "vars": ["action_fa", "time_hm"]},
     "club_points_final": {"label": "قطعی شدن امتیاز باشگاه", "audience": "customer", "vars": ["points", "balance"]},
     "club_points_expiring": {"label": "نزدیک شدن انقضای امتیاز باشگاه", "audience": "customer", "vars": ["points", "expires_at"]},
     "club_reward_code": {"label": "کد جایزه باشگاه", "audience": "customer", "vars": ["code", "reward_title"]},
@@ -235,11 +249,26 @@ DEFAULTS: dict[str, dict[str, dict]] = {
 # Default on/off per (event, channel). Customer SMS stays on only where it matters.
 DEFAULT_ENABLED: dict[tuple[str, str], bool] = {
     ("ticket_created", "sms"): False,
+    ("wallet_credit", "email"): False, ("wallet_credit", "sms"): False,
+    ("account_security", "sms"): False,
     # Club notifications remain off until an administrator explicitly enables each channel.
     ("club_points_final", "email"): False, ("club_points_final", "sms"): False,
     ("club_points_expiring", "email"): False, ("club_points_expiring", "sms"): False,
     ("club_reward_code", "email"): False, ("club_reward_code", "sms"): False,
 }
+
+# Keep the canonical copy visible to the admin editor and use it as the default
+# plain-text email. Existing OTP and vendor-email verification templates stay as-is.
+for _event, _spec in MESSAGES.items():
+    if _event not in EVENTS:
+        EVENTS[_event] = {"label": _event.replace("_", " "), "audience": "customer", "vars": list(_spec.variables)}
+    _base = DEFAULTS.setdefault(_event, {})
+    _base["email"] = {
+        "subject": _spec.subject,
+        "text": _spec.text,
+        "html": "<p>" + _spec.text + "</p>",
+    }
+    _base.setdefault("sms", {"subject": "", "text": _spec.text, "html": ""})
 
 
 def default_enabled(event: str, channel: str) -> bool:
@@ -333,12 +362,16 @@ def wrap_html(inner: str, data: dict) -> str:
 def render(db: Session, event: str, channel: str, data: dict) -> dict:
     t = get_template(db, event, channel)
     full = _strip_private_urls({"shop_name": settings.shop_name_fa, "site_url": settings.public_base_url, **(data or {})})
+    canonical = spec_for(event, full) if channel == "email" and not t["customized"] else None
+    subject_template = canonical.subject if canonical else t["subject"]
+    text_template = canonical.text if canonical else t["body_text"]
+    html_template = "<p>" + canonical.text + "</p>" if canonical else t["body_html"]
     out = {
         "enabled": t["enabled"],
-        "subject": _sub(t["subject"], full, escape=False).replace("\n", " ").strip()[:250],
-        "text": _tidy_text(_sub(t["body_text"], full, escape=False)),
+        "subject": _sub(subject_template, full, escape=False).replace("\n", " ").strip()[:250],
+        "text": _tidy_text(_sub(text_template, full, escape=False)),
         "html": "",
     }
-    if channel == "email" and t["body_html"].strip():
-        out["html"] = wrap_html(_sub(t["body_html"], full, escape=True), full)
+    if channel == "email" and html_template.strip():
+        out["html"] = wrap_html(_sub(html_template, full, escape=True), full)
     return out

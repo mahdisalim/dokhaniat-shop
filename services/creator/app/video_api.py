@@ -14,6 +14,7 @@ from app.config import settings
 from app.db import get_db
 from app.main import catalog, creator, own, view, Note
 from app.models import Decision, MediaObject, Profile, UploadSession, Variant, Video
+from app import notify_client
 from app.security import require_admin
 from app.storage import LocalStorage, storage
 
@@ -341,16 +342,21 @@ def review(
         action
     ]
     v.reason = body.reason
-    db.add(
-        Decision(
+    decision = Decision(
             entity="videos",
             entity_id=vid,
             actor=int(admin["sub"]),
             action=action,
             reason=body.reason,
         )
-    )
+    db.add(decision)
     db.commit()
+    profile = db.get(Profile, v.profile_id)
+    if profile:
+        notify_client.review_status(user_id=int(profile.user_id), item_fa=f"ویدیوی «{v.title}»",
+                                    status_fa={"approve": "تأیید شد", "reject": "رد شد",
+                                               "unpublish": "از انتشار خارج شد"}.get(action, "بررسی شد"),
+                                    reason=body.reason, key=f"creator-review:{decision.id}")
     return view(v)
 
 

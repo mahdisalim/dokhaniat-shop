@@ -9,7 +9,7 @@ import { asciiDigits } from '@/components/useSignupConfig';
 import type { NotifySettings } from '@/lib/notify';
 
 /** Optional notification email (verified by code) + which notification types also go by email.
- *  In-app and SMS (to the store mobile) are always on. Email sending may be switched off platform-wide. */
+ *  In-app is always on. Non-OTP SMS and email each follow their platform-wide switches. */
 export default function SettingsPage() {
   const { profile, loading, error } = useVendor();
   const [s, setS] = useState<NotifySettings | null>(null);
@@ -51,7 +51,7 @@ export default function SettingsPage() {
   return (
     <div className="stack">
       <h1 style={{ margin: 0 }}>تنظیمات اعلان‌ها</h1>
-      <p className="muted" style={{ margin: 0 }}>اعلان‌ها همیشه داخل پنل (<Link href="/notifications" style={{ textDecoration: 'underline' }}>صندوق اعلان‌ها</Link>) و با پیامک به موبایل فروشگاه می‌رسند. اگر بخواهید، برای هر نوع اعلان ایمیل هم دریافت کنید.</p>
+      <p className="muted" style={{ margin: 0 }}>اعلان‌ها همیشه داخل پنل (<Link href="/notifications" style={{ textDecoration: 'underline' }}>صندوق اعلان‌ها</Link>) می‌آیند. {s.sms_non_otp_enabled ? 'پیامک اعلان برای موبایل ثبت‌شده هم فعال است.' : 'پیامک اعلان فعلاً خاموش است.'} اگر بخواهید، برای هر نوع اعلان ایمیل هم دریافت کنید.</p>
       <Msg kind="ok" text={msg} />
       <Msg kind="err" text={err} />
 

@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import httpx
+from sqlalchemy import event as sqlalchemy_event
 
 from app.internal_auth import internal_headers
 
@@ -20,6 +21,38 @@ log = logging.getLogger("marketplace.orders.notif")
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notif")
 # Test hook: callables receiving each payload before it is sent.
 recorders: list[Callable[[dict], None]] = []
+_AFTER_COMMIT_KEY = "_orders_notification_after_commit"
+
+
+def after_commit(db, callback: Callable[[], None]) -> None:
+    """Run a notification callback only after this DB transaction commits.
+
+    Payloads are captured before commit, while ORM objects are still attached. A rollback
+    clears them, so an uncommitted order/return transition can never notify a customer.
+    """
+    callbacks = db.info.setdefault(_AFTER_COMMIT_KEY, [])
+    callbacks.append(callback)
+    if db.info.get(_AFTER_COMMIT_KEY + "_listening"):
+        return
+
+    def committed(session) -> None:
+        sqlalchemy_event.remove(session, "after_rollback", rolled_back)
+        session.info.pop(_AFTER_COMMIT_KEY + "_listening", None)
+        pending = session.info.pop(_AFTER_COMMIT_KEY, [])
+        for fn in pending:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 - notifications must not affect committed business work
+                log.exception("post-commit notification callback failed")
+
+    def rolled_back(session) -> None:
+        sqlalchemy_event.remove(session, "after_commit", committed)
+        session.info.pop(_AFTER_COMMIT_KEY + "_listening", None)
+        session.info.pop(_AFTER_COMMIT_KEY, None)
+
+    db.info[_AFTER_COMMIT_KEY + "_listening"] = True
+    sqlalchemy_event.listen(db, "after_commit", committed, once=True)
+    sqlalchemy_event.listen(db, "after_rollback", rolled_back, once=True)
 
 
 def base_url() -> str:
