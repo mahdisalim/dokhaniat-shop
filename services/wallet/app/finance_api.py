@@ -40,6 +40,8 @@ from app.models import (
     WalletTransaction,
     WithdrawalRequest,
     WalletHold,
+    WalletGiftLot,
+    utcnow,
 )
 from app.security import get_auth_payload, require_admin
 
@@ -447,6 +449,19 @@ def _customer_wallet_state(db: Session, holder_id: str) -> dict:
         .where(WalletAccount.holder_type == "customer", WalletAccount.holder_id == str(holder_id))
     ).all()
     balances = {str(bucket): int(amount or 0) for bucket, amount in rows}
+    now = utcnow()
+    available_gifts = db.execute(
+        select(func.coalesce(func.sum(WalletGiftLot.remaining_toman), 0))
+        .join(WalletAccount, WalletAccount.id == WalletGiftLot.account_id)
+        .where(
+            WalletAccount.holder_type == "customer",
+            WalletAccount.holder_id == str(holder_id),
+            WalletAccount.bucket == "gift",
+            WalletGiftLot.remaining_toman > 0,
+            (WalletGiftLot.expires_at.is_(None)) | (WalletGiftLot.expires_at > now),
+        )
+    ).scalar_one()
+    balances["gift"] = int(available_gifts or 0)
     total = sum(balances.values())
     minimum = settings.topup_min_toman
     maximum = settings.topup_max_toman

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import { FEATURES } from '@/lib/features';
 
 type WalletFinance = {
   wallet_enabled: boolean;
@@ -23,6 +24,7 @@ export default function AccountWalletPage() {
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
+    if (!FEATURES.wallet) return;
     let cancelled = false;
     api<WalletFinance>('/wallet/me/finance')
       .then((result) => { if (!cancelled) { setWallet(result); setUnavailable(false); } })
