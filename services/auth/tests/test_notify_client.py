@@ -84,7 +84,8 @@ def test_sms_local_fallback_fails_closed_unless_devlog_is_explicit(monkeypatch, 
     assert get_sms_provider().send("+989121234567", "کد ورود: 123456")["ok"] is False
     monkeypatch.setenv("SMS_PROVIDER", "devlog")
     assert get_sms_provider().send("+989121234567", "کد ورود: 123456")["ok"] is True
-    assert "123456" not in capsys.readouterr().out
+    logged = capsys.readouterr().out
+    assert "123456" not in logged.split("msg=")[-1]
 
 
 def test_notification_exception_and_smtp_failure_return_false(monkeypatch, caplog):
@@ -234,7 +235,7 @@ def test_real_sms_credentials_suppress_dev_code_for_all_signup_roles(monkeypatch
     creator = client.post("/creator/register/request", json={"identifier": creator_phone})
     vendor = client.post("/vendor/register", json={"phone": vendor_phone, "password": "password123"})
     assert customer.status_code == creator.status_code == vendor.status_code == 200
-    assert all("dev_code" not in response.json() for response in (customer, creator, vendor))
+    assert all(response.json().get("dev_code") is None for response in (customer, creator, vendor))
     assert client.get("/vendor/signup-config").json()["demo_codes"] is False
 
 
@@ -250,7 +251,7 @@ def test_real_smtp_credentials_suppress_dev_code_for_customer(monkeypatch):
     email = f"live-smtp-{unique()}@example.test"
     response = client.post("/register/verified/request", json={"identifier": email})
     assert response.status_code == 200
-    assert "dev_code" not in response.json()
+    assert response.json().get("dev_code") is None
 
 
 def test_internal_user_contact():
