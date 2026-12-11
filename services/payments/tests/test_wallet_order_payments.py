@@ -117,10 +117,10 @@ def test_pending_wallet_payment_recovers_after_order_was_marked_paid(monkeypatch
 
 def test_wallet_hold_release_failure_stays_retryable_when_order_amount_changes(monkeypatch):
     _wallet_on(monkeypatch)
-    monkeypatch.setattr(base.FakeClient, "MARK", 503)
     monkeypatch.setattr(base.FakeClient, "WALLET_ORDER_RELEASE_STATUS", 503)
     order_id = 786
     _order(order_id)
+    monkeypatch.setattr(base.FakeClient, "MARK", 503)
     first = _pay(order_id, "wallet-order-786")
     assert first.status_code == 200
 
