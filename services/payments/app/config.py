@@ -25,5 +25,6 @@ class Settings(BaseSettings):
     vendor_service_url: str = ""         # vendor stack (IBAN for the payout CSV); empty = CSV without IBAN
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
+    ledger_export_lag_sec: int = 120
 
 settings = Settings()

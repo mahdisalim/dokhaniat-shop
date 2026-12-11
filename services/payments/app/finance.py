@@ -56,6 +56,10 @@ class ClubLedgerEntryIn(BaseModel):
     channel: Channel = "retail"
 
 
+class WalletRefundedIn(BaseModel):
+    txn_id: int = Field(gt=0)
+
+
 @router.post("/internal/ledger/club-entries")
 def create_club_ledger_entry(body: ClubLedgerEntryIn, db: Session = Depends(get_db)):
     """Idempotent non-order seller credit/debit; bank transfer remains a separate admin action."""
@@ -87,6 +91,23 @@ def create_club_ledger_entry(body: ClubLedgerEntryIn, db: Session = Depends(get_
         return {"created": False, "vendor_entry_id": vendor.id, "platform_entry_id": platform.id}
     db.refresh(vendor); db.refresh(platform)
     return {"created": True, "vendor_entry_id": vendor.id, "platform_entry_id": platform.id}
+
+
+@router.post("/internal/ledger/entries/{eid}/wallet-refunded")
+def mark_wallet_refund_done(eid: int, body: WalletRefundedIn, db: Session = Depends(get_db)):
+    """Make Wallet the sole owner of a customer refund already credited there."""
+    row = (db.query(LedgerEntry).filter(LedgerEntry.id == eid, LedgerEntry.party == "customer")
+           .with_for_update().first())
+    if row is None:
+        _err(404, "not_found", "ردیف بازپرداخت پیدا نشد.")
+    reference = f"wallet:{body.txn_id}"
+    if row.status == "refunded" and row.reference == reference:
+        return {"id": row.id, "status": row.status, "reference": row.reference}
+    if row.status != "refund_due":
+        _err(409, "not_due", "این بازپرداخت در صف کیف پول نیست.")
+    row.status, row.reference = "refunded", reference
+    db.commit()
+    return {"id": row.id, "status": row.status, "reference": row.reference}
 
 
 def entry_out(e: LedgerEntry) -> dict:
@@ -362,6 +383,8 @@ def admin_refund_entry_done(eid: int, body: RefundDoneIn, db: Session = Depends(
     e = db.query(LedgerEntry).filter(LedgerEntry.id == eid, LedgerEntry.party == "customer").with_for_update().first() or _err(404, "not_found", "ردیف پیدا نشد.")
     if e.return_id:
         _err(409, "via_returns", "بازپرداخت مرجوعی از صفحهٔ مرجوعی‌ها ثبت می‌شود.")
+    if (e.reference or "").startswith("wallet:"):
+        _err(409, "wallet_refunded", "این مبلغ به کیف پول برگشته است و بازپرداخت کارت دوباره مجاز نیست.")
     if e.status != "refund_due":
         _err(409, "not_due", "این بازپرداخت قبلاً ثبت شده است.")
     e.status, e.reference = "refunded", body.reference.strip()

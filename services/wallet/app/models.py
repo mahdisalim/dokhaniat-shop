@@ -208,6 +208,20 @@ class LedgerSyncCursor(Base):
     row_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
+class LedgerSyncFailure(Base):
+    __tablename__ = "ledger_sync_failures"
+    __table_args__ = (Index("ix_ledger_sync_failures_retry", "source", "resolved_at", "last_attempt_at"),)
+
+    ref_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    last_error: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class WithdrawalRequest(Base):
     __tablename__ = "withdrawal_requests"
     __table_args__ = (
