@@ -1,7 +1,7 @@
 """Channel adapters. Choice via env so providers are swappable:
 
-MAIL_PROVIDER = auto | smtp | devlog | off   (auto: smtp once SMTP_USER and SMTP_PASSWORD are set)
-SMS_PROVIDER  = auto | kavenegar | devlog | off (auto: kavenegar once KAVENEGAR_API_KEY is set)
+MAIL_PROVIDER = auto | smtp | devlog | off   (auto: smtp once SMTP is configured, otherwise off)
+SMS_PROVIDER  = auto | kavenegar | devlog | off (auto: Kavenegar once a key is set, otherwise off)
 """
 from __future__ import annotations
 
@@ -30,7 +30,9 @@ def mail_provider() -> Provider:
         return OffProvider()
     if c in ("smtp", "email", "auto") and smtp_configured():
         return SmtpProvider()
-    return DevLogProvider("email")
+    if c == "devlog":
+        return DevLogProvider("email")
+    return OffProvider()
 
 
 def sms_provider() -> Provider:
@@ -39,7 +41,9 @@ def sms_provider() -> Provider:
         return OffProvider()
     if c in ("kavenegar", "kaveh", "auto") and kavenegar_configured():
         return KavenegarProvider()
-    return DevLogProvider("sms")
+    if c == "devlog":
+        return DevLogProvider("sms")
+    return OffProvider()
 
 
 def provider_for(channel: str) -> Provider:

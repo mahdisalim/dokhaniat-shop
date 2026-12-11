@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,6 +20,7 @@ from app import ratelimit
 import fnmatch
 
 router = APIRouter(tags=["otp"])
+log = logging.getLogger("marketplace.auth.otp")
 
 OTP_TTL_MIN = 5
 OTP_MAX_ATTEMPTS = 5
@@ -241,7 +243,18 @@ def issue_otp(
     db.add(ch)
     db.commit()
     if send:
-        _deliver(channel, target, code, purpose, challenge_id=ch.id)
+        if not _deliver(channel, target, code, purpose, challenge_id=ch.id):
+            # Keep the challenge for existing cooldown/rate-limit behavior, but retire its
+            # undelivered code so it cannot be verified later.
+            ch.consumed_at = now_utc()
+            db.commit()
+            raise HTTPException(
+                503,
+                detail={
+                    "message_fa": "ارسال کد در حال حاضر ممکن نیست؛ چند دقیقه دیگر دوباره تلاش کنید.",
+                    "code": "otp_delivery_failed",
+                },
+            )
     out: dict = {"ok": True, "expires_in_sec": OTP_TTL_MIN * 60, "channel": channel,
                  "resend_after_sec": resend_cooldown_sec()}
     if dev_echo_allowed(target, purpose):
@@ -249,14 +262,18 @@ def issue_otp(
     return out
 
 
-def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: int | None = None) -> None:
-    from app.notify_client import send_otp
+def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: int | None = None) -> bool:
     if purpose == CUSTOMER_SIGNUP:
         purpose = PURPOSE_SIGNUP
-    if send_otp(channel=channel, target=target, code=code, purpose=purpose,
-                challenge_id=challenge_id, ttl_min=OTP_TTL_MIN):
-        return
-    # Fallback: legacy in-process provider (devlog unless configured).
+    try:
+        from app.notify_client import send_otp
+        if send_otp(channel=channel, target=target, code=code, purpose=purpose,
+                    challenge_id=challenge_id, ttl_min=OTP_TTL_MIN):
+            return True
+    except Exception as exc:
+        # Do not log provider response bodies, destination codes or credentials.
+        log.warning("notifications OTP delivery failed (%s); trying local fallback", type(exc).__name__)
+    # Local fallback succeeds only when its configured provider confirms delivery.
     if purpose == PURPOSE_RESET:
         label = "بازیابی رمز " + BRAND_FA
     elif purpose == PURPOSE_ADD:
@@ -266,10 +283,16 @@ def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: i
     else:
         label = "ورود " + BRAND_FA
     body = f"کد {label}: {code}"
-    if channel == "email":
-        get_mail_provider().send(target, label, body)
-    else:
-        get_sms_provider().send(target, body)
+    try:
+        result = (
+            get_mail_provider().send(target, label, body)
+            if channel == "email"
+            else get_sms_provider().send(target, body)
+        )
+    except Exception as exc:
+        log.warning("OTP delivery fallback failed (%s)", type(exc).__name__)
+        return False
+    return bool(isinstance(result, dict) and result.get("ok") is True)
 
 
 def verify_otp(
@@ -361,13 +384,19 @@ def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled:
         "message": "اگر این شناسه در حسابی تأیید شده باشد، کد ارسال می‌شود. حساب ندارید؟ ابتدا ثبت‌نام کنید.",
     }
     if user and user.is_active and identifier_verified(user, channel):
-        issued = issue_otp(
-            db, channel=channel, target=target, purpose=PURPOSE_LOGIN, ip=ip, user_id=user.id
-        )
-        out["expires_in_sec"] = issued["expires_in_sec"]
-        out["resend_after_sec"] = issued["resend_after_sec"]
-        if "dev_code" in issued:
-            out["dev_code"] = issued["dev_code"]
+        try:
+            issued = issue_otp(
+                db, channel=channel, target=target, purpose=PURPOSE_LOGIN, ip=ip, user_id=user.id
+            )
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            log.warning("OTP delivery failed for generic login request")
+        else:
+            out["expires_in_sec"] = issued["expires_in_sec"]
+            out["resend_after_sec"] = issued["resend_after_sec"]
+            if "dev_code" in issued:
+                out["dev_code"] = issued["dev_code"]
     return out
 
 

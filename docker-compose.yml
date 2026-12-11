@@ -191,8 +191,8 @@ services:
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
-      # Phone/SMS is off until Kavenegar is wired up (off also forces phone signup off).
-      SMS_PROVIDER: ${SMS_PROVIDER:-off}
+      # Local fallback is DevLog only when explicitly selected; auto fails closed if notifications is down.
+      SMS_PROVIDER: ${SMS_PROVIDER:-auto}
       # Local fallback when notifications is unreachable: real SMTP, never devlog (no codes in logs).
       MAIL_PROVIDER: ${AUTH_MAIL_PROVIDER:-smtp}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -450,7 +450,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-آی‌سنس}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
-      # auto = Kavenegar once KAVENEGAR_API_KEY is set, devlog until then.
+      # auto = Kavenegar once KAVENEGAR_API_KEY is set, otherwise delivery is skipped.
       SMS_PROVIDER: ${NOTIF_SMS_PROVIDER:-auto}
       KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
       KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}

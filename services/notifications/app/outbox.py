@@ -153,15 +153,18 @@ def enqueue(
             dup += 1
             continue
         enabled = templates.get_template(db, event, ch)["enabled"]
+        provider_off = bool(enabled and sensitive and providers.provider_for(ch).name == "off")
+        status = "skipped" if not enabled or provider_off else "queued"
+        last_error = "template disabled" if not enabled else "provider off" if provider_off else ""
         m = Message(
             idempotency_key=key, event=event, channel=ch, audience=aud, recipient=rcpt,
             user_id=int(rcpt[5:]) if rcpt.startswith("user:") else None,
             data_json=payload, sensitive=bool(sensitive), priority=int(priority or 0),
-            status="queued" if enabled else "skipped",
-            last_error="" if enabled else "template disabled",
+            status=status,
+            last_error=last_error,
             max_attempts=settings.max_attempts, next_attempt_at=now(), expires_at=expires,
         )
-        if not enabled and sensitive:
+        if status == "skipped" and sensitive:
             _redact(m)
         db.add(m)
         try:
@@ -303,6 +306,7 @@ def deliver(db: Session, message_id: int) -> Message | None:
         otp_code = str(data.get("code") or "") if m.event.startswith("otp_") else ""
         res = prov.send(OutMessage(channel=m.channel, to=to, subject=r["subject"], text=r["text"],
                                    html=r["html"], event=m.event, otp_code=otp_code,
+                                   sensitive_code=str(data.get("code") or "") if m.sensitive else "",
                                    meta={"ttl_min": data.get("ttl_min")} if otp_code else {}))
         m.attempts += 1
         m.provider = res.provider

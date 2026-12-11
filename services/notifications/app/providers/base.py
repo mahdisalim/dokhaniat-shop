@@ -22,6 +22,8 @@ class OutMessage:
     event: str = ""
     # OTP fast path for SMS (Kavenegar Verify Lookup): the bare code, when present.
     otp_code: str = ""
+    # Sensitive event codes (including non-OTP verification/reward codes) for safe DevLog output.
+    sensitive_code: str = ""
     meta: dict = field(default_factory=dict)
 
 

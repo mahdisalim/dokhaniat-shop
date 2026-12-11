@@ -52,6 +52,7 @@ location ~ ^/api/auth/(login|otp/|register|password/) {
   rewrite ^/api/auth/(.*)$ /$1 break;
   proxy_pass $u_auth;
   include /etc/nginx/snippets/proxy-headers.conf;
+  proxy_set_header X-Auth-Persona "";
 }
 
 location /api/auth/ {
@@ -59,6 +60,7 @@ location /api/auth/ {
   rewrite ^/api/auth/(.*)$ /$1 break;
   proxy_pass $u_auth;
   include /etc/nginx/snippets/proxy-headers.conf;
+  proxy_set_header X-Auth-Persona "";
 }
 
 location /api/catalog/ {
