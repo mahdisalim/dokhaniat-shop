@@ -118,6 +118,21 @@ def my_wallet(db: Session = Depends(get_db), user=Depends(creator)):
     return result
 
 
+@router.get("/me/wallet/statement")
+def my_wallet_statement(
+    year: int = Query(..., ge=1300, le=1600),
+    month: int = Query(..., ge=1, le=12),
+    db: Session = Depends(get_db),
+    user=Depends(creator),
+):
+    profile = _profile(db, user)
+    _wallet_enabled()
+    return _wallet_call(
+        "GET", f"/internal/holders/creator/{profile.user_id}/statement",
+        params={"year": year, "month": month},
+    )
+
+
 @router.get("/me/wallet/offers")
 def my_platform_offers(db: Session = Depends(get_db), user=Depends(creator)):
     profile = _profile(db, user)

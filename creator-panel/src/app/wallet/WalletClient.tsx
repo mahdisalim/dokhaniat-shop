@@ -16,6 +16,12 @@ type WalletInfo = {
   withdrawal_rules: { min_toman: number | null; max_per_day_toman: number | null; max_requests_per_day: number | null };
   payout_account: { iban_masked: string; holder_name: string; bank_name: string };
 };
+type Statement = {
+  holder_type: string; holder_id: string; jalali_year: number; jalali_month: number;
+  opening_by_bucket_toman: Record<string, number>; closing_by_bucket_toman: Record<string, number>;
+  entries: { transaction_id: number; created_at: string; kind: string; reference_type: string | null;
+    reference_id: string | null; bucket: string; amount_toman: number; note_fa: string }[];
+};
 
 const money = (value: number) => `${new Intl.NumberFormat('fa-IR').format(value || 0)} تومان`;
 const statusFa: Record<string, string> = {
@@ -24,6 +30,47 @@ const statusFa: Record<string, string> = {
 };
 const dateFa = (value: string | null) => value ? new Date(value).toLocaleDateString('fa-IR') : '—';
 const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
+const currentJalaliMonth = () => {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: 'numeric', timeZone: 'Asia/Tehran' }).formatToParts(new Date());
+  return { year: parts.find((part) => part.type === 'year')?.value || '1405', month: parts.find((part) => part.type === 'month')?.value || '1' };
+};
+const statementDate = (value: string) => new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Tehran',
+}).format(new Date(value));
+const statementCell = (value: unknown) => {
+  let text = String(value ?? '');
+  if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+};
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
+function saveStatement(statement: Statement, format: 'csv' | 'html') {
+  const { jalali_year: year, jalali_month: month } = statement;
+  const buckets = new Set([...Object.keys(statement.opening_by_bucket_toman), ...Object.keys(statement.closing_by_bucket_toman)]);
+  const rows = statement.entries.map((entry) => [statementDate(entry.created_at), entry.transaction_id, entry.kind, entry.bucket,
+    entry.amount_toman, `${entry.reference_type || ''}:${entry.reference_id || ''}`, entry.note_fa]);
+  let content = '';
+  let type = '';
+  if (format === 'csv') {
+    const fileRows = [
+      ['صورت‌حساب کیف پول', `${year}/${month}`],
+      ['مانده آغاز دوره', 'سطل', 'مبلغ تومان'],
+      ...[...buckets].map((bucket) => ['مانده آغاز دوره', bucket, statement.opening_by_bucket_toman[bucket] || 0]),
+      ['گردش', 'تاریخ و ساعت شمسی تهران', 'تراکنش', 'نوع', 'سطل', 'مبلغ تومان', 'مرجع', 'توضیحات'],
+      ...rows,
+      ['مانده پایان دوره', 'سطل', 'مبلغ تومان'],
+      ...[...buckets].map((bucket) => ['مانده پایان دوره', bucket, statement.closing_by_bucket_toman[bucket] || 0]),
+    ];
+    content = `\ufeff${fileRows.map((row) => row.map(statementCell).join(',')).join('\r\n')}`;
+    type = 'text/csv;charset=utf-8';
+  } else {
+    content = `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>صورت‌حساب ${year}/${month}</title><style>body{font-family:Tahoma,sans-serif;margin:2rem;color:#17212b}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3d9;padding:.5rem;text-align:right}th{background:#edf1f4}</style><h1>صورت‌حساب کیف پول</h1><p>دورهٔ شمسی ${year}/${month}</p><table><thead><tr><th>تاریخ و ساعت شمسی تهران</th><th>تراکنش</th><th>نوع</th><th>سطل</th><th>مبلغ (تومان)</th><th>مرجع</th><th>توضیحات</th></tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table><h2>ماندهٔ آغاز دوره</h2><ul>${[...buckets].map((bucket) => `<li>${escapeHtml(bucket)}: ${escapeHtml(statement.opening_by_bucket_toman[bucket] || 0)} تومان</li>`).join('')}</ul><h2>ماندهٔ پایان دوره</h2><ul>${[...buckets].map((bucket) => `<li>${escapeHtml(bucket)}: ${escapeHtml(statement.closing_by_bucket_toman[bucket] || 0)} تومان</li>`).join('')}</ul></html>`;
+    type = 'text/html;charset=utf-8';
+  }
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = document.createElement('a'); anchor.href = url;
+  anchor.download = `wallet-statement-${year}-${String(month).padStart(2, '0')}.${format}`; anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export default function WalletPage() {
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
@@ -36,6 +83,11 @@ export default function WalletPage() {
   const [holderName, setHolderName] = useState('');
   const [bankName, setBankName] = useState('');
   const [amount, setAmount] = useState('');
+  const jalaliMonth = currentJalaliMonth();
+  const [statementYear, setStatementYear] = useState(jalaliMonth.year);
+  const [statementMonth, setStatementMonth] = useState(jalaliMonth.month);
+  const [statementBusy, setStatementBusy] = useState(false);
+  const [statementMessage, setStatementMessage] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -83,6 +135,20 @@ export default function WalletPage() {
     finally { setBusy(false); }
   }
 
+  async function downloadStatement(format: 'csv' | 'html') {
+    const year = Number(statementYear), month = Number(statementMonth);
+    if (!Number.isInteger(year) || !Number.isInteger(month) || year < 1300 || year > 1600 || month < 1 || month > 12) {
+      setStatementMessage('سال و ماه شمسی را بررسی کنید.'); return;
+    }
+    setStatementBusy(true); setStatementMessage('');
+    try {
+      const statement = await creatorApi<Statement>(`/me/wallet/statement?year=${year}&month=${month}`);
+      saveStatement(statement, format);
+      setStatementMessage(`صورت‌حساب ${year}/${month} آماده شد.`);
+    } catch (reason) { setStatementMessage(reason instanceof Error ? reason.message : 'دریافت صورت‌حساب انجام نشد.'); }
+    finally { setStatementBusy(false); }
+  }
+
   if (loading) return <section className="stack"><h1>کیف پول</h1><p role="status">در حال دریافت اطلاعات…</p></section>;
   if (!wallet) return <section className="stack"><h1>کیف پول</h1><p className="card" role="alert">{error || 'اطلاعات مالی فعلاً در دسترس نیست.'}</p></section>;
   const b = wallet.balances || {};
@@ -100,6 +166,18 @@ export default function WalletPage() {
       <p>در حال تسویه: <b>{money(b.in_payout || 0)}</b></p>
       <p>واریزشده: <b>{money(b.paid || 0)}</b></p>
       {b.gift ? <p>هدیهٔ غیرقابل برداشت: <b>{money(b.gift)}</b></p> : null}
+    </div>
+
+    <div className="card stack" aria-labelledby="wallet-statement-title">
+      <h2 id="wallet-statement-title">صورت‌حساب ماهانهٔ کیف پول</h2>
+      <p className="muted">گزارش گردش و مانده‌ها بر اساس ماه شمسی.</p>
+      <div className="row wrap">
+        <label className="stack">سال شمسی<input className="input" type="number" min="1300" max="1600" value={statementYear} onChange={(event) => setStatementYear(event.target.value)} /></label>
+        <label className="stack">ماه<input className="input" type="number" min="1" max="12" value={statementMonth} onChange={(event) => setStatementMonth(event.target.value)} /></label>
+        <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('csv')}>دریافت CSV</button>
+        <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('html')}>دریافت HTML</button>
+      </div>
+      {statementMessage && <p className="muted" role="status">{statementMessage}</p>}
     </div>
 
     {!!wallet.gift_campaigns?.length && <div className="card stack">

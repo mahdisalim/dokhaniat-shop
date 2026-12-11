@@ -8,6 +8,7 @@
 - Retention: the newest 14 daily and 8 weekly folders. Pre-deploy dumps
   (`backups/before-*.sql.gz`) are separate and not pruned.
 - On success the script touches `backups/LAST_OK`. The monitor marks the backup stale after 26 h.
+- When the Wallet profile runs, the same backup stores its logical dump, base backup and WAL archive, then touches `backups/WALLET_LAST_OK`. `check-shop.sh` checks that marker; optional `WALLET_BACKUP_MAX_H` in `ops/monitor/push.env` sets a separate freshness limit.
 - Schedule: the `shop` user's crontab runs it daily at 14:00 Tehran (10:30 UTC):
   `30 10 * * * /srv/marketplace/scripts/backup.sh >> /srv/marketplace/backups/backup.log 2>&1`
 - Restore: `scripts/restore.sh backups/daily/<stamp>`. This **replaces** the live databases.
@@ -42,8 +43,10 @@ The backups still sit on the same disk as the shop. Simple options, in order of 
     and the 4 one-shot `shop-*-migrate` containers exited 0;
   - disk on `/` is at most 85 %, and at least 10 % of RAM is free;
   - the daily backup is under 26 h old;
+  - when `FEATURE_WALLET=true`, the Wallet database, API and worker are healthy, its migration succeeded, and its own backup marker is fresh;
   - the gateway logged no more than 20 responses ≥ 500 in the last 5 minutes.
   If no push arrives for 6 minutes, the monitor turns red.
+- The monitor is read-only. The backup schedule remains 14:00 Tehran; no Wallet maintenance cron runs between 00:00 and 08:00 Tehran. See `docs/wallet/w11-operations-reports.md` for Wallet recovery, cancellation and correction procedures.
 - No notification channels are configured (Mahdi's decision: dashboard only).
 - Setup is idempotent: `kuma_setup.py` (uptime-kuma-api) creates the admin, the monitors,
   the push token (`push.env`, mode 600) and the status page.

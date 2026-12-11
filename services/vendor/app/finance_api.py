@@ -52,6 +52,29 @@ def my_finance(channel: Literal["retail", "wholesale"] | None = None, p: VendorP
     return data
 
 
+@router.get("/finance/statement")
+def my_wallet_statement(
+    year: int = Query(..., ge=1300, le=1600),
+    month: int = Query(..., ge=1, le=12),
+    p: VendorProfile = Depends(require_approved),
+):
+    if not _wallet_enabled():
+        raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "صورت‌حساب کیف پول فعلاً در دسترس نیست."})
+    if not p.catalog_vendor_id:
+        raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز آماده نیست."})
+    code, data = core.request(
+        "GET", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/statement",
+        params={"year": year, "month": month},
+    )
+    if code != 200 or not isinstance(data, dict):
+        detail = data.get("detail") if isinstance(data, dict) else None
+        raise HTTPException(code if code < 500 else 503, detail=detail or {
+            "code": "wallet_statement_unavailable", "message_fa": "صورت‌حساب فعلاً در دسترس نیست."
+        })
+    return data
+
+
 @router.get("/internal/vendors/{vendor_id}/deposit-payable")
 def vendor_deposit_payable(vendor_id: int, user_id: int = Query(..., gt=0), db: Session = Depends(get_db)):
     """Only the approved owner may start a gateway deposit for this catalog vendor account."""

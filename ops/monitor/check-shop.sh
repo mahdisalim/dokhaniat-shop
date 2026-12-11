@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Shop health push for Uptime Kuma (#16). Runs from cron every 5 minutes.
-# Checks shop containers healthy (Club when enabled), migration exits, restarts, disk, RAM, backup
+# Checks shop containers healthy (Club and Wallet when enabled), migrations, restarts, disk, RAM, backup
 # freshness, gateway 5xx in the last 5 minutes. Pushes up/down + a short message.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # push.env holds PUSH_URL (http://127.0.0.1:3001/api/push/<token>), mode 600
 # shellcheck disable=SC1091
 . "$HERE/push.env"
-SHOP=/srv/isense-shop
+SHOP="${SHOP_ROOT:-$(cd "$HERE/../.." && pwd)}"
+CONTAINER_PREFIX=$(
+  sed -n 's/^CONTAINER_PREFIX=//p' "$SHOP/.env" 2>/dev/null |
+    tail -n 1 | tr -d '[:space:]"' || true
+)
+CONTAINER_PREFIX=${CONTAINER_PREFIX:-mkt}
 STATE="$HERE/state"; mkdir -p "$STATE"
 DISK_MAX=${DISK_MAX:-85}          # % used on /
 MEM_MIN=${MEM_MIN:-10}            # % available RAM
 BACKUP_MAX_H=${BACKUP_MAX_H:-26}  # hours since last good daily backup
 ERR5XX_MAX=${ERR5XX_MAX:-20}      # gateway 5xx per 5 min
-EXPECT="shop-gateway shop-frontend shop-admin-frontend shop-auth shop-catalog shop-orders shop-payments shop-postgres shop-redis shop-orders-worker shop-notifications shop-notifications-worker"
+EXPECT="$CONTAINER_PREFIX-gateway $CONTAINER_PREFIX-frontend $CONTAINER_PREFIX-admin-frontend $CONTAINER_PREFIX-auth $CONTAINER_PREFIX-catalog $CONTAINER_PREFIX-orders $CONTAINER_PREFIX-payments $CONTAINER_PREFIX-postgres $CONTAINER_PREFIX-redis $CONTAINER_PREFIX-orders-worker $CONTAINER_PREFIX-notifications $CONTAINER_PREFIX-notifications-worker"
 # The Club Compose profile is optional. Read only its public feature flag from .env;
 # never source the deployment file into this monitoring process.
 CLUB_ENABLED=$(
@@ -21,10 +26,20 @@ CLUB_ENABLED=$(
     tail -n 1 | tr -d '[:space:]"' | tr '[:upper:]' '[:lower:]' || true
 )
 if [[ "$CLUB_ENABLED" == "true" || "$CLUB_ENABLED" == "1" ]]; then
-  EXPECT+=" shop-club shop-club-worker"
+  EXPECT+=" $CONTAINER_PREFIX-club $CONTAINER_PREFIX-club-worker"
   CLUB_REQUIRED=1
 else
   CLUB_REQUIRED=0
+fi
+WALLET_ENABLED=$(
+  sed -n 's/^FEATURE_WALLET=//p' "$SHOP/.env" 2>/dev/null |
+    tail -n 1 | tr -d '[:space:]"' | tr '[:upper:]' '[:lower:]' || true
+)
+if [[ "$WALLET_ENABLED" == "true" || "$WALLET_ENABLED" == "1" ]]; then
+  EXPECT+=" $CONTAINER_PREFIX-wallet-postgres $CONTAINER_PREFIX-wallet $CONTAINER_PREFIX-wallet-worker"
+  WALLET_REQUIRED=1
+else
+  WALLET_REQUIRED=0
 fi
 
 problems=()
@@ -48,13 +63,17 @@ done
 n_expect=$(wc -w <<<"$EXPECT")
 info+=("containers ${ok}/${n_expect}")
 # #30: one-shot migrate services must have exited 0 on their last run
-for m in shop-auth-migrate shop-catalog-migrate shop-orders-migrate shop-payments-migrate shop-notifications-migrate; do
+for m in "$CONTAINER_PREFIX-auth-migrate" "$CONTAINER_PREFIX-catalog-migrate" "$CONTAINER_PREFIX-orders-migrate" "$CONTAINER_PREFIX-payments-migrate" "$CONTAINER_PREFIX-notifications-migrate"; do
   ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$m" 2>/dev/null || echo "missing/0")
   [[ "$ex" == "exited/0" || "$ex" == "running/0" || "$ex" == "missing/0" ]] || problems+=("$m:$ex")
 done
 if (( CLUB_REQUIRED )); then
-  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' shop-club-migrate 2>/dev/null || echo "missing/0")
-  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("shop-club-migrate:$ex")
+  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$CONTAINER_PREFIX-club-migrate" 2>/dev/null || echo "missing/0")
+  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("$CONTAINER_PREFIX-club-migrate:$ex")
+fi
+if (( WALLET_REQUIRED )); then
+  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$CONTAINER_PREFIX-wallet-migrate" 2>/dev/null || echo "missing/0")
+  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("$CONTAINER_PREFIX-wallet-migrate:$ex")
 fi
 
 disk=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')
@@ -73,7 +92,18 @@ else
   problems+=("no daily backup yet")
 fi
 
-n5xx=$(docker logs --since 5m shop-gateway 2>/dev/null | awk '$9 ~ /^5[0-9][0-9]$/ {n++} END{print n+0}')
+if (( WALLET_REQUIRED )); then
+  wallet_backup_max_h=${WALLET_BACKUP_MAX_H:-$BACKUP_MAX_H}
+  if [[ -f "$SHOP/backups/WALLET_LAST_OK" ]]; then
+    wallet_age_h=$(( ( $(date +%s) - $(stat -c %Y "$SHOP/backups/WALLET_LAST_OK") ) / 3600 ))
+    (( wallet_age_h > wallet_backup_max_h )) && problems+=("wallet backup ${wallet_age_h}h old")
+    info+=("wallet backup ${wallet_age_h}h")
+  else
+    problems+=("no wallet backup yet")
+  fi
+fi
+
+n5xx=$(docker logs --since 5m "$CONTAINER_PREFIX-gateway" 2>/dev/null | awk '$9 ~ /^5[0-9][0-9]$/ {n++} END{print n+0}')
 (( n5xx > ERR5XX_MAX )) && problems+=("5xx ${n5xx}/5m")
 info+=("5xx ${n5xx}/5m")
 

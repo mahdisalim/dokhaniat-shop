@@ -41,6 +41,7 @@ done
 wallet_running="$(docker inspect -f '{{.State.Running}}' "$WALLET_POSTGRES_CONTAINER" 2>/dev/null || true)"
 if [[ "$wallet_running" == true ]]; then
   "$ROOT_DIR/scripts/wallet-backup.sh" "$OUT"
+  touch "$BASE/WALLET_LAST_OK"
 else
   echo "wallet database is not running; skipping optional wallet backup"
 fi
