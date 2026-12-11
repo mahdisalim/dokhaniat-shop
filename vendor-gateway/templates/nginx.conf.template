@@ -55,7 +55,7 @@ http {
     location ~ ^/api/vendor/admin(/|$) { return 404; }
     # Only the auth routes the panel needs. Sellers sign up / log in by phone only (vendor/*); the customer
     # register + OTP routes are not exposed here. Password login stays for existing accounts.
-    location ~ ^/api/auth/(login|refresh|logout|me|password/forgot|password/reset|vendor/signup-config|vendor/register|vendor/register/resend|vendor/register/verify|vendor/otp/request|vendor/otp/verify)$ {
+    location ~ ^/api/auth/(login|refresh|logout|me|terms|password/forgot|password/reset|vendor/signup-config|vendor/register|vendor/register/resend|vendor/register/verify|vendor/otp/request|vendor/otp/verify)$ {
       limit_req zone=vauth_rl burst=20 nodelay;
       set $u_auth ${CORE_AUTH_URL};
       rewrite ^/api/auth/(.*)$ /$1 break;

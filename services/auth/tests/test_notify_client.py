@@ -233,7 +233,7 @@ def test_real_sms_credentials_suppress_dev_code_for_all_signup_roles(monkeypatch
     vendor_phone = "0917" + str(int(unique()[-6:], 16) % 10**7).zfill(7)
     customer = client.post("/register/verified/request", json={"identifier": customer_phone})
     creator = client.post("/creator/register/request", json={"identifier": creator_phone})
-    vendor = client.post("/vendor/register", json={"phone": vendor_phone, "password": "password123"})
+    vendor = client.post("/vendor/register", json={"phone": vendor_phone, "password": "password123", "accept_terms": True})
     assert customer.status_code == creator.status_code == vendor.status_code == 200
     assert all(response.json().get("dev_code") is None for response in (customer, creator, vendor))
     assert client.get("/vendor/signup-config").json()["demo_codes"] is False

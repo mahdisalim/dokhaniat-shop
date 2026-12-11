@@ -109,7 +109,7 @@ PROOF=$("${CURL[@]}" -H "Content-Type: application/json" \
   "$BASE/api/auth/register/verified/verify")
 TICKET=$(python3 -c "import json,sys; print(json.load(sys.stdin)['ticket'])" <<<"$PROOF")
 TOK=$("${CURL[@]}" -H "Content-Type: application/json" \
-  -d "{\"ticket\":\"$TICKET\",\"password\":\"$PASS\"}" \
+  -d "{\"ticket\":\"$TICKET\",\"password\":\"$PASS\",\"accept_terms\":true}" \
   "$BASE/api/auth/register/verified/complete")
 ACCESS=$(python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" <<<"$TOK")
 AUTH=( -H "Authorization: Bearer $ACCESS" )

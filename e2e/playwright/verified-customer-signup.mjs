@@ -16,7 +16,8 @@ const context = await browser.newContext({
 const page = await context.newPage();
 
 if (process.env.AUTH_VIA_GATEWAY !== '1') await context.route(`${shop}/api/auth/**`, async (route) => {
-  const path = new URL(route.request().url()).pathname.slice('/api/auth'.length);
+  const requestUrl = new URL(route.request().url());
+  const path = requestUrl.pathname.slice('/api/auth'.length) + requestUrl.search;
   await route.fulfill({ response: await route.fetch({ url: auth + path }) });
 });
 
@@ -40,6 +41,10 @@ async function signUp(identifier, input) {
   assert.ok(proof.ticket);
   assert.equal(proof.access_token, undefined);
   await page.locator('#pass').fill(password);
+  assert.equal(await page.locator('button[type=submit]').isDisabled(), true, 'terms checkbox is required');
+  assert.equal(await page.locator('a[href="/terms"][target="_blank"]').count(), 1);
+  await page.locator('#accept-terms').check();
+  assert.equal(await page.locator('button[type=submit]').isDisabled(), false);
   const account = await submit('/register/verified/complete', page.getByRole('button', { name: 'ساخت حساب' }));
   assert.ok(account.user_id);
   return account;

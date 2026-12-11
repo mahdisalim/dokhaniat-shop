@@ -68,7 +68,7 @@ def customer(number):
         return identity["user_id"], {"Authorization": f"Bearer {identity['access_token']}"}
     proof = call("auth", "/register/verified/verify", "POST", {**body, "code": issued["dev_code"]})
     identity = call("auth", "/register/verified/complete", "POST", {
-        "ticket": proof["ticket"], "password": secrets.token_hex(18),
+        "ticket": proof["ticket"], "password": secrets.token_hex(18), "accept_terms": True,
     })
     return identity["user_id"], {"Authorization": f"Bearer {identity['access_token']}"}
 
@@ -92,7 +92,7 @@ def journey(stack, *, check_failure=False):
     buyer, bh = customer("09121230001")
     seller_phone = "09121230002"
     password = secrets.token_hex(18)
-    seller_code = call("auth", "/vendor/register", "POST", {"phone": seller_phone, "password": password})["dev_code"]
+    seller_code = call("auth", "/vendor/register", "POST", {"phone": seller_phone, "password": password, "accept_terms": True})["dev_code"]
     seller = call("auth", "/vendor/register/verify", "POST", {"phone": seller_phone, "code": seller_code})
     seller_user = seller["user_id"]
     vh = bearer(seller_user, "vendor")

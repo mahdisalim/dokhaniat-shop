@@ -8,6 +8,7 @@ COPY vendor ./vendor
 RUN pip install --no-cache-dir --no-index --find-links=./vendor -r requirements.txt \
  && rm -rf ./vendor
 COPY app ./app
+COPY content ./content
 COPY alembic.ini .
 COPY alembic ./alembic
 COPY entrypoint.sh /entrypoint.sh

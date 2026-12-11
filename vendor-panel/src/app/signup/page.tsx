@@ -9,6 +9,7 @@ import DemoCode from '@/components/DemoCode';
 import { asciiDigits, useSignupConfig } from '@/components/useSignupConfig';
 
 type Pending = { dev_code?: string; expires_in_sec: number; resend_after_sec?: number };
+type TermsSummary = { version: string };
 
 /** Step 1: seller account with mobile number + SMS code only (auth /vendor/register). An email for
  *  notifications can be added later in «تنظیمات اعلان‌ها». Step 2: the onboarding wizard. */
@@ -18,6 +19,9 @@ export default function SignupPage() {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [termsVersion, setTermsVersion] = useState('');
+  const [termsError, setTermsError] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [code, setCode] = useState('');
   const [demo, setDemo] = useState('');
@@ -26,6 +30,13 @@ export default function SignupPage() {
   const [show, setShow] = useState(false);
   const [left, setLeft] = useState(0);
   useEffect(() => { if (left <= 0) return; const h = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(h); }, [left]);
+  useEffect(() => {
+    let active = true;
+    api<TermsSummary>('/auth/terms?persona=vendor', { auth: false })
+      .then((terms) => { if (active) { setTermsVersion(terms.version); setTermsError(''); } })
+      .catch(() => { if (active) setTermsError('متن قوانین بارگذاری نشد؛ صفحه را تازه‌سازی کنید.'); });
+    return () => { active = false; };
+  }, []);
 
   const off = cfg !== null && !cfg.phone_signup_enabled;
   const mobile = () => asciiDigits(phone);
@@ -34,7 +45,7 @@ export default function SignupPage() {
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      const r = await api<Pending>('/auth/vendor/register', { method: 'POST', auth: false, body: JSON.stringify({ phone: mobile(), password, full_name: fullName }) });
+      const r = await api<Pending>('/auth/vendor/register', { method: 'POST', auth: false, body: JSON.stringify({ phone: mobile(), password, full_name: fullName, accept_terms: acceptTerms, terms_version: termsVersion }) });
       setPending(r);
       setLeft(r.resend_after_sec ?? 60);
       setDemo(r.dev_code || '');
@@ -78,8 +89,13 @@ export default function SignupPage() {
               <button type="button" className="btn secondary sm" onClick={() => setShow(!show)} aria-pressed={show}>{show ? 'پنهان' : 'نمایش'}</button>
             </div>
             <small id="p-hint" className="muted">حداقل ۸ کاراکتر</small></div>
+          <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+            <input id="accept-terms" type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+            <span><label htmlFor="accept-terms">متن </label><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
+          </div>
+          {termsError && <p role="alert" className="muted">{termsError}</p>}
           <Msg kind="err" text={err} />
-          <button className="btn block" disabled={busy || off}>{busy ? 'در حال ارسال…' : 'دریافت کد تأیید با پیامک'}</button>
+          <button className="btn block" disabled={busy || off || !acceptTerms || !termsVersion}>{busy ? 'در حال ارسال…' : 'دریافت کد تأیید با پیامک'}</button>
         </form>
       ) : (
         <form className="stack" onSubmit={verify}>
@@ -91,7 +107,7 @@ export default function SignupPage() {
           <button className="btn block" disabled={busy}>{busy ? 'در حال بررسی…' : 'تأیید و ادامه'}</button>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <button type="button" className="btn secondary sm" onClick={resend} disabled={busy || left > 0}>{left > 0 ? `ارسال دوباره (${left.toLocaleString('fa-IR')})` : 'ارسال دوباره کد'}</button>
-            <button type="button" className="btn secondary sm" onClick={() => { setPending(null); setCode(''); setDemo(''); }}>تغییر شماره</button>
+            <button type="button" className="btn secondary sm" onClick={() => { setPending(null); setCode(''); setDemo(''); setAcceptTerms(false); }}>تغییر شماره</button>
           </div>
         </form>
       )}

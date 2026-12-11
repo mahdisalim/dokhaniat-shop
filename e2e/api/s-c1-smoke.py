@@ -30,20 +30,20 @@ def creator_fixture(stack):
         "auth",
         "/register/verified/complete",
         "POST",
-        {"ticket": proof["ticket"], "password": password},
+        {"ticket": proof["ticket"], "password": password, "accept_terms": True},
         status=400,
     )
     identity = api.call(
         "auth",
         "/creator/register/complete",
         "POST",
-        {"ticket": proof["ticket"], "password": password},
+        {"ticket": proof["ticket"], "password": password, "accept_terms": True},
     )
     api.call(
         "auth",
         "/creator/register/complete",
         "POST",
-        {"ticket": proof["ticket"], "password": password},
+        {"ticket": proof["ticket"], "password": password, "accept_terms": True},
         status=400,
     )
     assert identity["role"] == "content_creator"

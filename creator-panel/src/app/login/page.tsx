@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 
 type Step = 'login' | 'phone' | 'verify' | 'password';
@@ -15,6 +15,7 @@ const actions: Record<Step, string> = {
   verify: 'تأیید کد',
   password: 'ساخت حساب',
 };
+type TermsSummary = { version: string };
 export default function Login() {
   const [step, setStep] = useState<Step>('login'),
     [phone, setPhone] = useState(''),
@@ -22,7 +23,20 @@ export default function Login() {
     [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(false),
     [recover, setRecover] = useState(false),
-    [recoverySent, setRecoverySent] = useState(false);
+    [recoverySent, setRecoverySent] = useState(false),
+    [acceptTerms, setAcceptTerms] = useState(false),
+    [termsVersion, setTermsVersion] = useState(''),
+    [termsError, setTermsError] = useState('');
+  useEffect(() => {
+    if (step !== 'password' || recover) return;
+    let active = true;
+    setTermsVersion('');
+    setTermsError('');
+    api<TermsSummary>('/auth/terms?persona=creator', { auth: false })
+      .then((terms) => { if (active) { setTermsVersion(terms.version); setTermsError(''); } })
+      .catch(() => { if (active) setTermsError('متن قوانین بارگذاری نشد؛ صفحه را تازه‌سازی کنید.'); });
+    return () => { active = false; };
+  }, [step, recover]);
   const post = <T,>(path: string, body: unknown) =>
     api<T>(path, { method: 'POST', auth: false, body: JSON.stringify(body) });
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -72,6 +86,8 @@ export default function Login() {
           ? await post<TokenBundle>('/auth/creator/register/complete', {
               ticket,
               password: f.get('password'),
+              accept_terms: acceptTerms,
+              terms_version: termsVersion,
             })
           : await post<TokenBundle>('/auth/login', {
               identifier: phone,
@@ -141,8 +157,17 @@ export default function Login() {
           />
         </label>
       )}
+      {!recover && step === 'password' && (
+        <>
+          <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+            <input id="accept-terms" type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+            <span><label htmlFor="accept-terms">متن </label><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
+          </div>
+          {termsError && <p role="alert" className="muted">{termsError}</p>}
+        </>
+      )}
       <p role="status">{msg}</p>
-      <button className="btn" disabled={busy}>
+      <button className="btn" disabled={busy || (!recover && step === 'password' && (!acceptTerms || !termsVersion))}>
         {recover ? recoverySent ? 'تغییر رمز' : 'ارسال کد بازیابی' : actions[step]}
       </button>
       {recover ? (
@@ -154,7 +179,7 @@ export default function Login() {
           {step === 'login' && <button type="button" className="btn ghost" onClick={() => { setRecover(true); setRecoverySent(false); setMsg(''); }}>
             رمز را فراموش کرده‌ام
           </button>}
-          <button type="button" className="btn ghost" onClick={() => { setStep(step === 'login' ? 'phone' : 'login'); setTicket(''); setMsg(''); }}>
+          <button type="button" className="btn ghost" onClick={() => { setStep(step === 'login' ? 'phone' : 'login'); setTicket(''); setAcceptTerms(false); setMsg(''); }}>
             {step === 'login' ? 'ساخت حساب جدید' : 'بازگشت به ورود'}
           </button>
         </>
