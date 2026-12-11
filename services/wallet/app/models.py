@@ -84,11 +84,81 @@ class WalletGiftLot(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("wallet_accounts.id", ondelete="RESTRICT"), nullable=False)
-    campaign_id: Mapped[int | None] = mapped_column(Integer)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_gift_campaigns.id", ondelete="RESTRICT"))
     amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
     remaining_toman: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class WalletGiftCampaign(Base):
+    __tablename__ = "wallet_gift_campaigns"
+    __table_args__ = (
+        CheckConstraint("trigger IN ('topup_bonus','manual_grant','offer_bonus')", name="ck_wallet_gift_campaign_trigger"),
+        CheckConstraint("spent_toman >= 0", name="ck_wallet_gift_campaign_spent_nonnegative"),
+        CheckConstraint("bonus_bp IS NULL OR bonus_bp > 0", name="ck_wallet_gift_campaign_bonus_bp_positive"),
+        CheckConstraint("fixed_amount IS NULL OR fixed_amount > 0", name="ck_wallet_gift_campaign_fixed_positive"),
+        Index("ix_wallet_gift_campaign_active_window", "active", "starts_at", "ends_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_fa: Mapped[str] = mapped_column(String(160), nullable=False)
+    holder_types: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(24), nullable=False)
+    bonus_bp: Mapped[int | None] = mapped_column(Integer)
+    fixed_amount: Mapped[int | None] = mapped_column(BigInteger)
+    min_topup_toman: Mapped[int | None] = mapped_column(BigInteger)
+    max_bonus_per_txn: Mapped[int | None] = mapped_column(BigInteger)
+    max_bonus_per_holder: Mapped[int | None] = mapped_column(BigInteger)
+    total_budget_toman: Mapped[int | None] = mapped_column(BigInteger)
+    spent_toman: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    gift_valid_days: Mapped[int | None] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class WalletGiftGrant(Base):
+    __tablename__ = "wallet_gift_grants"
+    __table_args__ = (
+        CheckConstraint("holder_type IN ('customer','vendor','creator')", name="ck_wallet_gift_grant_holder_type"),
+        CheckConstraint("status IN ('proposed','credited','rejected')", name="ck_wallet_gift_grant_status"),
+        CheckConstraint("amount_toman > 0", name="ck_wallet_gift_grant_amount_positive"),
+        UniqueConstraint("campaign_id", "source_type", "source_ref", name="uq_wallet_gift_grant_source"),
+        Index("ix_wallet_gift_grants_status_created", "status", "created_at"),
+        Index("ix_wallet_gift_grants_holder", "holder_type", "holder_id", "campaign_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("wallet_gift_campaigns.id", ondelete="RESTRICT"), nullable=False)
+    holder_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="proposed")
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_transactions.id", ondelete="RESTRICT"))
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_gift_lots.id", ondelete="RESTRICT"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    requested_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String(128))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class WalletGiftEvent(Base):
+    __tablename__ = "wallet_gift_events"
+
+    event_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    holder_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_transactions.id", ondelete="RESTRICT"))
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class WalletPosting(Base):

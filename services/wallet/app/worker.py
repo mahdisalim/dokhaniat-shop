@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from app.db import SessionLocal
 from app.ledger import expire_holds, offset_vendor_debt_from_existing_deposits, reconcile_balances
+from app.gifts import expire_gift_lots
 from app.config import settings
 from app.ledger_sync import sync_club, sync_payments
 
@@ -33,7 +34,7 @@ def run_maintenance_once(*, reconcile: bool = True) -> tuple[int, list[dict[str,
     if not settings.feature_wallet:
         return 0, []
     with SessionLocal.begin() as session:
-        expired = expire_holds(session)
+        expired = expire_holds(session) + expire_gift_lots(session)
         offsets = offset_vendor_debt_from_existing_deposits(session)
         if offsets:
             _logger.info("offset %s toman of vendor debt from existing deposits", offsets)
@@ -75,7 +76,7 @@ def main() -> None:
                 _logger.info("wallet ledger mirror sync completed: %s", counts)
             expired, discrepancies = run_maintenance_once(reconcile=reconcile_today)
             if expired:
-                _logger.info("released %s expired wallet holds", expired)
+                _logger.info("released or expired %s wallet items", expired)
             if reconcile_today:
                 last_reconciliation_day = now.date()
                 if discrepancies:

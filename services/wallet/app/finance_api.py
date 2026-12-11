@@ -31,6 +31,16 @@ from app.ledger import (
     release_hold,
     write_audit,
 )
+from app.gifts import (
+    GiftError,
+    active_campaigns_for_holder,
+    campaign_out,
+    create_campaign,
+    decide_manual_grant,
+    evaluate_topup_gifts,
+    grant_out,
+    request_manual_grant,
+)
 from app.models import (
     PayoutBatch,
     PayoutBatchItem,
@@ -40,6 +50,8 @@ from app.models import (
     WalletTransaction,
     WithdrawalRequest,
     WalletHold,
+    WalletGiftCampaign,
+    WalletGiftGrant,
     WalletGiftLot,
     utcnow,
 )
@@ -89,6 +101,37 @@ class PayoutItemResultIn(BaseModel):
     reason_fa: str = Field(default="", max_length=1000)
 
 
+class GiftCampaignIn(BaseModel):
+    name_fa: str = Field(min_length=2, max_length=160)
+    holder_types: list[str] = Field(min_length=1, max_length=3)
+    trigger: str = Field(pattern="^(topup_bonus|manual_grant)$")
+    bonus_bp: int | None = Field(default=None, gt=0)
+    fixed_amount: int | None = Field(default=None, gt=0)
+    min_topup_toman: int | None = Field(default=None, gt=0)
+    max_bonus_per_txn: int | None = Field(default=None, gt=0)
+    max_bonus_per_holder: int | None = Field(default=None, gt=0)
+    total_budget_toman: int | None = Field(default=None, gt=0)
+    starts_on: str = Field(min_length=10, max_length=10)
+    ends_on: str = Field(min_length=10, max_length=10)
+    gift_valid_days: int | None = Field(default=None, gt=0)
+    active: bool = False
+
+
+class GiftCampaignActiveIn(BaseModel):
+    active: bool
+
+
+class ManualGiftGrantIn(BaseModel):
+    holder_type: str = Field(pattern="^(customer|vendor|creator)$")
+    holder_id: str = Field(min_length=1, max_length=128)
+    request_key: str = Field(min_length=8, max_length=120)
+
+
+class GiftGrantDecisionIn(BaseModel):
+    status: str = Field(pattern="^(approved|rejected)$")
+    reason_fa: str = Field(default="", max_length=1000)
+
+
 def _fa_error(status: int, code: str, message: str):
     raise HTTPException(status, detail={"code": code, "message_fa": message})
 
@@ -104,6 +147,11 @@ def _feature(holder_type: str) -> None:
 def _payouts_enabled() -> None:
     if not settings.feature_wallet or not (settings.feature_wallet_vendor or settings.feature_wallet_creator):
         _fa_error(503, "wallet_unavailable", "امکانات برداشت کیف پول فعلاً در دسترس نیست.")
+
+
+def _gifts_enabled() -> None:
+    if not settings.feature_wallet or not settings.feature_wallet_gifts:
+        _fa_error(503, "wallet_gifts_unavailable", "هدیهٔ کیف پول فعلاً در دسترس نیست.")
 
 
 def _enabled_payout_holders() -> tuple[str, ...]:
@@ -359,6 +407,7 @@ def _holder_finance(db: Session, holder_type: str, holder_id: str) -> dict:
             "min_payout_toman": settings.withdraw_min_toman,
             "note_fa": "موجودی دفتر کیف پول بر پایهٔ ثبت‌های مالی تغییرناپذیر نمایش داده می‌شود.",
         },
+        "gift_campaigns": active_campaigns_for_holder(db, holder_type),
     }
 
 
@@ -553,7 +602,8 @@ def customer_finance(db: Session = Depends(get_db), payload: dict = Depends(get_
         customer_id = str(int(payload.get("sub")))
     except (TypeError, ValueError):
         raise HTTPException(401, "Invalid customer identity")
-    return _customer_wallet_state(db, customer_id)
+    return {**_customer_wallet_state(db, customer_id),
+            "gift_campaigns": active_campaigns_for_holder(db, "customer")}
 
 
 @router.post("/internal/holders/customer/{holder_id}/topup-policy")
@@ -568,8 +618,15 @@ def internal_customer_topup(holder_id: str, body: CustomerTopupCreditIn, db: Ses
     try:
         result = book_customer_topup(db, customer_id=holder_id, payment_id=body.payment_id,
                                      amount_toman=body.amount_toman)
+        result["gift"] = evaluate_topup_gifts(
+            db, holder_type="customer", holder_id=holder_id,
+            payment_id=body.payment_id, amount_toman=body.amount_toman,
+        )
         db.commit()
         return result
+    except GiftError as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, exc.message_fa)
     except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
         db.rollback()
         _fa_error(exc.status_code, exc.code, str(exc))
@@ -595,8 +652,15 @@ def internal_vendor_deposit(holder_id: str, body: VendorDepositIn, db: Session =
         result = book_vendor_deposit(
             db, vendor_id=holder_id, payment_id=body.payment_id, amount_toman=body.amount_toman,
         )
+        result["gift"] = evaluate_topup_gifts(
+            db, holder_type="vendor", holder_id=holder_id,
+            payment_id=body.payment_id, amount_toman=body.amount_toman,
+        )
         db.commit()
         return result
+    except GiftError as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, exc.message_fa)
     except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
         db.rollback()
         _fa_error(exc.status_code, exc.code, str(exc))
@@ -623,6 +687,112 @@ def internal_holder_finance(holder_type: str, holder_id: str, db: Session = Depe
         _fa_error(422, "invalid_finance_holder", "نوع کیف مالی معتبر نیست.")
     _feature(holder_type)
     return _holder_finance(db, holder_type, holder_id)
+
+
+@router.get("/admin/gift-campaigns")
+def admin_gift_campaigns(db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
+    _gifts_enabled()
+    rows = db.execute(select(WalletGiftCampaign).order_by(WalletGiftCampaign.id.desc()).limit(200)).scalars().all()
+    return {"campaigns": [campaign_out(row) for row in rows]}
+
+
+@router.post("/admin/gift-campaigns")
+def admin_create_gift_campaign(
+    body: GiftCampaignIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _gifts_enabled()
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    try:
+        row = create_campaign(db, values=body.model_dump(), actor=actor)
+        db.commit()
+        db.refresh(row)
+        return campaign_out(row)
+    except GiftError as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, exc.message_fa)
+
+
+@router.put("/admin/gift-campaigns/{campaign_id}/active")
+def admin_set_gift_campaign_active(
+    campaign_id: int,
+    body: GiftCampaignActiveIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _gifts_enabled()
+    row = db.execute(select(WalletGiftCampaign).where(WalletGiftCampaign.id == campaign_id).with_for_update()).scalar_one_or_none()
+    if row is None:
+        _fa_error(404, "gift_campaign_not_found", "کمپین هدیه پیدا نشد.")
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    before = {"active": bool(row.active)}
+    row.active = body.active
+    write_audit(db, actor_type="admin", actor_id=actor, action="gift_campaign.activated" if row.active else "gift_campaign.deactivated",
+                entity="gift_campaign", entity_id=row.id, before=before, after={"active": row.active})
+    db.commit()
+    db.refresh(row)
+    return campaign_out(row)
+
+
+@router.get("/admin/gift-grants")
+def admin_gift_grants(
+    status: str | None = Query(default=None, pattern="^(proposed|credited|rejected)$"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _admin: dict = Depends(require_admin),
+):
+    _gifts_enabled()
+    query = select(WalletGiftGrant).order_by(WalletGiftGrant.id.desc()).limit(limit)
+    if status:
+        query = query.where(WalletGiftGrant.status == status)
+    return {"grants": [grant_out(row) for row in db.execute(query).scalars().all()]}
+
+
+@router.post("/admin/gift-campaigns/{campaign_id}/grants")
+def admin_create_manual_gift_grant(
+    campaign_id: int,
+    body: ManualGiftGrantIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _gifts_enabled()
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    try:
+        row = request_manual_grant(db, campaign_id=campaign_id, holder_type=body.holder_type,
+                                   holder_id=body.holder_id, request_key=body.request_key, actor=actor)
+        db.commit()
+        db.refresh(row)
+        return grant_out(row)
+    except GiftError as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, exc.message_fa)
+    except (InsufficientBalance, InvalidTransaction, IdempotencyConflict) as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, str(exc))
+
+
+@router.put("/admin/gift-grants/{grant_id}/decision")
+def admin_decide_manual_gift_grant(
+    grant_id: int,
+    body: GiftGrantDecisionIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _gifts_enabled()
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    try:
+        row = decide_manual_grant(db, grant_id=grant_id, status=body.status,
+                                  reason_fa=body.reason_fa, actor=actor)
+        db.commit()
+        db.refresh(row)
+        return grant_out(row)
+    except GiftError as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, exc.message_fa)
+    except (InsufficientBalance, InvalidTransaction, IdempotencyConflict) as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, str(exc))
 
 
 @router.get("/admin/withdrawals")

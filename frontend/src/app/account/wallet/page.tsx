@@ -11,8 +11,11 @@ type WalletFinance = {
   balance_toman: number;
   balances: { topup: number; gift: number; refund: number };
   topup: { enabled: boolean; min_toman: number | null; max_toman: number; max_balance_toman: number | null };
+  gift_campaigns?: { id: number; name_fa: string; trigger: string; starts_on: string; ends_on: string;
+    gift_valid_days: number | null; min_topup_toman: number | null; bonus_bp: number | null; fixed_amount: number | null }[];
 };
 type Gateway = { code: string; name_fa: string; is_enabled: boolean };
+const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
 
 export default function AccountWalletPage() {
   const toast = useToast();
@@ -113,6 +116,18 @@ export default function AccountWalletPage() {
     </section> : <section className="card">
       <h2 style={{ marginTop: 0 }}>شارژ کیف پول غیرفعال است</h2>
       <p className="muted" style={{ marginBottom: 0 }}>برای فعال شدن شارژ، حداقل، حداکثر و سقف موجودی باید توسط مدیر تنظیم شود.</p>
+    </section>}
+    {!!wallet.gift_campaigns?.length && <section className="card stack" aria-labelledby="wallet-gifts-title">
+      <h2 id="wallet-gifts-title" style={{ margin: 0 }}>کمپین‌های فعال برای شما</h2>
+      {wallet.gift_campaigns.map((campaign) => <article className="card stack" key={campaign.id}>
+        <strong>{campaign.name_fa}</strong>
+        <p className="muted" style={{ margin: 0 }}>اعتبار تا {jalaliDate(campaign.ends_on)}</p>
+        {campaign.trigger === 'topup_bonus' && <p className="muted" style={{ margin: 0 }}>
+          {campaign.fixed_amount !== null ? `هدیهٔ ثابت ${formatToman(campaign.fixed_amount)} تومان` : `هدیهٔ ${new Intl.NumberFormat('fa-IR').format(campaign.bonus_bp || 0)} واحد پایه از مبلغ شارژ`}
+          {campaign.min_topup_toman !== null ? `، حداقل شارژ ${formatToman(campaign.min_topup_toman)} تومان` : ''}
+        </p>}
+        {campaign.gift_valid_days !== null && <p className="muted" style={{ margin: 0 }}>هدیهٔ دریافتی تا {new Intl.NumberFormat('fa-IR').format(campaign.gift_valid_days)} روز قابل استفاده است.</p>}
+      </article>)}
     </section>}
   </main>;
 }
