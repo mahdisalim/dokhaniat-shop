@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app import outbox, providers, templates
 from app.api_docs import docs_kwargs
+from app.config import settings
 from app.db import SessionLocal, get_db
 from app.internal_auth import install as install_internal_guard
 from app.models import Message, StaffRecipient, Template

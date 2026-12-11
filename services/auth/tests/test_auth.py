@@ -826,7 +826,7 @@ def test_otp_resend_cooldown_and_global_cap_p2(monkeypatch):
 def test_email_live_never_echoes_code(monkeypatch):
     monkeypatch.setenv("SMTP_USER", "sender@gmail.com")
     monkeypatch.setenv("SMTP_PASSWORD", "x")
-    email = f"{unique('live')}@example.test"
+    email = f"{unique('live')}@example.com"
     r = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     assert r.status_code == 200, r.text
     assert not r.json().get("dev_code")
@@ -841,7 +841,7 @@ def test_phone_signup_off_until_kavenegar(monkeypatch):
     assert r.status_code == 422 and "به‌زودی" in r.text
     f = client.post("/password/forgot", json={"identifier": "09121234599"})
     assert f.status_code == 422
-    email = f"{unique('ph')}@example.test"
+    email = f"{unique('ph')}@example.com"
     ok = client.post("/_test/legacy-register", json={"email": email, "phone": "09121234598", "password": "password123"})
     assert ok.status_code == 200 and ok.json()["channel"] == "email"
     monkeypatch.setenv("KAVENEGAR_API_KEY", "k")
@@ -877,7 +877,7 @@ def test_sms_paths_go_live_with_kavenegar_key(monkeypatch):
     assert rr.status_code == 200
     assert client.post("/login", json={"identifier": phone, "password": "password456"}).status_code == 200
     # email account adds + verifies a phone
-    email = f"{unique('addp')}@example.test"
+    email = f"{unique('addp')}@example.com"
     reg = client.post("/_test/legacy-register", json={"email": email, "password": "password123"})
     t2 = client.post("/register/verify", json={"email": email, "code": sent_code(email, "signup")}).json()
     h = {"Authorization": f"Bearer {t2['access_token']}"}
@@ -908,7 +908,7 @@ def test_refresh_token_is_single_use():
 def test_validation_errors_are_persian():
     r = client.post("/_test/legacy-register", json={"email": "not-an-email", "password": "password123"})
     assert r.status_code == 422 and r.json()["detail"]["message_fa"] == "ایمیل معتبر نیست"
-    r = client.post("/_test/legacy-register", json={"email": f"{unique('v')}@example.test", "password": "short"})
+    r = client.post("/_test/legacy-register", json={"email": f"{unique('v')}@example.com", "password": "short"})
     assert r.status_code == 422 and "حداقل 8" in r.json()["detail"]["message_fa"]
     r = client.post("/password/reset", json={"identifier": "a@b.ir", "code": "1", "new_password": "x"})
     assert "رمز جدید" in r.json()["detail"]["message_fa"]
@@ -922,7 +922,7 @@ def test_sms_provider_off_keeps_phone_disabled_even_with_key(monkeypatch):
     assert client.get("/signup-config").json()["phone_signup_enabled"] is False
     r = client.post("/otp/request", json={"phone": "09121230002"})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "phone_signup_disabled"
-    bad = client.post("/login", json={"identifier": "nobody-x@example.test", "password": "password123"})
+    bad = client.post("/login", json={"identifier": "nobody-x@example.com", "password": "password123"})
     assert "پیامک" not in bad.json()["detail"]
 
 
