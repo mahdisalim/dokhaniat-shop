@@ -162,6 +162,53 @@ def test_customer_can_move_unspent_wallet_refund_to_card_once(session, monkeypat
     assert reconcile_balances(session) == []
 
 
+def test_wallet_refund_card_marker_retries_after_wallet_commit(session, monkeypatch):
+    from fastapi import HTTPException
+    from app import ledger_sync
+
+    _wallet_on(monkeypatch)
+    payment_refund = {"status": "refunded", "reference": ""}
+    calls = []
+
+    def mark_payment_refund(ref_key, txn_id):
+        calls.append((ref_key, txn_id))
+        assert not session.in_transaction()
+        if len(calls) == 1:
+            raise HTTPException(503, detail={"code": "payments_unavailable"})
+        payment_refund.update(status="refund_due", reference=f"wallet-card:{txn_id}")
+
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_card", mark_payment_refund)
+    with session.begin():
+        ledger_sync.sync_row(
+            session, source="payments", ref_key="payments:order-811-retry-refund", status="refunded",
+            target=("customer", "81", "refund", 250),
+        )
+    state = session.get(LedgerSyncState, "payments:order-811-retry-refund")
+    source_txn_id = order_payments._mirror_refund_transaction_id(session, state)
+
+    with pytest.raises(HTTPException) as failed_request:
+        order_payments.select_card_refund(session, holder_id="81", txn_id=source_txn_id)
+    assert failed_request.value.status_code == 503
+    state = session.get(LedgerSyncState, "payments:order-811-retry-refund")
+    assert state.synced_status == "wallet-card"
+    card_txn = session.query(WalletTransaction).filter_by(
+        kind="customer_refund_card", holder_id="81",
+    ).one()
+    assert _balance(session, "81", "refund") == 0
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 250
+    assert payment_refund == {"status": "refunded", "reference": ""}
+
+    replay = order_payments.select_card_refund(session, holder_id="81", txn_id=source_txn_id)
+    assert replay["transaction_id"] == card_txn.id
+    assert replay["status"] == "card_refund_due"
+    assert calls == [("order-811-retry-refund", source_txn_id)] * 2
+    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{source_txn_id}"}
+    assert session.query(WalletTransaction).filter_by(
+        kind="customer_refund_card", holder_id="81",
+    ).count() == 1
+    assert reconcile_balances(session) == []
+
+
 def test_wallet_paid_order_refund_cannot_be_routed_to_card(session, monkeypatch):
     from fastapi import HTTPException
 
@@ -251,6 +298,48 @@ def test_paid_payment_card_refund_clears_both_wallet_clearing_buckets(monkeypatc
     assert replay.id == paid.id
     assert _balance(session, "customer_refund_clearing", "clearing", "system") == 0
     assert _balance(session, "payment-clearing", "clearing", "system") == 0
+    assert reconcile_balances(session) == []
+
+
+def test_paid_payment_card_refund_marker_retries_after_wallet_commit(monkeypatch, session):
+    from fastapi import HTTPException
+
+    _wallet_on(monkeypatch)
+    monkeypatch.setattr(order_payments.settings, "feature_wallet_customer_topup", True)
+    payment_refund = {"status": "refunded", "reference": ""}
+    calls = []
+
+    def mark_payment_card_refund(payment_id, txn_id):
+        calls.append((payment_id, txn_id))
+        assert not session.in_transaction()
+        if len(calls) == 1:
+            raise HTTPException(503, detail={"code": "payments_unavailable"})
+        payment_refund.update(status="refund_due", reference=f"wallet-card:{txn_id}")
+
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_payment_card", mark_payment_card_refund)
+    with session.begin():
+        source = order_payments.book_customer_payment_refund(
+            session, holder_id="86", payment_id=916, amount_toman=400,
+        )
+
+    with pytest.raises(HTTPException) as failed_request:
+        order_payments.select_card_refund(session, holder_id="86", txn_id=source.id)
+    assert failed_request.value.status_code == 503
+    card_txn = session.query(WalletTransaction).filter_by(
+        idempotency_key="customer-refund-card:payment:916",
+    ).one()
+    assert _balance(session, "86", "refund") == 0
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 400
+    assert payment_refund == {"status": "refunded", "reference": ""}
+
+    replay = order_payments.select_card_refund(session, holder_id="86", txn_id=source.id)
+    assert replay["transaction_id"] == card_txn.id
+    assert replay["status"] == "card_refund_due"
+    assert calls == [(916, source.id)] * 2
+    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{source.id}"}
+    assert session.query(WalletTransaction).filter_by(
+        idempotency_key="customer-refund-card:payment:916",
+    ).count() == 1
     assert reconcile_balances(session) == []
 
 
