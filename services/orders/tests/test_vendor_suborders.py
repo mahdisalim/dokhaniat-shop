@@ -54,6 +54,8 @@ def _db():
 
 
 def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
+    # This lifecycle regression covers pickup orders that were already open when W0 is deployed.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     monkeypatch.setattr(offers_mod, "fetch_offers", lambda ids: {50: dict(OFFER)} if 50 in [int(i) for i in ids if i] else {})
     monkeypatch.setattr(settings, "vendor_events_inline", False)
     base.FakeClient.catalog[1] = {"id": 1, "sku": "DEMO", "name_fa": "نمونه", "price_toman": 1000, "stock": 10, "on_hand": 10,
@@ -68,6 +70,8 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
     r = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "in_person_pickup"}}, headers=h)
     assert r.status_code == 200, r.text
     order = r.json()
+    # The order exists before W0 is disabled; its already-open fulfillment must still complete.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert order["total_toman"] >= 1600
     [vo] = order["vendor_orders"]
     assert vo["vendor_id"] == 9 and vo["status"] == "new" and vo["fulfillment_mode"] == "in_person_pickup"

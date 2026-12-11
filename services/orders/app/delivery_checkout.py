@@ -15,6 +15,17 @@ from app.fulfilment import MODE_FA, MODES, PLATFORM_MODES, VENDOR_MODES, norm_mo
 from app.internal_auth import internal_headers
 
 
+def reject_disabled_pickup(wanted: dict | None) -> None:
+    """Reject explicit seller-pickup choices while W0 is disabled."""
+    if settings.vendor_pickup_enabled:
+        return
+    if any(norm_mode(mode) == "in_person_pickup" for mode in (wanted or {}).values()):
+        raise HTTPException(422, detail={
+            "code": "vendor_pickup_disabled",
+            "message_fa": "تحویل حضوری فروشنده برای سفارش جدید غیرفعال است.",
+        })
+
+
 def fetch_quote(city: str, groups: list[dict]) -> dict[int, list[dict]]:
     """Catalog: vendor-rate options per seller (POST /internal/shipping/quote)."""
     with httpx.Client(timeout=10.0, headers=internal_headers()) as client:
@@ -45,6 +56,8 @@ def plan(groups: dict[int, dict], city: str, wanted: dict[int, str]) -> dict[str
         g["modes"] = [m for m in dict.fromkeys(norm_mode(m, vid) for m in g["modes"]) if m in MODES]
         if not g["modes"]:
             g["modes"] = ["platform_warehouse" if vid == settings.platform_vendor_id else "vendor_direct"]
+        if not settings.vendor_pickup_enabled:
+            g["modes"] = [m for m in g["modes"] if m != "in_person_pickup"]
         vm = [m for m in g["modes"] if m in VENDOR_MODES]
         if vm:
             need_quote.append({"vendor_id": vid, "subtotal_toman": int(g["subtotal"]), "modes": vm,

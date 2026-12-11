@@ -41,6 +41,7 @@ def test_separate_wholesale_cart_checks_access_and_snapshots_pack_price(monkeypa
         "fulfillment_modes": ["in_person_pickup"],
     }
     monkeypatch.setattr(settings, "feature_wholesale", True)
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     monkeypatch.setattr(wholesale_cart, "fetch_offers", lambda ids: {902: offer} if 902 in set(ids) else {})
     monkeypatch.setattr(wholesale_cart, "fetch_product", lambda _id: {"sku": "QA", "name_fa": "کالای آزمون"})
     monkeypatch.setattr(delivery_checkout, "fetch_quote", lambda city, groups: {
