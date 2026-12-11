@@ -269,6 +269,16 @@ def _retry_sync_failures(session: Session, *, source: str, processor, after_comm
     return failed_refs, written
 
 
+def _refresh_quarantined_payload(session: Session, *, ref_key: str, payload: dict) -> None:
+    failure = session.get(LedgerSyncFailure, ref_key)
+    if failure is None or failure.resolved_at is not None:
+        return
+    # Keep the latest source state for the next retry without counting this
+    # refresh as another failed attempt.
+    failure.payload_json = dict(payload)
+    session.add(failure)
+
+
 def sync_payments(session: Session) -> int:
     failed_refs, written = _retry_sync_failures(
         session, source="payments", processor=_process_payment_row, after_commit=_after_payment_sync,
@@ -296,6 +306,7 @@ def sync_payments(session: Session) -> int:
                 continue
             ref = f"payments:{row['ref_key']}"
             if ref in failed_refs:
+                _refresh_quarantined_payload(session, ref_key=ref, payload=row)
                 continue
             changed, failed = _attempt_sync_row(
                 session, source="payments", ref_key=ref, payload=row, processor=_process_payment_row,
