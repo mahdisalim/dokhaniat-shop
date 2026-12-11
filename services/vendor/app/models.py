@@ -69,6 +69,7 @@ class VendorProfile(Base):
     review_round: Mapped[int] = mapped_column(Integer, default=0)
     selling_blocked_reason: Mapped[str] = mapped_column(String(32), default="")  # "" | license_expired
     catalog_status: Mapped[str] = mapped_column(String(16), default="")  # last status pushed to catalog
+    wallet_debt_reminder_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # ---- notification contact (Step 2a.1). Sellers sign up by phone; an email is optional, added later in the
     # panel and verified by a code. Email notifications go out only when VENDOR_EMAIL_ENABLED is on.
     notify_email: Mapped[str] = mapped_column(String(255), default="")

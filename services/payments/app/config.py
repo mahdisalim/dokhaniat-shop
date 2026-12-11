@@ -28,5 +28,6 @@ class Settings(BaseSettings):
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
     feature_wallet_customer_topup: bool = False
+    ledger_export_lag_sec: int = 120
 
 settings = Settings()
