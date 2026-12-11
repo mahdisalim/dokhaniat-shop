@@ -143,7 +143,10 @@ def club_verified_buyer(user_id: int = Query(..., ge=1), product_id: int = Query
 @router.get("/internal/club/users/{user_id}/eligibility")
 def club_user_eligibility(user_id: int, db: Session = Depends(get_db)):
     """Whether a user has never had an order; used only when claiming a club referral."""
-    has_prior_order = db.query(Order.id).filter(Order.user_id == user_id).first() is not None
+    has_prior_order = db.query(Order.id).filter(
+        Order.user_id == user_id,
+        or_(Order.paid_at.is_not(None), Order.status.in_(("paid", "delivered", "completed"))),
+    ).first() is not None
     return {"eligible": not has_prior_order, "has_prior_order": has_prior_order}
 
 
