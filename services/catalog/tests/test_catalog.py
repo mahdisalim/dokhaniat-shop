@@ -153,8 +153,12 @@ def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
 
     guest_categories = client.get("/categories", params={"active_only": "false"}).json()
     assert all(item["slug"] != f"inactive-{suffix}" for item in guest_categories)
-    admin_categories = client.get("/categories", params={"active_only": "false"}, headers=admin_headers()).json()
-    assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories)
+    super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
+                                   "test-secret", algorithm="HS256")
+    super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
+    admin_categories = client.get("/categories", params={"active_only": "false"},
+                                  headers=super_admin_headers).json()
+    assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories), admin_categories
 
     guest_products = client.get("/products", params={"active_only": "false"}).json()
     assert all(item["sku"] != f"INACTIVE-{suffix}" for item in guest_products)
