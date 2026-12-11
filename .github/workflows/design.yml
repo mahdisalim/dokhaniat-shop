@@ -21,6 +21,7 @@ jobs:
       - name: Validate wallet Compose profile
         run: |
           cp .env.example .env
+          sed -i 's/^OTP_PEPPER=.*/OTP_PEPPER=ci-otp-pepper/' .env
           sed -i 's/^INTERNAL_API_TOKEN=.*/INTERNAL_API_TOKEN=ci-internal-token/' .env
           docker compose --profile wallet config --quiet
       - run: bash scripts/sync-design.sh --check
