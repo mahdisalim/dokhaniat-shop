@@ -34,10 +34,17 @@ def export_ledger(
     entries = []
     for row in rows:
         customer_id = None
+        customer_payment = None
         if row.party == "customer" and row.order_id:
-            payment = (db.query(Payment).filter(Payment.order_id == row.order_id, Payment.purpose == "order")
-                       .order_by(Payment.id.desc()).first())
-            customer_id = payment.user_id if payment else None
+            customer_payment = (db.query(Payment).filter(
+                Payment.order_id == row.order_id, Payment.purpose == "order",
+                Payment.status.in_(("paid", "paid_order_sync_failed", "wallet_order_sync_pending")),
+            ).order_by(Payment.id.desc()).first())
+            if customer_payment is None:
+                customer_payment = (db.query(Payment).filter(
+                    Payment.order_id == row.order_id, Payment.purpose == "order",
+                ).order_by(Payment.id.desc()).first())
+            customer_id = customer_payment.user_id if customer_payment else None
         changed = row.updated_at or row.created_at
         if changed and changed.tzinfo is None:
             changed = changed.replace(tzinfo=timezone.utc)
@@ -46,6 +53,9 @@ def export_ledger(
             "ref_key": row.ref_key,
             "party": row.party,
             "customer_id": customer_id,
+            "payment_id": int(customer_payment.id) if customer_payment else None,
+            "payment_gateway_code": customer_payment.gateway_code if customer_payment else None,
+            "reference": row.reference or "",
             "vendor_id": row.vendor_id,
             "kind": row.kind,
             "amount_toman": int(row.amount_toman or 0),

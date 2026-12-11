@@ -512,6 +512,7 @@ def _customer_wallet_state(db: Session, holder_id: str) -> dict:
     )
     return {
         "wallet_enabled": bool(settings.feature_wallet),
+        "pay_orders_enabled": bool(settings.feature_wallet and settings.feature_wallet_pay_orders),
         "balance_toman": total,
         "balances": {bucket: balances.get(bucket, 0) for bucket in ("topup", "gift", "refund")},
         "topup": {

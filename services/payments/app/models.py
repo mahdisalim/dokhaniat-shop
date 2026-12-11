@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import String, Integer, BigInteger, Text, DateTime, Date, Boolean, func, UniqueConstraint
+from sqlalchemy import String, Integer, BigInteger, Text, DateTime, Date, Boolean, Index, func, text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
@@ -13,6 +13,15 @@ class Gateway(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
+    __table_args__ = (
+        Index(
+            "uq_payments_wallet_order_active",
+            "order_id",
+            unique=True,
+            postgresql_where=text("purpose = 'order' AND gateway_code = 'wallet' AND status <> 'failed'"),
+            sqlite_where=text("purpose = 'order' AND gateway_code = 'wallet' AND status <> 'failed'"),
+        ),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(Integer, index=True)
     purpose: Mapped[str] = mapped_column(String(24), default="order", server_default="order", index=True)

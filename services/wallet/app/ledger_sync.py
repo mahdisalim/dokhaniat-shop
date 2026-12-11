@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.internal_auth import internal_headers
 from app.ledger import PostingSpec, post_txn
+from app.order_payments import refund_order
 from app.models import LedgerSyncCursor, LedgerSyncState
 
 log = logging.getLogger("wallet.ledger_sync")
@@ -161,10 +162,26 @@ def sync_payments(session: Session) -> int:
         payload = _request(f"{settings.payments_service_url.rstrip('/')}/internal/ledger/export", params)
         rows = payload.get("entries") or []
         for row in rows:
-            if row.get("party") not in {"vendor", "customer"}:
+            party = row.get("party")
+            if party not in {"vendor", "customer"}:
+                continue
+            if party == "vendor" and not settings.feature_wallet_vendor:
                 continue
             ref = f"payments:{row['ref_key']}"
-            written += int(sync_row(session, source="payments", ref_key=ref, status=str(row.get("status") or ""), target=_payments_target(row)))
+            status = str(row.get("status") or "")
+            if party == "customer" and row.get("payment_gateway_code") == "wallet":
+                if status in {"refund_due", "refunded"} and not row.get("reference"):
+                    payment_id = row.get("payment_id")
+                    customer_id = row.get("customer_id")
+                    if payment_id and customer_id:
+                        refund_order(
+                            session, holder_id=str(customer_id), payment_id=int(payment_id),
+                            amount_toman=abs(int(row.get("amount_toman") or 0)), refund_ref=str(row["ref_key"]),
+                        )
+                elif row.get("reference"):
+                    sync_row(session, source="payments", ref_key=ref, status=status, target=None)
+                continue
+            written += int(sync_row(session, source="payments", ref_key=ref, status=status, target=_payments_target(row)))
         next_updated = _dt(payload.get("next_updated"))
         next_id = int(payload.get("next_id") or 0)
         cursor = cursor or LedgerSyncCursor(source="payments")

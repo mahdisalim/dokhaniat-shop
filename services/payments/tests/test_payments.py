@@ -47,6 +47,11 @@ class FakeClient:
     WALLET_DEPOSIT_STATUS = 200
     WALLET_TOPUP_POLICY_STATUS = 200
     WALLET_TOPUP_STATUS = 200
+    WALLET_ORDER_HOLD_STATUS = 200
+    WALLET_ORDER_CAPTURE_STATUS = 200
+    WALLET_ORDER_RECOVER_STATUS = 200
+    WALLET_ORDER_RELEASE_STATUS = 200
+    WALLET_ORDER_RECOVERY_DEBT = 0
     NOTIFICATION_STATUS = 200
     RECON: list = []
     def __init__(self, *a, **k): pass
@@ -70,6 +75,15 @@ class FakeClient:
             return FakeResp({"allowed": True}, FakeClient.WALLET_TOPUP_POLICY_STATUS)
         if "/internal/holders/customer/" in str(url) and str(url).endswith("/topups"):
             return FakeResp({"ok": True, "max_balance_exceeded": False}, FakeClient.WALLET_TOPUP_STATUS)
+        if "/order-holds/" in str(url) and str(url).endswith("/recover-capture"):
+            return FakeResp({"status": "captured", "recovery_debt_toman": FakeClient.WALLET_ORDER_RECOVERY_DEBT},
+                            FakeClient.WALLET_ORDER_RECOVER_STATUS)
+        if "/order-holds/" in str(url) and str(url).endswith("/capture"):
+            return FakeResp({"status": "captured", "recovery_debt_toman": 0}, FakeClient.WALLET_ORDER_CAPTURE_STATUS)
+        if "/order-holds/" in str(url) and str(url).endswith("/release"):
+            return FakeResp({"status": "released"}, FakeClient.WALLET_ORDER_RELEASE_STATUS)
+        if "/order-holds" in str(url):
+            return FakeResp({"status": "active", "hold_id": 1}, FakeClient.WALLET_ORDER_HOLD_STATUS)
         if str(url).endswith("/internal/send"):
             return FakeResp({"ok": True}, FakeClient.NOTIFICATION_STATUS)
         if "/internal/mark-paid/" in str(url):

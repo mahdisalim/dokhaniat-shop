@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import Gateway, Payment
-from app.schemas import GatewayOut, StartPaymentIn, StartPaymentOut, PaymentOut, GatewayToggle
+from app.schemas import GatewayOut, StartPaymentIn, StartPaymentOut, PaymentOut, GatewayToggle, WalletOrderPayIn
 from app.security import get_auth_payload, require_admin
 from app.gateways import get_gateway
 from app.config import settings
@@ -240,12 +240,238 @@ def _ensure_wallet_topup_notification(payment: Payment, db: Session) -> None:
         db.commit()
 
 
+WALLET_ORDER_PENDING = "wallet_order_sync_pending"
+WALLET_ORDER_HOLD_NOTE = "wallet_order_hold_created"
+
+
+def _wallet_order_location(payment: Payment, *, paid: bool = False) -> str:
+    state = f"paid={int(payment.order_id)}" if paid else f"payment_pending={int(payment.order_id)}"
+    return f"{settings.public_base_url.rstrip('/')}/account/orders?{state}"
+
+
+def _wallet_service_post(path: str, payload: dict):
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base:
+        raise RuntimeError("wallet service URL is not configured")
+    with httpx.Client(timeout=15.0) as client:
+        return client.post(f"{base}{path}", headers=internal_headers(), json=payload)
+
+
+def _wallet_payment_out(payment: Payment, *, paid: bool = False) -> StartPaymentOut:
+    return StartPaymentOut(payment_id=int(payment.id), authority="", redirect_url=_wallet_order_location(payment, paid=paid),
+                           gateway_code="wallet")
+
+
+def _release_wallet_order(payment: Payment) -> bool:
+    try:
+        response = _wallet_service_post(
+            f"/internal/holders/customer/{int(payment.user_id)}/order-holds/{int(payment.id)}/release", {})
+        return response.status_code == 200
+    except Exception:
+        return False
+
+
+def _capture_wallet_order(payment: Payment, *, recover: bool = False) -> tuple[bool, int]:
+    action = "recover-capture" if recover else "capture"
+    payload = {"amount_toman": int(payment.amount_toman)} if recover else {}
+    try:
+        response = _wallet_service_post(
+            f"/internal/holders/customer/{int(payment.user_id)}/order-holds/{int(payment.id)}/{action}", payload)
+    except Exception:
+        return False, 0
+    if response.status_code != 200:
+        return False, 0
+    try:
+        return True, int(response.json().get("recovery_debt_toman") or 0)
+    except Exception:
+        return True, 0
+
+
+def _wallet_mark_paid(payment: Payment, db: Session, target: dict) -> StartPaymentOut:
+    """Settle a wallet order without entering the gateway callback/verification path."""
+    if target.get("reason") == "paid":
+        if not payment.note.startswith(WALLET_ORDER_HOLD_NOTE):
+            payment.status = "failed"
+            payment.note = "order was paid before this wallet attempt reserved funds"
+            db.commit()
+            _fa_err(409, "order_paid", NOT_PAYABLE_FA["paid"])
+        if payment.verified_at is None:
+            payment.verified_at = datetime.now(timezone.utc)
+            payment.verified_amount_toman = int(payment.amount_toman)
+            db.commit()
+        captured, recovery_debt = _capture_wallet_order(payment, recover=True)
+        if not captured:
+            payment.status = WALLET_ORDER_PENDING
+            payment.note = f"{WALLET_ORDER_HOLD_NOTE}: paid order awaits wallet hold recovery"
+            db.commit()
+            return _wallet_payment_out(payment)
+        payment.status = "paid"
+        payment.verified_at = datetime.now(timezone.utc)
+        payment.verified_amount_toman = int(payment.amount_toman)
+        payment.note = "wallet recovery debt recorded" if recovery_debt else ""
+        db.commit()
+        if recovery_debt:
+            _alert("کسری رزرو پرداخت کیف", f"پرداخت کیف #{payment.id} انجام شده و بدهی موقت {recovery_debt:,} تومان برای بررسی ثبت شد.", str(payment.id))
+        return _wallet_payment_out(payment, paid=True)
+
+    if not target.get("payable"):
+        if target.get("reason") in {"expired", "not_pending"} and payment.note.startswith(WALLET_ORDER_HOLD_NOTE):
+            if not _release_wallet_order(payment):
+                payment.status = WALLET_ORDER_PENDING
+                payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order is not payable; wallet release pending"
+                db.commit()
+                return _wallet_payment_out(payment)
+        payment.status = "failed"
+        payment.note = "order is not payable"
+        db.commit()
+        reason = target.get("reason") or "not_pending"
+        _fa_err(409, f"order_{reason}", NOT_PAYABLE_FA.get(reason, NOT_PAYABLE_FA["not_pending"]))
+
+    if int(target.get("user_id") or 0) != int(payment.user_id):
+        _fa_err(403, "order_owner_mismatch", "این سفارش به حساب کاربری شما تعلق ندارد.")
+    if int(target.get("total_toman") or 0) != int(payment.amount_toman):
+        if payment.note.startswith(WALLET_ORDER_HOLD_NOTE) and not _release_wallet_order(payment):
+            payment.status = WALLET_ORDER_PENDING
+            payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order amount changed; wallet release pending"
+            db.commit()
+            return _wallet_payment_out(payment)
+        payment.status = "failed"
+        payment.note = "order amount changed after wallet payment started"
+        db.commit()
+        _fa_err(409, "order_amount_changed", "مبلغ سفارش تغییر کرده است؛ سفارش را دوباره بررسی کنید.")
+
+    expiry = target.get("payment_expires_at")
+    if not expiry:
+        if payment.note.startswith(WALLET_ORDER_HOLD_NOTE) and not _release_wallet_order(payment):
+            payment.status = WALLET_ORDER_PENDING
+            payment.note = f"{WALLET_ORDER_HOLD_NOTE}: payment expiry missing; wallet release pending"
+            db.commit()
+            return _wallet_payment_out(payment)
+        payment.status = "failed"
+        payment.note = "order payment expiry is missing"
+        db.commit()
+        _fa_err(503, "wallet_hold_expiry_unavailable", "مهلت رزرو پرداخت سفارش مشخص نیست؛ از درگاه استفاده کنید.")
+    hold_key = f"payment:{int(payment.id)}:hold"
+    try:
+        response = _wallet_service_post(
+            f"/internal/holders/customer/{int(payment.user_id)}/order-holds",
+            {"payment_id": int(payment.id), "amount_toman": int(payment.amount_toman),
+             "expires_at": expiry, "idempotency_key": hold_key},
+        )
+    except Exception:
+        response = None
+    if response is None or response.status_code != 200:
+        if response is not None and 400 <= response.status_code < 500:
+            try:
+                detail = response.json().get("detail")
+            except Exception:
+                detail = None
+            if detail:
+                payment.status = "failed"
+                payment.note = "wallet hold rejected"
+                db.commit()
+                raise HTTPException(response.status_code, detail=detail)
+        payment.status = WALLET_ORDER_PENDING
+        payment.note = "wallet hold creation pending"
+        db.commit()
+        return _wallet_payment_out(payment)
+
+    payment.status = WALLET_ORDER_PENDING
+    payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order payment pending"
+    db.commit()
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            marked = client.post(f"{settings.orders_service_url}/internal/mark-paid/{int(payment.order_id)}",
+                                 headers=internal_headers())
+    except Exception:
+        payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order mark-paid pending"
+        db.commit()
+        return _wallet_payment_out(payment)
+    if marked.status_code == 409:
+        if _release_wallet_order(payment):
+            payment.status = "failed"
+            payment.note = "order was not payable; wallet hold released"
+            db.commit()
+            _fa_err(409, "order_not_payable", NOT_PAYABLE_FA["not_pending"])
+        payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order is not payable; wallet release pending"
+        db.commit()
+        return _wallet_payment_out(payment)
+    if marked.status_code != 200:
+        payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order mark-paid pending"
+        db.commit()
+        return _wallet_payment_out(payment)
+
+    payment.verified_at = datetime.now(timezone.utc)
+    payment.verified_amount_toman = int(payment.amount_toman)
+    db.commit()
+    captured, recovery_debt = _capture_wallet_order(payment)
+    if not captured:
+        payment.note = f"{WALLET_ORDER_HOLD_NOTE}: order paid; wallet capture pending"
+        db.commit()
+        return _wallet_payment_out(payment)
+    payment.status = "paid"
+    payment.verified_at = datetime.now(timezone.utc)
+    payment.verified_amount_toman = int(payment.amount_toman)
+    payment.note = "wallet recovery debt recorded" if recovery_debt else ""
+    db.commit()
+    if recovery_debt:
+        _alert("کسری رزرو پرداخت کیف", f"پرداخت کیف #{payment.id} انجام شده و بدهی موقت {recovery_debt:,} تومان برای بررسی ثبت شد.", str(payment.id))
+    return _wallet_payment_out(payment, paid=True)
+
+
+def _start_wallet_order(body: StartPaymentIn, db: Session, user_id: int, role: str = "customer") -> StartPaymentOut:
+    if body.purpose != "order":
+        _fa_err(422, "invalid_payment_target", "کیف پول فقط برای پرداخت سفارش فعال است.")
+    if not (settings.feature_wallet and settings.feature_wallet_pay_orders):
+        _fa_err(503, "wallet_order_payments_unavailable", "پرداخت سفارش با کیف پول فعلاً فعال نیست.")
+    key = body.idempotency_key or f"wallet-order-{int(body.order_id)}-{int(user_id)}"
+    same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.purpose == "order",
+                                    Payment.idempotency_key == key).order_by(Payment.id.desc()).first()
+    if same:
+        if same.user_id != int(user_id) or same.gateway_code != "wallet":
+            _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای روش پرداخت دیگری استفاده شده است.")
+        if same.status == "paid":
+            return _wallet_payment_out(same, paid=True)
+        target = _payable(int(body.order_id))
+        if not target:
+            _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
+        if int(target.get("user_id") or 0) != int(user_id) and not is_super_admin({"role": role}):
+            raise HTTPException(403)
+        return _wallet_mark_paid(same, db, target)
+
+    target = _payable(int(body.order_id))
+    if not target:
+        _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
+    if int(target.get("user_id") or 0) != int(user_id):
+        raise HTTPException(403)
+    if not target.get("payable"):
+        reason = target.get("reason") or "not_pending"
+        _fa_err(409, f"order_{reason}", NOT_PAYABLE_FA.get(reason, NOT_PAYABLE_FA["not_pending"]))
+    payment = Payment(order_id=int(target["id"]), purpose="order", subject_id=None, user_id=int(user_id),
+                      amount_toman=int(target["total_toman"]), gateway_code="wallet", status=WALLET_ORDER_PENDING,
+                      idempotency_key=key)
+    db.add(payment)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.purpose == "order",
+                                        Payment.idempotency_key == key).order_by(Payment.id.desc()).first()
+        if not same or same.gateway_code != "wallet" or same.user_id != int(user_id):
+            _fa_err(409, "payment_in_progress", "درخواست پرداخت سفارش هم‌زمان در حال انجام است؛ کمی بعد دوباره تلاش کنید.")
+        return _wallet_payment_out(same, paid=same.status == "paid")
+    db.refresh(payment)
+    return _wallet_mark_paid(payment, db, target)
+
+
 @app.post("/pay", response_model=StartPaymentOut)
 def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    uid = int(payload["sub"])
+    if body.gateway_code == "wallet":
+        return _start_wallet_order(body, db, uid, str(payload.get("role") or "customer"))
     gw_row = db.query(Gateway).filter(Gateway.code == body.gateway_code, Gateway.is_enabled.is_(True)).first()
     if not gw_row:
         _fa_err(400, "gateway_unavailable", "این درگاه پرداخت در دسترس نیست.")
-    uid = int(payload["sub"])
     if body.purpose == "wallet_topup":
         _lock_wallet_topup_user(db, uid)
     if body.purpose == "order":
@@ -353,6 +579,13 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
     payment.redirect_url = started.redirect_url
     db.commit()
     return StartPaymentOut(payment_id=payment.id, authority=started.authority, redirect_url=started.redirect_url, gateway_code=body.gateway_code)
+
+
+@app.post("/internal/wallet/pay-order", response_model=StartPaymentOut)
+def internal_wallet_pay_order(body: WalletOrderPayIn, db: Session = Depends(get_db)):
+    request = StartPaymentIn(order_id=body.order_id, purpose="order", gateway_code="wallet",
+                             idempotency_key=body.idempotency_key)
+    return _start_wallet_order(request, db, int(body.user_id), "internal")
 
 
 def _back(kind: str, order_id: int, extra: str = "") -> RedirectResponse:

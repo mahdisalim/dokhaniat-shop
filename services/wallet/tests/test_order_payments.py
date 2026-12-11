@@ -1,0 +1,168 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+
+from app import order_payments
+from app.db import Base
+from app.ledger import PostingSpec, create_hold, expire_holds, post_txn, reconcile_balances
+from app.models import WalletAccount, WalletBalance, WalletGiftLot, WalletTransaction
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        yield db
+        db.rollback()
+    engine.dispose()
+
+
+def _fund(session, holder_id: str, bucket: str, amount: int, key: str, *, lot_id=None):
+    return post_txn(session, "opening_balance", [
+        PostingSpec("system", "opening", "adjustments", -amount),
+        PostingSpec("customer", holder_id, bucket, amount, lot_id),
+    ], key, actor="system:test")
+
+
+def _balance(session, holder_id: str, bucket: str, holder_type: str = "customer") -> int:
+    value = session.execute(
+        select(WalletBalance.balance_toman)
+        .join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+        .where(WalletAccount.holder_type == holder_type, WalletAccount.holder_id == str(holder_id),
+               WalletAccount.bucket == bucket)
+    ).scalar_one_or_none()
+    return int(value or 0)
+
+
+def _gift(session, holder_id: str, amount: int, expires_at: datetime, key: str):
+    from app.ledger import ensure_account
+    account = ensure_account(session, "customer", holder_id, "gift")
+    lot = WalletGiftLot(account_id=account.id, amount_toman=amount, remaining_toman=0, expires_at=expires_at)
+    session.add(lot)
+    session.flush()
+    _fund(session, holder_id, "gift", amount, key, lot_id=lot.id)
+    return lot
+
+
+def _wallet_on(monkeypatch, *, grace_days=None):
+    monkeypatch.setattr(order_payments.settings, "feature_wallet", True)
+    monkeypatch.setattr(order_payments.settings, "feature_wallet_pay_orders", True)
+    monkeypatch.setattr(order_payments.settings, "gift_refund_grace_days", grace_days)
+    monkeypatch.setattr(order_payments.settings, "hold_ttl_minutes", 2)
+
+
+def test_wallet_order_hold_capture_and_release_are_idempotent(session, monkeypatch):
+    _wallet_on(monkeypatch)
+    with session.begin():
+        _fund(session, "71", "topup", 500, "wallet-order-seed")
+    hold = order_payments.create_order_hold(session, "71", order_payments.OrderHoldIn(
+        payment_id=801, amount_toman=200,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        idempotency_key="payment:801:hold",
+    ))
+    assert hold["status"] == "active"
+    captured = order_payments.capture_order_hold(session, holder_id="71", payment_id=801)
+    assert captured["status"] == "captured"
+    replay = order_payments.capture_order_hold(session, holder_id="71", payment_id=801)
+    assert replay["status"] == "captured"
+    assert _balance(session, "71", "topup") == 300
+    assert _balance(session, "order_clearing", "clearing", "system") == 200
+
+
+def test_wallet_order_refund_returns_partial_amount_to_original_buckets(session, monkeypatch):
+    _wallet_on(monkeypatch)
+    holder_id, payment_id = "72", 802
+    gift_lot = _gift(session, holder_id, 100, datetime.now(timezone.utc) + timedelta(days=2), "wallet-order-gift")
+    session.commit()
+    with session.begin():
+        _fund(session, holder_id, "topup", 100, "wallet-order-topup")
+        hold = create_hold(session, holder_type="customer", holder_id=holder_id, purpose="order",
+                           amount_toman=200, idempotency_key=f"payment:{payment_id}:hold",
+                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=10), ref_id=payment_id)
+        order_payments.capture_hold(session, hold.id)
+
+    with session.begin():
+        refund = order_payments.refund_order(session, holder_id=holder_id, payment_id=payment_id,
+                                             amount_toman=150, refund_ref="o802:r1:refund")
+    assert [(item["returned_to"]["bucket"], item["amount_toman"]) for item in refund["allocations"]] == [
+        ("topup", 100), ("gift", 50),
+    ]
+    assert _balance(session, holder_id, "topup") == 100
+    assert _balance(session, holder_id, "gift") == 50
+    assert _balance(session, holder_id, "refund") == 0
+    assert session.get(WalletGiftLot, gift_lot.id).remaining_toman == 50
+    assert reconcile_balances(session) == []
+    session.commit()
+
+    with session.begin():
+        replay = order_payments.refund_order(session, holder_id=holder_id, payment_id=payment_id,
+                                             amount_toman=150, refund_ref="o802:r1:refund")
+    assert replay["transaction_id"] == refund["transaction_id"]
+    with pytest.raises(order_payments.IdempotencyConflict):
+        with session.begin():
+            order_payments.refund_order(session, holder_id=holder_id, payment_id=payment_id,
+                                         amount_toman=100, refund_ref="o802:r1:refund")
+
+
+def test_wallet_order_refunds_cannot_exceed_payment_and_expired_gift_stays_nonwithdrawable(session, monkeypatch):
+    _wallet_on(monkeypatch, grace_days=None)
+    holder_id, payment_id = "73", 803
+    expired_lot = _gift(session, holder_id, 120, datetime.now(timezone.utc) + timedelta(days=1), "wallet-order-expired-gift")
+    session.commit()
+    with session.begin():
+        hold = create_hold(session, holder_type="customer", holder_id=holder_id, purpose="order",
+                           amount_toman=120, idempotency_key=f"payment:{payment_id}:hold",
+                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=5), ref_id=payment_id)
+        order_payments.capture_hold(session, hold.id)
+        expired_lot.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+    with session.begin():
+        result = order_payments.refund_order(session, holder_id=holder_id, payment_id=payment_id,
+                                             amount_toman=120, refund_ref="o803:r1:refund")
+    assert result["allocations"][0]["returned_to"]["holder_type"] == "system"
+    assert result["allocations"][0]["returned_to"]["bucket"] == "gift_expired"
+    assert _balance(session, holder_id, "gift") == 0
+    session.commit()
+    with pytest.raises(order_payments.InsufficientBalance):
+        with session.begin():
+            order_payments.refund_order(session, holder_id=holder_id, payment_id=payment_id,
+                                         amount_toman=1, refund_ref="o803:r2:refund")
+    assert session.get(WalletGiftLot, expired_lot.id).remaining_toman == 0
+    assert session.scalar(select(func.count()).select_from(WalletTransaction).where(
+        WalletTransaction.kind == "wallet_order_refund")) == 1
+    assert reconcile_balances(session) == []
+    session.commit()
+
+
+def test_paid_order_with_expired_hold_is_reheld_and_captured_or_records_shortfall(session, monkeypatch):
+    _wallet_on(monkeypatch)
+    monkeypatch.setattr(order_payments.settings, "hold_ttl_minutes", 2)
+    with session.begin():
+        _fund(session, "74", "topup", 100, "wallet-recover-seed")
+        expired = create_hold(session, holder_type="customer", holder_id="74", purpose="order",
+                              amount_toman=100, idempotency_key="payment:804:hold",
+                              expires_at=datetime.now(timezone.utc) + timedelta(minutes=1), ref_id=804)
+        expire_holds(session, now=datetime.now(timezone.utc) + timedelta(minutes=2))
+    captured = order_payments.capture_order_hold(session, holder_id="74", payment_id=804,
+                                                 amount_toman=100, recover=True)
+    assert captured["status"] == "captured" and captured["recovered"] is True
+    assert _balance(session, "74", "topup") == 0
+    assert reconcile_balances(session) == []
+    session.commit()
+
+    with session.begin():
+        _fund(session, "75", "topup", 50, "wallet-shortfall-seed")
+        old = create_hold(session, holder_type="customer", holder_id="75", purpose="order",
+                          amount_toman=50, idempotency_key="payment:805:hold",
+                          expires_at=datetime.now(timezone.utc) + timedelta(minutes=1), ref_id=805)
+        expire_holds(session, now=datetime.now(timezone.utc) + timedelta(minutes=2))
+        spent = create_hold(session, holder_type="customer", holder_id="75", purpose="order",
+                            amount_toman=50, idempotency_key="payment:806:hold",
+                            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5), ref_id=806)
+        order_payments.capture_hold(session, spent.id)
+    debt = order_payments.capture_order_hold(session, holder_id="75", payment_id=805,
+                                             amount_toman=50, recover=True)
+    assert debt["status"] == "recovery_debt" and debt["recovery_debt_toman"] == 50
+    assert reconcile_balances(session) == []
