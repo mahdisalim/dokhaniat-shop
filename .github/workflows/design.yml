@@ -281,6 +281,24 @@ jobs:
             -e UPSTREAM_VENDOR=http://vendor:8000 \
             nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q'
 
+  gateway-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render and validate gateway template
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/gateway/templates:/etc/nginx/templates:ro" \
+            -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+            -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e ADMIN_DOMAIN_ALIASES= \
+            -e CREATOR_DOMAIN=creator.local -e FEATURE_CREATORS=true -e GATEWAY_RESOLVER=127.0.0.11 \
+            -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
+            -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
+            -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+            -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
+            -e UPSTREAM_VENDOR=http://vendor:8000 -e UPSTREAM_CLUB=http://club:8000 \
+            -e UPSTREAM_WALLET=http://wallet:8000 -e FEATURE_WALLET=false \
+            nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q'
+
   wallet-pitr:
     runs-on: ubuntu-latest
     steps:

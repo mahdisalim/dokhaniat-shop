@@ -880,6 +880,39 @@ def test_sms_provider_off_keeps_phone_disabled_even_with_key(monkeypatch):
     assert "پیامک" not in bad.json()["detail"]
 
 
+def test_signup_paths_fail_closed_when_notifications_skips_otp(monkeypatch):
+    class SkippedResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"messages": [{"status": "skipped", "channel": "sms"}]}
+
+    monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications.test")
+    monkeypatch.setenv("SMS_PROVIDER", "off")
+    monkeypatch.setenv("PHONE_SIGNUP_MODE", "on")
+    monkeypatch.setenv("FEATURE_CREATORS", "on")
+    monkeypatch.setenv("VENDOR_PHONE_SIGNUP_MODE", "on")
+    monkeypatch.setattr("app.notify_client.httpx.post", lambda *args, **kwargs: SkippedResponse())
+    from app.otp import normalize_phone
+
+    cases = [
+        ("/register/verified/request", {"identifier": "0912" + f"{abs(hash(unique('skip_customer'))) % 10**7:07d}"}),
+        ("/creator/register/request", {"identifier": "0913" + f"{abs(hash(unique('skip_creator'))) % 10**7:07d}"}),
+        ("/vendor/register", {"phone": "0914" + f"{abs(hash(unique('skip_vendor'))) % 10**7:07d}",
+                              "password": "password123", "accept_terms": True}),
+    ]
+    for path, body in cases:
+        phone = body.get("identifier") or body["phone"]
+        response = client.post(path, json=body)
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] == "otp_delivery_failed"
+        target = normalize_phone(phone)
+        with TestingSession() as db:
+            challenge = db.query(OtpChallenge).filter_by(target=target).order_by(OtpChallenge.id.desc()).first()
+            assert challenge is not None and challenge.consumed_at is not None
+
+
 def test_marketplace_roles_patch_and_normalize():
     """Phase 0 roles: super_admin | vendor | content_creator | customer; 'admin' maps to super_admin."""
     email = f"{unique()}@example.com"
