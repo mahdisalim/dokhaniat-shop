@@ -133,6 +133,9 @@ def test_category_product_crud():
 
 def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
     from app.models import Category, Product, Subcategory
+    from app.main import list_categories
+    from app.security import decode_token
+    from app.roles import is_super_admin
 
     suffix = os.urandom(4).hex()
     db = TestingSession()
@@ -148,6 +151,9 @@ def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
                           name_fa="کالای غیرفعال", price_toman=1000, stock=1, is_active=False)
         db.add(product)
         db.commit()
+        assert db.query(Category).filter(Category.slug == f"inactive-{suffix}").one().is_active is False
+        assert any(item.slug == f"inactive-{suffix}"
+                   for item in list_categories(db=db, active_only=False, payload={"role": "super_admin"}))
     finally:
         db.close()
 
@@ -155,6 +161,7 @@ def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
     assert all(item["slug"] != f"inactive-{suffix}" for item in guest_categories)
     super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
                                    "test-secret", algorithm="HS256")
+    assert is_super_admin(decode_token(super_admin_token)["role"])
     super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
     admin_categories = client.get("/categories", params={"active_only": "false"},
                                   headers=super_admin_headers).json()
