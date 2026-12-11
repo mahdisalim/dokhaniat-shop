@@ -380,6 +380,15 @@ def get_spend_allocations(
         order = _spend_order(holder_type, spend_order)
     accounts = {bucket: ensure_account(session, holder_type, holder_id, bucket) for bucket in order}
     balances = _lock_balances(session, [account.id for account in accounts.values()])
+    debt_limit = settings.debt_block_spend_above_toman
+    available_account = accounts.get("available")
+    if holder_type == "vendor" and debt_limit is not None and available_account is not None:
+        debt_toman = max(0, -int(balances[available_account.id].balance_toman))
+        if debt_toman > int(debt_limit):
+            raise InsufficientBalance(
+                "به‌دلیل بدهی کیف پول، خرج‌کردن فروشنده موقتاً مسدود است",
+                code="vendor_debt_spend_blocked",
+            )
     lots_by_account: dict[int, list[WalletGiftLot]] = {}
     gift_accounts = [account.id for account in accounts.values() if account.bucket == "gift"]
     if gift_accounts:
@@ -511,6 +520,64 @@ def create_hold(
                 actor_id=actor, action="hold.created", entity="wallet_hold", entity_id=hold.id,
                 after={"status": hold.status, "amount_toman": amount_toman, "allocation": hold.allocation_json})
     return hold
+
+
+@_atomic_operation
+def offset_vendor_debt_from_existing_deposits(session: Session, *, limit: int = 500) -> int:
+    """Use a seller's existing deposit to offset debt created after the deposit arrived."""
+    if not settings.auto_offset_debt_from_deposit:
+        return 0
+    vendor_ids = session.execute(
+        select(WalletAccount.holder_id)
+        .join(WalletBalance, WalletBalance.account_id == WalletAccount.id)
+        .where(
+            WalletAccount.holder_type == "vendor",
+            WalletAccount.bucket == "available",
+            WalletBalance.balance_toman < 0,
+        )
+        .order_by(WalletAccount.holder_id.asc())
+        .limit(max(1, int(limit)))
+    ).scalars().all()
+    offset_total = 0
+    for vendor_id in vendor_ids:
+        available_account = ensure_account(session, "vendor", vendor_id, "available")
+        deposit_account = ensure_account(session, "vendor", vendor_id, "deposit")
+        balances = _lock_balances(session, [available_account.id, deposit_account.id])
+        debt_toman = max(0, -int(balances[available_account.id].balance_toman))
+        deposit_toman = max(0, int(balances[deposit_account.id].balance_toman))
+        if not debt_toman or not deposit_toman:
+            continue
+        debt_txn_id = session.execute(
+            select(WalletTransaction.id)
+            .join(WalletPosting, WalletPosting.txn_id == WalletTransaction.id)
+            .where(
+                WalletPosting.account_id == available_account.id,
+                WalletPosting.amount_toman < 0,
+                WalletTransaction.kind.in_(DEBT_ALLOWED_KINDS),
+            )
+            .order_by(WalletTransaction.created_at.desc(), WalletTransaction.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if debt_txn_id is None:
+            continue
+        offset_toman = min(debt_toman, deposit_toman)
+        post_txn(
+            session,
+            "debt_offset",
+            [
+                PostingSpec("vendor", vendor_id, "deposit", -offset_toman),
+                PostingSpec("vendor", vendor_id, "available", offset_toman),
+            ],
+            f"debt-offset:{int(debt_txn_id)}",
+            ref_type="wallet_transaction",
+            ref_id=str(int(debt_txn_id)),
+            holder_type="vendor",
+            holder_id=vendor_id,
+            actor="system:wallet-debt-offset",
+            note_fa="تسویهٔ خودکار بدهی فروشنده از واریز موجود",
+        )
+        offset_total += offset_toman
+    return offset_total
 
 
 def _find_transition_txn(session: Session, key: str) -> WalletTransaction | None:

@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     database_url: str = "postgresql+psycopg://marketplace:CHANGE_ME@localhost:5432/wallet"
+    internal_api_token: str = ""
     jwt_secret: str = "dev-secret"
     jwt_algorithm: str = "HS256"
     feature_wallet: bool = False
@@ -34,7 +35,8 @@ class Settings(BaseSettings):
     debt_reminder_days: int | None = None
     maker_checker_enabled: bool = False
     payout_adapter: str = "csv_manual"
-    customer_refund_default_destination: str = "wallet"
+    # Re-read a bounded recent window so late-committing source rows are not lost.
+    ledger_sync_overlap_sec: int = 900
     payments_service_url: str = "http://payments:8000"
     club_service_url: str = "http://club:8000"
     vendor_service_url: str = "http://vendor:8000"

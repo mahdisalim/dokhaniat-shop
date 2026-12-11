@@ -108,16 +108,16 @@ def delivery_out(p: VendorProfile, allowed: bool | None = None) -> dict:
         vd.pop(k, None)
     pk = dict(t.get("in_person_pickup") or {})
     pk["address"] = p.pickup_address or ""
-    # Hide the retired seller-pickup choice from vendor controls. Existing order
-    # snapshots still carry their mode and continue through the existing lifecycle.
-    modes = [m for m in _modes(p) if m != "in_person_pickup"]
+    pickup_enabled = settings.vendor_pickup_enabled
+    # The flag controls new vendor settings; old order snapshots keep their lifecycle.
+    modes = [m for m in _modes(p) if pickup_enabled or m != "in_person_pickup"]
     missing = []
     if "vendor_direct" in modes and not vd["methods"]:
         missing.append("روش‌های ارسال توسط خودم")
     return {
         "modes": modes,
         "available_modes": [{"value": m, **MODE_INFO[m], "allowed": m != "platform_fulfilment" or allowed}
-                            for m in DELIVERY_MODES if m != "in_person_pickup"],
+                            for m in DELIVERY_MODES if pickup_enabled or m != "in_person_pickup"],
         "platform_fulfilment_allowed": allowed,
         "vendor_direct": vd, "in_person_pickup": pk,
         "platform_fulfilment": t.get("platform_fulfilment") or {"handover_note_fa": ""},
@@ -260,7 +260,7 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
     modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in body.modes) if m in DELIVERY_MODES]
     if not modes or len(modes) != len(set(body.modes)):
         _err(422, "دست‌کم یک روش تحویل معتبر انتخاب کنید", "bad_delivery_modes")
-    if "in_person_pickup" in modes:
+    if "in_person_pickup" in modes and not settings.vendor_pickup_enabled:
         _err(422, "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "vendor_pickup_disabled")
     allowed = pf_allowed(p)
     if "platform_fulfilment" in modes and not allowed:

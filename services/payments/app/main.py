@@ -48,12 +48,11 @@ app.add_middleware(CORSMiddleware, **cors_kwargs())
 async def wallet_payout_cutover(request: Request, call_next):
     path = request.url.path
     wallet_payouts_enabled = settings.feature_wallet and settings.feature_wallet_vendor
-    old_payout_csv = request.method == "GET" and path.startswith("/admin/payouts/") and path.endswith("/csv")
     old_payout_write = request.method == "POST" and (
         path == "/admin/payouts"
         or path.startswith("/admin/payouts/") and (path.endswith("/cancel") or "/items/" in path and path.endswith("/paid"))
     )
-    if wallet_payouts_enabled and (old_payout_write or old_payout_csv):
+    if wallet_payouts_enabled and old_payout_write:
         return JSONResponse({"detail": {
             "code": "wallet_payouts_only",
             "message_fa": "واریزها از بخش کیف پول انجام می‌شود.",

@@ -32,7 +32,8 @@ def channel_offer(channel: Channel):
 def has_offer(channel: Channel, *, in_stock: bool = False):
     conditions = [
         Offer.product_id == Product.id, Offer.is_active.is_(True),
-        Vendor.id == Offer.vendor_id, Vendor.status == "active", channel_offer(channel),
+        Vendor.id == Offer.vendor_id, Vendor.status == "active", Vendor.wallet_hidden.is_(False),
+        channel_offer(channel),
     ]
     if in_stock:
         stock = case(
@@ -49,7 +50,18 @@ def visible_product(channel: Channel = "retail"):
         return has_offer(channel)
     if channel == "wholesale":
         return False
-    return or_(Product.has_retail_offer, ~has_wholesale_only_offer())
+    has_wallet_hidden_offer = exists().where(
+        Offer.product_id == Product.id,
+        Offer.is_active.is_(True),
+        Vendor.id == Offer.vendor_id,
+        Vendor.status == "active",
+        Vendor.wallet_hidden.is_(True),
+        channel_offer("retail"),
+    ).correlate(Product)
+    return and_(
+        or_(Product.has_retail_offer, ~has_wholesale_only_offer()),
+        or_(has_offer("retail"), ~has_wallet_hidden_offer),
+    )
 
 
 def has_wholesale_only_offer():
