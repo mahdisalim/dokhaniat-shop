@@ -115,7 +115,7 @@ def test_concurrent_withdrawals_cannot_spend_deposit_or_overspend_available_post
 
 def test_concurrent_customer_topup_callbacks_credit_once_postgres():
     engine, SessionLocal = _session_factory()
-    holder_id = f"wallet-topup-race-{uuid.uuid4().hex}"
+    holder_id = str(int(uuid.uuid4().int % 2_000_000_000) + 1)
     payment_id = int(uuid.uuid4().int % 2_000_000_000) + 1
     try:
         barrier = threading.Barrier(2)
