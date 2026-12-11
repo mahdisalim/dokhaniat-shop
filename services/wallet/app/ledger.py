@@ -516,7 +516,9 @@ def _find_transition_txn(session: Session, key: str) -> WalletTransaction | None
 @_atomic_operation
 def _finish_hold(session: Session, hold_id: int, transition: str, *, expired: bool = False) -> WalletTransaction:
     hold = session.execute(select(WalletHold).where(WalletHold.id == hold_id).with_for_update()).scalar_one()
-    terminal_state = "expired" if expired else transition
+    terminal_state = (
+        "expired" if expired else "released" if transition == "release" else transition
+    )
     key = f"hold:{hold.id}:{'expire' if expired else transition}"
     if transition == "release" and hold.status in {"released", "expired"}:
         existing = _find_transition_txn(session, f"hold:{hold.id}:release") or _find_transition_txn(session, f"hold:{hold.id}:expire")
