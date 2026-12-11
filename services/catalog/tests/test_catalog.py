@@ -134,8 +134,9 @@ def test_category_product_crud():
 def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
     from app.models import Category, Product, Subcategory
     from app.main import list_categories
-    from app.security import decode_token
+    from app.security import decode_token, optional_auth
     from app.roles import is_super_admin
+    from fastapi.security import HTTPAuthorizationCredentials
 
     suffix = os.urandom(4).hex()
     db = TestingSession()
@@ -162,10 +163,22 @@ def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
     super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
                                    "test-secret", algorithm="HS256")
     assert is_super_admin(decode_token(super_admin_token)["role"])
+    assert optional_auth(HTTPAuthorizationCredentials(scheme="Bearer", credentials=super_admin_token))["role"] == "super_admin"
     super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
     admin_categories = client.get("/categories", params={"active_only": "false"},
                                   headers=super_admin_headers).json()
     assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories), admin_categories
+
+    previous_auth_override = app.dependency_overrides.get(optional_auth)
+    app.dependency_overrides[optional_auth] = lambda: {"role": "super_admin"}
+    try:
+        overridden_categories = client.get("/categories", params={"active_only": "false"}).json()
+    finally:
+        if previous_auth_override is None:
+            app.dependency_overrides.pop(optional_auth, None)
+        else:
+            app.dependency_overrides[optional_auth] = previous_auth_override
+    assert any(item["slug"] == f"inactive-{suffix}" for item in overridden_categories), overridden_categories
 
     guest_products = client.get("/products", params={"active_only": "false"}).json()
     assert all(item["sku"] != f"INACTIVE-{suffix}" for item in guest_products)
