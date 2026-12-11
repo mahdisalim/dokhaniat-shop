@@ -259,12 +259,14 @@ def post_txn(
             raise InsufficientBalance("خرج از کیف مسدودشده مجاز نیست")
         future = balances[account_id].balance_toman + delta
         if future < 0:
-            allowed_debt = (
-                account.allow_negative
-                and account.holder_type in {"vendor", "creator"}
-                and account.bucket == "available"
-                and kind in DEBT_ALLOWED_KINDS
-                and actor.startswith("system")
+            allowed_debt = account.allow_negative and (
+                account.holder_type == "system"
+                or (
+                    account.holder_type in {"vendor", "creator"}
+                    and account.bucket == "available"
+                    and kind in DEBT_ALLOWED_KINDS
+                    and actor.startswith("system")
+                )
             )
             if not allowed_debt:
                 raise InsufficientBalance("موجودی قابل‌خرج برای این تراکنش کافی نیست")
