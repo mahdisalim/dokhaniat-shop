@@ -29,9 +29,10 @@ def _fund(session, holder_id: str, bucket: str, amount: int, key: str) -> None:
     ], key, actor="system:test")
 
 
-def _set_topup_config(monkeypatch, *, minimum=100, maximum=500, ceiling=1000):
+def _set_topup_config(monkeypatch, *, minimum=100, maximum=500, ceiling=1000, unlimited=False):
     monkeypatch.setattr(settings, "feature_wallet", True)
     monkeypatch.setattr(settings, "feature_wallet_customer_topup", True)
+    monkeypatch.setattr(settings, "topup_unlimited", unlimited)
     monkeypatch.setattr(settings, "topup_min_toman", minimum)
     monkeypatch.setattr(settings, "topup_max_toman", maximum)
     monkeypatch.setattr(settings, "wallet_max_balance_toman", ceiling)
@@ -62,6 +63,35 @@ def test_customer_topup_policy_applies_minimum_maximum_and_balance_ceiling(sessi
     with pytest.raises(HTTPException) as above:
         finance_api.internal_customer_topup_policy("73", finance_api.CustomerTopupIn(amount_toman=301), session)
     assert above.value.status_code == 422
+
+
+def test_unlimited_customer_topup_uses_minimum_one_and_ignores_both_caps(session, monkeypatch):
+    _set_topup_config(monkeypatch, minimum=None, maximum=500, ceiling=1000, unlimited=True)
+    state = finance_api.customer_finance(session, {"sub": "73"})["topup"]
+    assert state == {"enabled": True, "min_toman": 1, "max_toman": None, "max_balance_toman": None}
+    assert finance_api.internal_customer_topup_policy(
+        "73", finance_api.CustomerTopupIn(amount_toman=1), session,
+    )["allowed"] is True
+    assert finance_api.internal_customer_topup_policy(
+        "73", finance_api.CustomerTopupIn(amount_toman=50_000_000_000), session,
+    )["allowed"] is True
+    booked = finance_api.book_customer_topup(
+        session, customer_id=73, payment_id=903, amount_toman=50_000_000_000,
+    )
+    assert booked["max_balance_exceeded"] is False
+
+
+def test_unlimited_customer_topup_keeps_configured_minimum(session, monkeypatch):
+    _set_topup_config(monkeypatch, minimum=10_000, maximum=500, ceiling=1, unlimited=True)
+    state = finance_api.customer_finance(session, {"sub": "73"})["topup"]
+    assert state["enabled"] is True
+    assert state["min_toman"] == 10_000
+    assert state["max_toman"] is None
+    assert state["max_balance_toman"] is None
+    with pytest.raises(HTTPException) as below:
+        finance_api.internal_customer_topup_policy("73", finance_api.CustomerTopupIn(amount_toman=9_999), session)
+    assert below.value.status_code == 422
+    assert below.value.detail["code"] == "topup_below_minimum"
 
 
 def test_customer_finance_excludes_expired_gift_lots_before_sweep(session, monkeypatch):
