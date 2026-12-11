@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import PlatformOffersPanel from '@/components/account/PlatformOffersPanel';
+import { FEATURES } from '@/lib/features';
 
 type WalletFinance = {
   wallet_enabled: boolean;
@@ -15,6 +16,12 @@ type WalletFinance = {
     gift_valid_days: number | null; min_topup_toman: number | null; bonus_bp: number | null; fixed_amount: number | null }[];
 };
 type Gateway = { code: string; name_fa: string; is_enabled: boolean };
+type Refunds = {
+  ledger: { entry_id: number; order_id: number; transaction_id: number; amount_toman: number;
+    destination: 'wallet' | 'card_pending'; can_return_to_card: boolean; created_at: string | null }[];
+  payments: { id: number; order_id: number; purpose: string; amount_toman: number; status: string;
+    destination: 'wallet' | 'card_pending'; transaction_id: number | null; created_at: string | null }[];
+};
 const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
 
 export default function AccountWalletPage() {
@@ -25,12 +32,18 @@ export default function AccountWalletPage() {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [refunds, setRefunds] = useState<Refunds>({ ledger: [], payments: [] });
+  const [refundBusy, setRefundBusy] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!FEATURES.wallet) return;
     let cancelled = false;
     api<WalletFinance>('/wallet/me/finance')
       .then((result) => { if (!cancelled) { setWallet(result); setUnavailable(false); } })
       .catch(() => { if (!cancelled) setUnavailable(true); });
+    api<Refunds>('/payments/me/refunds')
+      .then((result) => { if (!cancelled) setRefunds(result); })
+      .catch(() => { if (!cancelled) setRefunds({ ledger: [], payments: [] }); });
     api<Gateway[]>('/payments/gateways', { auth: false })
       .then((items) => {
         if (cancelled) return;
@@ -50,6 +63,43 @@ export default function AccountWalletPage() {
     }
     return () => { cancelled = true; };
   }, [toast]);
+
+  async function refreshRefunds() {
+    const result = await api<Refunds>('/payments/me/refunds');
+    setRefunds(result);
+  }
+
+  async function returnRefundToCard(transactionId: number) {
+    setRefundBusy(`card:${transactionId}`);
+    try {
+      await api(`/wallet/me/refunds/${transactionId}/card`, { method: 'POST' });
+      await Promise.all([
+        refreshRefunds(),
+        api<WalletFinance>('/wallet/me/finance').then(setWallet),
+      ]);
+      toast.push('درخواست بازپرداخت کارت ثبت شد و در صف بررسی قرار گرفت.', 'ok');
+    } catch (error: any) {
+      toast.push(String(error?.message || error), 'danger');
+    } finally {
+      setRefundBusy(null);
+    }
+  }
+
+  async function returnPaymentToWallet(paymentId: number) {
+    setRefundBusy(`wallet:${paymentId}`);
+    try {
+      await api(`/payments/me/refunds/payments/${paymentId}/wallet`, { method: 'POST' });
+      await Promise.all([
+        refreshRefunds(),
+        api<WalletFinance>('/wallet/me/finance').then(setWallet),
+      ]);
+      toast.push('بازپرداخت به کیف پول اضافه شد.', 'ok');
+    } catch (error: any) {
+      toast.push(String(error?.message || error), 'danger');
+    } finally {
+      setRefundBusy(null);
+    }
+  }
 
   async function startTopup() {
     if (!wallet?.topup.enabled || !wallet.topup.min_toman || !gatewayCode) return;
@@ -91,6 +141,36 @@ export default function AccountWalletPage() {
         <span className="badge">بازگشت وجه: {formatToman(wallet.balances.refund)} تومان</span>
       </div>
     </header>
+
+    {(refunds.ledger.length > 0 || refunds.payments.length > 0) && <section className="card stack" aria-labelledby="wallet-refunds-title">
+      <h2 id="wallet-refunds-title" style={{ margin: 0 }}>بازپرداخت‌ها</h2>
+      {refunds.ledger.map((refund) => <article className="row" key={`ledger:${refund.entry_id}`}
+        style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <strong>سفارش #{refund.order_id} · {formatToman(refund.amount_toman)} تومان</strong>
+          <span className="muted">{refund.destination === 'wallet' ? 'در موجودی بازپرداخت کیف پول است.' : 'در صف بازپرداخت کارت قرار دارد.'}</span>
+        </div>
+        {refund.destination === 'wallet' && refund.can_return_to_card && <button className="btn" onClick={() => returnRefundToCard(refund.transaction_id)}
+          disabled={refundBusy !== null}>
+          {refundBusy === `card:${refund.transaction_id}` ? 'در حال ثبت…' : 'بازگشت به کارت'}
+        </button>}
+      </article>)}
+      {refunds.payments.map((refund) => <article className="row" key={`payment:${refund.id}`}
+        style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        <div className="stack" style={{ gap: 4 }}>
+          <strong>{refund.order_id > 0 ? `سفارش #${refund.order_id}` : 'پرداخت کیف پول'} · {formatToman(refund.amount_toman)} تومان</strong>
+          <span className="muted">{refund.destination === 'wallet' ? 'به کیف پول برگشته است.' : 'بازپرداخت کارت در انتظار بررسی است.'}</span>
+        </div>
+        {refund.status === 'paid_needs_refund' && <button className="btn" onClick={() => returnPaymentToWallet(refund.id)}
+          disabled={refundBusy !== null}>
+          {refundBusy === `wallet:${refund.id}` ? 'در حال ثبت…' : 'انتقال به کیف پول'}
+        </button>}
+        {refund.status === 'refunded' && refund.destination === 'wallet' && refund.transaction_id !== null && <button className="btn"
+          onClick={() => returnRefundToCard(refund.transaction_id!)} disabled={refundBusy !== null}>
+          {refundBusy === `card:${refund.transaction_id}` ? 'در حال ثبت…' : 'بازگشت به کارت'}
+        </button>}
+      </article>)}
+    </section>}
 
     {wallet.topup.enabled && wallet.topup.min_toman !== null ? <section className="card stack" aria-labelledby="wallet-topup-title">
       <h2 id="wallet-topup-title" style={{ margin: 0 }}>شارژ کیف پول</h2>

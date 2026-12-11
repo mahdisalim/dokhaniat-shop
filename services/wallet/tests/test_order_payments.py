@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app import order_payments
 from app.db import Base
 from app.ledger import PostingSpec, create_hold, expire_holds, post_txn, reconcile_balances
-from app.models import WalletAccount, WalletBalance, WalletGiftLot, WalletTransaction
+from app.models import LedgerSyncState, WalletAccount, WalletBalance, WalletGiftLot, WalletTransaction
 
 
 @pytest.fixture
@@ -134,6 +134,148 @@ def test_wallet_order_refunds_cannot_exceed_payment_and_expired_gift_stays_nonwi
         WalletTransaction.kind == "wallet_order_refund")) == 1
     assert reconcile_balances(session) == []
     session.commit()
+
+
+def test_customer_can_move_unspent_wallet_refund_to_card_once(session, monkeypatch):
+    from app import ledger_sync
+
+    _wallet_on(monkeypatch)
+    marked = []
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_card",
+                        lambda ref_key, txn_id: marked.append((ref_key, txn_id)))
+    with session.begin():
+        ledger_sync.sync_row(
+            session, source="payments", ref_key="payments:order-811-refund", status="refunded",
+            target=("customer", "81", "refund", 250),
+        )
+    state = session.get(LedgerSyncState, "payments:order-811-refund")
+    source_txn_id = order_payments._mirror_refund_transaction_id(session, state)
+    result = order_payments.select_card_refund(session, holder_id="81", txn_id=source_txn_id)
+    assert result["status"] == "card_refund_due" and result["amount_toman"] == 250
+    assert _balance(session, "81", "refund") == 0
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 250
+    assert marked == [("order-811-refund", source_txn_id)]
+
+    replay = order_payments.select_card_refund(session, holder_id="81", txn_id=source_txn_id)
+    assert replay["transaction_id"] == result["transaction_id"]
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 250
+    assert reconcile_balances(session) == []
+
+
+def test_wallet_paid_order_refund_cannot_be_routed_to_card(session, monkeypatch):
+    from fastapi import HTTPException
+
+    _wallet_on(monkeypatch)
+    with session.begin():
+        _fund(session, "811", "topup", 500, "wallet-order-card-refund-seed")
+        hold = create_hold(session, holder_type="customer", holder_id="811", purpose="order",
+                           amount_toman=300, idempotency_key="payment:9811:hold",
+                           expires_at=datetime.now(timezone.utc) + timedelta(minutes=5), ref_id=9811)
+        order_payments.capture_hold(session, hold.id)
+        refund = order_payments.refund_order(
+            session, holder_id="811", payment_id=9811, amount_toman=300,
+            refund_ref="wallet-order-9811-refund",
+        )
+
+    with pytest.raises(HTTPException) as exc:
+        order_payments.select_card_refund(session, holder_id="811", txn_id=refund["transaction_id"])
+    assert exc.value.status_code == 409
+    assert exc.value.detail["code"] == "card_refund_unavailable"
+    assert _balance(session, "811", "topup") == 500
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 0
+    assert reconcile_balances(session) == []
+
+
+def test_customer_cannot_return_spent_refund_to_card(session, monkeypatch):
+    from fastapi import HTTPException
+    from app import ledger_sync
+
+    _wallet_on(monkeypatch)
+    marked = []
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_card",
+                        lambda ref_key, txn_id: marked.append((ref_key, txn_id)))
+    with session.begin():
+        ledger_sync.sync_row(
+            session, source="payments", ref_key="payments:order-812-refund", status="refunded",
+            target=("customer", "82", "refund", 250),
+        )
+        post_txn(session, "wallet_order_capture", [
+            PostingSpec("customer", "82", "refund", -200),
+            PostingSpec("system", "order_clearing", "clearing", 200),
+        ], "wallet-order-812-spend", actor="system:test")
+    state = session.get(LedgerSyncState, "payments:order-812-refund")
+    source_txn_id = order_payments._mirror_refund_transaction_id(session, state)
+    with pytest.raises(HTTPException) as exc:
+        order_payments.select_card_refund(session, holder_id="82", txn_id=source_txn_id)
+    assert exc.value.status_code == 409
+    assert _balance(session, "82", "refund") == 50
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 0
+    assert marked == []
+    assert state.synced_holder_type == "customer" and state.synced_bucket == "refund"
+
+
+def test_paid_payment_refund_credits_refund_bucket_idempotently(monkeypatch, session):
+    _wallet_on(monkeypatch)
+    monkeypatch.setattr(order_payments.settings, "feature_wallet_customer_topup", True)
+    with session.begin():
+        first = order_payments.book_customer_payment_refund(
+            session, holder_id="83", payment_id=913, amount_toman=400,
+        )
+        replay = order_payments.book_customer_payment_refund(
+            session, holder_id="83", payment_id=913, amount_toman=400,
+        )
+    assert first.id == replay.id
+    assert _balance(session, "83", "refund") == 400
+    assert reconcile_balances(session) == []
+
+
+def test_paid_payment_card_refund_clears_both_wallet_clearing_buckets(monkeypatch, session):
+    _wallet_on(monkeypatch)
+    monkeypatch.setattr(order_payments.settings, "feature_wallet_customer_topup", True)
+    marked = []
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_payment_card",
+                        lambda payment_id, txn_id: marked.append((payment_id, txn_id)))
+    with session.begin():
+        source = order_payments.book_customer_payment_refund(
+            session, holder_id="84", payment_id=914, amount_toman=400,
+        )
+    card_refund = order_payments.select_card_refund(session, holder_id="84", txn_id=source.id)
+    assert card_refund["status"] == "card_refund_due"
+    assert marked == [(914, source.id)]
+    assert _balance(session, "84", "refund") == 0
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 400
+    assert _balance(session, "payment-clearing", "clearing", "system") == -400
+
+    paid = order_payments.finalize_customer_payment_card_refund(session, holder_id="84", payment_id=914)
+    replay = order_payments.finalize_customer_payment_card_refund(session, holder_id="84", payment_id=914)
+    assert replay.id == paid.id
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 0
+    assert _balance(session, "payment-clearing", "clearing", "system") == 0
+    assert reconcile_balances(session) == []
+
+
+def test_paid_payment_refund_rejects_card_if_customer_spent_some_of_it(monkeypatch, session):
+    from fastapi import HTTPException
+
+    _wallet_on(monkeypatch)
+    monkeypatch.setattr(order_payments.settings, "feature_wallet_customer_topup", True)
+    marked = []
+    monkeypatch.setattr(order_payments, "_mark_payment_refund_payment_card",
+                        lambda payment_id, txn_id: marked.append((payment_id, txn_id)))
+    with session.begin():
+        source = order_payments.book_customer_payment_refund(
+            session, holder_id="85", payment_id=915, amount_toman=400,
+        )
+        post_txn(session, "wallet_order_capture", [
+            PostingSpec("customer", "85", "refund", -150),
+            PostingSpec("system", "order_clearing", "clearing", 150),
+        ], "wallet-order-915-spend", actor="system:test")
+    with pytest.raises(HTTPException) as exc:
+        order_payments.select_card_refund(session, holder_id="85", txn_id=source.id)
+    assert exc.value.status_code == 409
+    assert _balance(session, "85", "refund") == 250
+    assert _balance(session, "customer_refund_clearing", "clearing", "system") == 0
+    assert marked == []
 
 
 def test_paid_order_with_expired_hold_is_reheld_and_captured_or_records_shortfall(session, monkeypatch):

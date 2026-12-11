@@ -70,6 +70,8 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
     r = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "in_person_pickup"}}, headers=h)
     assert r.status_code == 200, r.text
     order = r.json()
+    # The order exists before W0 is disabled; its already-open fulfillment must still complete.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert order["total_toman"] >= 1600
     [vo] = order["vendor_orders"]
     assert vo["vendor_id"] == 9 and vo["status"] == "new" and vo["fulfillment_mode"] == "in_person_pickup"

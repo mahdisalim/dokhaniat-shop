@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.config import settings
 from app.models import LedgerEntry, Payment, Payout, PayoutItem
 
 router = APIRouter()
@@ -22,7 +23,9 @@ def export_ledger(
     db: Session = Depends(get_db),
 ):
     changed_at = func.coalesce(LedgerEntry.updated_at, LedgerEntry.created_at)
-    query = db.query(LedgerEntry).order_by(changed_at.asc(), LedgerEntry.id.asc())
+    lag_sec = max(0, int(settings.ledger_export_lag_sec))
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=lag_sec)
+    query = db.query(LedgerEntry).filter(changed_at <= cutoff).order_by(changed_at.asc(), LedgerEntry.id.asc())
     if after_updated is not None:
         after_updated = after_updated if after_updated.tzinfo else after_updated.replace(tzinfo=timezone.utc)
         query = query.filter(or_(changed_at > after_updated, and_(changed_at == after_updated, LedgerEntry.id > after_id)))
@@ -60,6 +63,7 @@ def export_ledger(
             "kind": row.kind,
             "amount_toman": int(row.amount_toman or 0),
             "status": row.status,
+            "reference": row.reference,
             "order_id": row.order_id,
             "vendor_order_id": row.vendor_order_id,
             "return_id": row.return_id,

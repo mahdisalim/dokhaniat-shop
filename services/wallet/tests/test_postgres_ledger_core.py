@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.db import Base
 from app.finance_api import book_customer_topup
 from app.ledger import InsufficientBalance, PostingSpec, create_hold, post_txn, write_audit
 from app.models import WalletAccount, WalletAuditLog, WalletBalance, WalletHold, WalletPosting, WalletTransaction
@@ -64,6 +65,44 @@ def test_concurrent_holds_cannot_overspend_postgres():
                 WalletAccount.bucket == "topup",
             )).scalar_one()
             assert session.get(WalletBalance, account.id).balance_toman == 300
+    finally:
+        engine.dispose()
+
+
+def test_wallet_runtime_role_can_read_and_attempt_insert_on_every_wallet_table_postgres():
+    engine, SessionLocal = _session_factory()
+    try:
+        with SessionLocal() as session:
+            assert session.scalar(text("SELECT current_user")) == "wallet_app"
+            table_names = sorted(name for name in Base.metadata.tables if name != "alembic_version")
+            for name in table_names:
+                quoted = '"' + name.replace('"', '""') + '"'
+                can_select, can_insert = session.execute(text(
+                    "SELECT has_table_privilege('wallet_app', :table_name, 'SELECT'), "
+                    "has_table_privilege('wallet_app', :table_name, 'INSERT')"
+                ), {"table_name": f"public.{name}"}).one()
+                assert can_select and can_insert, f"wallet_app lacks SELECT/INSERT on {name}"
+                session.execute(text(f"SELECT 1 FROM {quoted} LIMIT 0"))
+
+                nested = session.begin_nested()
+                try:
+                    session.execute(text(f"INSERT INTO {quoted} DEFAULT VALUES"))
+                except DBAPIError as exc:
+                    nested.rollback()
+                    sqlstate = getattr(exc.orig, "sqlstate", getattr(exc.orig, "pgcode", None))
+                    assert sqlstate != "42501", f"wallet_app lacks INSERT on {name}"
+                else:
+                    nested.rollback()
+
+            sequences = session.execute(text(
+                "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE c.relkind = 'S' AND n.nspname = current_schema() ORDER BY c.relname"
+            )).scalars().all()
+            for sequence in sequences:
+                allowed = session.scalar(text(
+                    "SELECT has_sequence_privilege('wallet_app', :sequence_name, 'USAGE')"
+                ), {"sequence_name": f"public.{sequence}"})
+                assert allowed, f"wallet_app lacks USAGE on sequence {sequence}"
     finally:
         engine.dispose()
 

@@ -450,6 +450,7 @@ class Vendor(Base):
     name_fa: Mapped[str] = mapped_column(String(255))
     kind: Mapped[str] = mapped_column(String(16), default="third_party")  # platform | third_party
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | active | suspended
+    wallet_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
     owner_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     # Allowed fulfillment (delivery) modes, JSON list of (Phase 2b, app.delivery):
     # vendor_direct | in_person_pickup | platform_warehouse (platform only) | platform_fulfilment

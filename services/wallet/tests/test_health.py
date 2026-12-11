@@ -53,7 +53,6 @@ def test_business_thresholds_have_no_invented_numeric_defaults():
     ):
         assert getattr(settings, name) is None
     assert settings.payout_adapter == "csv_manual"
-    assert settings.customer_refund_default_destination == "wallet"
 
 
 def test_admin_dependency_uses_shared_jwt_role_contract():

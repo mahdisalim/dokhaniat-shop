@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import HTTPException
 import pytest
 from sqlalchemy import create_engine, func, select
@@ -6,8 +8,8 @@ from sqlalchemy.orm import Session
 from app import finance_api
 from app.config import settings
 from app.db import Base
-from app.ledger import IdempotencyConflict, PostingSpec, post_txn
-from app.models import WalletAccount, WalletBalance, WalletPosting, WalletTransaction
+from app.ledger import IdempotencyConflict, PostingSpec, ensure_account, post_txn
+from app.models import WalletAccount, WalletBalance, WalletGiftLot, WalletPosting, WalletTransaction
 
 
 @pytest.fixture
@@ -60,6 +62,30 @@ def test_customer_topup_policy_applies_minimum_maximum_and_balance_ceiling(sessi
     with pytest.raises(HTTPException) as above:
         finance_api.internal_customer_topup_policy("73", finance_api.CustomerTopupIn(amount_toman=301), session)
     assert above.value.status_code == 422
+
+
+def test_customer_finance_excludes_expired_gift_lots_before_sweep(session, monkeypatch):
+    _set_topup_config(monkeypatch, minimum=100, maximum=700, ceiling=1000)
+    now = datetime.now(timezone.utc)
+    with session.begin():
+        account = ensure_account(session, "customer", "73", "gift")
+        expired = WalletGiftLot(account_id=account.id, amount_toman=400, remaining_toman=0,
+                                expires_at=now - timedelta(days=1))
+        active = WalletGiftLot(account_id=account.id, amount_toman=300, remaining_toman=0,
+                               expires_at=now + timedelta(days=1))
+        session.add_all([expired, active])
+        session.flush()
+        post_txn(session, "opening_balance", [
+            PostingSpec("system", "opening", "adjustments", -400),
+            PostingSpec("customer", "73", "gift", 400, expired.id),
+        ], "expired-gift-finance", actor="system:test")
+        post_txn(session, "opening_balance", [
+            PostingSpec("system", "opening", "adjustments", -300),
+            PostingSpec("customer", "73", "gift", 300, active.id),
+        ], "active-gift-finance", actor="system:test")
+    data = finance_api.customer_finance(session, {"sub": "73"})
+    assert data["balances"]["gift"] == 300
+    assert data["balance_toman"] == 300
 
 
 def test_verified_customer_topup_is_balanced_idempotent_and_non_withdrawable(session):

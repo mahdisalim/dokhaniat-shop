@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app.internal_auth import internal_headers
 from app.ledger import (
     IdempotencyConflict,
     InsufficientBalance,
@@ -23,7 +25,17 @@ from app.ledger import (
     release_hold,
     write_audit,
 )
-from app.models import WalletAccount, WalletGiftLot, WalletHold, WalletOrderRefund, WalletPosting, WalletTransaction
+from app.models import (
+    LedgerSyncState,
+    WalletAccount,
+    WalletGiftLot,
+    WalletHold,
+    WalletOrderRefund,
+    WalletPosting,
+    WalletTransaction,
+    utcnow,
+)
+from app.security import get_auth_payload
 
 
 router = APIRouter(tags=["wallet order payments"])
@@ -44,6 +56,10 @@ class OrderRefundIn(BaseModel):
     payment_id: int = Field(gt=0)
     amount_toman: int = Field(gt=0)
     refund_ref: str = Field(min_length=1, max_length=128)
+
+
+class PaymentRefundIn(BaseModel):
+    amount_toman: int = Field(gt=0)
 
 
 def _enabled() -> None:
@@ -166,6 +182,46 @@ def _aware(value: datetime | None) -> datetime | None:
     return value
 
 
+def refund_destination_for_allocation(
+    db: Session, *, holder_type: str, holder_id: str, account_id: int,
+    source_lot_id: int | None, amount_toman: int, now: datetime | None = None,
+) -> dict:
+    """Resolve where a captured allocation can be refunded, including expired gifts."""
+    now = now or datetime.now(timezone.utc)
+    account = db.get(WalletAccount, int(account_id))
+    if account is None or account.holder_type != holder_type or account.holder_id != str(holder_id):
+        raise InvalidTransaction("سطل منبع بازپرداخت با کیف دارنده سازگار نیست")
+
+    destination_holder, destination_id, destination_bucket = holder_type, str(holder_id), account.bucket
+    lot_id: int | None = None
+    if account.bucket == "gift":
+        lot = db.execute(select(WalletGiftLot).where(
+            WalletGiftLot.id == source_lot_id,
+        ).with_for_update()).scalar_one_or_none()
+        if lot is None or lot.account_id != account.id:
+            raise InvalidTransaction("لات هدیهٔ مبدأ بازپرداخت پیدا نشد")
+        expiry = _aware(lot.expires_at)
+        if expiry is not None and expiry <= now:
+            grace_days = settings.gift_refund_grace_days
+            if grace_days is None or int(grace_days) <= 0:
+                destination_holder, destination_id, destination_bucket = "system", "expired-order-gifts", "gift_expired"
+            else:
+                new_lot = WalletGiftLot(
+                    account_id=account.id, campaign_id=lot.campaign_id,
+                    amount_toman=int(amount_toman), remaining_toman=0,
+                    expires_at=now + timedelta(days=int(grace_days)),
+                )
+                db.add(new_lot)
+                db.flush()
+                lot_id = new_lot.id
+        else:
+            lot_id = lot.id
+        if destination_holder == holder_type and lot_id is None:
+            raise InvalidTransaction("بازپرداخت هدیه نیازمند لات معتبر است")
+    return {"holder_type": destination_holder, "holder_id": destination_id,
+            "bucket": destination_bucket, "lot_id": lot_id}
+
+
 def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: int, refund_ref: str) -> dict:
     if not settings.feature_wallet:
         raise HTTPException(503, detail={"code": "wallet_unavailable",
@@ -201,8 +257,6 @@ def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: 
     remaining = int(amount_toman)
     now = datetime.now(timezone.utc)
     plan: list[dict] = []
-    accounts: dict[int, WalletAccount] = {}
-    lots: dict[int, WalletGiftLot] = {}
     for item in reversed(hold.allocation_json):
         source_account_id = int(item["account_id"])
         source_lot_id = int(item["lot_id"]) if item.get("lot_id") is not None else None
@@ -211,43 +265,16 @@ def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: 
         take = min(remaining, max(0, capacity))
         if not take:
             continue
-        account = accounts.get(source_account_id) or db.get(WalletAccount, source_account_id)
-        if account is None or account.holder_type != "customer" or account.holder_id != str(holder_id):
-            raise InvalidTransaction("سطل منبع بازپرداخت با کیف مشتری سازگار نیست")
-        accounts[source_account_id] = account
-        lot_id: int | None = None
-        destination_holder = "customer"
-        destination_id = str(holder_id)
-        destination_bucket = account.bucket
-        if account.bucket == "gift":
-            lot = db.execute(select(WalletGiftLot).where(WalletGiftLot.id == source_lot_id).with_for_update()).scalar_one_or_none()
-            if lot is None or lot.account_id != account.id:
-                raise InvalidTransaction("لات هدیهٔ مبدأ بازپرداخت پیدا نشد")
-            lots[lot.id] = lot
-            expiry = _aware(lot.expires_at)
-            if expiry is not None and expiry <= now:
-                grace_days = settings.gift_refund_grace_days
-                if grace_days is None or int(grace_days) <= 0:
-                    destination_holder, destination_id, destination_bucket = "system", "expired-order-gifts", "gift_expired"
-                else:
-                    new_lot = WalletGiftLot(
-                        account_id=account.id, campaign_id=lot.campaign_id,
-                        amount_toman=take, remaining_toman=0,
-                        expires_at=now + timedelta(days=int(grace_days)),
-                    )
-                    db.add(new_lot)
-                    db.flush()
-                    lot_id = new_lot.id
-            else:
-                lot_id = lot.id
-        if destination_holder == "customer" and account.bucket == "gift" and lot_id is None:
-            raise InvalidTransaction("بازپرداخت هدیه نیازمند لات معتبر است")
+        returned_to = refund_destination_for_allocation(
+            db, holder_type="customer", holder_id=str(holder_id),
+            account_id=source_account_id, source_lot_id=source_lot_id,
+            amount_toman=take, now=now,
+        )
         plan.append({
             "source_account_id": source_account_id,
             "source_lot_id": source_lot_id,
             "amount_toman": take,
-            "returned_to": {"holder_type": destination_holder, "holder_id": destination_id,
-                            "bucket": destination_bucket, "lot_id": lot_id},
+            "returned_to": returned_to,
         })
         remaining -= take
         if remaining == 0:
@@ -275,6 +302,236 @@ def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: 
                 entity="wallet_order_refund", entity_id=row.id,
                 after={"payment_id": payment_id, "amount_toman": amount_toman, "allocations": plan})
     return {"refund_id": row.id, "transaction_id": txn.id, "amount_toman": int(amount_toman), "allocations": plan}
+
+
+def book_customer_payment_refund(db: Session, *, holder_id: str, payment_id: int, amount_toman: int) -> WalletTransaction:
+    if not settings.feature_wallet or not (
+        settings.feature_wallet_pay_orders or settings.feature_wallet_customer_topup
+    ):
+        raise HTTPException(503, detail={"code": "customer_refund_unavailable",
+                                         "message_fa": "بازپرداخت کیف پول فعلاً فعال نیست."})
+    if not str(holder_id).isdigit() or int(payment_id) <= 0 or int(amount_toman) <= 0:
+        raise InvalidTransaction("اطلاعات بازپرداخت مشتری معتبر نیست")
+    return post_txn(
+        db, "customer_refund", [
+            PostingSpec("customer", str(holder_id), "refund", int(amount_toman)),
+            PostingSpec("system", "payment-clearing", "clearing", -int(amount_toman)),
+        ], f"payment-refund:{int(payment_id)}", ref_type="payment_refund", ref_id=payment_id,
+        holder_type="customer", holder_id=holder_id, actor="system:payments",
+        note_fa="بازپرداخت پرداخت تأییدشده به کیف پول مشتری",
+    )
+
+
+def finalize_customer_payment_card_refund(db: Session, *, holder_id: str, payment_id: int) -> WalletTransaction:
+    transfer_key = f"customer-refund-card:payment:{int(payment_id)}"
+    transfer = db.execute(select(WalletTransaction).where(
+        WalletTransaction.idempotency_key == transfer_key,
+        WalletTransaction.ref_type == "customer_refund_card",
+        WalletTransaction.ref_id == str(int(payment_id)),
+        WalletTransaction.holder_type == "customer",
+        WalletTransaction.holder_id == str(holder_id),
+    )).scalar_one_or_none()
+    if transfer is None:
+        raise HTTPException(409, detail={"code": "card_refund_not_selected",
+                                         "message_fa": "این پرداخت برای بازپرداخت کارت انتخاب نشده است."})
+    amount = db.scalar(select(WalletPosting.amount_toman).join(
+        WalletAccount, WalletAccount.id == WalletPosting.account_id,
+    ).where(
+        WalletPosting.txn_id == int(transfer.id), WalletAccount.holder_type == "system",
+        WalletAccount.holder_id == "customer_refund_clearing", WalletAccount.bucket == "clearing",
+        WalletPosting.amount_toman > 0,
+    ))
+    if amount is None or int(amount) <= 0:
+        raise InvalidTransaction("مبلغ بازپرداخت کارت برای تسویه پیدا نشد")
+    return post_txn(
+        db, "customer_refund_card_paid", [
+            PostingSpec("system", "customer_refund_clearing", "clearing", -int(amount)),
+            PostingSpec("system", "payment-clearing", "clearing", int(amount)),
+        ], f"customer-refund-card-paid:{int(payment_id)}", ref_type="customer_refund_card_paid",
+        ref_id=payment_id, holder_type="customer", holder_id=holder_id, actor="system:payments",
+        note_fa="تسویهٔ بازپرداخت کارت مشتری",
+    )
+
+
+def _mirror_refund_transaction_id(db: Session, state: LedgerSyncState) -> int | None:
+    digest = hashlib.sha256(state.ref_key.encode()).hexdigest()
+    key = f"mirror:payments:{digest}:v{int(state.sync_version or 0)}"
+    return db.scalar(select(WalletTransaction.id).where(WalletTransaction.idempotency_key == key))
+
+
+def _mark_payment_refund_card(ref_key: str, txn_id: int) -> None:
+    base = (settings.payments_service_url or "").strip().rstrip("/")
+    headers = internal_headers()
+    if not base or not headers:
+        raise HTTPException(503, detail={"code": "payments_unavailable",
+                                         "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."})
+    try:
+        with httpx.Client(timeout=20, headers=headers) as client:
+            response = client.post(
+                f"{base}/internal/ledger/entries/wallet-card-selected",
+                json={"ref_key": ref_key, "txn_id": int(txn_id)},
+            )
+    except Exception as exc:
+        raise HTTPException(503, detail={"code": "payments_unavailable",
+                                         "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."}) from exc
+    if response.status_code == 200:
+        return
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        detail = None
+    if 400 <= response.status_code < 500 and detail:
+        raise HTTPException(response.status_code, detail=detail)
+    raise HTTPException(503, detail={"code": "payments_unavailable",
+                                     "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."})
+
+
+def _mark_payment_refund_payment_card(payment_id: int, txn_id: int) -> None:
+    base = (settings.payments_service_url or "").strip().rstrip("/")
+    headers = internal_headers()
+    if not base or not headers:
+        raise HTTPException(503, detail={"code": "payments_unavailable",
+                                         "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."})
+    try:
+        with httpx.Client(timeout=20, headers=headers) as client:
+            response = client.post(
+                f"{base}/internal/refunds/payments/{int(payment_id)}/wallet-card-selected",
+                json={"txn_id": int(txn_id)},
+            )
+    except Exception as exc:
+        raise HTTPException(503, detail={"code": "payments_unavailable",
+                                         "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."}) from exc
+    if response.status_code == 200:
+        return
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        detail = None
+    if 400 <= response.status_code < 500 and detail:
+        raise HTTPException(response.status_code, detail=detail)
+    raise HTTPException(503, detail={"code": "payments_unavailable",
+                                     "message_fa": "ثبت درخواست بازپرداخت کارت فعلاً ممکن نیست."})
+
+
+def select_card_refund(db: Session, *, holder_id: str, txn_id: int) -> dict:
+    if not settings.feature_wallet or not (
+        settings.feature_wallet_pay_orders or settings.feature_wallet_customer_topup
+    ):
+        raise HTTPException(503, detail={"code": "customer_refund_unavailable",
+                                         "message_fa": "بازپرداخت کیف پول فعلاً فعال نیست."})
+    wallet_order_refund = db.execute(select(WalletOrderRefund).where(
+        WalletOrderRefund.transaction_id == int(txn_id),
+        WalletOrderRefund.holder_id == str(holder_id),
+    ).with_for_update()).scalar_one_or_none()
+    if wallet_order_refund:
+        raise HTTPException(409, detail={"code": "card_refund_unavailable",
+                                         "message_fa": "بازپرداخت سفارشِ پرداخت‌شده با کیف پول به کارت بانکی قابل انتقال نیست."})
+    states = db.execute(select(LedgerSyncState).where(
+        LedgerSyncState.source == "payments",
+        LedgerSyncState.ref_key.like("payments:%"),
+        ((LedgerSyncState.synced_holder_type == "customer") &
+         (LedgerSyncState.synced_holder_id == str(holder_id)) &
+         (LedgerSyncState.synced_bucket == "refund") &
+         (LedgerSyncState.synced_amount > 0)) |
+        ((LedgerSyncState.synced_holder_type == "system") &
+         (LedgerSyncState.synced_holder_id == "customer_refund_clearing") &
+         (LedgerSyncState.synced_bucket == "clearing") &
+         (LedgerSyncState.synced_amount > 0)),
+    ).order_by(LedgerSyncState.updated_at.desc()).with_for_update()).scalars().all()
+
+    for state in states:
+        if state.synced_holder_type == "customer":
+            source_txn_id = _mirror_refund_transaction_id(db, state)
+            if source_txn_id != int(txn_id):
+                continue
+            amount = int(state.synced_amount or 0)
+            if amount <= 0 or not state.ref_key.startswith("payments:"):
+                break
+            digest = hashlib.sha256(state.ref_key.encode()).hexdigest()
+            transfer_key = f"customer-refund-card:{digest}"
+            try:
+                txn = post_txn(
+                    db, "customer_refund_card", [
+                        PostingSpec("customer", holder_id, "refund", -amount),
+                        PostingSpec("system", "customer_refund_clearing", "clearing", amount),
+                    ], transfer_key, ref_type="customer_refund_card", ref_id=state.ref_key,
+                    holder_type="customer", holder_id=holder_id, actor="customer:self-service",
+                    note_fa="درخواست بازگشت بازپرداخت به کارت بانکی",
+                )
+            except InsufficientBalance as exc:
+                raise HTTPException(409, detail={"code": "refund_balance_insufficient",
+                                                 "message_fa": "موجودی بازپرداخت کیف پول کافی نیست؛ بخشی از این مبلغ خرج شده است."}) from exc
+            state.synced_holder_type = "system"
+            state.synced_holder_id = "customer_refund_clearing"
+            state.synced_bucket = "clearing"
+            state.synced_status = "wallet-card"
+            state.sync_version = int(state.sync_version or 0) + 1
+            state.updated_at = utcnow()
+            _mark_payment_refund_card(state.ref_key.removeprefix("payments:"), int(txn_id))
+            db.commit()
+            return {"transaction_id": int(txn.id), "amount_toman": amount, "status": "card_refund_due"}
+
+        digest = hashlib.sha256(state.ref_key.encode()).hexdigest()
+        source_key = f"mirror:payments:{digest}:v{max(0, int(state.sync_version or 0) - 1)}"
+        source_txn_id = db.scalar(select(WalletTransaction.id).where(
+            WalletTransaction.idempotency_key == source_key
+        ))
+        if source_txn_id != int(txn_id):
+            continue
+        transfer_key = f"customer-refund-card:{digest}"
+        prior = db.execute(select(WalletTransaction).where(
+            WalletTransaction.idempotency_key == transfer_key,
+            WalletTransaction.holder_type == "customer",
+            WalletTransaction.holder_id == str(holder_id),
+        )).scalar_one_or_none()
+        if prior:
+            return {"transaction_id": int(prior.id), "amount_toman": int(state.synced_amount),
+                    "status": "card_refund_due"}
+
+    payment_refund = db.execute(select(WalletTransaction).where(
+        WalletTransaction.id == int(txn_id),
+        WalletTransaction.kind == "customer_refund",
+        WalletTransaction.ref_type == "payment_refund",
+        WalletTransaction.holder_type == "customer",
+        WalletTransaction.holder_id == str(holder_id),
+    )).scalar_one_or_none()
+    if payment_refund and str(payment_refund.ref_id or "").isdigit():
+        payment_id = int(payment_refund.ref_id)
+        amount = db.scalar(select(WalletPosting.amount_toman).join(
+            WalletAccount, WalletAccount.id == WalletPosting.account_id,
+        ).where(
+            WalletPosting.txn_id == int(txn_id), WalletAccount.holder_type == "customer",
+            WalletAccount.holder_id == str(holder_id), WalletAccount.bucket == "refund",
+            WalletPosting.amount_toman > 0,
+        ))
+        if amount is None or int(amount) <= 0:
+            raise HTTPException(409, detail={"code": "refund_not_found",
+                                             "message_fa": "این بازپرداخت برای حساب شما پیدا نشد."})
+        transfer_key = f"customer-refund-card:payment:{payment_id}"
+        prior = db.execute(select(WalletTransaction).where(
+            WalletTransaction.idempotency_key == transfer_key,
+            WalletTransaction.holder_type == "customer",
+            WalletTransaction.holder_id == str(holder_id),
+        )).scalar_one_or_none()
+        if prior:
+            return {"transaction_id": int(prior.id), "amount_toman": int(amount), "status": "card_refund_due"}
+        try:
+            txn = post_txn(
+                db, "customer_refund_card", [
+                    PostingSpec("customer", holder_id, "refund", -int(amount)),
+                    PostingSpec("system", "customer_refund_clearing", "clearing", int(amount)),
+                ], transfer_key, ref_type="customer_refund_card", ref_id=payment_id,
+                holder_type="customer", holder_id=holder_id, actor="customer:self-service",
+                note_fa="درخواست بازگشت بازپرداخت به کارت بانکی",
+            )
+        except InsufficientBalance as exc:
+            raise HTTPException(409, detail={"code": "refund_balance_insufficient",
+                                             "message_fa": "موجودی بازپرداخت کیف پول کافی نیست؛ بخشی از این مبلغ خرج شده است."}) from exc
+        _mark_payment_refund_payment_card(payment_id, int(txn_id))
+        db.commit()
+        return {"transaction_id": int(txn.id), "amount_toman": int(amount), "status": "card_refund_due"}
+    raise HTTPException(404, detail={"code": "refund_not_found",
+                                     "message_fa": "این بازپرداخت برای حساب شما پیدا نشد یا قبلاً تعیین تکلیف شده است."})
 
 
 @router.post("/internal/holders/customer/{holder_id}/order-holds")
@@ -309,5 +566,55 @@ def internal_refund_order(holder_id: str, body: OrderRefundIn, db: Session = Dep
         db.commit()
         return result
     except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, detail={"code": exc.code, "message_fa": exc.message}) from exc
+
+
+@router.post("/internal/holders/customer/{holder_id}/payment-refunds/{payment_id}")
+def internal_customer_payment_refund(holder_id: str, payment_id: int, body: PaymentRefundIn,
+                                     db: Session = Depends(get_db)):
+    try:
+        txn = book_customer_payment_refund(
+            db, holder_id=holder_id, payment_id=payment_id, amount_toman=body.amount_toman,
+        )
+        db.commit()
+        return {"payment_id": int(payment_id), "transaction_id": int(txn.id),
+                "amount_toman": int(body.amount_toman)}
+    except HTTPException:
+        db.rollback()
+        raise
+    except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, detail={"code": exc.code, "message_fa": exc.message}) from exc
+
+
+@router.post("/internal/holders/customer/{holder_id}/payment-refunds/{payment_id}/card-paid")
+def internal_finalize_customer_payment_card_refund(holder_id: str, payment_id: int,
+                                                   db: Session = Depends(get_db)):
+    try:
+        txn = finalize_customer_payment_card_refund(db, holder_id=holder_id, payment_id=payment_id)
+        db.commit()
+        return {"payment_id": int(payment_id), "transaction_id": int(txn.id), "status": "paid"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, detail={"code": exc.code, "message_fa": exc.message}) from exc
+
+
+@router.post("/me/refunds/{txn_id}/card")
+def customer_select_card_refund(txn_id: int, db: Session = Depends(get_db),
+                                payload: dict = Depends(get_auth_payload)):
+    try:
+        customer_id = str(int(payload.get("sub")))
+    except (TypeError, ValueError):
+        raise HTTPException(401, "Invalid customer identity")
+    try:
+        return select_card_refund(db, holder_id=customer_id, txn_id=txn_id)
+    except HTTPException:
+        db.rollback()
+        raise
+    except (IdempotencyConflict, InvalidTransaction) as exc:
         db.rollback()
         raise HTTPException(exc.status_code, detail={"code": exc.code, "message_fa": exc.message}) from exc

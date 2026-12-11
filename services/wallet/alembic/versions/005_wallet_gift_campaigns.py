@@ -1,15 +1,18 @@
 """Add campaign-backed wallet gifts and expiry tracking.
 
-Revision ID: 004_wallet_gift_campaigns
-Revises: 003_wallet_withdrawals_sync
+Revision ID: 005_wallet_gift_campaigns
+Revises: 004_wallet_sync_failures
 Create Date: 2026-12-11
 """
+import os
+import re
+
 import sqlalchemy as sa
 from alembic import op
 
 
-revision = "004_wallet_gift_campaigns"
-down_revision = "003_wallet_withdrawals_sync"
+revision = "005_wallet_gift_campaigns"
+down_revision = "004_wallet_sync_failures"
 branch_labels = None
 depends_on = None
 
@@ -82,6 +85,21 @@ def upgrade():
         sa.Column("transaction_id", sa.Integer(), sa.ForeignKey("wallet_transactions.id", ondelete="RESTRICT")),
         sa.Column("evaluated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
+
+    if op.get_bind().dialect.name == "postgresql":
+        runtime_user = os.getenv("WALLET_RUNTIME_USER", "wallet_app")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", runtime_user):
+            raise RuntimeError("WALLET_RUNTIME_USER must be a simple PostgreSQL role name")
+        exists = op.get_bind().execute(
+            sa.text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": runtime_user}
+        ).scalar()
+        if exists:
+            role = f'"{runtime_user}"'
+            op.execute(f"GRANT SELECT, INSERT, UPDATE ON wallet_gift_campaigns, wallet_gift_grants TO {role}")
+            op.execute(f"GRANT SELECT, INSERT ON wallet_gift_events TO {role}")
+            op.execute(
+                f'GRANT USAGE ON SEQUENCE "wallet_gift_campaigns_id_seq", "wallet_gift_grants_id_seq" TO {role}'
+            )
 
 
 def downgrade():

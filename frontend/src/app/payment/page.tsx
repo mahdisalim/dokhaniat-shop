@@ -6,6 +6,7 @@ import { loginRequiredPath } from '@/lib/loginRequired';
 import { t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { formatToman } from '@/lib/i18n';
+import { FEATURES } from '@/lib/features';
 import { formatLeft, isUnpaid, useCountdown } from '@/components/account/PayAgain';
 
 type PayOrder = { id: number; status: string; total_toman: number; paid_at?: string | null; payment_expires_at?: string | null };
@@ -52,11 +53,13 @@ function PaymentInner() {
           if (cancelled) return;
           setOrder(o);
           if (!isUnpaid(o)) setBlocked(o.paid_at ? 'این سفارش قبلاً پرداخت شده است.' : 'این سفارش دیگر قابل پرداخت نیست.');
-          api<WalletFinance>('/wallet/me/finance').then((wallet) => {
-            if (!cancelled && wallet.pay_orders_enabled && Number(wallet.balance_toman || 0) >= Number(o.total_toman || 0)) {
-              setWalletBalance(Number(wallet.balance_toman || 0));
-            }
-          }).catch(() => {});
+          if (FEATURES.wallet) {
+            api<WalletFinance>('/wallet/me/finance').then((wallet) => {
+              if (!cancelled && wallet.pay_orders_enabled && Number(wallet.balance_toman || 0) >= Number(o.total_toman || 0)) {
+                setWalletBalance(Number(wallet.balance_toman || 0));
+              }
+            }).catch(() => {});
+          }
         }).catch(() => {});
       }
       api<Gateway[]>('/payments/gateways', { auth: false }).then((g) => {

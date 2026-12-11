@@ -31,7 +31,7 @@ def test_internal_deposit_payable_is_limited_to_approved_owner():
 
 
 def test_new_listing_gate_uses_wallet_debt_status_only_when_wallet_vendor_enabled(monkeypatch):
-    profile = SimpleNamespace(catalog_vendor_id=77)
+    profile = SimpleNamespace(id=77, catalog_vendor_id=77)
     calls = []
     monkeypatch.setattr(settings, "feature_wallet", True)
     monkeypatch.setattr(settings, "feature_wallet_vendor", True)
@@ -43,6 +43,11 @@ def test_new_listing_gate_uses_wallet_debt_status_only_when_wallet_vendor_enable
     with pytest.raises(HTTPException) as blocked:
         _assert_debt_allows_new_listing(profile)
     assert blocked.value.status_code == 409
+
+    monkeypatch.setattr(core, "request", lambda *args, **kwargs: (503, {"detail": "wallet_unavailable"}))
+    _assert_debt_allows_new_listing(profile)
+    monkeypatch.setattr(core, "request", lambda *args, **kwargs: (200, []))
+    _assert_debt_allows_new_listing(profile)
 
     monkeypatch.setattr(settings, "feature_wallet_vendor", False)
     _assert_debt_allows_new_listing(profile)
