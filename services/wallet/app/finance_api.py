@@ -23,8 +23,11 @@ from app.ledger import (
     IdempotencyConflict,
     InsufficientBalance,
     InvalidTransaction,
+    PostingSpec,
     capture_hold,
     create_hold,
+    ensure_account,
+    post_txn,
     release_hold,
     write_audit,
 )
@@ -49,6 +52,11 @@ class WithdrawalCreateIn(BaseModel):
     amount_toman: int = Field(gt=0)
     requested_by: str = Field(min_length=1, max_length=128)
     idempotency_key: str = Field(min_length=8, max_length=200)
+
+
+class VendorDepositIn(BaseModel):
+    payment_id: int = Field(gt=0)
+    amount_toman: int = Field(gt=0)
 
 
 class WithdrawalDecisionIn(BaseModel):
@@ -312,6 +320,7 @@ def _holder_finance(db: Session, holder_type: str, holder_id: str) -> dict:
             "gift": raw_balances.get("gift", 0),
             "refund": raw_balances.get("refund", 0),
             "topup": raw_balances.get("topup", 0),
+            "debt_toman": max(0, -int(raw_balances.get("available", 0))),
         },
         "totals": {"sales": 0, "commission": 0, "service_fees": 0, "shipping": 0, "refunds": 0, "adjustments": 0},
         "entries": entries,
@@ -342,6 +351,86 @@ def _holder_finance(db: Session, holder_type: str, holder_id: str) -> dict:
     }
 
 
+def book_vendor_deposit(db: Session, *, vendor_id: str | int, payment_id: int, amount_toman: int) -> dict:
+    """Record a verified gateway deposit once, then offset vendor debt from deposit funds."""
+    vendor_id = str(vendor_id)
+    if not vendor_id or int(amount_toman) <= 0 or int(payment_id) <= 0:
+        raise InvalidTransaction("واریز فروشنده نامعتبر است")
+    # Lock all balances in the ledger's global account_id order before reading
+    # debt. This keeps simultaneous deposits and incoming seller earnings from
+    # over-offsetting a debt that another transaction has already reduced.
+    accounts = [
+        ensure_account(db, "vendor", vendor_id, "available"),
+        ensure_account(db, "vendor", vendor_id, "deposit"),
+        ensure_account(db, "system", "payment-clearing", "clearing"),
+    ]
+    locked = db.execute(
+        select(WalletBalance)
+        .where(WalletBalance.account_id.in_([account.id for account in accounts]))
+        .order_by(WalletBalance.account_id.asc())
+        .with_for_update()
+    ).scalars().all()
+    locked_by_account = {row.account_id: row for row in locked}
+    deposit_txn = post_txn(
+        db,
+        "deposit",
+        [
+            PostingSpec("vendor", vendor_id, "deposit", int(amount_toman)),
+            PostingSpec("system", "payment-clearing", "clearing", -int(amount_toman)),
+        ],
+        f"payment:{int(payment_id)}",
+        ref_type="payment",
+        ref_id=str(int(payment_id)),
+        holder_type="vendor",
+        holder_id=vendor_id,
+        actor="system:payments",
+        note_fa="واریز فروشنده از درگاه پرداخت",
+    )
+    offset_toman = 0
+    if settings.auto_offset_debt_from_deposit:
+        available_account, deposit_account, _ = accounts
+        debt_toman = max(0, -int(locked_by_account[available_account.id].balance_toman))
+        deposit_toman = max(0, int(locked_by_account[deposit_account.id].balance_toman))
+        offset_toman = min(debt_toman, deposit_toman)
+        if offset_toman:
+            post_txn(
+                db,
+                "debt_offset",
+                [
+                    PostingSpec("vendor", vendor_id, "deposit", -offset_toman),
+                    PostingSpec("vendor", vendor_id, "available", offset_toman),
+                ],
+                f"payment:{int(payment_id)}:debt_offset",
+                ref_type="payment",
+                ref_id=str(int(payment_id)),
+                holder_type="vendor",
+                holder_id=vendor_id,
+                actor="system:wallet-debt-offset",
+                note_fa="تسویهٔ خودکار بدهی فروشنده از واریز",
+            )
+    db.flush()
+    available = _balance_for(db, "vendor", vendor_id, "available")
+    deposit = _balance_for(db, "vendor", vendor_id, "deposit")
+    return {
+        "payment_id": int(payment_id),
+        "transaction_id": int(deposit_txn.id),
+        "credited_toman": int(amount_toman),
+        "debt_offset_toman": int(offset_toman),
+        "debt_toman": max(0, -available),
+        "deposit_toman": deposit,
+    }
+
+
+def _balance_for(db: Session, holder_type: str, holder_id: str, bucket: str) -> int:
+    value = db.execute(
+        select(WalletBalance.balance_toman)
+        .join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+        .where(WalletAccount.holder_type == holder_type, WalletAccount.holder_id == str(holder_id),
+               WalletAccount.bucket == bucket)
+    ).scalar_one_or_none()
+    return int(value or 0)
+
+
 @router.post("/internal/holders/{holder_type}/{holder_id}/withdrawals")
 def internal_request_withdrawal(
     holder_type: str,
@@ -353,6 +442,34 @@ def internal_request_withdrawal(
         _fa_error(422, "invalid_withdrawal_holder", "برداشت فقط برای فروشنده و کریتور فعال است.")
     return _withdrawal_out(request_withdrawal(db, holder_type=holder_type, holder_id=holder_id,
         amount_toman=body.amount_toman, idempotency_key=body.idempotency_key, requested_by=body.requested_by))
+
+
+@router.post("/internal/holders/vendor/{holder_id}/deposits")
+def internal_vendor_deposit(holder_id: str, body: VendorDepositIn, db: Session = Depends(get_db)):
+    _feature("vendor")
+    try:
+        result = book_vendor_deposit(
+            db, vendor_id=holder_id, payment_id=body.payment_id, amount_toman=body.amount_toman,
+        )
+        db.commit()
+        return result
+    except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, str(exc))
+
+
+@router.get("/internal/holders/vendor/{holder_id}/debt-status")
+def internal_vendor_debt_status(holder_id: str, db: Session = Depends(get_db)):
+    _feature("vendor")
+    debt_toman = max(0, -_balance_for(db, "vendor", holder_id, "available"))
+    listing_limit = settings.debt_block_new_listings_above_toman
+    hide_limit = settings.debt_hide_products_above_toman
+    return {
+        "vendor_id": str(holder_id),
+        "debt_toman": debt_toman,
+        "can_create_listing": listing_limit is None or debt_toman <= int(listing_limit),
+        "hide_products": hide_limit is not None and debt_toman > int(hide_limit),
+    }
 
 
 @router.get("/internal/holders/{holder_type}/{holder_id}/finance")

@@ -217,6 +217,57 @@ def test_withdrawal_hold_uses_only_vendor_or_creator_available_bucket(session):
         assert balance(session, "vendor", holder_id, "gift") == 100
 
 
+def test_vendor_deposit_is_idempotent_offsets_debt_and_is_not_withdrawable(session, monkeypatch):
+    holder_id = "vendor-deposit-w4"
+    monkeypatch.setattr(settings, "auto_offset_debt_from_deposit", True)
+    with session.begin():
+        post_txn(session, "vendor_refund_debit", [
+            PostingSpec("vendor", holder_id, "available", -400),
+            PostingSpec("system", "refund-clearing", "clearing", 400),
+        ], "w4-vendor-debt", actor="system:return-reversal")
+        first = finance_api.book_vendor_deposit(session, vendor_id=holder_id, payment_id=8501, amount_toman=1000)
+        replay = finance_api.book_vendor_deposit(session, vendor_id=holder_id, payment_id=8501, amount_toman=1000)
+
+        assert first["debt_offset_toman"] == 400
+        assert first["transaction_id"] == replay["transaction_id"]
+        assert balance(session, "vendor", holder_id, "available") == 0
+        assert balance(session, "vendor", holder_id, "deposit") == 600
+        assert session.query(WalletTransaction).filter_by(idempotency_key="payment:8501").count() == 1
+        assert session.query(WalletTransaction).filter_by(idempotency_key="payment:8501:debt_offset").count() == 1
+        with pytest.raises(InsufficientBalance):
+            create_hold(
+                session, holder_type="vendor", holder_id=holder_id, purpose="withdrawal",
+                amount_toman=1, idempotency_key="w4-deposit-cannot-withdraw",
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            )
+
+
+def test_vendor_deposit_idempotency_rejects_changed_amount(session, monkeypatch):
+    monkeypatch.setattr(settings, "auto_offset_debt_from_deposit", False)
+    with session.begin():
+        finance_api.book_vendor_deposit(session, vendor_id="vendor-deposit-conflict", payment_id=8502, amount_toman=1000)
+        with pytest.raises(IdempotencyConflict):
+            finance_api.book_vendor_deposit(session, vendor_id="vendor-deposit-conflict", payment_id=8502, amount_toman=1200)
+
+
+def test_vendor_withdrawal_is_blocked_while_available_is_debt(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    holder_id = "vendor-deposit-debt-withdrawal"
+    with session.begin():
+        post_txn(session, "vendor_refund_debit", [
+            PostingSpec("vendor", holder_id, "available", -250),
+            PostingSpec("system", "refund-clearing", "clearing", 250),
+        ], "w4-vendor-withdrawal-debt", actor="system:return-reversal")
+
+    with pytest.raises(HTTPException) as error:
+        finance_api.request_withdrawal(
+            session, holder_type="vendor", holder_id=holder_id, amount_toman=1,
+            idempotency_key="w4-vendor-debt-withdrawal", requested_by="vendor-user",
+        )
+    assert error.value.status_code == 409
+    assert balance(session, "vendor", holder_id, "available") == -250
+
+
 def _enable_withdrawals(monkeypatch):
     monkeypatch.setattr(settings, "feature_wallet", True)
     monkeypatch.setattr(settings, "feature_wallet_vendor", True)

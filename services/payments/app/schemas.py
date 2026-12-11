@@ -12,8 +12,9 @@ class GatewayOut(BaseModel):
 
 class StartPaymentIn(BaseModel):
     order_id: int = 0
-    purpose: Literal["order", "club_subscription", "vendor_plan"] = "order"
+    purpose: Literal["order", "club_subscription", "vendor_plan", "vendor_deposit"] = "order"
     subject_id: int | None = Field(None, ge=1)
+    amount_toman: int | None = Field(default=None, gt=0)
     gateway_code: str = "fake"
     # Phase 3a: same key + same order → the same payment (double click / retry safe)
     idempotency_key: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")

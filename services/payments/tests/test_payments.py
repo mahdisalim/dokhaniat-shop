@@ -44,6 +44,7 @@ class FakeClient:
     """Orders service stand-in. ORDERS[id] = payable view; MARK = HTTP code of mark-paid."""
     ORDERS = {1: {"id": 1, "user_id": 7, "status": "pending", "total_toman": 5000, "payable": True, "reason": ""}}
     MARK = 200
+    WALLET_DEPOSIT_STATUS = 200
     RECON: list = []
     def __init__(self, *a, **k): pass
     def __enter__(self): return self
@@ -60,6 +61,8 @@ class FakeClient:
     def post(self, url, json=None, headers=None, **kw):
         FakeClient.posts.append((url, dict(headers or {})))
         FakeClient.post_bodies.append((str(url), dict(json or {})))
+        if "/internal/holders/vendor/" in str(url) and str(url).endswith("/deposits"):
+            return FakeResp({"ok": True}, FakeClient.WALLET_DEPOSIT_STATUS)
         if "/internal/mark-paid/" in str(url):
             oid = int(str(url).rstrip("/").split("/")[-1])
             if FakeClient.MARK == 200 and oid in FakeClient.ORDERS:

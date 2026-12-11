@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     payable_after_days: int | None = None
     spend_order: str = ""
     gift_refund_grace_days: int | None = None
-    auto_offset_debt_from_deposit: bool = False
+    auto_offset_debt_from_deposit: bool = True
     debt_block_spend_above_toman: int | None = None
     debt_block_new_listings_above_toman: int | None = None
     debt_hide_products_above_toman: int | None = None

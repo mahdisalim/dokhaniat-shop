@@ -421,8 +421,20 @@ def list_offers(p: VendorProfile = Depends(require_approved)):
     return core.catalog("GET", f"/internal/vendors/{p.catalog_vendor_id}/offers")
 
 
+def _assert_debt_allows_new_listing(p: VendorProfile) -> None:
+    if not (settings.feature_wallet and settings.feature_wallet_vendor):
+        return
+    code, data = core.request("GET", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/debt-status")
+    if code != 200 or not isinstance(data, dict):
+        raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "بررسی وضعیت بدهی برای ثبت کالا در دسترس نیست."})
+    if not data.get("can_create_listing", True):
+        raise HTTPException(409, detail={"code": "vendor_debt_listing_blocked", "message_fa": "تا تسویهٔ بدهی کیف پول، ثبت کالای جدید ممکن نیست."})
+
+
 @app.post("/offers")
 def create_offer(body: OfferIn, p: VendorProfile = Depends(require_selling)):
+    _assert_debt_allows_new_listing(p)
     data = {**body.model_dump(exclude_none=True), "fulfillment_modes": body.fulfillment_modes,
             "sale_mode": _offer_mode(p, body.sale_mode)}
     return core.catalog("POST", f"/internal/vendors/{p.catalog_vendor_id}/offers", json=data)

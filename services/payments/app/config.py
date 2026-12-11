@@ -9,8 +9,10 @@ class Settings(BaseSettings):
     fake_gateway_auto_approve: bool = True
     orders_service_url: str = "http://orders:8000"
     club_service_url: str = ""
+    wallet_service_url: str = "http://wallet:8000"
     public_base_url: str = "http://shop.local"
     vendor_panel_url: str = ""
+    vendor_service_url: str = "http://vendor:8000"
     auth_service_url: str = "http://auth:8000"
     # Phase 3a: daily reconciliation (dev defaults)
     recon_auto: bool = True
@@ -22,7 +24,6 @@ class Settings(BaseSettings):
     ledger_auto: bool = True             # poll the orders settlement feed
     ledger_poll_sec: int = 60
     platform_vendor_id: int = 1
-    vendor_service_url: str = ""         # vendor stack (IBAN for the payout CSV); empty = CSV without IBAN
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
 
