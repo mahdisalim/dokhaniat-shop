@@ -8,6 +8,7 @@ private documents, the selling gate (app.selling), new-product requests and a su
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -35,6 +36,7 @@ from app.security import get_auth_payload, require_admin
 app = FastAPI(title=f"{os.environ.get('BRAND_NAME', 'Marketplace')} Vendor Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
+log = logging.getLogger("vendor.main")
 
 SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 RESERVED_SLUGS = {"platform", "admin", "api", "seller", "vendor", "vendors", "shop", "www"}
@@ -423,8 +425,25 @@ def list_offers(p: VendorProfile = Depends(require_approved)):
     return core.catalog("GET", f"/internal/vendors/{p.catalog_vendor_id}/offers")
 
 
+def _assert_debt_allows_new_listing(p: VendorProfile) -> None:
+    if not (settings.feature_wallet and settings.feature_wallet_vendor):
+        return
+    code, data = core.request("GET", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/debt-status")
+    if code != 200 or not isinstance(data, dict):
+        log.warning("wallet debt status unavailable for vendor profile %s: http %s; allowing listing", p.id, code)
+        return
+    allowed = data.get("can_create_listing")
+    if not isinstance(allowed, bool):
+        log.warning("wallet debt status malformed for vendor profile %s; allowing listing", p.id)
+        return
+    if not allowed:
+        raise HTTPException(409, detail={"code": "vendor_debt_listing_blocked", "message_fa": "تا تسویهٔ بدهی کیف پول، ثبت کالای جدید ممکن نیست."})
+
+
 @app.post("/offers")
 def create_offer(body: OfferIn, p: VendorProfile = Depends(require_selling)):
+    _assert_debt_allows_new_listing(p)
     data = {**body.model_dump(exclude_none=True), "fulfillment_modes": body.fulfillment_modes,
             "sale_mode": _offer_mode(p, body.sale_mode)}
     return core.catalog("POST", f"/internal/vendors/{p.catalog_vendor_id}/offers", json=data)

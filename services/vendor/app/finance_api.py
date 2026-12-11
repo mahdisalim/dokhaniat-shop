@@ -47,6 +47,15 @@ def my_finance(channel: Literal["retail", "wholesale"] | None = None, p: VendorP
     return data
 
 
+@router.get("/internal/vendors/{vendor_id}/deposit-payable")
+def vendor_deposit_payable(vendor_id: int, user_id: int = Query(..., gt=0), db: Session = Depends(get_db)):
+    """Only the approved owner may start a gateway deposit for this catalog vendor account."""
+    p = db.query(VendorProfile).filter(VendorProfile.catalog_vendor_id == vendor_id).first()
+    if not p or p.user_id != user_id or p.status != "approved":
+        raise HTTPException(404, detail={"code": "vendor_deposit_not_found"})
+    return {"payable": True, "vendor_id": int(vendor_id), "user_id": int(user_id)}
+
+
 @router.post("/finance/withdrawals")
 def request_withdrawal(body: WithdrawalIn, p: VendorProfile = Depends(require_approved),
                        user: dict = Depends(get_auth_payload)):

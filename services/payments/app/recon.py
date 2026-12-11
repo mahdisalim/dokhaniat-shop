@@ -25,7 +25,7 @@ from app.internal_auth import internal_headers
 from app.models import Payment, ReconciliationRun
 
 log = logging.getLogger("payments.recon")
-PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_needs_refund", "amount_mismatch")
+PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_wallet_sync_failed", "paid_needs_refund", "amount_mismatch")
 LOCK_KEY = 730301
 
 
@@ -93,13 +93,42 @@ def retry_pending_club_payments(db: Session) -> int:
     return recovered
 
 
+def retry_pending_wallet_deposits(db: Session) -> int:
+    """Retry already verified seller deposits without revisiting gateway verification."""
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base:
+        return 0
+    rows = db.query(Payment).filter(Payment.purpose == "vendor_deposit",
+                                    Payment.status == "paid_wallet_sync_failed").all()
+    recovered = 0
+    for payment in rows:
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                response = client.post(
+                    f"{base}/internal/holders/vendor/{int(payment.subject_id)}/deposits",
+                    headers=internal_headers(),
+                    json={"payment_id": int(payment.id), "amount_toman": int(payment.amount_toman)},
+                )
+        except Exception:
+            log.warning("wallet deposit retry failed for payment %s", payment.id)
+            continue
+        if response.status_code == 200:
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            recovered += 1
+    return recovered
+
+
 def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationRun:
     a, b = day_bounds(day)
     orders = {int(o["id"]): o for o in fetch_paid_orders(a, b)}
     pays = [p for p in db.query(Payment).filter(Payment.status.in_(PAID_LIKE)).all()
             if p.verified_at is not None and a <= _aware(p.verified_at) < b]
     order_pays = [p for p in pays if p.purpose == "order"]
-    club_pays = [p for p in pays if p.purpose != "order"]
+    club_pays = [p for p in pays if p.purpose in ("club_subscription", "vendor_plan")]
+    vendor_deposits = [p for p in pays if p.purpose == "vendor_deposit"]
+    other_pays = [p for p in pays if p.purpose not in ("order", "club_subscription", "vendor_plan", "vendor_deposit")]
     by_order: dict[int, list[Payment]] = {}
     for p in order_pays:
         by_order.setdefault(int(p.order_id), []).append(p)
@@ -112,6 +141,15 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
            "club_payments_attention": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
                                         "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
                                        for p in club_pays if p.status != "paid"],
+           "vendor_deposits": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
+                                "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
+                               for p in vendor_deposits],
+           "vendor_deposits_attention": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
+                                          "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
+                                         for p in vendor_deposits if p.status != "paid"],
+           "other_non_order_payments": [{"payment_id": p.id, "purpose": p.purpose, "subject_id": p.subject_id,
+                                         "status": p.status, "amount_toman": int(p.verified_amount_toman or p.amount_toman or 0)}
+                                        for p in other_pays],
            "payment_without_order": [], "order_without_payment": [], "amount_mismatch": [], "duplicates": [], "needs_refund": []}
     for oid, ps in by_order.items():
         good = [p for p in ps if p.status in ("paid", "paid_order_sync_failed")]
@@ -132,7 +170,7 @@ def reconcile(db: Session, day: date, run_by: str = "system") -> ReconciliationR
         if oid not in by_order and not db.query(Payment.id).filter(Payment.order_id == oid, Payment.purpose == "order",
                 Payment.status.in_(("paid", "paid_order_sync_failed"))).first():
             out["order_without_payment"].append({"order_id": oid, "total_toman": int(orders[oid].get("total_toman") or 0)})
-    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund", "club_payments_attention"))
+    problems = sum(len(out[k]) for k in ("payment_without_order", "order_without_payment", "amount_mismatch", "duplicates", "needs_refund", "club_payments_attention", "vendor_deposits_attention"))
     out["problems"] = problems
     run = db.query(ReconciliationRun).filter(ReconciliationRun.day == day).first()
     if not run:
@@ -180,6 +218,9 @@ def _tick() -> None:
                 retried = retry_pending_club_payments(db)
                 if retried:
                     log.info("recovered %s club payments", retried)
+                retried_wallet = retry_pending_wallet_deposits(db)
+                if retried_wallet:
+                    log.info("recovered %s wallet deposits", retried_wallet)
                 yesterday = datetime.now(tz()).date() - timedelta(days=1)
                 if not db.query(ReconciliationRun.id).filter(ReconciliationRun.day == yesterday).first():
                     reconcile(db, yesterday)

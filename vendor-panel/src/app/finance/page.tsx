@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
-import { faNum, toman, vapi } from '@/lib/api';
+import { api, faNum, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
@@ -10,9 +10,10 @@ type Entry = { channel?: 'retail' | 'wholesale' | null; id: number; txn_id?: num
   status: string; payable_at: string | null; payout_id: number | null; note_fa: string; created_at: string | null };
 type Payout = { id: number; amount_toman: number; status: string; bank_reference: string; paid_at: string | null; created_at: string | null;
   breakdown: Record<string, number> };
+type Gateway = { code: string; name_fa: string };
 type Fin = {
   wallet_mode?: boolean; withdrawals_enabled?: boolean;
-  balances: { pending: number; payable: number; in_payout: number; paid: number; deposit?: number; gift?: number };
+  balances: { pending: number; payable: number; in_payout: number; paid: number; deposit?: number; gift?: number; debt_toman?: number };
   totals: { sales: number; commission: number; service_fees: number; shipping: number; refunds: number; adjustments: number };
   withdrawal_rules?: { min_toman: number | null; max_per_day_toman: number | null; max_requests_per_day: number | null };
   entries: Entry[]; payouts: Payout[];
@@ -33,6 +34,11 @@ export default function FinancePage() {
   const [withdrawalAmount, setWithdrawalAmount] = useState('');
   const [withdrawalBusy, setWithdrawalBusy] = useState(false);
   const [withdrawalMessage, setWithdrawalMessage] = useState('');
+  const [depositAmount, setDepositAmount] = useState('');
+  const [depositBusy, setDepositBusy] = useState(false);
+  const [depositMessage, setDepositMessage] = useState('');
+  const [gateways, setGateways] = useState<Gateway[]>([]);
+  const [gateway, setGateway] = useState('fake');
   useEffect(() => {
     if (profile?.status !== 'approved') return;
     let current = true;
@@ -42,6 +48,14 @@ export default function FinancePage() {
       .catch((e: Error) => { if (current) setErr(e.message); });
     return () => { current = false; };
   }, [profile, channel, reload]);
+  useEffect(() => {
+    if (!fin?.wallet_mode) return;
+    let current = true;
+    api<Gateway[]>('/payments/gateways', { auth: false })
+      .then((rows) => { if (current) { setGateways(rows); if (rows[0]) setGateway(rows[0].code); } })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [fin?.wallet_mode]);
   if (!profile || (!fin && !err)) return <Loading />;
   if (!fin) return <div className="stack"><h1 style={{ margin: 0 }}>مالی</h1><Msg kind="err" text={err} /></div>;
   const b = fin.balances, t = fin.totals;
@@ -66,6 +80,31 @@ export default function FinancePage() {
       setWithdrawalMessage(error instanceof Error ? error.message : 'ثبت درخواست برداشت انجام نشد.');
     } finally { setWithdrawalBusy(false); }
   }
+  async function submitDeposit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(depositAmount);
+    const vendorId = profile?.catalog_vendor_id;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !vendorId) {
+      setDepositMessage('مبلغ و حساب فروشگاه را بررسی کنید.');
+      return;
+    }
+    setDepositBusy(true);
+    setDepositMessage('');
+    try {
+      const payment = await api<{ redirect_url: string }>('/payments/pay', { method: 'POST', body: JSON.stringify({
+        order_id: 0,
+        purpose: 'vendor_deposit',
+        subject_id: vendorId,
+        amount_toman: amount,
+        gateway_code: gateway,
+        idempotency_key: `vendor-deposit-${vendorId}-${crypto.randomUUID()}`,
+      }) });
+      window.location.assign(payment.redirect_url);
+    } catch (error) {
+      setDepositMessage(error instanceof Error ? error.message : 'شروع واریز انجام نشد.');
+      setDepositBusy(false);
+    }
+  }
   return (
     <div className="stack">
       <h1 style={{ margin: 0 }}>مالی</h1>
@@ -85,6 +124,29 @@ export default function FinancePage() {
         {fin.wallet_mode && b.deposit ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.deposit)}</b>واریزهای فروشنده</div> : null}
         {fin.wallet_mode && b.gift ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.gift)}</b>هدیهٔ غیرقابل برداشت</div> : null}
       </div>
+
+      {fin.wallet_mode && (b.debt_toman || Math.max(0, -b.payable)) > 0 &&
+        <Msg kind="err" text={`بدهی کیف پول: ${toman(b.debt_toman ?? Math.max(0, -b.payable))}. واریز فروشنده ابتدا این بدهی را تسویه می‌کند.`} />}
+
+      {fin.wallet_mode && <section className="card stack" aria-labelledby="fin-deposit">
+        <h2 id="fin-deposit" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>واریز برای تسویه یا شارژ حساب</h2>
+        <p className="muted" style={{ margin: 0 }}>واریز در سطل جدا ثبت می‌شود و قابل برداشت نیست. اگر بدهی داشته باشید، ابتدا از همین واریز تسویه می‌شود.</p>
+        <form className="row" onSubmit={(event) => void submitDeposit(event)}>
+          <label className="stack" htmlFor="deposit-amount">مبلغ به تومان
+            <input id="deposit-amount" className="input" type="number" min="1" step="1" inputMode="numeric"
+              value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} required />
+          </label>
+          <label className="stack" htmlFor="deposit-gateway">درگاه پرداخت
+            <select id="deposit-gateway" className="input" value={gateway} onChange={(event) => setGateway(event.target.value)} required>
+              {gateways.map((item) => <option key={item.code} value={item.code}>{item.name_fa}</option>)}
+            </select>
+          </label>
+          <button className="btn" disabled={depositBusy || gateways.length === 0 || !profile.catalog_vendor_id}>
+            {depositBusy ? 'در حال انتقال…' : 'ادامه به پرداخت'}
+          </button>
+        </form>
+        {depositMessage && <p role="status" className="muted">{depositMessage}</p>}
+      </section>}
 
       {!fin.wallet_mode && <section className="card stack" aria-labelledby="fin-sum">
         <h2 id="fin-sum" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>جمع حساب</h2>

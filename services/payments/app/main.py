@@ -80,7 +80,7 @@ def toggle_gateway(code: str, body: GatewayToggle, db: Session = Depends(get_db)
     return gw
 
 # ---------------------------------------------------------------- Phase 3a: hardened payment flow
-PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_needs_refund")
+PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_wallet_sync_failed", "paid_needs_refund")
 NOT_PAYABLE_FA = {
     "paid": "این سفارش قبلاً پرداخت شده است.",
     "expired": "مهلت پرداخت این سفارش تمام شده است؛ سفارش را دوباره ثبت کنید.",
@@ -116,7 +116,30 @@ def _club_purchase_payable(purchase_id: int, purpose: str = "club_subscription")
     return r.json()
 
 
+def _vendor_deposit_payable(vendor_id: int, user_id: int) -> dict:
+    """Authorize a seller deposit against the vendor service's profile ownership record."""
+    base = (settings.vendor_service_url or "").strip().rstrip("/")
+    if not base:
+        _fa_err(503, "vendor_deposits_disabled", "واریز فروشنده فعلاً در دسترس نیست.")
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            r = client.get(f"{base}/internal/vendors/{int(vendor_id)}/deposit-payable",
+                           headers=internal_headers(), params={"user_id": int(user_id)})
+    except Exception:
+        _fa_err(502, "vendor_unavailable", "ارتباط با سرویس فروشندگان برقرار نشد؛ دوباره تلاش کنید.")
+    if r.status_code == 404:
+        return {"payable": False, "reason": "not_found"}
+    if r.status_code != 200:
+        _fa_err(502, "vendor_unavailable", "اطلاعات فروشگاه برای واریز در دسترس نیست.")
+    return r.json()
+
+
 def _payment_back(payment: Payment, kind: str, extra: str = "") -> RedirectResponse:
+    if payment.purpose == "vendor_deposit":
+        status = "paid" if kind == "paid" else "failed"
+        suffix = f"&{extra}" if extra else ""
+        base = settings.vendor_panel_url.strip().rstrip("/") or settings.public_base_url.rstrip("/")
+        return RedirectResponse(f"{base}/finance?deposit={status}{suffix}", status_code=302)
     if payment.purpose in ("club_subscription", "vendor_plan"):
         status = "paid" if kind == "paid" else "failed"
         suffix = f"&{extra}" if extra else ""
@@ -158,6 +181,17 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         payment_order_id, subject_id = int(target["id"]), None
         amount = int(target["total_toman"])
         description = f"Order {target['id']}"
+    elif body.purpose == "vendor_deposit":
+        if not (settings.feature_wallet and settings.feature_wallet_vendor):
+            _fa_err(503, "wallet_unavailable", "واریز فروشنده فعلاً فعال نیست.")
+        if body.order_id not in (0, None) or not body.subject_id or body.amount_toman is None:
+            _fa_err(422, "invalid_payment_target", "مبلغ یا حساب فروشگاه برای واریز معتبر نیست.")
+        target = _vendor_deposit_payable(body.subject_id, uid)
+        if not target.get("payable"):
+            _fa_err(409, "vendor_deposit_not_payable", "این حساب فروشندگی برای واریز آماده نیست.")
+        payment_order_id, subject_id = 0, int(body.subject_id)
+        amount = int(body.amount_toman)
+        description = f"Vendor deposit {subject_id}"
     else:
         if body.purpose not in ("club_subscription", "vendor_plan") or body.order_id not in (0, None) or not body.subject_id:
             _fa_err(422, "invalid_payment_target", "نوع پرداخت اشتراک معتبر نیست.")
@@ -174,10 +208,14 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
                                          Payment.purpose == body.purpose, Payment.subject_id == subject_id,
                                          Payment.order_id == payment_order_id, Payment.user_id == uid)
                 .order_by(Payment.id.desc()).first())
+        if same and body.purpose == "vendor_deposit" and same.amount_toman != amount:
+            _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای مبلغ دیگری استفاده شده است.")
         if same and same.status in ("initiated", "redirected") and same.amount_toman == amount and same.redirect_url:
             return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
+        if same and body.purpose == "vendor_deposit":
+            _fa_err(409, "vendor_deposit_payment_finalized", "این درخواست واریز قبلاً نهایی شده است؛ برای واریز جدید کلید تازه بسازید.")
     # One live gateway attempt per purchase, even if a client retries with a new key.
-    if body.purpose != "order":
+    if body.purpose not in ("order", "vendor_deposit"):
         same = (db.query(Payment).filter(Payment.purpose == body.purpose, Payment.subject_id == subject_id,
                 Payment.user_id == uid, Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
         if same and same.redirect_url:
@@ -196,8 +234,10 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         db.rollback()
         same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key,
                     Payment.order_id == payment_order_id, Payment.purpose == body.purpose,
-                    Payment.subject_id == subject_id)
+                    Payment.subject_id == subject_id, Payment.user_id == uid)
                 .order_by(Payment.id.desc()).first())
+        if body.purpose == "vendor_deposit" and same and same.amount_toman != amount:
+            _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای مبلغ دیگری استفاده شده است.")
         if not same or not same.redirect_url:
             _fa_err(409, "payment_in_progress", "پرداخت این سفارش در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید.")
         return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
@@ -216,6 +256,29 @@ def _back(kind: str, order_id: int, extra: str = "") -> RedirectResponse:
 
 
 def _mark_paid(payment: Payment, db: Session) -> RedirectResponse:
+    if payment.purpose == "vendor_deposit":
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                r = client.post(
+                    f"{settings.wallet_service_url.rstrip('/')}/internal/holders/vendor/{int(payment.subject_id)}/deposits",
+                    headers=internal_headers(),
+                    json={"payment_id": int(payment.id), "amount_toman": int(payment.amount_toman)},
+                )
+        except Exception as exc:
+            payment.status = "paid_wallet_sync_failed"
+            payment.note = f"wallet deposit sync error: {type(exc).__name__}"[:255]
+            db.commit()
+            return _payment_back(payment, "paid", "pending=1")
+        if r.status_code == 200:
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            return _payment_back(payment, "paid")
+        payment.status = "paid_wallet_sync_failed"
+        payment.note = f"wallet deposit sync HTTP {r.status_code}"
+        db.commit()
+        _alert("واریز فروشنده در کیف پول همگام نشد", f"پرداخت #{payment.id} تأیید شد اما ثبت واریز کیف پول نیاز به تلاش دوباره دارد.", str(payment.id))
+        return _payment_back(payment, "paid", "pending=1")
     if payment.purpose in ("club_subscription", "vendor_plan"):
         base = settings.club_service_url.strip().rstrip("/")
         verified_at = payment.verified_at
@@ -283,7 +346,7 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
     # Idempotent: a repeated callback never verifies or books the money twice.
     if payment.status == "paid":
         return _payment_back(payment, "paid")
-    if payment.status in ("paid_order_sync_failed", "paid_club_sync_failed"):
+    if payment.status in ("paid_order_sync_failed", "paid_club_sync_failed", "paid_wallet_sync_failed"):
         return _mark_paid(payment, db)
     if payment.status not in ("initiated", "redirected"):
         return _payment_back(payment, "failed", "refund=1" if payment.status == "paid_needs_refund" else "")
@@ -324,6 +387,12 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
             db.commit()
             _alert("مغایرت مبلغ پرداخت اشتراک", f"پرداخت #{payment.id} با مبلغ خرید اشتراک برابر نیست.", str(payment.id))
             return _payment_back(payment, "failed")
+        db.commit()
+        return _mark_paid(payment, db)
+    if payment.purpose == "vendor_deposit":
+        # A deposit has already been checked against its owner before gateway
+        # hand-off, and the callback above verifies the gateway amount. It is
+        # not an order, so do not query Orders with order_id=0 here.
         db.commit()
         return _mark_paid(payment, db)
     order = _payable(payment.order_id) or {}

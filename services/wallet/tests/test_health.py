@@ -27,10 +27,12 @@ def test_feature_flags_start_disabled():
         "feature_wallet_creator",
         "feature_wallet_offers",
         "feature_wallet_gifts",
-        "auto_offset_debt_from_deposit",
         "maker_checker_enabled",
     ):
         assert getattr(settings, name) is False
+
+    # D6: deposits automatically offset vendor debt unless explicitly disabled.
+    assert settings.auto_offset_debt_from_deposit is True
 
 
 def test_business_thresholds_have_no_invented_numeric_defaults():
