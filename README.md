@@ -63,6 +63,8 @@ docker network create proxy_net 2>/dev/null || true
 docker compose up -d --build
 ```
 
+سرویس‌های اختیاری به‌صورت پیش‌فرض خاموش‌اند. برای فعال‌کردنشان، `COMPOSE_PROFILES` را در `.env` با فهرستی جداشده با ویرگول مثل `club,creators,wallet` تنظیم کنید؛ برای حفظ استک فعلی، خالی بماند.
+
 - ویترین: `http://$SHOP_DOMAIN` و پنل مدیریت: `http://$ADMIN_DOMAIN` (از طریق reverse proxy میزبان یا
   `GATEWAY_BIND`، پیش‌فرض `127.0.0.1:8090`).
 - رمز اولین مدیر کل هنگام اولین اجرا در `secrets/ADMIN_CREDENTIALS.txt` ساخته می‌شود (در گیت نیست).

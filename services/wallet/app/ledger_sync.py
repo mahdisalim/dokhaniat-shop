@@ -372,7 +372,9 @@ def sync_club(session: Session) -> int:
         rows = payload.get("rows") or []
         for row in rows:
             ref = f"club:{row.get('row_type')}:{row.get('id')}"
-            if ref not in failed_refs:
+            if ref in failed_refs:
+                _refresh_quarantined_payload(session, ref_key=ref, payload=row)
+            else:
                 changed, failed = _attempt_sync_row(
                     session, source="club", ref_key=ref, payload=row, processor=_process_club_payload,
                 )
@@ -381,9 +383,10 @@ def sync_club(session: Session) -> int:
                     failed_refs.add(ref)
             for adjustment in row.get("adjustments") or []:
                 adjustment_ref = f"club:adjustment:{adjustment.get('id')}"
-                if adjustment_ref in failed_refs:
-                    continue
                 adjustment_payload = {"event_type": "adjustment", "row": row, "adjustment": adjustment}
+                if adjustment_ref in failed_refs:
+                    _refresh_quarantined_payload(session, ref_key=adjustment_ref, payload=adjustment_payload)
+                    continue
                 changed, failed = _attempt_sync_row(
                     session, source="club", ref_key=adjustment_ref, payload=adjustment_payload,
                     processor=_process_club_payload,
