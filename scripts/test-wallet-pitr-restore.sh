@@ -10,6 +10,10 @@ GATEWAY="$PREFIX-gateway"
 RESTORED="$PREFIX-pitr-restored"
 cleanup() {
   docker rm -f "$NAME" "$MAIN" "$GATEWAY" "$RESTORED" >/dev/null 2>&1 || true
+  if [[ -d "$TMP" ]]; then
+    docker run --rm --user root --entrypoint chown -v "$TMP:/cleanup" postgres:16-alpine \
+      -R "$(id -u):$(id -g)" /cleanup >/dev/null 2>&1 || true
+  fi
   rm -rf -- "$TMP"
 }
 trap cleanup EXIT

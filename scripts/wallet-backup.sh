@@ -41,7 +41,7 @@ docker exec -e PGPASSWORD="$PGPASSWORD_" "$CONTAINER" \
   pg_basebackup -h 127.0.0.1 -U "$PGUSER_" -D "$REMOTE_BASE" -Fp -X stream
 base_finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 wal_file="$(docker exec "$CONTAINER" psql -U "$PGUSER_" -d wallet -tAc \
-  "SELECT pg_walfile_name(pg_current_wal_lsn())")"
+  "SELECT pg_walfile_name(pg_create_restore_point('wallet_backup'))")"
 docker exec "$CONTAINER" psql -U "$PGUSER_" -d wallet -c "SELECT pg_switch_wal()" >/dev/null
 archived=false
 for _ in $(seq 1 60); do
