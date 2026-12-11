@@ -490,7 +490,12 @@ def test_payments_sync_retries_latest_payload_after_same_ref_changes(monkeypatch
     assert failure.payload_json["source_version"] == "v2"
     assert failure.payload_json["amount_toman"] == 90
     assert failure.attempts == 2
-    assert balance(session, "vendor", "82", "available") == 0
+    assert session.execute(
+        select(WalletBalance.balance_toman).join(WalletAccount, WalletAccount.id == WalletBalance.account_id).where(
+            WalletAccount.holder_type == "vendor", WalletAccount.holder_id == "82",
+            WalletAccount.bucket == "available",
+        )
+    ).scalar_one_or_none() is None
 
     broken["enabled"] = False
     assert ledger_sync.sync_payments(session) == 1
