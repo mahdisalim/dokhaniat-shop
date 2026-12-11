@@ -42,6 +42,11 @@ docker run --rm --name "$container_name" --network none \
   "$POSTGRES_IMAGE" postgres -D /var/lib/postgresql/data \
   -c "$restore_command" -c "$target_setting" -c recovery_target_action=shutdown
 
+# The recovery container runs as postgres and may leave the bind-mounted tree
+# unreadable to the caller. Return ownership so validation and inspection work.
+docker run --rm --user root --entrypoint chown \
+  -v "$TARGET_DIR/data:/wallet-data" \
+  "$POSTGRES_IMAGE" -R "$(id -u):$(id -g)" /wallet-data
 [[ -s "$TARGET_DIR/data/PG_VERSION" ]] || { echo "PITR did not leave a valid PostgreSQL data directory" >&2; exit 1; }
 # PostgreSQL intentionally leaves recovery.signal after recovery_target_action=shutdown.
 # Remove it so the restored directory can start normally at the recovered point.
