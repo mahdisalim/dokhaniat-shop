@@ -42,6 +42,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   }, []);
 
   useEffect(() => {
+    if (!FEATURES.wallet) return;
     let cancelled = false;
     api<{ wallet_enabled?: boolean }>('/wallet/me/finance')
       .then((result) => { if (!cancelled) setWalletEnabled(result.wallet_enabled === true); })
@@ -75,7 +76,8 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   const isActive = (it: typeof ITEMS[number]) =>
     it.exact ? pathname === it.href : pathname.startsWith(it.href);
   const visibleItems = ITEMS.filter((it) =>
-    (it.href !== '/account/club' || clubEnabled) && (it.href !== '/account/wallet' || walletEnabled)
+    (it.href !== '/account/club' || clubEnabled) &&
+    (it.href !== '/account/wallet' || (FEATURES.wallet && walletEnabled))
   );
 
   return (

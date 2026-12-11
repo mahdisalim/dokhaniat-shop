@@ -167,7 +167,8 @@ def offer_summary(db: Session, product_ids: list[int], channel: Channel = "retai
         return {}
     rows = (
         db.query(Offer).join(Vendor)
-        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active", channel_offer(channel))
+        .filter(Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active",
+                Vendor.wallet_hidden.is_(False), channel_offer(channel))
         .all()
     )
     by: dict[int, list[Offer]] = {}
@@ -191,7 +192,8 @@ def sellable_in_stock_clause(channel: Channel = "retail"):
 def _sellable(db: Session, product_id: int, channel: Channel = "retail") -> list[Offer]:
     rows = (
         db.query(Offer).join(Vendor)
-        .filter(Offer.product_id == product_id, Offer.is_active.is_(True), Vendor.status == "active", channel_offer(channel))
+        .filter(Offer.product_id == product_id, Offer.is_active.is_(True), Vendor.status == "active",
+                Vendor.wallet_hidden.is_(False), channel_offer(channel))
         .all()
     )
     # Rank by the price the caller can see. Private wholesale prices must not affect public ordering.
@@ -244,6 +246,7 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
     if private:
         d.update({
             "status": v.status, "owner_user_id": v.owner_user_id,
+            "wallet_hidden": bool(v.wallet_hidden),
             "wholesale_enabled": enabled(),
             "wholesale_suspended": v.wholesale_suspended,
             "wholesale_suspended_reason": v.wholesale_suspended_reason,
@@ -260,13 +263,14 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
 # ---------------------------------------------------------------- public
 @router.get("/vendors")
 def list_vendors(db: Session = Depends(get_db)):
-    rows = db.query(Vendor).filter(Vendor.status == "active").order_by(Vendor.id).all()
+    rows = db.query(Vendor).filter(Vendor.status == "active", Vendor.wallet_hidden.is_(False)).order_by(Vendor.id).all()
     return [vendor_out(v) for v in rows]
 
 
 @router.get("/vendors/{slug}")
 def get_vendor(slug: str, db: Session = Depends(get_db)):
-    v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active").first()
+    v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active",
+                                Vendor.wallet_hidden.is_(False)).first()
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
     return vendor_out(v)
@@ -450,6 +454,7 @@ class InternalVendorIn(BaseModel):
 class InternalVendorPatch(BaseModel):
     name_fa: str | None = None
     status: str | None = None
+    wallet_hidden: bool | None = None
     fulfillment_modes: list[str] | None = None
     returns_policy_fa: str | None = None
     contact: dict | None = None
@@ -538,6 +543,8 @@ def internal_patch_vendor(vendor_id: int, body: InternalVendorPatch, db: Session
         if data["status"] not in VENDOR_STATUSES:
             raise HTTPException(422, detail={"message_fa": "وضعیت نامعتبر", "code": "bad_status"})
         v.status = data["status"]
+    if "wallet_hidden" in data:
+        v.wallet_hidden = bool(data["wallet_hidden"])
     if "fulfillment_modes" in data:
         v.fulfillment_modes_json = json.dumps(_clean_modes(data["fulfillment_modes"], v))
     if data.get("delivery") is not None:
@@ -792,7 +799,8 @@ def internal_offers(ids: str = "", db: Session = Depends(get_db)):
     out = []
     for o in rows:
         d = offer_internal(o)
-        d["vendor_status"] = o.vendor.status if o.vendor else "suspended"
+        d["vendor_status"] = ("suspended" if o.vendor and o.vendor.wallet_hidden else o.vendor.status) if o.vendor else "suspended"
+        d["wallet_hidden"] = bool(o.vendor.wallet_hidden) if o.vendor else False
         d["available"] = max(0, d["stock"] - d["reserved"])
         out.append(d)
     return out
@@ -801,7 +809,8 @@ def internal_offers(ids: str = "", db: Session = Depends(get_db)):
 @router.get("/vendors/{slug}/products")
 def vendor_products(slug: str, db: Session = Depends(get_db), channel: Channel = "retail"):
     """Public vendor page: the vendor's active offers as product cards (price = the vendor's price)."""
-    v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active").first()
+    v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active",
+                                Vendor.wallet_hidden.is_(False)).first()
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
     if channel == "wholesale" and not enabled():
@@ -954,7 +963,7 @@ def _track_channel_changes(session: Session, flush_context, instances) -> None:
             ):
                 pending.append(obj)
         elif isinstance(obj, Vendor) and (obj in session.deleted or any(
-            inspect(obj).attrs[field].history.has_changes() for field in ("status", "wholesale_suspended")
+            inspect(obj).attrs[field].history.has_changes() for field in ("status", "wholesale_suspended", "wallet_hidden")
         )):
             pending.extend(obj.offers)
     session.info["channel_changes"] = pending
@@ -1067,6 +1076,7 @@ def internal_wholesale_offers(product_ids: str = "", db: Session = Depends(get_d
     ids = {int(value) for value in product_ids.split(",") if value.strip().isdigit()}
     rows = db.query(Offer).join(Vendor).filter(
         Offer.product_id.in_(ids), Offer.is_active.is_(True), Vendor.status == "active",
+        Vendor.wallet_hidden.is_(False),
         Offer.sale_mode.in_(("wholesale", "both")),
     ).all()
     return [offer_internal(offer) for offer in rows]
