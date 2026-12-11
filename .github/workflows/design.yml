@@ -240,7 +240,7 @@ jobs:
       - name: Exercise wallet ledger on PostgreSQL
         if: matrix.service == 'wallet'
         env:
-          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+          DATABASE_URL: postgresql+psycopg://wallet_app:ci-wallet-runtime@localhost:5432/migration_test
           RUN_POSTGRES_WALLET_TESTS: '1'
         run: pytest -q
       - name: Downgrade wallet migrations on PostgreSQL
