@@ -1,0 +1,40 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    database_url: str = "postgresql+psycopg://marketplace:CHANGE_ME@localhost:5432/wallet"
+    jwt_secret: str = "dev-secret"
+    jwt_algorithm: str = "HS256"
+    feature_wallet: bool = False
+    feature_wallet_customer_topup: bool = False
+    feature_wallet_pay_orders: bool = False
+    feature_wallet_mixed_pay: bool = False
+    feature_wallet_vendor: bool = False
+    feature_wallet_creator: bool = False
+    feature_wallet_offers: bool = False
+    feature_wallet_gifts: bool = False
+
+    topup_min_toman: int | None = None
+    topup_max_toman: int | None = None
+    wallet_max_balance_toman: int | None = None
+    withdraw_min_toman: int | None = None
+    withdraw_max_per_day_toman: int | None = None
+    withdraw_max_requests_per_day: int | None = None
+    operator_review_window: str = ""
+    hold_ttl_minutes: int | None = None
+    payable_after_days: int | None = None
+    spend_order: str = ""
+    gift_refund_grace_days: int | None = None
+    auto_offset_debt_from_deposit: bool = False
+    debt_block_spend_above_toman: int | None = None
+    debt_block_new_listings_above_toman: int | None = None
+    debt_hide_products_above_toman: int | None = None
+    debt_reminder_days: int | None = None
+    maker_checker_enabled: bool = False
+    payout_adapter: str = "csv_manual"
+    customer_refund_default_destination: str = "wallet"
+
+
+settings = Settings()

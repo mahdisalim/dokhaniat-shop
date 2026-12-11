@@ -1,0 +1,42 @@
+# Wallet backup and point-in-time restore
+
+The wallet PostgreSQL database has its own data volume and WAL archive volume. Keep both in the same backup set:
+
+- `wallet.sql.gz` is a logical dump for table-level or simple full-database restores.
+- `wallet-base.tar.gz` is a physical base backup.
+- `wallet-wal.tar.gz` contains archived WAL segments needed to replay changes after that base backup.
+- `wallet-backup-metadata.txt` records the UTC interval and last archived WAL segment.
+
+The normal `scripts/backup.sh` reads `CONTAINER_PREFIX` from the repository `.env`. When `<prefix>-wallet-postgres` is running, it calls `scripts/wallet-backup.sh` and stores those files under that day's backup directory. With the wallet profile off, the wallet backup is skipped. The archive is also included in the daily `SHA256SUMS`.
+
+## Enable the wallet database profile
+
+The profile is separate from application feature flags. To start the database and service containers for an explicitly enabled environment:
+
+```sh
+docker compose --profile wallet up -d wallet-postgres
+docker compose --profile wallet run --rm wallet-migrate
+docker compose --profile wallet up -d wallet wallet-worker
+```
+
+`FEATURE_WALLET` and every wallet business feature flag default to `false`. The gateway returns 404 for wallet routes while `FEATURE_WALLET=false`; `/api/wallet/internal/` is always hidden from public requests. The public `/health` endpoint on the service checks its database connection.
+
+## Point-in-time restore
+
+Restore into a new, empty absolute directory. This script never mounts a production volume and refuses a non-empty target. Its temporary PostgreSQL container uses `--network none`.
+
+```sh
+scripts/restore-wallet-pitr.sh \
+  backups/daily/20261211-020000/wallet-base.tar.gz \
+  backups/daily/20261211-020000/wallet-wal.tar.gz \
+  "2026-12-11T02:15:00.000000Z" \
+  /srv/restore/wallet-20261211T021500Z
+```
+
+Choose a timezone-qualified ISO-8601 timestamp later than `base_backup_finished_at` in the matching metadata file. PostgreSQL replays archived WAL to that point and stops. The restored data directory is `/srv/restore/wallet-20261211T021500Z/data`; inspect it by starting a separate temporary PostgreSQL instance against that directory, then validate the expected balances and entries before any operational use. Never point the restore target at a live Compose volume.
+
+## Verification
+
+GitHub Actions runs `scripts/test-wallet-pitr-restore.sh` against a disposable PostgreSQL 16 container. The check creates a real base backup, adds rows on each side of a chosen timestamp, archives WAL, restores to that timestamp in an empty directory, starts the restored database, and verifies that the earlier row exists while the later row does not.
+
+The WAL archive is intentionally not pruned by this phase: deleting segments without coordinating with the oldest retained base backup can make a restore impossible. Set retention and disk alerts as part of wallet operations in W11.

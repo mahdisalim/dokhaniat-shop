@@ -33,6 +33,7 @@ base_of() {
   case "$1" in
     vendor) echo orders ;;
     club) echo orders ;;
+    wallet) echo orders ;;
     vendor-panel|creator-panel) echo frontend ;;
     *) echo "$1" ;;
   esac
@@ -107,6 +108,7 @@ for requested in "${SERVICES[@]}"; do
   # here so offline VM deployments can pass the compose service list directly.
   case "$requested" in
     club|club-worker|club-migrate) s=club ;;
+    wallet|wallet-worker|wallet-migrate) s=wallet ;;
     *) s="$requested" ;;
   esac
   if [[ " ${BUILT_SERVICES[*]} " == *" $s "* ]]; then continue; fi
