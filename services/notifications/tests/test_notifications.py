@@ -306,14 +306,14 @@ def test_kavenegar_rate_limit_remains_retryable(monkeypatch):
 
 
 def test_sms_goes_live_with_key_otp_and_staff(monkeypatch):
-    """Without a key SMS stays devlog; with KAVENEGAR_API_KEY the same outbox rows go to Kavenegar."""
+    """Without a key SMS is off; with KAVENEGAR_API_KEY the same outbox rows go to Kavenegar."""
     from app.providers import kavenegar as kv
     c = _KavC()
     orig = kv.KavenegarProvider.__init__
     monkeypatch.setattr(kv.KavenegarProvider, "__init__", lambda self, client=None: orig(self, client=c))
     monkeypatch.delenv("KAVENEGAR_API_KEY", raising=False)
     monkeypatch.setenv("SMS_PROVIDER", "auto")
-    assert providers.sms_provider().name == "devlog"
+    assert providers.sms_provider().name == "off"
     monkeypatch.setenv("KAVENEGAR_API_KEY", "k")
     monkeypatch.setenv("KAVENEGAR_OTP_TEMPLATE", "otp-default")
     monkeypatch.delenv("KAVENEGAR_SEND_TTL_TOKEN", raising=False)
