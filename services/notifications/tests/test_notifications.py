@@ -75,6 +75,57 @@ def test_otp_email_devlog_delivered_and_redacted(monkeypatch, capsys):
     assert r2.json()["deduplicated"] == 1 and r2.json()["messages"] == []
 
 
+def test_sensitive_enqueue_skips_when_provider_is_off_and_redacts(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "auto")
+    for key in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"):
+        monkeypatch.delenv(key, raising=False)
+    payload = {
+        "event": "otp_signup",
+        "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "data": {"code": "638417", "ttl_min": 5},
+        "sensitive": True,
+    }
+    response = client.post("/internal/send", headers=H, json=payload)
+    assert response.status_code == 200
+    queued = response.json()["messages"]
+    assert len(queued) == 1 and queued[0]["status"] == "skipped"
+    message = client.get(f"/internal/admin/messages/{queued[0]['id']}", headers=H).json()
+    assert message["last_error"] == "provider off"
+    assert message["data"]["code"] == outbox.REDACTED
+
+    # The provider-off shortcut applies only to sensitive messages.
+    ordinary = client.post("/internal/send", headers=H, json={
+        "event": "order_placed", "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "data": {"order_id": 17, "tracking_code": "IS-000017"},
+    })
+    assert ordinary.status_code == 200
+    assert ordinary.json()["messages"][0]["status"] == "queued"
+
+
+@pytest.mark.parametrize(("event", "code", "template_body"), [
+    ("vendor_email_verify", "638417", "کد تأیید ایمیل: {code}"),
+    ("club_reward_code", "GIFT-AB12CD", "کد جایزه: {code}"),
+])
+def test_devlog_masks_sensitive_codes_for_non_otp_events(monkeypatch, capsys, event, code, template_body):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    configured = client.put(f"/internal/admin/templates/{event}/email", headers=H, json={
+        "enabled": True, "subject": "کد تأیید", "body_text": template_body, "body_html": "",
+    })
+    assert configured.status_code == 200, configured.text
+    payload = {
+        "event": event,
+        "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "data": {"code": code, "ttl_min": 5, "reward_title": "جایزه"},
+        "priority": 1,
+        "sensitive": True,
+    }
+    response = client.post("/internal/send", headers=H, json=payload)
+    assert response.status_code == 200, response.text
+    output = capsys.readouterr().out
+    assert code not in output
+    assert "••••••" in output
+
+
 def test_customer_wallet_topup_notice_is_registered_and_idempotent():
     payload = {
         "event": "wallet_topup", "user_id": 73,
