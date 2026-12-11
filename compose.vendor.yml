@@ -40,6 +40,7 @@ x-vendor-env: &vendor-env
   LICENSE_SWEEP_INTERVAL_SEC: ${LICENSE_SWEEP_INTERVAL_SEC:-3600}
   # Vendor notification email: off until the email system is live (in-app + SMS keep working).
   VENDOR_EMAIL_ENABLED: ${VENDOR_EMAIL_ENABLED:-false}
+  VENDOR_PICKUP_ENABLED: ${VENDOR_PICKUP_ENABLED:-false}
 
 services:
   vendor-postgres:
