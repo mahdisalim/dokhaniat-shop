@@ -151,6 +151,7 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
 def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     u, admin = tok(31), tok(1, "super_admin")
     assert client.get("/me", headers=u).status_code == 404
     st = _fill_wizard(u, monkeypatch=monkeypatch)
@@ -393,7 +394,7 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert client.post("/me/notification-email/verify", json={"code": "123456"}, headers=u).status_code == 503
     assert client.put("/me/notification-settings/prefs", json={"email": {"bogus": True}}, headers=u).status_code == 422
     r = client.put("/me/notification-settings/prefs", json={"email": {"review": True, "licence": True}}, headers=u)
-    assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True, "returns": False, "fulfilment": False}
+    assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True, "returns": False, "fulfilment": False, "wallet_debt": False}
     # submit-type notification while email is off: in-app row + no email target
     from app import notify
     from app.models import VendorProfile
@@ -503,7 +504,7 @@ def test_wallet_debt_reminders_respect_quiet_hours_and_wallet_outage(monkeypatch
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from app.config import settings
-    from app.models import VendorProfile
+    from app.models import VendorNotification, VendorProfile
     from app.selling import sync_wallet_debt
 
     db = Session()
