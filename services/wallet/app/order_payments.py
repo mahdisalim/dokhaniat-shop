@@ -182,6 +182,46 @@ def _aware(value: datetime | None) -> datetime | None:
     return value
 
 
+def refund_destination_for_allocation(
+    db: Session, *, holder_type: str, holder_id: str, account_id: int,
+    source_lot_id: int | None, amount_toman: int, now: datetime | None = None,
+) -> dict:
+    """Resolve where a captured allocation can be refunded, including expired gifts."""
+    now = now or datetime.now(timezone.utc)
+    account = db.get(WalletAccount, int(account_id))
+    if account is None or account.holder_type != holder_type or account.holder_id != str(holder_id):
+        raise InvalidTransaction("سطل منبع بازپرداخت با کیف دارنده سازگار نیست")
+
+    destination_holder, destination_id, destination_bucket = holder_type, str(holder_id), account.bucket
+    lot_id: int | None = None
+    if account.bucket == "gift":
+        lot = db.execute(select(WalletGiftLot).where(
+            WalletGiftLot.id == source_lot_id,
+        ).with_for_update()).scalar_one_or_none()
+        if lot is None or lot.account_id != account.id:
+            raise InvalidTransaction("لات هدیهٔ مبدأ بازپرداخت پیدا نشد")
+        expiry = _aware(lot.expires_at)
+        if expiry is not None and expiry <= now:
+            grace_days = settings.gift_refund_grace_days
+            if grace_days is None or int(grace_days) <= 0:
+                destination_holder, destination_id, destination_bucket = "system", "expired-order-gifts", "gift_expired"
+            else:
+                new_lot = WalletGiftLot(
+                    account_id=account.id, campaign_id=lot.campaign_id,
+                    amount_toman=int(amount_toman), remaining_toman=0,
+                    expires_at=now + timedelta(days=int(grace_days)),
+                )
+                db.add(new_lot)
+                db.flush()
+                lot_id = new_lot.id
+        else:
+            lot_id = lot.id
+        if destination_holder == holder_type and lot_id is None:
+            raise InvalidTransaction("بازپرداخت هدیه نیازمند لات معتبر است")
+    return {"holder_type": destination_holder, "holder_id": destination_id,
+            "bucket": destination_bucket, "lot_id": lot_id}
+
+
 def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: int, refund_ref: str) -> dict:
     if not settings.feature_wallet:
         raise HTTPException(503, detail={"code": "wallet_unavailable",
@@ -217,8 +257,6 @@ def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: 
     remaining = int(amount_toman)
     now = datetime.now(timezone.utc)
     plan: list[dict] = []
-    accounts: dict[int, WalletAccount] = {}
-    lots: dict[int, WalletGiftLot] = {}
     for item in reversed(hold.allocation_json):
         source_account_id = int(item["account_id"])
         source_lot_id = int(item["lot_id"]) if item.get("lot_id") is not None else None
@@ -227,43 +265,16 @@ def refund_order(db: Session, *, holder_id: str, payment_id: int, amount_toman: 
         take = min(remaining, max(0, capacity))
         if not take:
             continue
-        account = accounts.get(source_account_id) or db.get(WalletAccount, source_account_id)
-        if account is None or account.holder_type != "customer" or account.holder_id != str(holder_id):
-            raise InvalidTransaction("سطل منبع بازپرداخت با کیف مشتری سازگار نیست")
-        accounts[source_account_id] = account
-        lot_id: int | None = None
-        destination_holder = "customer"
-        destination_id = str(holder_id)
-        destination_bucket = account.bucket
-        if account.bucket == "gift":
-            lot = db.execute(select(WalletGiftLot).where(WalletGiftLot.id == source_lot_id).with_for_update()).scalar_one_or_none()
-            if lot is None or lot.account_id != account.id:
-                raise InvalidTransaction("لات هدیهٔ مبدأ بازپرداخت پیدا نشد")
-            lots[lot.id] = lot
-            expiry = _aware(lot.expires_at)
-            if expiry is not None and expiry <= now:
-                grace_days = settings.gift_refund_grace_days
-                if grace_days is None or int(grace_days) <= 0:
-                    destination_holder, destination_id, destination_bucket = "system", "expired-order-gifts", "gift_expired"
-                else:
-                    new_lot = WalletGiftLot(
-                        account_id=account.id, campaign_id=lot.campaign_id,
-                        amount_toman=take, remaining_toman=0,
-                        expires_at=now + timedelta(days=int(grace_days)),
-                    )
-                    db.add(new_lot)
-                    db.flush()
-                    lot_id = new_lot.id
-            else:
-                lot_id = lot.id
-        if destination_holder == "customer" and account.bucket == "gift" and lot_id is None:
-            raise InvalidTransaction("بازپرداخت هدیه نیازمند لات معتبر است")
+        returned_to = refund_destination_for_allocation(
+            db, holder_type="customer", holder_id=str(holder_id),
+            account_id=source_account_id, source_lot_id=source_lot_id,
+            amount_toman=take, now=now,
+        )
         plan.append({
             "source_account_id": source_account_id,
             "source_lot_id": source_lot_id,
             "amount_toman": take,
-            "returned_to": {"holder_type": destination_holder, "holder_id": destination_id,
-                            "bucket": destination_bucket, "lot_id": lot_id},
+            "returned_to": returned_to,
         })
         remaining -= take
         if remaining == 0:

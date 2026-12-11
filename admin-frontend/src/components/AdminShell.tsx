@@ -37,6 +37,7 @@ const NAV_GROUPS = [
   { label: 'مالی', links: [
     ...(FEATURES.wallet && (FEATURES.walletVendor || FEATURES.walletCreator) ? [{ href: '/wallet', label: 'کیف پول و برداشت‌ها' }] : []),
     ...(FEATURES.wallet && FEATURES.walletGifts ? [{ href: '/wallet/gifts', label: 'کمپین‌های هدیهٔ کیف پول' }] : []),
+    ...(FEATURES.wallet && FEATURES.walletOffers ? [{ href: '/wallet/offers', label: 'خدمات و پیشنهادهای پلتفرم' }] : []),
     { href: '/payments', label: 'پرداخت‌ها' },
     { href: '/payments/reconciliation', label: 'تطبیق پرداخت‌ها' },
     { href: '/finance', label: 'دفتر مالی فروشندگان' },

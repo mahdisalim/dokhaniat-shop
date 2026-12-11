@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     wallet_service_url: str = "http://wallet:8000"
     feature_wallet: bool = False
     feature_wallet_creator: bool = False
+    feature_wallet_offers: bool = False
     internal_api_token: str = ""
     creator_data_key: str = ""
     media_accel_redirect: bool = False

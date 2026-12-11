@@ -8,7 +8,7 @@ import re
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -76,12 +76,14 @@ def _account_out(row: CreatorPayoutAccount | None) -> dict:
             "holder_name": row.holder_name if row else "", "bank_name": row.bank_name if row else ""}
 
 
-def _wallet_call(method: str, path: str, *, params: dict | None = None, body: dict | None = None):
+def _wallet_call(method: str, path: str, *, params: dict | None = None, body: dict | None = None,
+                 extra_headers: dict[str, str] | None = None):
     base = (settings.wallet_service_url or "").strip().rstrip("/")
     if not base or not settings.internal_api_token:
         raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."})
     try:
-        response = httpx.request(method, base + path, headers={"X-Internal-Token": settings.internal_api_token},
+        response = httpx.request(method, base + path,
+                                 headers={**(extra_headers or {}), "X-Internal-Token": settings.internal_api_token},
                                  params=params, json=body, timeout=10)
     except httpx.RequestError as exc:
         raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."}) from exc
@@ -101,6 +103,11 @@ def _wallet_enabled():
         raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."})
 
 
+def _wallet_offers_enabled():
+    if not (settings.feature_wallet and settings.feature_wallet_creator and settings.feature_wallet_offers):
+        raise HTTPException(503, detail={"code": "wallet_offers_unavailable", "message_fa": "خدمات کیف پول فعلاً در دسترس نیست."})
+
+
 @router.get("/me/wallet")
 def my_wallet(db: Session = Depends(get_db), user=Depends(creator)):
     profile = _profile(db, user)
@@ -109,6 +116,23 @@ def my_wallet(db: Session = Depends(get_db), user=Depends(creator)):
     account = db.query(CreatorPayoutAccount).filter_by(profile_id=profile.id).first()
     result["payout_account"] = _account_out(account)
     return result
+
+
+@router.get("/me/wallet/offers")
+def my_platform_offers(db: Session = Depends(get_db), user=Depends(creator)):
+    profile = _profile(db, user)
+    _wallet_offers_enabled()
+    return _wallet_call("GET", f"/internal/holders/creator/{profile.user_id}/offers")
+
+
+@router.post("/me/wallet/offers/{offer_id}/purchase")
+def buy_platform_offer(offer_id: int,
+                       idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=200),
+                       db: Session = Depends(get_db), user=Depends(creator)):
+    profile = _profile(db, user)
+    _wallet_offers_enabled()
+    return _wallet_call("POST", f"/internal/holders/creator/{profile.user_id}/offers/{offer_id}/purchase",
+                        extra_headers={"Idempotency-Key": idempotency_key})
 
 
 @router.post("/me/wallet/withdrawals")

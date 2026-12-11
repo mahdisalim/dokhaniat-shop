@@ -237,17 +237,23 @@ jobs:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
           WALLET_RUNTIME_USER: wallet_app
         run: alembic upgrade head
+      - name: Downgrade wallet migrations on empty PostgreSQL database
+        if: matrix.service == 'wallet'
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+        run: alembic downgrade base
+      - name: Re-upgrade wallet migrations before ledger tests
+        if: matrix.service == 'wallet'
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+          WALLET_RUNTIME_USER: wallet_app
+        run: alembic upgrade head
       - name: Exercise wallet ledger on PostgreSQL
         if: matrix.service == 'wallet'
         env:
           DATABASE_URL: postgresql+psycopg://wallet_app:ci-wallet-runtime@localhost:5432/migration_test
           RUN_POSTGRES_WALLET_TESTS: '1'
         run: pytest -q
-      - name: Downgrade wallet migrations on PostgreSQL
-        if: matrix.service == 'wallet'
-        env:
-          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
-        run: alembic downgrade base
       - name: Upgrade and downgrade other service migrations on PostgreSQL
         if: matrix.service != 'wallet'
         env:

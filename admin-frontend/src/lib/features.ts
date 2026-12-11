@@ -10,6 +10,7 @@ export const FEATURES = {
   walletVendor: on(process.env.NEXT_PUBLIC_FEATURE_WALLET_VENDOR, false),
   walletCreator: on(process.env.NEXT_PUBLIC_FEATURE_WALLET_CREATOR, false),
   walletGifts: on(process.env.NEXT_PUBLIC_FEATURE_WALLET_GIFTS, false),
+  walletOffers: on(process.env.NEXT_PUBLIC_FEATURE_WALLET_OFFERS, false),
   creators: on(process.env.NEXT_PUBLIC_FEATURE_CREATORS, false),
   wholesale: on(process.env.NEXT_PUBLIC_FEATURE_WHOLESALE, false),
   smartPlanner: on(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),

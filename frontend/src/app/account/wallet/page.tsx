@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import PlatformOffersPanel from '@/components/account/PlatformOffersPanel';
 import { FEATURES } from '@/lib/features';
 
 type WalletFinance = {
@@ -207,5 +208,7 @@ export default function AccountWalletPage() {
         {campaign.gift_valid_days !== null && <p className="muted" style={{ margin: 0 }}>هدیهٔ دریافتی تا {new Intl.NumberFormat('fa-IR').format(campaign.gift_valid_days)} روز قابل استفاده است.</p>}
       </article>)}
     </section>}
+    {['1', 'true', 'yes', 'on'].includes((process.env.NEXT_PUBLIC_FEATURE_WALLET_OFFERS || '').toLowerCase())
+      && <PlatformOffersPanel />}
   </main>;
 }

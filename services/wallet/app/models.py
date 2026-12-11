@@ -217,6 +217,82 @@ class WalletOrderRefund(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class PlatformOffer(Base):
+    __tablename__ = "platform_offers"
+    __table_args__ = (
+        CheckConstraint("price_toman > 0", name="ck_platform_offer_price_positive"),
+        CheckConstraint("capacity IS NULL OR capacity > 0", name="ck_platform_offer_capacity_positive"),
+        CheckConstraint("per_holder_limit IS NULL OR per_holder_limit > 0", name="ck_platform_offer_holder_limit_positive"),
+        CheckConstraint("ends_at > starts_at", name="ck_platform_offer_window_valid"),
+        CheckConstraint("fulfillment_type IN ('manual','club_vendor_plan','club_subscription','featured_placement','event_ticket','ad_package')",
+                        name="ck_platform_offer_fulfillment_type"),
+        Index("ix_platform_offers_active_window", "active", "starts_at", "ends_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    title_fa: Mapped[str] = mapped_column(String(180), nullable=False)
+    description_fa: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    holder_types: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    price_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    capacity: Mapped[int | None] = mapped_column(Integer)
+    per_holder_limit: Mapped[int | None] = mapped_column(Integer)
+    fulfillment_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    fulfillment_config_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class OfferPurchase(Base):
+    __tablename__ = "offer_purchases"
+    __table_args__ = (
+        CheckConstraint("holder_type IN ('customer','vendor','creator')", name="ck_offer_purchase_holder_type"),
+        CheckConstraint("price_toman_snapshot > 0", name="ck_offer_purchase_price_positive"),
+        CheckConstraint("status IN ('held','paid','fulfilling','fulfilled','rejected','refunded')",
+                        name="ck_offer_purchase_status"),
+        UniqueConstraint("holder_type", "holder_id", "idempotency_key", name="uq_offer_purchase_idempotency"),
+        Index("ix_offer_purchases_offer_status", "offer_id", "status"),
+        Index("ix_offer_purchases_holder_created", "holder_type", "holder_id", "created_at"),
+        Index("ix_offer_purchases_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("platform_offers.id", ondelete="RESTRICT"), nullable=False)
+    holder_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    price_toman_snapshot: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    hold_id: Mapped[int] = mapped_column(ForeignKey("wallet_holds.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    txn_id: Mapped[int] = mapped_column(ForeignKey("wallet_transactions.id", ondelete="RESTRICT"), nullable=False)
+    refund_txn_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_transactions.id", ondelete="RESTRICT"))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="held")
+    fulfillment_ref: Mapped[str | None] = mapped_column(String(160))
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    decision_note_fa: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OfferPurchaseDecision(Base):
+    __tablename__ = "offer_purchase_decisions"
+    __table_args__ = (
+        CheckConstraint("action IN ('start','fulfill','reject')", name="ck_offer_purchase_decision_action"),
+        UniqueConstraint("purchase_id", "idempotency_key", name="uq_offer_purchase_decision_idempotency"),
+        Index("ix_offer_purchase_decisions_purchase_created", "purchase_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("offer_purchases.id", ondelete="RESTRICT"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class WalletAuditLog(Base):
     __tablename__ = "wallet_audit_log"
     __table_args__ = (Index("ix_wallet_audit_entity", "entity", "entity_id", "created_at"),)
