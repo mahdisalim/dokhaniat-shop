@@ -564,6 +564,64 @@ def test_payments_sync_quarantines_one_bad_row_and_retries_it(monkeypatch, sessi
     assert reconcile_balances(session) == []
 
 
+def test_payments_sync_retries_latest_payload_after_same_ref_changes(monkeypatch, session):
+    from app import ledger_sync
+    from app.models import LedgerSyncFailure
+
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    broken = {"enabled": True}
+    original_sync_row = ledger_sync.sync_row
+
+    def sync_row_with_temporary_failure(db, **kwargs):
+        if broken["enabled"] and kwargs["ref_key"] == "payments:versioned-row":
+            raise RuntimeError("temporary row failure")
+        return original_sync_row(db, **kwargs)
+
+    rows = [
+        {"id": 61, "ref_key": "versioned-row", "party": "vendor", "vendor_id": 82,
+         "amount_toman": 40, "status": "payable", "source_version": "v1"},
+        {"id": 62, "ref_key": "versioned-row", "party": "vendor", "vendor_id": 82,
+         "amount_toman": 90, "status": "payable", "source_version": "v2"},
+    ]
+    calls = {"count": 0}
+
+    def request(_url, params):
+        calls["count"] += 1
+        if calls["count"] <= len(rows):
+            row = rows[calls["count"] - 1]
+            return {"entries": [row], "next_updated": f"2026-12-11T0{calls['count']}:00:00+00:00",
+                    "next_id": row["id"], "more": False}
+        return {"entries": [], "next_updated": params.get("after_updated"),
+                "next_id": int(params.get("after_id") or 0), "more": False}
+
+    monkeypatch.setattr(ledger_sync, "sync_row", sync_row_with_temporary_failure)
+    monkeypatch.setattr(ledger_sync, "_request", request)
+
+    assert ledger_sync.sync_payments(session) == 0
+    failure = session.get(LedgerSyncFailure, "payments:versioned-row")
+    assert failure is not None and failure.payload_json["source_version"] == "v1"
+    assert failure.attempts == 1
+
+    assert ledger_sync.sync_payments(session) == 0
+    session.refresh(failure)
+    assert failure.payload_json["source_version"] == "v2"
+    assert failure.payload_json["amount_toman"] == 90
+    assert failure.attempts == 2
+    assert session.execute(
+        select(WalletBalance.balance_toman).join(WalletAccount, WalletAccount.id == WalletBalance.account_id).where(
+            WalletAccount.holder_type == "vendor", WalletAccount.holder_id == "82",
+            WalletAccount.bucket == "available",
+        )
+    ).scalar_one_or_none() is None
+
+    broken["enabled"] = False
+    assert ledger_sync.sync_payments(session) == 1
+    session.refresh(failure)
+    assert failure.resolved_at is not None and failure.attempts == 2
+    assert balance(session, "vendor", "82", "available") == 90
+    assert reconcile_balances(session) == []
+
+
 def test_payments_sync_rewinds_recent_cursor_window(monkeypatch, session):
     from datetime import timedelta
     from app import ledger_sync
