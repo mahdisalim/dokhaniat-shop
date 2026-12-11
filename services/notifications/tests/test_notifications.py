@@ -226,7 +226,9 @@ def test_admin_test_send_and_status(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("SMS_PROVIDER", "devlog")
     r = client.post("/internal/admin/test", headers=H, json={"channel": "sms", "address": "09120000000", "message": "hi"})
-    assert r.status_code == 200 and r.json()["status"] == "sent" and r.json()["audience"] == "test"
+    # Arbitrary test text is not an approved Kavenegar Lookup template, and
+    # non-OTP SMS stays disabled by default even when a dev provider is set.
+    assert r.status_code == 200 and r.json()["status"] == "skipped" and r.json()["audience"] == "test"
     st = client.get("/internal/admin/status", headers=H).json()
     assert st["providers"]["email"]["active"] == "devlog" and st["providers"]["sms"]["active"] == "devlog"
     assert "password" not in json.dumps(st).replace("smtp_password_set", "")
@@ -514,8 +516,7 @@ def test_kavenegar_tokens_respect_lookup_limits():
 
 def test_shared_catalog_drives_email_text_and_kavenegar_templates():
     from app import messages, templates
-    from app.db import SessionLocal
-    db = SessionLocal()
+    db = TestingSession()
     cases = [
         ("order_placed", None, "order-placed", {"token": "order_id", "token2": "tracking_code"},
          "دخانیات: سفارش 51 ثبت شد. کد پیگیری: TR-51"),

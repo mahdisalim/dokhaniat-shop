@@ -137,6 +137,9 @@ def test_suborder_and_return_customer_notifications_are_post_commit(monkeypatch)
     assert order.status_code == 200, order.text
     oid = order.json()["id"]
     assert client.post(f"/internal/mark-paid/{oid}", headers=INTERNAL_HEADERS).status_code == 200
+    # Checkout may record unrelated staff notices; this test is scoped to the
+    # post-commit customer notification emitted by the status/return changes.
+    calls.clear()
 
     db = _db()
     vo = db.query(VendorOrder).filter_by(order_id=oid).one()

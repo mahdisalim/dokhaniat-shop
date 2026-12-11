@@ -763,11 +763,15 @@ def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(m
     assert login.status_code == 200
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    new_email = f"{unique('security')}@example.com"
-    requested = client.post("/account/identifiers/request", headers=headers, json={"email": new_email})
+    # An already-verified account email cannot be replaced by adding a second
+    # email. Exercise the supported second-identifier flow with a phone number.
+    from app import identity
+    monkeypatch.setattr(identity, "phone_signup_enabled", lambda: True)
+    new_phone = "0912" + f"{abs(hash(unique('security_phone'))) % 10**7:07d}"
+    requested = client.post("/account/identifiers/request", headers=headers, json={"phone": new_phone})
     assert requested.status_code == 200, requested.text
     verified = client.post("/account/identifiers/verify", headers=headers,
-                           json={"email": new_email, "code": sent_code(new_email, "add_identifier")})
+                           json={"phone": new_phone, "code": requested.json()["dev_code"]})
     assert verified.status_code == 200, verified.text
 
     assert [c["data"]["action_fa"] for c in calls] == [

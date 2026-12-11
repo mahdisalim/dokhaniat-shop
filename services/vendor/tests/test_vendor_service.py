@@ -150,6 +150,11 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
 
 
 def test_onboarding_review_approve_and_licence_gate(monkeypatch):
+    from app.config import settings
+
+    # This integration test checks the notification delivery request. The
+    # production default remains disabled; enable it explicitly for the test.
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     u, admin = tok(31), tok(1, "super_admin")
@@ -484,6 +489,10 @@ def test_wallet_debt_sweep_hides_products_and_reminds_at_tehran_hours(monkeypatc
     from app.config import settings
     from app.models import VendorNotification, VendorProfile
     from app.selling import sync_wallet_debt
+
+    # Exercise outbound notification routing while keeping the global default
+    # (non-OTP SMS disabled) unchanged for other tests and deployments.
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
 
     db = Session()
     profile = VendorProfile(user_id=3426, slug="wallet-debt-reminder-test", shop_name_fa="فروشگاه بدهکار",
