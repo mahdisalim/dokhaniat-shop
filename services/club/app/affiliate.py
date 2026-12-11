@@ -48,6 +48,70 @@ def _enabled(db: Session) -> ClubSettings:
     return cfg
 
 
+def _wallet_creator_payouts_enabled() -> bool:
+    return bool(settings.feature_wallet and settings.feature_wallet_creator)
+
+
+@router.get("/internal/affiliate/commissions/export")
+def export_commissions(after_id: int = 0, limit: int = 300, db: Session = Depends(get_db)):
+    """Read-only full-scan feed; nested adjustments make status changes observable on every pass."""
+    limit = min(500, max(1, int(limit)))
+    rows = (db.query(AffiliateCommission).filter(AffiliateCommission.id > max(0, after_id))
+            .order_by(AffiliateCommission.id.asc()).limit(limit + 1).all())
+    more = len(rows) > limit
+    rows = rows[:limit]
+    out = []
+    for commission in rows:
+        partner = db.get(AffiliatePartner, commission.partner_id)
+        adjustments = db.query(AffiliateCommissionAdjustment).filter_by(
+            commission_id=commission.id
+        ).order_by(AffiliateCommissionAdjustment.id.asc()).all()
+        out.append({
+            "row_type": "commission",
+            "id": commission.id,
+            "partner_id": commission.partner_id,
+            "creator_user_id": partner.user_id if partner else None,
+            "payout_mode": commission.payout_mode,
+            "amount_toman": int(commission.amount_toman or 0),
+            "status": commission.status,
+            "commission_status": commission.status,
+            "created_at": commission.created_at.isoformat() if commission.created_at else None,
+            "adjustments": [{
+                "id": adjustment.id,
+                "amount_toman": int(adjustment.amount_toman or 0),
+                "status": adjustment.status,
+                "reason": adjustment.reason,
+            } for adjustment in adjustments],
+        })
+    return {"rows": out, "next_id": rows[-1].id if rows else max(0, after_id), "more": more}
+
+
+@router.get("/internal/affiliate/payouts/export")
+def export_open_cash_payouts(after_id: int = 0, limit: int = 300, db: Session = Depends(get_db)):
+    """Read-only export of legacy cash payout requests that still need settlement."""
+    limit = min(500, max(1, int(limit)))
+    rows = (db.query(AffiliatePayout)
+            .filter(AffiliatePayout.id > max(0, after_id), AffiliatePayout.mode == "cash",
+                    AffiliatePayout.status.in_(("requested", "approved", "exported")))
+            .order_by(AffiliatePayout.id.asc()).limit(limit + 1).all())
+    more = len(rows) > limit
+    rows = rows[:limit]
+    out = []
+    for payout in rows:
+        partner = db.get(AffiliatePartner, payout.partner_id)
+        legacy_item = db.query(AffiliateCashBatchItem).filter_by(payout_id=payout.id).first()
+        out.append({
+            "id": payout.id,
+            "partner_id": payout.partner_id,
+            "creator_user_id": partner.user_id if partner else None,
+            "amount_toman": int(payout.amount_toman or 0),
+            "status": payout.status,
+            "cash_batch_id": legacy_item.batch_id if legacy_item else None,
+            "created_at": payout.created_at.isoformat() if payout.created_at else None,
+        })
+    return {"payouts": out, "next_id": rows[-1].id if rows else max(0, after_id), "more": more}
+
+
 class ApplyIn(BaseModel):
     kind: str = Field(default="customer", pattern="^(customer|creator|publisher)$")
     age_confirmed: bool
@@ -295,6 +359,8 @@ def report(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
 @router.put("/club/affiliate/me/payout")
 def payout(body: PayoutIn, user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
     _enabled(db)
+    if body.mode == "cash" and _wallet_creator_payouts_enabled():
+        raise HTTPException(409, detail={"code": "wallet_payouts_only", "message_fa": "واریزها از بخش کیف پول انجام می‌شود."})
     partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active").first()
     if not partner: raise HTTPException(403, detail={"code": "affiliate_not_active"})
     commissions = db.query(AffiliateCommission).filter(
@@ -339,6 +405,8 @@ def admin_payouts(_admin: dict = Depends(require_admin), db: Session = Depends(g
 
 @router.post("/admin/club/affiliate/payouts/cash-batch.csv")
 def export_cash_payout_batch(admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
+    if _wallet_creator_payouts_enabled():
+        raise HTTPException(409, detail={"code": "wallet_payouts_only", "message_fa": "واریزها از بخش کیف پول انجام می‌شود."})
     rows = (db.query(AffiliatePayout).filter_by(mode="cash", status="approved")
         .order_by(AffiliatePayout.id).with_for_update().all())
     if not rows:
@@ -432,6 +500,8 @@ class PayoutStatusIn(BaseModel):
 def set_payout_status(payout_id: int, body: PayoutStatusIn, _admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
     row = db.get(AffiliatePayout, payout_id)
     if not row: raise HTTPException(404, detail={"code": "payout_not_found"})
+    if row.mode == "cash" and _wallet_creator_payouts_enabled():
+        raise HTTPException(409, detail={"code": "wallet_payouts_only", "message_fa": "واریزها از بخش کیف پول انجام می‌شود."})
     if row.status not in {"requested", "approved", "exported"}: raise HTTPException(409, detail={"code": "payout_already_resolved"})
     if row.status == "exported" and body.status == "approved":
         raise HTTPException(409, detail={"code": "cash_payout_already_exported"})

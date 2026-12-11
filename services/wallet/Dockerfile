@@ -13,8 +13,9 @@ RUN if [ "$PIP_NO_INDEX" = "1" ]; then \
 COPY app ./app
 COPY alembic.ini .
 COPY alembic ./alembic
+COPY scripts/migrate-ledger-to-wallet /usr/local/bin/migrate-ledger-to-wallet
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod 755 /entrypoint.sh && chown -R app:app /app
+RUN chmod 755 /entrypoint.sh /usr/local/bin/migrate-ledger-to-wallet && chown -R app:app /app
 USER app
 EXPOSE 8000
 ENTRYPOINT ["/entrypoint.sh"]

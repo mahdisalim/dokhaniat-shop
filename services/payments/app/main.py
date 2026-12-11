@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import get_db
@@ -37,7 +37,25 @@ app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Payments Se
 install_internal_guard(app)
 from app.finance import router as finance_router  # noqa: E402  (Phase 3b)
 app.include_router(finance_router)
+from app.ledger_export import router as ledger_export_router  # noqa: E402
+app.include_router(ledger_export_router)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
+
+
+@app.middleware("http")
+async def wallet_payout_cutover(request: Request, call_next):
+    path = request.url.path
+    wallet_payouts_enabled = settings.feature_wallet and settings.feature_wallet_vendor
+    old_payout_write = request.method == "POST" and (
+        path == "/admin/payouts"
+        or path.startswith("/admin/payouts/") and (path.endswith("/cancel") or "/items/" in path and path.endswith("/paid"))
+    )
+    if wallet_payouts_enabled and old_payout_write:
+        return JSONResponse({"detail": {
+            "code": "wallet_payouts_only",
+            "message_fa": "واریزها از بخش کیف پول انجام می‌شود.",
+        }}, status_code=409)
+    return await call_next(request)
 
 @app.get("/health")
 def health():

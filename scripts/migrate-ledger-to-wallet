@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if [ -d "services/wallet/app" ]; then
+  cd services/wallet
+fi
+exec python -m app.migrate_legacy "$@"

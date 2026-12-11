@@ -15,7 +15,9 @@ x-common: &common
       max-file: "3"
 
 x-vendor-env: &vendor-env
+  FEATURE_WALLET: ${FEATURE_WALLET:-false}
   FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
+  FEATURE_WALLET_VENDOR: ${FEATURE_WALLET_VENDOR:-false}
   B2B_DOC_TYPES_JSON: ${B2B_DOC_TYPES_JSON:-}
   WHOLESALE_DOCUMENTS_JSON: ${WHOLESALE_DOCUMENTS_JSON:-}
   DATABASE_URL: postgresql+psycopg://${VENDOR_POSTGRES_USER:?set in .env.vendor}:${VENDOR_POSTGRES_PASSWORD:?set in .env.vendor}@vendor-postgres:5432/vendor
@@ -25,6 +27,7 @@ x-vendor-env: &vendor-env
   CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
   ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
   PAYMENTS_SERVICE_URL: ${PAYMENTS_SERVICE_URL:-http://payments:8000}
+  WALLET_SERVICE_URL: ${WALLET_SERVICE_URL:-http://wallet:8000}
   AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth:8000}
   NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
   VENDOR_PANEL_URL: ${VENDOR_PANEL_URL:-http://seller.local}

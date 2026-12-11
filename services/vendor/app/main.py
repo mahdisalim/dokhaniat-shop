@@ -608,7 +608,10 @@ def dashboard(p: VendorProfile = Depends(require_approved), db: Session = Depend
         VendorLicense.profile_id == p.id, VendorLicense.status == "approved",
         VendorLicense.expires_at >= _now().date(), VendorLicense.expires_at <= soon,
     ).scalar()
-    finance_status, finance = core.request("GET", settings.payments_service_url, f"/internal/vendors/{p.catalog_vendor_id}/finance")
+    finance_url = settings.wallet_service_url if settings.feature_wallet_vendor else settings.payments_service_url
+    finance_path = (f"/internal/holders/vendor/{p.catalog_vendor_id}/finance" if settings.feature_wallet_vendor
+                    else f"/internal/vendors/{p.catalog_vendor_id}/finance")
+    finance_status, finance = core.request("GET", finance_url, finance_path)
     payable = (finance.get("balances") or {}).get("payable") if finance_status == 200 and isinstance(finance, dict) else None
     return {
         "profile": profile_out(p),

@@ -35,6 +35,7 @@ const NAV_GROUPS = [
     { href: '/consultations', label: 'درخواست‌ها و سرنخ‌ها', enabled: FEATURES.consult },
   ] },
   { label: 'مالی', links: [
+    ...(FEATURES.wallet && (FEATURES.walletVendor || FEATURES.walletCreator) ? [{ href: '/wallet', label: 'کیف پول و برداشت‌ها' }] : []),
     { href: '/payments', label: 'پرداخت‌ها' },
     { href: '/payments/reconciliation', label: 'تطبیق پرداخت‌ها' },
     { href: '/finance', label: 'دفتر مالی فروشندگان' },

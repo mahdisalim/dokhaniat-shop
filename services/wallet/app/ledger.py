@@ -27,7 +27,7 @@ from app.models import (
 
 DEBT_ALLOWED_KINDS = frozenset({
     "vendor_refund_debit", "commission_reversal", "targeted_vendor_fee",
-    "manual_adjustment", "debt_offset", "mirror_adjust",
+    "manual_adjustment", "debt_offset", "mirror_adjust", "opening_balance",
 })
 DEFAULT_SPEND_ORDER = {
     "customer": ("gift", "topup", "refund"),
@@ -473,7 +473,6 @@ def create_hold(
         session, holder_type, holder_id, amount_toman,
         spend_order=spend_order, purpose=purpose,
     )
-    hold_account = ensure_account(session, "system", f"hold:{holder_type}:{holder_id}", "hold")
     specs = [PostingSpec(
         holder_type=holder_type,
         holder_id=holder_id,
@@ -481,7 +480,11 @@ def create_hold(
         amount_toman=-allocation.amount_toman,
         lot_id=allocation.lot_id,
     ) for allocation in allocations]
-    specs.append(PostingSpec("system", hold_account.holder_id, hold_account.bucket, amount_toman))
+    if purpose == "withdrawal":
+        specs.append(PostingSpec(holder_type, holder_id, "reserved", amount_toman))
+    else:
+        hold_account = ensure_account(session, "system", f"hold:{holder_type}:{holder_id}", "hold")
+        specs.append(PostingSpec("system", hold_account.holder_id, hold_account.bucket, amount_toman))
     reserve_key = f"hold:reserve:{key_digest}"
     txn = post_txn(
         session, "hold_reserve", specs, reserve_key,
@@ -533,8 +536,34 @@ def _finish_hold(session: Session, hold_id: int, transition: str, *, expired: bo
     if hold.status != "active":
         raise InvalidHoldState("وضعیت فعلی hold اجازهٔ این عملیات را نمی‌دهد")
 
-    hold_account = ensure_account(session, "system", f"hold:{hold.holder_type}:{hold.holder_id}", "hold")
-    if transition == "capture":
+    if hold.purpose == "withdrawal":
+        if transition == "capture":
+            specs = [
+                PostingSpec(hold.holder_type, hold.holder_id, "reserved", -hold.amount_toman),
+                PostingSpec("system", f"payout_clearing:{hold.holder_type}:{hold.holder_id}", "clearing", hold.amount_toman),
+            ]
+        elif transition == "release":
+            specs = [PostingSpec(hold.holder_type, hold.holder_id, "reserved", -hold.amount_toman)]
+            for item in hold.allocation_json:
+                specs.append(PostingSpec(
+                    hold.holder_type, hold.holder_id, item["bucket"], int(item["amount_toman"]), item.get("lot_id")
+                ))
+        else:
+            raise InvalidTransaction("عملیات hold معتبر نیست")
+        txn = post_txn(
+            session,
+            "withdraw_paid" if transition == "capture" else "withdraw_expire" if expired else "withdraw_release",
+            specs,
+            key,
+            ref_type="withdrawal",
+            ref_id=hold.ref_id or hold.id,
+            holder_type=hold.holder_type,
+            holder_id=hold.holder_id,
+            actor="system:wallet-payout",
+        )
+        hold.status = "captured" if transition == "capture" else terminal_state
+    elif transition == "capture":
+        hold_account = ensure_account(session, "system", f"hold:{hold.holder_type}:{hold.holder_id}", "hold")
         specs = [
             PostingSpec("system", hold_account.holder_id, hold_account.bucket, -hold.amount_toman),
             PostingSpec("system", "order_clearing", "clearing", hold.amount_toman),
@@ -543,6 +572,7 @@ def _finish_hold(session: Session, hold_id: int, transition: str, *, expired: bo
                        holder_type=hold.holder_type, holder_id=hold.holder_id, actor="system")
         hold.status = "captured"
     elif transition == "release":
+        hold_account = ensure_account(session, "system", f"hold:{hold.holder_type}:{hold.holder_id}", "hold")
         specs = [PostingSpec("system", hold_account.holder_id, hold_account.bucket, -hold.amount_toman)]
         for item in hold.allocation_json:
             specs.append(PostingSpec(
@@ -583,6 +613,16 @@ def expire_holds(session: Session, *, now: datetime | None = None, limit: int = 
     hold_ids = session.execute(statement).scalars().all()
     for hold_id in hold_ids:
         _finish_hold(session, hold_id, "release", expired=True)
+        hold = session.get(WalletHold, hold_id)
+        if hold and hold.purpose == "withdrawal":
+            from app.models import WithdrawalRequest
+            request = session.execute(
+                select(WithdrawalRequest).where(WithdrawalRequest.hold_id == hold.id).with_for_update()
+            ).scalar_one_or_none()
+            if request and request.status in {"requested", "approved"}:
+                request.status = "expired"
+                request.reviewed_at = now
+                request.review_note = "درخواست پس از پایان مهلت رزرو آزاد شد."
     return len(hold_ids)
 
 

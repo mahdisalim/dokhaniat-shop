@@ -22,6 +22,59 @@ def _db():
     return next(base.app.dependency_overrides[base.get_db]())
 
 
+def test_legacy_payout_writes_are_blocked_only_when_vendor_wallet_is_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    assert client.post("/admin/payouts", json={"vendor_ids": [1]}, headers=ADM).status_code == 409
+    assert client.post("/admin/payouts/1/cancel", headers=ADM).status_code == 409
+    assert client.post("/admin/payouts/1/items/1/paid", json={"bank_reference": "BANK-123"}, headers=ADM).status_code == 409
+    # The legacy CSV remains available during the wallet cutover.
+    db = _db()
+    legacy = Payout(created_by="legacy-csv-test")
+    db.add(legacy)
+    db.commit()
+    assert client.get(f"/admin/payouts/{legacy.id}/csv", headers=ADM).status_code == 200
+    db.close()
+
+
+def test_wallet_customer_refund_is_idempotent_and_cannot_be_paid_again():
+    db = _db()
+    o = order([vo(73, 20_000, status="cancelled")])
+    L.sync_order(db, o, now=NOW)
+    db.commit()
+    due = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="customer", status="refund_due").one()
+
+    claim = client.post(f"/internal/ledger/entries/{due.id}/wallet-refunded", json={"txn_id": 987}, headers=IH)
+    assert claim.status_code == 200 and claim.json()["reference"] == "wallet:987"
+    assert client.post(f"/internal/ledger/entries/{due.id}/wallet-refunded", json={"txn_id": 987}, headers=IH).status_code == 200
+    assert client.post(f"/admin/refunds/entries/{due.id}/done", json={"reference": "BANK-REFUND-1"}, headers=ADM).status_code == 409
+
+    db.expire_all()
+    current = db.get(LedgerEntry, due.id)
+    assert current.status == "refunded" and current.reference == "wallet:987"
+    db.close()
+
+
+def test_ledger_export_applies_a_commit_lag(monkeypatch):
+    db = _db()
+    o = order([vo(74, 15_000, status="delivered", delivered=NOW - timedelta(days=30))])
+    L.sync_order(db, o, now=NOW)
+    db.commit()
+    row = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="vendor").first()
+    row.updated_at = datetime.now(timezone.utc) - timedelta(seconds=30)
+    db.commit()
+    monkeypatch.setattr(settings, "ledger_export_lag_sec", 60)
+    recent = client.get("/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500}).json()
+    assert row.ref_key not in {entry["ref_key"] for entry in recent["entries"]}
+
+    row.updated_at = datetime.now(timezone.utc) - timedelta(seconds=120)
+    db.commit()
+    stable = client.get("/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500}).json()
+    exported = next(entry for entry in stable["entries"] if entry["ref_key"] == row.ref_key)
+    assert exported["reference"] == row.reference
+    db.close()
+
+
 def vo(vid, items, *, c=0, f=0, ship=0, mode="vendor_direct", status="delivered", delivered=None, own=False):
     return {"id": next(_seq), "vendor_id": vid, "status": status, "fulfillment_mode": mode, "own": own,
             "vendor_delivers": mode in ("vendor_direct", "in_person_pickup"), "items_toman": items, "commission_toman": c,

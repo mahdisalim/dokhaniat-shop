@@ -8,7 +8,11 @@ class Settings(BaseSettings):
     auth_service_url: str = "http://auth:8000"
     catalog_service_url: str = "http://catalog:8000"
     club_service_url: str = "http://club:8000"
+    wallet_service_url: str = "http://wallet:8000"
+    feature_wallet: bool = False
+    feature_wallet_creator: bool = False
     internal_api_token: str = ""
+    creator_data_key: str = ""
     media_accel_redirect: bool = False
     media_storage: str = "local"
     media_s3_endpoint: str = ""

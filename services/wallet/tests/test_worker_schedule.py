@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from app import worker
 from app.worker import maintenance_window_open
 
 
@@ -21,3 +22,9 @@ def test_wallet_maintenance_respects_tehran_quiet_hours(hour, minute, expected):
 def test_wallet_maintenance_rejects_timezone_naive_time():
     with pytest.raises(ValueError, match="timezone-aware"):
         maintenance_window_open(datetime(2026, 12, 11, 8, 0))
+
+
+def test_wallet_maintenance_is_inert_when_wallet_feature_is_disabled(monkeypatch):
+    monkeypatch.setattr(worker.settings, "feature_wallet", False)
+    monkeypatch.setattr(worker.SessionLocal, "begin", lambda: (_ for _ in ()).throw(AssertionError("database touched")))
+    assert worker.run_maintenance_once() == (0, [])

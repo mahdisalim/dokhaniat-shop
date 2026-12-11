@@ -1,24 +1,26 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { faNum, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
 
-type Entry = { channel?: 'retail' | 'wholesale'; id: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number;
+type Entry = { channel?: 'retail' | 'wholesale' | null; id: number; txn_id?: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number; bucket?: string;
   status: string; payable_at: string | null; payout_id: number | null; note_fa: string; created_at: string | null };
 type Payout = { id: number; amount_toman: number; status: string; bank_reference: string; paid_at: string | null; created_at: string | null;
   breakdown: Record<string, number> };
 type Fin = {
-  balances: { pending: number; payable: number; in_payout: number; paid: number };
+  wallet_mode?: boolean; withdrawals_enabled?: boolean;
+  balances: { pending: number; payable: number; in_payout: number; paid: number; deposit?: number; gift?: number };
   totals: { sales: number; commission: number; service_fees: number; shipping: number; refunds: number; adjustments: number };
+  withdrawal_rules?: { min_toman: number | null; max_per_day_toman: number | null; max_requests_per_day: number | null };
   entries: Entry[]; payouts: Payout[];
   rules: { payable_after_days: number; min_payout_toman: number; note_fa: string };
   payout_account: { iban_masked: string; holder_name: string; bank_name: string };
 };
-const STATUS_FA: Record<string, string> = { pending: 'در انتظار پایان مهلت', payable: 'قابل تسویه', in_payout: 'در دستهٔ تسویه', paid: 'پرداخت‌شده' };
-const PAYOUT_FA: Record<string, string> = { pending: 'در انتظار واریز', paid: 'واریز شد' };
+const STATUS_FA: Record<string, string> = { pending: 'در انتظار پایان مهلت', payable: 'قابل تسویه', in_payout: 'در دستهٔ تسویه', paid: 'پرداخت‌شده', posted: 'ثبت‌شده' };
+const PAYOUT_FA: Record<string, string> = { requested: 'درخواست ثبت شد', approved: 'تأیید شد', batched: 'در دستهٔ واریز', pending: 'در انتظار واریز', paid: 'واریز شد', failed: 'ناموفق', rejected: 'رد شد', cancelled: 'لغو شد', expired: 'منقضی شد' };
 const dt = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—');
 const signed = (n: number) => (n < 0 ? `− ${toman(-n)}` : toman(n));
 
@@ -27,6 +29,10 @@ export default function FinancePage() {
   const [fin, setFin] = useState<Fin | null>(null);
   const [err, setErr] = useState('');
   const [channel, setChannel] = useState('');
+  const [reload, setReload] = useState(0);
+  const [withdrawalAmount, setWithdrawalAmount] = useState('');
+  const [withdrawalBusy, setWithdrawalBusy] = useState(false);
+  const [withdrawalMessage, setWithdrawalMessage] = useState('');
   useEffect(() => {
     if (profile?.status !== 'approved') return;
     let current = true;
@@ -35,10 +41,31 @@ export default function FinancePage() {
       .then((result) => { if (current) setFin(result); })
       .catch((e: Error) => { if (current) setErr(e.message); });
     return () => { current = false; };
-  }, [profile, channel]);
+  }, [profile, channel, reload]);
   if (!profile || (!fin && !err)) return <Loading />;
   if (!fin) return <div className="stack"><h1 style={{ margin: 0 }}>مالی</h1><Msg kind="err" text={err} /></div>;
   const b = fin.balances, t = fin.totals;
+  async function submitWithdrawal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(withdrawalAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setWithdrawalMessage('مبلغ را به تومان و به‌صورت عدد صحیح وارد کنید.');
+      return;
+    }
+    setWithdrawalBusy(true);
+    setWithdrawalMessage('');
+    try {
+      await vapi('/finance/withdrawals', { method: 'POST', body: JSON.stringify({
+        amount_toman: amount,
+        idempotency_key: `vendor-withdraw:${crypto.randomUUID()}`,
+      }) });
+      setWithdrawalAmount('');
+      setWithdrawalMessage('درخواست برداشت ثبت شد و برای بررسی ارسال شد.');
+      setReload((value) => value + 1);
+    } catch (error) {
+      setWithdrawalMessage(error instanceof Error ? error.message : 'ثبت درخواست برداشت انجام نشد.');
+    } finally { setWithdrawalBusy(false); }
+  }
   return (
     <div className="stack">
       <h1 style={{ margin: 0 }}>مالی</h1>
@@ -55,9 +82,11 @@ export default function FinancePage() {
         <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.pending)}</b>در انتظار پایان مهلت مرجوعی</div>
         <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.in_payout)}</b>در دستهٔ تسویه</div>
         <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.paid)}</b>واریز‌شده تا امروز</div>
+        {fin.wallet_mode && b.deposit ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.deposit)}</b>واریزهای فروشنده</div> : null}
+        {fin.wallet_mode && b.gift ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.gift)}</b>هدیهٔ غیرقابل برداشت</div> : null}
       </div>
 
-      <section className="card stack" aria-labelledby="fin-sum">
+      {!fin.wallet_mode && <section className="card stack" aria-labelledby="fin-sum">
         <h2 id="fin-sum" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>جمع حساب</h2>
         <dl className="vp-money-lines">
           <div><dt>فروش کالا</dt><dd>{toman(t.sales)}</dd></div>
@@ -68,7 +97,7 @@ export default function FinancePage() {
           {t.adjustments ? <div><dt>اصلاحیه‌ها</dt><dd>{signed(t.adjustments)}</dd></div> : null}
           <div className="total"><dt>سهم شما</dt><dd>{signed(t.sales + t.commission + t.service_fees + t.shipping + t.refunds + t.adjustments)}</dd></div>
         </dl>
-      </section>
+      </section>}
 
       <section className="card stack" aria-labelledby="fin-acct">
         <h2 id="fin-acct" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>حساب تسویه</h2>
@@ -77,6 +106,22 @@ export default function FinancePage() {
           : <Msg kind="err" text="شبای تسویه ثبت نشده است؛ تا ثبت آن، واریز انجام نمی‌شود." />}
         <div><Link href="/onboarding" className="muted">ویرایش در «فروشگاه و مدارک»</Link></div>
       </section>
+
+      {fin.wallet_mode && fin.withdrawals_enabled && <section className="card stack" aria-labelledby="fin-withdraw">
+        <h2 id="fin-withdraw" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>درخواست برداشت</h2>
+        <p className="muted" style={{ margin: 0 }}>فقط موجودی قابل تسویه قابل برداشت است؛ واریز و هدیه وارد این درخواست نمی‌شود.</p>
+        {fin.withdrawal_rules?.min_toman ? <p className="muted">حداقل درخواست: {toman(fin.withdrawal_rules.min_toman)}</p> : null}
+        <form className="row" onSubmit={(event) => void submitWithdrawal(event)}>
+          <label className="stack" htmlFor="withdrawal-amount">مبلغ به تومان
+            <input id="withdrawal-amount" className="input" type="number" min="1" step="1" inputMode="numeric"
+              value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} required />
+          </label>
+          <button className="btn" disabled={withdrawalBusy || !fin.payout_account.iban_masked}>
+            {withdrawalBusy ? 'در حال ثبت…' : 'ثبت درخواست'}
+          </button>
+        </form>
+        {withdrawalMessage && <p role="status" className="muted">{withdrawalMessage}</p>}
+      </section>}
 
       <section className="stack" aria-labelledby="fin-pay">
         <h2 id="fin-pay" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>تسویه‌ها</h2>
@@ -102,8 +147,8 @@ export default function FinancePage() {
             <thead><tr><th scope="col">سفارش</th><th scope="col">کانال</th><th scope="col">شرح</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th><th scope="col">قابل تسویه از</th></tr></thead>
             <tbody>{fin.entries.map((e) => (
               <tr key={e.id}>
-                <td data-label="سفارش">{e.vendor_order_id ? <Link href={`/orders/${e.vendor_order_id}`}>#{faNum(e.vendor_order_id)}</Link> : `#${faNum(e.order_id)}`}</td>
-                <td data-label="کانال">{e.channel === 'wholesale' ? 'عمده' : 'خرده'}</td>
+                <td data-label="سفارش">{e.vendor_order_id ? <Link href={`/orders/${e.vendor_order_id}`}>#{faNum(e.vendor_order_id)}</Link> : e.order_id > 0 ? `#${faNum(e.order_id)}` : e.txn_id ? `تراکنش #${faNum(e.txn_id)}` : `#${faNum(e.id)}`}</td>
+                <td data-label="کانال">{e.channel === 'wholesale' ? 'عمده' : e.channel === 'retail' ? 'خرده' : '—'}</td>
                 <td data-label="شرح">{e.kind_fa}{e.note_fa && e.note_fa !== e.kind_fa ? <span className="muted"> — {e.note_fa}</span> : null}</td>
                 <td data-label="مبلغ" className={e.amount_toman < 0 ? 'vp-neg' : ''}>{signed(e.amount_toman)}</td>
                 <td data-label="وضعیت"><span className={`vp-pill ${e.status === 'payable' || e.status === 'paid' ? 'delivered' : ''}`}>{STATUS_FA[e.status] || e.status}</span></td>

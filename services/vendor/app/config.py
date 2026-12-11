@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     orders_service_url: str = "http://orders:8000"
     payments_service_url: str = "http://payments:8000"  # Phase 3b: seller ledger («مالی»)
     club_service_url: str = "http://club:8000"
+    wallet_service_url: str = "http://wallet:8000"
+    feature_wallet: bool = False
+    feature_wallet_vendor: bool = False
     auth_service_url: str = "http://auth:8000"
     notifications_service_url: str = "http://notifications:8000"
     # Public URL of the vendor panel (links in vendor notifications).
