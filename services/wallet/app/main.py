@@ -5,10 +5,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api_docs import docs_kwargs
 from app.db import engine
 from app.internal_auth import install as install_internal_guard
+from app.finance_api import router as finance_router
 
 
 app = FastAPI(title="Wallet Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
+app.include_router(finance_router)
 
 
 @app.get("/health")

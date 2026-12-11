@@ -183,3 +183,91 @@ class WalletSettings(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by: Mapped[str | None] = mapped_column(String(128))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class LedgerSyncState(Base):
+    __tablename__ = "ledger_sync_state"
+    __table_args__ = (Index("ix_ledger_sync_source_updated", "source", "updated_at"),)
+
+    ref_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    synced_holder_type: Mapped[str | None] = mapped_column(String(24))
+    synced_holder_id: Mapped[str | None] = mapped_column(String(128))
+    synced_bucket: Mapped[str | None] = mapped_column(String(32))
+    synced_amount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    synced_status: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    sync_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class LedgerSyncCursor(Base):
+    __tablename__ = "ledger_sync_cursors"
+
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    row_id: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class WithdrawalRequest(Base):
+    __tablename__ = "withdrawal_requests"
+    __table_args__ = (
+        CheckConstraint("holder_type IN ('vendor','creator')", name="ck_wallet_withdrawal_holder_type"),
+        CheckConstraint("amount_toman > 0", name="ck_wallet_withdrawal_amount_positive"),
+        CheckConstraint("status IN ('requested','approved','rejected','batched','paid','failed','cancelled','expired')",
+                        name="ck_wallet_withdrawal_status"),
+        UniqueConstraint("idempotency_key", name="uq_wallet_withdrawal_idempotency"),
+        Index("ix_wallet_withdrawal_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    holder_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="requested")
+    hold_id: Mapped[int] = mapped_column(ForeignKey("wallet_holds.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    iban_snapshot_masked: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    requested_by: Mapped[str] = mapped_column(String(128), nullable=False, default="system")
+    review_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reviewed_by: Mapped[str | None] = mapped_column(String(128))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class PayoutBatch(Base):
+    __tablename__ = "payout_batches"
+    __table_args__ = (
+        CheckConstraint("adapter IN ('csv_manual','bank_api')", name="ck_wallet_payout_batch_adapter"),
+        CheckConstraint("status IN ('draft','exported','partially_paid','paid','cancelled')",
+                        name="ck_wallet_payout_batch_status"),
+        UniqueConstraint("source_ref", name="uq_wallet_payout_batch_source_ref"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_ref: Mapped[str | None] = mapped_column(String(200))
+    adapter: Mapped[str] = mapped_column(String(24), nullable=False, default="csv_manual")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String(128))
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    total_toman: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    items_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class PayoutBatchItem(Base):
+    __tablename__ = "payout_batch_items"
+    __table_args__ = (
+        UniqueConstraint("withdrawal_id", name="uq_wallet_payout_item_withdrawal"),
+        CheckConstraint("status IN ('pending','paid','failed','cancelled')", name="ck_wallet_payout_item_status"),
+        Index("ix_wallet_payout_items_batch", "batch_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("payout_batches.id", ondelete="RESTRICT"), nullable=False)
+    withdrawal_id: Mapped[int] = mapped_column(ForeignKey("withdrawal_requests.id", ondelete="RESTRICT"), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    bank_reference: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    failure_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

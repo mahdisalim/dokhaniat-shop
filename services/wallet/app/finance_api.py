@@ -1,0 +1,733 @@
+"""Vendor and creator balances, withdrawal review, and manual payout batches."""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import logging
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db import get_db
+from app.internal_auth import internal_headers
+from app.ledger import (
+    IdempotencyConflict,
+    InsufficientBalance,
+    InvalidTransaction,
+    capture_hold,
+    create_hold,
+    release_hold,
+    write_audit,
+)
+from app.models import (
+    PayoutBatch,
+    PayoutBatchItem,
+    WalletAccount,
+    WalletBalance,
+    WalletPosting,
+    WalletTransaction,
+    WithdrawalRequest,
+    WalletHold,
+)
+from app.security import require_admin
+
+log = logging.getLogger("wallet.finance")
+router = APIRouter(tags=["wallet finance"])
+_TEHRAN = ZoneInfo("Asia/Tehran")
+
+
+class WithdrawalCreateIn(BaseModel):
+    amount_toman: int = Field(gt=0)
+    requested_by: str = Field(min_length=1, max_length=128)
+    idempotency_key: str = Field(min_length=8, max_length=200)
+
+
+class WithdrawalDecisionIn(BaseModel):
+    status: str = Field(pattern="^(approved|rejected|cancelled)$")
+    reason_fa: str = Field(default="", max_length=1000)
+
+
+class PayoutBatchIn(BaseModel):
+    withdrawal_ids: list[int] | None = Field(default=None, max_length=500)
+
+
+class PayoutBatchApprovalIn(BaseModel):
+    reason_fa: str = Field(default="", max_length=1000)
+
+
+class PayoutItemResultIn(BaseModel):
+    status: str = Field(pattern="^(paid|failed)$")
+    bank_reference: str = Field(default="", max_length=128)
+    reason_fa: str = Field(default="", max_length=1000)
+
+
+def _fa_error(status: int, code: str, message: str):
+    raise HTTPException(status, detail={"code": code, "message_fa": message})
+
+
+def _feature(holder_type: str) -> None:
+    enabled = settings.feature_wallet and (
+        settings.feature_wallet_vendor if holder_type == "vendor" else settings.feature_wallet_creator
+    )
+    if not enabled:
+        _fa_error(503, "wallet_unavailable", "اطلاعات مالی فعلاً در دسترس نیست.")
+
+
+def _payouts_enabled() -> None:
+    if not settings.feature_wallet or not (settings.feature_wallet_vendor or settings.feature_wallet_creator):
+        _fa_error(503, "wallet_unavailable", "امکانات برداشت کیف پول فعلاً در دسترس نیست.")
+
+
+def _enabled_payout_holders() -> tuple[str, ...]:
+    holders = []
+    if settings.feature_wallet and settings.feature_wallet_vendor:
+        holders.append("vendor")
+    if settings.feature_wallet and settings.feature_wallet_creator:
+        holders.append("creator")
+    return tuple(holders)
+
+
+def _stored_idempotency(holder_type: str, holder_id: str, key: str) -> str:
+    if not key or len(key) > 200:
+        _fa_error(422, "idempotency_key_required", "کلید تکرارنشدن درخواست الزامی است.")
+    digest = hashlib.sha256(f"{holder_type}:{holder_id}:{key}".encode()).hexdigest()
+    return f"withdrawal:{digest}"
+
+
+def _account_for_payout(holder_type: str, holder_id: str) -> dict:
+    if not settings.internal_api_token:
+        _fa_error(503, "payout_account_unavailable", "اطلاعات حساب تسویه فعلاً در دسترس نیست.")
+    if holder_type == "vendor":
+        base = settings.vendor_service_url.rstrip("/")
+        path, param = "/internal/payout-accounts", "catalog_vendor_ids"
+    else:
+        base = settings.creator_service_url.rstrip("/")
+        path, param = "/internal/payout-accounts", "creator_ids"
+    try:
+        with httpx.Client(timeout=10, headers=internal_headers()) as client:
+            response = client.get(base + path, params={param: holder_id})
+        if response.status_code != 200:
+            return {}
+        accounts = response.json().get("accounts") or {}
+        return accounts.get(str(holder_id)) or {}
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        log.warning("payout-account lookup failed for %s", holder_type)
+        return {}
+
+
+def _mask_iban(iban: str) -> str:
+    digits = "".join(ch for ch in str(iban or "") if ch.isdigit())
+    if len(digits) < 4:
+        return ""
+    return f"IR•••• •••• •••• •••• •••• {digits[-4:]}"
+
+
+def _withdrawal_out(row: WithdrawalRequest) -> dict:
+    return {
+        "id": row.id,
+        "holder_type": row.holder_type,
+        "holder_id": row.holder_id,
+        "amount_toman": int(row.amount_toman),
+        "status": row.status,
+        "iban_masked": row.iban_snapshot_masked,
+        "review_note": row.review_note,
+        "requested_by": row.requested_by,
+        "reviewed_by": row.reviewed_by,
+        "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _admin_withdrawal_out(db: Session, row: WithdrawalRequest) -> dict:
+    balance = db.execute(
+        select(WalletBalance.balance_toman)
+        .join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+        .where(
+            WalletAccount.holder_type == row.holder_type,
+            WalletAccount.holder_id == row.holder_id,
+            WalletAccount.bucket == "available",
+        )
+    ).scalar_one_or_none()
+    return {**_withdrawal_out(row), "available_toman": int(balance or 0)}
+
+
+def request_withdrawal(
+    db: Session,
+    *,
+    holder_type: str,
+    holder_id: str,
+    amount_toman: int,
+    idempotency_key: str,
+    requested_by: str,
+) -> WithdrawalRequest:
+    """Reserve only available funds and save no unmasked bank details in wallet."""
+    _feature(holder_type)
+    holder_id = str(holder_id)
+    scoped_key = _stored_idempotency(holder_type, holder_id, idempotency_key)
+    existing = db.query(WithdrawalRequest).filter_by(idempotency_key=scoped_key).first()
+    if existing:
+        if existing.holder_type != holder_type or existing.holder_id != holder_id or existing.amount_toman != amount_toman:
+            _fa_error(409, "idempotency_conflict", "این کلید قبلاً برای درخواست دیگری استفاده شده است.")
+        return existing
+    minimum = settings.withdraw_min_toman
+    if amount_toman <= 0 or minimum is not None and amount_toman < minimum:
+        _fa_error(422, "withdrawal_below_minimum", "مبلغ درخواست برداشت از حداقل مجاز کمتر است.")
+    payout_account = _account_for_payout(holder_type, holder_id)
+    if not payout_account.get("iban"):
+        _fa_error(409, "payout_account_missing", "ابتدا حساب بانکی معتبر برای تسویه ثبت کنید.")
+    now = datetime.now(timezone.utc)
+    expires_at = (
+        now + timedelta(hours=max(1, settings.withdrawal_request_ttl_hours))
+        if settings.withdrawal_request_ttl_hours is not None
+        else datetime.max.replace(tzinfo=timezone.utc)
+    )
+    try:
+        hold = create_hold(
+            db,
+            holder_type=holder_type,
+            holder_id=holder_id,
+            purpose="withdrawal",
+            amount_toman=amount_toman,
+            idempotency_key=scoped_key,
+            expires_at=expires_at,
+            ref_id=scoped_key,
+            actor=f"user:{requested_by}",
+        )
+        row = WithdrawalRequest(
+            holder_type=holder_type,
+            holder_id=holder_id,
+            amount_toman=amount_toman,
+            status="requested",
+            hold_id=hold.id,
+            iban_snapshot_masked=_mask_iban(payout_account.get("iban") or ""),
+            requested_by=str(requested_by)[:128],
+            review_note="",
+            idempotency_key=scoped_key,
+        )
+        db.add(row)
+        db.flush()
+        # create_hold serializes requests by locking the holder's available balance.
+        # Check the per-day caps after taking that lock so concurrent requests cannot
+        # both pass against the same earlier count/total.
+        if settings.withdraw_max_per_day_toman is not None or settings.withdraw_max_requests_per_day is not None:
+            local_now = datetime.now(_TEHRAN)
+            start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+            end = (local_now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
+            query = db.query(WithdrawalRequest).filter(
+                WithdrawalRequest.holder_type == holder_type,
+                WithdrawalRequest.holder_id == holder_id,
+                WithdrawalRequest.created_at >= start,
+                WithdrawalRequest.created_at < end,
+            )
+            if settings.withdraw_max_requests_per_day is not None and query.count() > settings.withdraw_max_requests_per_day:
+                _fa_error(409, "withdrawal_daily_count_limit", "سقف تعداد درخواست برداشت امروز تکمیل شده است.")
+            if settings.withdraw_max_per_day_toman is not None:
+                total = query.with_entities(func.coalesce(func.sum(WithdrawalRequest.amount_toman), 0)).scalar() or 0
+                if int(total) > settings.withdraw_max_per_day_toman:
+                    _fa_error(409, "withdrawal_daily_amount_limit", "مبلغ از سقف برداشت روزانه بیشتر است.")
+        write_audit(db, actor_type="user", actor_id=requested_by, action="withdrawal.requested",
+                    entity="withdrawal", entity_id=row.id,
+                    after={"holder_type": holder_type, "holder_id": holder_id, "amount_toman": amount_toman,
+                           "status": row.status, "iban_masked": row.iban_snapshot_masked})
+        db.commit()
+        db.refresh(row)
+        return row
+    except HTTPException:
+        db.rollback()
+        raise
+    except IdempotencyConflict as exc:
+        db.rollback()
+        _fa_error(409, "idempotency_conflict", str(exc))
+    except (InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        _fa_error(409, getattr(exc, "code", "insufficient_available_balance"), str(exc))
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(WithdrawalRequest).filter_by(idempotency_key=scoped_key).first()
+        if existing and existing.amount_toman == amount_toman and existing.holder_id == holder_id:
+            return existing
+        _fa_error(409, "idempotency_conflict", "این کلید قبلاً برای درخواست دیگری استفاده شده است.")
+
+
+def _holder_finance(db: Session, holder_type: str, holder_id: str) -> dict:
+    accounts = db.execute(
+        select(WalletAccount.bucket, WalletBalance.balance_toman)
+        .join(WalletBalance, WalletBalance.account_id == WalletAccount.id)
+        .where(WalletAccount.holder_type == holder_type, WalletAccount.holder_id == str(holder_id))
+    ).all()
+    raw_balances = {bucket: int(amount) for bucket, amount in accounts}
+    clearing = db.execute(
+        select(WalletBalance.balance_toman).join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+        .where(WalletAccount.holder_type == "system",
+               WalletAccount.holder_id == f"payout_clearing:{holder_type}:{holder_id}",
+               WalletAccount.bucket == "clearing")
+    ).scalar_one_or_none()
+    entries = []
+    rows = (db.query(WalletPosting, WalletTransaction, WalletAccount.bucket)
+            .join(WalletTransaction, WalletTransaction.id == WalletPosting.txn_id)
+            .join(WalletAccount, WalletAccount.id == WalletPosting.account_id)
+            .filter(WalletAccount.holder_type == holder_type, WalletAccount.holder_id == str(holder_id))
+            .order_by(WalletPosting.id.desc()).limit(100).all())
+    for posting, txn, bucket in rows:
+        try:
+            order_id = int(txn.ref_id) if txn.ref_type == "order" and txn.ref_id else 0
+        except ValueError:
+            order_id = 0
+        entries.append({
+            "id": posting.id,
+            "txn_id": txn.id,
+            "order_id": order_id,
+            "vendor_order_id": None,
+            "channel": None,
+            "kind": txn.kind,
+            "kind_fa": txn.note_fa or txn.kind,
+            "amount_toman": int(posting.amount_toman),
+            "status": "posted",
+            "payable_at": None,
+            "payout_id": None,
+            "note_fa": txn.note_fa or "",
+            "created_at": txn.created_at.isoformat() if txn.created_at else None,
+            "bucket": bucket,
+        })
+    payouts = (db.query(WithdrawalRequest, PayoutBatchItem)
+               .outerjoin(PayoutBatchItem, PayoutBatchItem.withdrawal_id == WithdrawalRequest.id)
+               .filter(WithdrawalRequest.holder_type == holder_type, WithdrawalRequest.holder_id == str(holder_id))
+               .order_by(WithdrawalRequest.id.desc()).limit(30).all())
+    return {
+        "balances": {
+            "pending": raw_balances.get("pending", 0),
+            "payable": raw_balances.get("available", 0),
+            "in_payout": raw_balances.get("reserved", 0),
+            "paid": int(clearing or 0),
+            "deposit": raw_balances.get("deposit", 0),
+            "gift": raw_balances.get("gift", 0),
+            "refund": raw_balances.get("refund", 0),
+            "topup": raw_balances.get("topup", 0),
+        },
+        "totals": {"sales": 0, "commission": 0, "service_fees": 0, "shipping": 0, "refunds": 0, "adjustments": 0},
+        "entries": entries,
+        "payouts": [{
+            "id": row.id,
+            "amount_toman": int(row.amount_toman),
+            "status": row.status,
+            "bank_reference": item.bank_reference if item else "",
+            "paid_at": item.paid_at.isoformat() if item and item.paid_at else None,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "breakdown": {},
+            "iban_masked": row.iban_snapshot_masked,
+        } for row, item in payouts],
+        "withdrawal_rules": {
+            "min_toman": settings.withdraw_min_toman,
+            "max_per_day_toman": settings.withdraw_max_per_day_toman,
+            "max_requests_per_day": settings.withdraw_max_requests_per_day,
+        },
+        "wallet_mode": True,
+        "withdrawals_enabled": bool(settings.feature_wallet and (
+            settings.feature_wallet_vendor if holder_type == "vendor" else settings.feature_wallet_creator
+        )),
+        "rules": {
+            "payable_after_days": settings.payable_after_days,
+            "min_payout_toman": settings.withdraw_min_toman,
+            "note_fa": "موجودی دفتر کیف پول بر پایهٔ ثبت‌های مالی تغییرناپذیر نمایش داده می‌شود.",
+        },
+    }
+
+
+@router.post("/internal/holders/{holder_type}/{holder_id}/withdrawals")
+def internal_request_withdrawal(
+    holder_type: str,
+    holder_id: str,
+    body: WithdrawalCreateIn,
+    db: Session = Depends(get_db),
+):
+    if holder_type not in {"vendor", "creator"}:
+        _fa_error(422, "invalid_withdrawal_holder", "برداشت فقط برای فروشنده و کریتور فعال است.")
+    return _withdrawal_out(request_withdrawal(db, holder_type=holder_type, holder_id=holder_id,
+        amount_toman=body.amount_toman, idempotency_key=body.idempotency_key, requested_by=body.requested_by))
+
+
+@router.get("/internal/holders/{holder_type}/{holder_id}/finance")
+def internal_holder_finance(holder_type: str, holder_id: str, db: Session = Depends(get_db)):
+    if holder_type not in {"vendor", "creator"}:
+        _fa_error(422, "invalid_finance_holder", "نوع کیف مالی معتبر نیست.")
+    _feature(holder_type)
+    return _holder_finance(db, holder_type, holder_id)
+
+
+@router.get("/admin/withdrawals")
+def admin_withdrawals(
+    status: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _admin: dict = Depends(require_admin),
+):
+    _payouts_enabled()
+    query = db.query(WithdrawalRequest).filter(WithdrawalRequest.holder_type.in_(_enabled_payout_holders()))
+    if status:
+        query = query.filter(WithdrawalRequest.status == status)
+    rows = query.order_by(WithdrawalRequest.created_at.asc(), WithdrawalRequest.id.asc()).limit(limit).all()
+    return {"withdrawals": [_admin_withdrawal_out(db, row) for row in rows]}
+
+
+@router.put("/admin/withdrawals/{withdrawal_id}")
+def decide_withdrawal(
+    withdrawal_id: int,
+    body: WithdrawalDecisionIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    row = db.execute(select(WithdrawalRequest).where(WithdrawalRequest.id == withdrawal_id).with_for_update()).scalar_one_or_none()
+    if row is None:
+        _fa_error(404, "withdrawal_not_found", "درخواست برداشت پیدا نشد.")
+    _feature(row.holder_type)
+    if body.status == "rejected" and len(body.reason_fa.strip()) < 3:
+        _fa_error(422, "review_reason_required", "برای رد برداشت، دلیل فارسی لازم است.")
+    if row.status != "requested":
+        _fa_error(409, "withdrawal_already_reviewed", "این درخواست قبلاً بررسی شده است.")
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    if settings.maker_checker_enabled and row.requested_by == actor:
+        _fa_error(409, "maker_checker_separation_required", "درخواست را فرد دیگری باید بررسی کند.")
+    hold = db.get(WalletHold, row.hold_id)
+    if not hold or hold.status != "active":
+        _fa_error(409, "withdrawal_hold_expired", "رزرو این درخواست منقضی شده است.")
+    before = {"status": row.status, "review_note": row.review_note}
+    if body.status in {"rejected", "cancelled"}:
+        release_hold(db, hold.id)
+    row.status = body.status
+    row.review_note = body.reason_fa.strip()
+    row.reviewed_by = actor
+    row.reviewed_at = datetime.now(timezone.utc)
+    write_audit(db, actor_type="admin", actor_id=actor, action=f"withdrawal.{body.status}",
+                entity="withdrawal", entity_id=row.id, before=before,
+                after={"status": row.status, "reason_fa": row.review_note})
+    db.commit()
+    db.refresh(row)
+    return _withdrawal_out(row)
+
+
+@router.get("/admin/payout-batches")
+def list_payout_batches(db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
+    _payouts_enabled()
+    batches = db.query(PayoutBatch).order_by(PayoutBatch.id.desc()).limit(100).all()
+    enabled_holders = set(_enabled_payout_holders())
+    visible = []
+    for row in batches:
+        holder_types = set(db.execute(
+            select(WithdrawalRequest.holder_type)
+            .join(PayoutBatchItem, PayoutBatchItem.withdrawal_id == WithdrawalRequest.id)
+            .where(PayoutBatchItem.batch_id == row.id)
+        ).scalars().all())
+        if holder_types and holder_types.issubset(enabled_holders):
+            visible.append(row)
+    return {"batches": [{"id": row.id, "status": row.status, "total_toman": int(row.total_toman),
+                         "items_count": row.items_count, "created_by": row.created_by,
+                         "approved_by": row.approved_by,
+                         "created_at": row.created_at.isoformat() if row.created_at else None}
+                        for row in visible]}
+
+
+@router.post("/admin/payout-batches")
+def create_payout_batch(body: PayoutBatchIn, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    _payouts_enabled()
+    query = db.query(WithdrawalRequest).filter(
+        WithdrawalRequest.status == "approved",
+        WithdrawalRequest.holder_type.in_(_enabled_payout_holders()),
+    ).order_by(WithdrawalRequest.id.asc()).with_for_update()
+    if body.withdrawal_ids is not None:
+        if len(set(body.withdrawal_ids)) != len(body.withdrawal_ids):
+            _fa_error(422, "duplicate_withdrawal_id", "درخواست تکراری در دسته وجود دارد.")
+        query = query.filter(WithdrawalRequest.id.in_(body.withdrawal_ids))
+    rows = query.all()
+    if not rows:
+        _fa_error(409, "no_approved_withdrawals", "درخواست تأییدشده‌ای برای ساخت دسته وجود ندارد.")
+    total = sum(int(row.amount_toman) for row in rows)
+    if settings.withdrawal_batch_min_toman is not None and total < settings.withdrawal_batch_min_toman:
+        _fa_error(409, "payout_batch_below_minimum", "جمع مبلغ دسته از حداقل مجاز کمتر است.")
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    batch = PayoutBatch(adapter=settings.payout_adapter, status="draft", created_by=actor,
+                        approved_by=actor if not settings.maker_checker_enabled else None,
+                        total_toman=total, items_count=len(rows))
+    db.add(batch)
+    db.flush()
+    for withdrawal in rows:
+        withdrawal.status = "batched"
+        db.add(PayoutBatchItem(batch_id=batch.id, withdrawal_id=withdrawal.id,
+                               amount_toman=withdrawal.amount_toman, status="pending"))
+    write_audit(db, actor_type="admin", actor_id=actor, action="payout_batch.created",
+                entity="payout_batch", entity_id=batch.id,
+                after={"status": batch.status, "items_count": batch.items_count, "total_toman": batch.total_toman})
+    db.commit()
+    return {"id": batch.id, "status": batch.status, "items_count": batch.items_count, "total_toman": total}
+
+
+@router.put("/admin/payout-batches/{batch_id}/approve")
+def approve_payout_batch(
+    batch_id: int,
+    body: PayoutBatchApprovalIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _payouts_enabled()
+    batch = db.execute(select(PayoutBatch).where(PayoutBatch.id == batch_id).with_for_update()).scalar_one_or_none()
+    if batch is None:
+        _fa_error(404, "payout_batch_not_found", "دسته واریز پیدا نشد.")
+    if batch.status != "draft" or batch.exported_at is not None:
+        _fa_error(409, "payout_batch_not_approvable", "فقط دستهٔ پیش‌نویس قابل تأیید است.")
+    batch_items = db.execute(
+        select(PayoutBatchItem, WithdrawalRequest)
+        .join(WithdrawalRequest, WithdrawalRequest.id == PayoutBatchItem.withdrawal_id)
+        .where(PayoutBatchItem.batch_id == batch.id)
+        .order_by(PayoutBatchItem.id.asc()).with_for_update()
+    ).all()
+    if not batch_items or any(item.status != "pending" for item, _ in batch_items):
+        _fa_error(409, "payout_batch_not_approvable", "دستهٔ خالی یا تعیین‌تکلیف‌شده قابل تأیید نیست.")
+    holder_types = {withdrawal.holder_type for _, withdrawal in batch_items}
+    if not holder_types:
+        _fa_error(409, "payout_batch_empty", "دستهٔ خالی قابل تأیید نیست.")
+    for holder_type in holder_types:
+        _feature(holder_type)
+    # Keep the draft and its membership stable until the approval is committed.
+    db.flush()
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    if settings.maker_checker_enabled and batch.created_by == actor:
+        _fa_error(409, "maker_checker_separation_required", "دسته را فرد دیگری باید تأیید کند.")
+    if batch.approved_by and batch.approved_by != actor:
+        _fa_error(409, "payout_batch_already_approved", "این دسته قبلاً توسط فرد دیگری تأیید شده است.")
+    batch.approved_by = actor
+    write_audit(db, actor_type="admin", actor_id=actor, action="payout_batch.approved",
+                entity="payout_batch", entity_id=batch.id,
+                after={"approved_by": actor, "reason_fa": body.reason_fa.strip()})
+    db.commit()
+    return {"id": batch.id, "status": batch.status, "approved_by": batch.approved_by}
+
+
+@router.post("/admin/payout-batches/{batch_id}/cancel")
+def cancel_payout_batch(
+    batch_id: int,
+    body: PayoutBatchApprovalIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _payouts_enabled()
+    batch = db.execute(select(PayoutBatch).where(PayoutBatch.id == batch_id).with_for_update()).scalar_one_or_none()
+    if batch is None:
+        _fa_error(404, "payout_batch_not_found", "دسته واریز پیدا نشد.")
+    if batch.status != "draft" or batch.exported_at is not None:
+        _fa_error(409, "payout_batch_not_cancellable", "پس از دریافت فایل بانکی، لغو دسته از این مسیر مجاز نیست.")
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    if settings.maker_checker_enabled and batch.created_by == actor:
+        _fa_error(409, "maker_checker_separation_required", "لغو دسته را فرد دیگری باید انجام دهد.")
+    items = db.execute(select(PayoutBatchItem).where(
+        PayoutBatchItem.batch_id == batch.id
+    ).order_by(PayoutBatchItem.id.asc()).with_for_update()).scalars().all()
+    for item in items:
+        withdrawal = db.execute(select(WithdrawalRequest).where(
+            WithdrawalRequest.id == item.withdrawal_id
+        ).with_for_update()).scalar_one()
+        _feature(withdrawal.holder_type)
+        if item.status != "pending":
+            _fa_error(409, "payout_batch_not_cancellable", "دسته شامل ردیفی است که قبلاً تعیین‌تکلیف شده است.")
+        hold = db.get(WalletHold, withdrawal.hold_id)
+        if not hold or hold.status != "active":
+            _fa_error(409, "withdrawal_hold_expired", "رزرو یکی از درخواست‌ها دیگر فعال نیست.")
+        release_hold(db, hold.id)
+        withdrawal.status = "cancelled"
+        withdrawal.reviewed_by = actor
+        withdrawal.reviewed_at = datetime.now(timezone.utc)
+        withdrawal.review_note = body.reason_fa.strip() or "دستهٔ واریز پیش از دریافت فایل لغو شد."
+        item.status = "cancelled"
+    batch.status = "cancelled"
+    write_audit(db, actor_type="admin", actor_id=actor, action="payout_batch.cancelled",
+                entity="payout_batch", entity_id=batch.id,
+                after={"status": batch.status, "reason_fa": body.reason_fa.strip(), "items_count": len(items)})
+    db.commit()
+    return {"id": batch.id, "status": batch.status, "items_count": len(items)}
+
+
+@router.get("/admin/payout-batches/{batch_id}")
+def payout_batch_detail(batch_id: int, db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
+    _payouts_enabled()
+    batch = db.get(PayoutBatch, batch_id)
+    if batch is None:
+        _fa_error(404, "payout_batch_not_found", "دستهٔ واریز پیدا نشد.")
+    items = (db.query(PayoutBatchItem, WithdrawalRequest)
+             .join(WithdrawalRequest, WithdrawalRequest.id == PayoutBatchItem.withdrawal_id)
+             .filter(PayoutBatchItem.batch_id == batch_id)
+             .order_by(PayoutBatchItem.id.asc()).all())
+    for _, withdrawal in items:
+        _feature(withdrawal.holder_type)
+    return {
+        "id": batch.id,
+        "status": batch.status,
+        "total_toman": int(batch.total_toman),
+        "items_count": batch.items_count,
+        "created_by": batch.created_by,
+        "approved_by": batch.approved_by,
+        "created_at": batch.created_at.isoformat() if batch.created_at else None,
+        "items": [{
+            "id": item.id,
+            "withdrawal_id": withdrawal.id,
+            "holder_type": withdrawal.holder_type,
+            "holder_id": withdrawal.holder_id,
+            "amount_toman": int(item.amount_toman),
+            "status": item.status,
+            "bank_reference": item.bank_reference,
+            "failure_reason": item.failure_reason,
+            "paid_at": item.paid_at.isoformat() if item.paid_at else None,
+            "iban_masked": withdrawal.iban_snapshot_masked,
+        } for item, withdrawal in items],
+    }
+
+
+def _iban_accounts(holder_type: str, holder_ids: list[str]) -> dict[str, dict]:
+    if not holder_ids or not settings.internal_api_token:
+        return {}
+    base = settings.vendor_service_url.rstrip("/") if holder_type == "vendor" else settings.creator_service_url.rstrip("/")
+    param = "catalog_vendor_ids" if holder_type == "vendor" else "creator_ids"
+    ids = sorted({str(value) for value in holder_ids})
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    current_length = 0
+    for value in ids:
+        added_length = len(value) + (1 if current else 0)
+        if current and current_length + added_length > 1900:
+            chunks.append(current)
+            current, current_length = [], 0
+            added_length = len(value)
+        if len(value) > 1900:
+            return {}
+        current.append(value)
+        current_length += added_length
+    if current:
+        chunks.append(current)
+    accounts: dict[str, dict] = {}
+    try:
+        with httpx.Client(timeout=15, headers=internal_headers()) as client:
+            for chunk in chunks:
+                response = client.get(f"{base}/internal/payout-accounts", params={param: ",".join(chunk)})
+                if response.status_code != 200:
+                    return {}
+                accounts.update(response.json().get("accounts") or {})
+        return accounts
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return {}
+
+
+def _safe_csv(value: object) -> str:
+    text = str(value if value is not None else "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+@router.get("/admin/payout-batches/{batch_id}/csv")
+def payout_batch_csv(batch_id: int, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    _payouts_enabled()
+    batch = db.get(PayoutBatch, batch_id)
+    if not batch or batch.status not in {"draft", "exported", "partially_paid"}:
+        _fa_error(404, "payout_batch_not_exportable", "دسته واریز آمادهٔ دریافت نیست.")
+    all_items = (db.query(PayoutBatchItem, WithdrawalRequest)
+             .join(WithdrawalRequest, WithdrawalRequest.id == PayoutBatchItem.withdrawal_id)
+             .filter(PayoutBatchItem.batch_id == batch_id)
+             .order_by(PayoutBatchItem.id.asc()).all())
+    for _, withdrawal in all_items:
+        _feature(withdrawal.holder_type)
+    items = [pair for pair in all_items if pair[0].status == "pending"]
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    if settings.maker_checker_enabled and (
+        not batch.approved_by or batch.created_by == actor
+    ):
+        _fa_error(409, "maker_checker_approval_required", "دسته باید توسط فرد دیگری تأیید شود و سازنده نمی‌تواند فایل را دریافت کند.")
+    vendor_ids = [row.holder_id for _, row in items if row.holder_type == "vendor"]
+    creator_ids = [row.holder_id for _, row in items if row.holder_type == "creator"]
+    accounts = {"vendor": _iban_accounts("vendor", vendor_ids), "creator": _iban_accounts("creator", creator_ids)}
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["ردیف", "شناسه فروشنده", "فروشگاه", "صاحب حساب", "شبا", "مبلغ (تومان)", "مبلغ (ریال)",
+                     "فروش کالا", "کمیسیون", "کارمزد ثابت خدمات", "هزینهٔ ارسال", "مرجوعی", "اصلاحیه",
+                     "شمارهٔ پیگیری بانک", "کانال فروش", "شناسهٔ برداشت"])
+    for number, (item, withdrawal) in enumerate(items, start=1):
+        account = accounts[withdrawal.holder_type].get(withdrawal.holder_id) or {}
+        iban = account.get("iban") or ""
+        if not iban:
+            _fa_error(409, "payout_account_missing", "حساب بانکی یک درخواست برای دریافت دسته موجود نیست.")
+        writer.writerow([number, _safe_csv(withdrawal.holder_id if withdrawal.holder_type == "vendor" else ""),
+                         _safe_csv(account.get("shop_name_fa") or ""),
+                         _safe_csv(account.get("holder_name") or ""), _safe_csv(iban), int(item.amount_toman),
+                         int(item.amount_toman) * 10, 0, 0, 0, 0, 0, 0, "", "", withdrawal.id])
+    if batch.status == "draft":
+        batch.status = "exported"
+        batch.exported_at = datetime.now(timezone.utc)
+        write_audit(db, actor_type="admin", actor_id=actor, action="payout_batch.exported",
+                    entity="payout_batch", entity_id=batch.id,
+                    after={"status": batch.status, "items_count": batch.items_count})
+        db.commit()
+    return Response(content="\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="wallet-payout-{batch.id}.csv"',
+                             "Cache-Control": "no-store"})
+
+
+@router.put("/admin/payout-batches/{batch_id}/items/{item_id}")
+def resolve_payout_item(
+    batch_id: int,
+    item_id: int,
+    body: PayoutItemResultIn,
+    db: Session = Depends(get_db),
+    admin: dict = Depends(require_admin),
+):
+    _payouts_enabled()
+    batch = db.execute(select(PayoutBatch).where(PayoutBatch.id == batch_id).with_for_update()).scalar_one_or_none()
+    item = db.execute(select(PayoutBatchItem).where(
+        PayoutBatchItem.id == item_id, PayoutBatchItem.batch_id == batch_id
+    ).with_for_update()).scalar_one_or_none()
+    if batch is None or item is None:
+        _fa_error(404, "payout_item_not_found", "ردیف واریز پیدا نشد.")
+    if item.status != "pending":
+        _fa_error(409, "payout_item_resolved", "این ردیف قبلاً تعیین‌تکلیف شده است.")
+    if body.status == "paid" and len(body.bank_reference.strip()) < 3:
+        _fa_error(422, "bank_reference_required", "برای ثبت واریز، شمارهٔ پیگیری بانک لازم است.")
+    if body.status == "failed" and len(body.reason_fa.strip()) < 3:
+        _fa_error(422, "failure_reason_required", "برای برگشت وجه، دلیل فارسی لازم است.")
+    actor = str(admin.get("sub") or admin.get("email") or "admin")[:128]
+    if batch.status not in {"exported", "partially_paid"}:
+        _fa_error(409, "payout_batch_not_exported", "ابتدا فایل این دسته را دریافت کنید.")
+    if settings.maker_checker_enabled and actor in {batch.created_by, batch.approved_by}:
+        _fa_error(409, "maker_checker_separation_required", "ثبت نتیجهٔ واریز را فرد دیگری باید انجام دهد.")
+    withdrawal = db.execute(select(WithdrawalRequest).where(
+        WithdrawalRequest.id == item.withdrawal_id
+    ).with_for_update()).scalar_one()
+    _feature(withdrawal.holder_type)
+    hold = db.get(WalletHold, withdrawal.hold_id)
+    if not hold or hold.status != "active":
+        _fa_error(409, "withdrawal_hold_expired", "رزرو برداشت دیگر فعال نیست.")
+    if body.status == "paid":
+        capture_hold(db, hold.id)
+        withdrawal.status = "paid"
+        item.status = "paid"
+        item.bank_reference = body.bank_reference.strip()
+        item.paid_at = datetime.now(timezone.utc)
+    else:
+        release_hold(db, hold.id)
+        withdrawal.status = "failed"
+        withdrawal.review_note = body.reason_fa.strip()
+        item.status = "failed"
+        item.failure_reason = body.reason_fa.strip()
+    db.flush()
+    statuses = [value for (value,) in db.query(PayoutBatchItem.status).filter(PayoutBatchItem.batch_id == batch_id).all()]
+    if statuses and all(value == "paid" for value in statuses):
+        batch.status = "paid"
+    elif any(value in {"paid", "failed"} for value in statuses):
+        batch.status = "partially_paid"
+    write_audit(db, actor_type="admin", actor_id=actor, action=f"payout_item.{body.status}",
+                entity="payout_batch_item", entity_id=item.id,
+                after={"status": item.status, "bank_reference": item.bank_reference,
+                       "failure_reason": item.failure_reason})
+    db.commit()
+    return {"id": item.id, "status": item.status, "batch_status": batch.status}

@@ -15,7 +15,7 @@ jobs:
           node-version: 24
       - name: Check shell syntax for deployment, monitoring, and wallet scripts
         run: |
-          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh scripts/backup.sh scripts/wallet-backup.sh scripts/restore-wallet-pitr.sh scripts/test-wallet-pitr-restore.sh; do
+          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh scripts/backup.sh scripts/wallet-backup.sh scripts/restore-wallet-pitr.sh scripts/test-wallet-pitr-restore.sh scripts/migrate-ledger-to-wallet; do
             bash -n "$script"
           done
       - name: Validate wallet Compose profile
@@ -83,6 +83,9 @@ jobs:
         working-directory: frontend
       - run: npm ci && npm run build
         working-directory: admin-frontend
+        env:
+          NEXT_PUBLIC_FEATURE_WALLET: 'true'
+          NEXT_PUBLIC_FEATURE_WALLET_VENDOR: 'true'
       - run: npm ci && npm run build
         working-directory: vendor-panel
       - run: npm ci && npm run build
@@ -192,6 +195,9 @@ jobs:
           - service: wallet
             directory: services/wallet
             requirements: requirements-dev.txt
+          - service: creator
+            directory: services/creator
+            requirements: requirements-test.txt
     services:
       postgres:
         image: postgres:16

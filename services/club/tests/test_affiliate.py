@@ -314,6 +314,35 @@ def test_admin_cash_payout_csv_exports_each_approved_payout_once(db):
         app.dependency_overrides.clear()
 
 
+def test_legacy_cash_payout_writes_are_blocked_when_creator_wallet_is_enabled(db, monkeypatch):
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_creator", True)
+    partner = AffiliatePartner(user_id=982, status="active")
+    cfg = ClubSettings(id=1, enabled=True, affiliate_enabled=True)
+    payout = AffiliatePayout(partner_id=1, mode="cash", amount_toman=50, status="approved")
+    db.add_all([cfg, partner]); db.flush()
+    payout.partner_id = partner.id
+    db.add(payout); db.commit()
+    payout_id = payout.id
+
+    def override_db():
+        yield db
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            admin = {"Authorization": f"Bearer {token(role='super_admin')}"}
+            response = client.post("/admin/club/affiliate/payouts/cash-batch.csv", headers=admin)
+            assert response.status_code == 409
+            response = client.put(f"/admin/club/affiliate/payouts/{payout_id}", headers=admin,
+                                  json={"status": "paid"})
+            assert response.status_code == 409
+        db.refresh(payout)
+        assert payout.status == "approved"
+        assert db.query(AffiliateCashBatch).count() == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_return_after_payout_request_holds_cash_payout_without_regressing_commission(db):
     cfg = ClubSettings(id=1, affiliate_enabled=True)
     partner = AffiliatePartner(user_id=181, status="active", payout_mode="cash")

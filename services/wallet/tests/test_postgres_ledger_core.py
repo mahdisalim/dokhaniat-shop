@@ -67,6 +67,51 @@ def test_concurrent_holds_cannot_overspend_postgres():
         engine.dispose()
 
 
+def test_concurrent_withdrawals_cannot_spend_deposit_or_overspend_available_postgres():
+    engine, SessionLocal = _session_factory()
+    holder_id = f"wallet-withdraw-race-{uuid.uuid4().hex}"
+    try:
+        with SessionLocal.begin() as session:
+            post_txn(session, "opening_balance", [
+                PostingSpec("system", "wallet-withdraw-race-opening", "adjustments", -1300),
+                PostingSpec("vendor", holder_id, "available", 1000),
+                PostingSpec("vendor", holder_id, "deposit", 200),
+                PostingSpec("vendor", holder_id, "gift", 100),
+            ], f"wallet-withdraw-race-seed:{holder_id}", actor="system:test")
+
+        barrier = threading.Barrier(2)
+
+        def reserve(index):
+            barrier.wait(timeout=15)
+            try:
+                with SessionLocal.begin() as session:
+                    create_hold(
+                        session, holder_type="vendor", holder_id=holder_id, purpose="withdrawal",
+                        amount_toman=700, idempotency_key=f"wallet-withdraw-race-hold:{holder_id}:{index}",
+                        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+                        ref_id=f"withdraw-race-{index}",
+                    )
+                return "created"
+            except InsufficientBalance:
+                return "insufficient"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(reserve, (1, 2)))
+        assert sorted(outcomes) == ["created", "insufficient"]
+
+        with SessionLocal() as session:
+            balances = {
+                bucket: int(session.scalar(select(WalletBalance.balance_toman)
+                    .join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+                    .where(WalletAccount.holder_type == "vendor", WalletAccount.holder_id == holder_id,
+                           WalletAccount.bucket == bucket)) or 0)
+                for bucket in ("available", "reserved", "deposit", "gift")
+            }
+            assert balances == {"available": 300, "reserved": 700, "deposit": 200, "gift": 100}
+    finally:
+        engine.dispose()
+
+
 def test_postgres_triggers_and_runtime_grants_enforce_immutability():
     engine, SessionLocal = _session_factory()
     holder_id = f"wallet-immutable-{uuid.uuid4().hex}"

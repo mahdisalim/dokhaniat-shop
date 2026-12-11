@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 from app.db import SessionLocal
 from app.ledger import expire_holds, reconcile_balances
+from app.config import settings
+from app.ledger_sync import sync_club, sync_payments
 
 
 _stop = threading.Event()
@@ -28,22 +30,46 @@ def maintenance_window_open(now: datetime | None = None) -> bool:
 
 
 def run_maintenance_once(*, reconcile: bool = True) -> tuple[int, list[dict[str, int]]]:
+    if not settings.feature_wallet:
+        return 0, []
     with SessionLocal.begin() as session:
         expired = expire_holds(session)
         discrepancies = reconcile_balances(session) if reconcile else []
     return expired, discrepancies
 
 
+def run_sync_once() -> dict[str, int]:
+    with SessionLocal() as session:
+        try:
+            counts = {}
+            if settings.feature_wallet and settings.feature_wallet_vendor:
+                counts["payments"] = sync_payments(session)
+            if settings.feature_wallet and settings.feature_wallet_creator:
+                counts["club"] = sync_club(session)
+            return counts
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+
 def main() -> None:
     signal.signal(signal.SIGTERM, _request_stop)
     signal.signal(signal.SIGINT, _request_stop)
     last_reconciliation_day = None
+    last_sync = None
     while not _stop.wait(60):
         now = datetime.now(_TEHRAN)
         if not maintenance_window_open(now):
             continue
         reconcile_today = last_reconciliation_day != now.date()
         try:
+            wallet_sync_enabled = settings.feature_wallet and (settings.feature_wallet_vendor or settings.feature_wallet_creator)
+            if wallet_sync_enabled and (last_sync is None or (now - last_sync).total_seconds() >= 300):
+                counts = run_sync_once()
+                last_sync = now
+                _logger.info("wallet ledger mirror sync completed: %s", counts)
             expired, discrepancies = run_maintenance_once(reconcile=reconcile_today)
             if expired:
                 _logger.info("released %s expired wallet holds", expired)

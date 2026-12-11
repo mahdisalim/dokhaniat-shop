@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     payments_service_url: str = ""
     worker_interval_sec: int = 60
     order_feed_lag_sec: int = 300
+    feature_wallet: bool = False
+    feature_wallet_creator: bool = False
 
 
 settings = Settings()

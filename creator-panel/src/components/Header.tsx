@@ -5,6 +5,10 @@ import { useEffect, useState } from 'react';
 import { bk } from '@/lib/brand';
 import { clearAuth, getAuth } from '@/lib/api';
 import { creatorApi } from '@/lib/creator';
+
+const walletEnabled = process.env.NEXT_PUBLIC_FEATURE_WALLET === 'true'
+  && process.env.NEXT_PUBLIC_FEATURE_WALLET_CREATOR === 'true';
+
 export default function Header() {
   const path = usePathname();
   const [affiliateEnabled, setAffiliateEnabled] = useState(false);
@@ -28,9 +32,11 @@ export default function Header() {
           ['/videos', 'ویدیوها'],
           ['/articles', 'مقاله‌ها'],
           ['/affiliate', 'همکاری در فروش'],
+          ['/wallet', 'کیف پول'],
           ['/profile', 'تکمیل حساب'],
           ['/notifications', 'اعلان‌ها'],
-        ].filter(([href]) => href !== '/affiliate' || affiliateEnabled).map(([href, name]) => (
+        ].filter(([href]) => (href !== '/affiliate' || affiliateEnabled)
+          && (href !== '/wallet' || walletEnabled)).map(([href, name]) => (
           <Link className="btn ghost" key={href} href={href}>
             {name}
           </Link>

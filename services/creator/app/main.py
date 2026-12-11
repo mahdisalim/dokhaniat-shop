@@ -543,6 +543,10 @@ from app.placement_events import router as placement_router
 
 app.include_router(placement_router)
 
+from app.wallet import router as wallet_router
+
+app.include_router(wallet_router)
+
 
 @app.post("/me/sample")
 def save_sample(file: UploadFile, db: Session = Depends(get_db), user=Depends(creator)):

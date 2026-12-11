@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import core, kyc, selling
@@ -11,22 +12,57 @@ from app.config import settings
 from app.db import get_db
 from app.main import require_approved
 from app.models import VendorPayoutAccount, VendorProfile
+from app.security import get_auth_payload
 
 router = APIRouter()
+
+
+def _wallet_enabled() -> bool:
+    return bool(settings.feature_wallet and settings.feature_wallet_vendor)
+
+
+class WithdrawalIn(BaseModel):
+    amount_toman: int = Field(gt=0)
+    idempotency_key: str = Field(min_length=8, max_length=200)
 
 
 @router.get("/finance")
 def my_finance(channel: Literal["retail", "wholesale"] | None = None, p: VendorProfile = Depends(require_approved), db: Session = Depends(get_db)):
     if not p.catalog_vendor_id:
         raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز در فروشگاه ثبت نشده است."})
-    path = f"/internal/vendors/{p.catalog_vendor_id}/finance"
     params = {"channel": channel} if channel else {}
-    code, data = core.request("GET", settings.payments_service_url, path, **({"params": params} if params else {}))
+    if _wallet_enabled():
+        code, data = core.request("GET", settings.wallet_service_url,
+            f"/internal/holders/vendor/{p.catalog_vendor_id}/finance")
+        if channel and code == 200 and isinstance(data, dict):
+            data["entries"] = [x for x in data.get("entries") or [] if x.get("channel") in (None, channel)]
+    else:
+        path = f"/internal/vendors/{p.catalog_vendor_id}/finance"
+        code, data = core.request("GET", settings.payments_service_url, path, **({"params": params} if params else {}))
     if code != 200 or not isinstance(data, dict):
         raise HTTPException(502, detail={"code": "core_error", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست؛ کمی بعد دوباره تلاش کنید."})
     acct = db.query(VendorPayoutAccount).filter(VendorPayoutAccount.profile_id == p.id).first()
     data["payout_account"] = {"iban_masked": kyc.mask_iban(acct.iban_last4) if acct and acct.iban_last4 else "",
                               "holder_name": acct.holder_name if acct else "", "bank_name": acct.bank_name if acct else ""}
+    return data
+
+
+@router.post("/finance/withdrawals")
+def request_withdrawal(body: WithdrawalIn, p: VendorProfile = Depends(require_approved),
+                       user: dict = Depends(get_auth_payload)):
+    if not p.catalog_vendor_id:
+        raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز آماده نیست."})
+    if not _wallet_enabled():
+        raise HTTPException(503, detail={"code": "wallet_unavailable", "message_fa": "درخواست برداشت کیف پول فعلاً در دسترس نیست."})
+    code, data = core.request("POST", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/withdrawals",
+        json={"amount_toman": body.amount_toman, "requested_by": str(user.get("sub") or ""),
+              "idempotency_key": body.idempotency_key})
+    if code not in (200, 201) or not isinstance(data, dict):
+        detail = data.get("detail") if isinstance(data, dict) else None
+        raise HTTPException(code if code < 500 else 503, detail=detail or {
+            "code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."
+        })
     return data
 
 

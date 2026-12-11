@@ -23,5 +23,7 @@ class Settings(BaseSettings):
     ledger_poll_sec: int = 60
     platform_vendor_id: int = 1
     vendor_service_url: str = ""         # vendor stack (IBAN for the payout CSV); empty = CSV without IBAN
+    feature_wallet: bool = False
+    feature_wallet_vendor: bool = False
 
 settings = Settings()

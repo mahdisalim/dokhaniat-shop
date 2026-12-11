@@ -145,3 +145,15 @@ class Sample(Base):
     )
     storage_key: Mapped[str] = mapped_column(String(128))
     mime: Mapped[str] = mapped_column(String(64))
+
+
+class CreatorPayoutAccount(Base):
+    """Encrypted creator bank details, separate from the wallet service."""
+    __tablename__ = "creator_payout_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("creator_profiles.id", ondelete="CASCADE"), unique=True)
+    iban_enc: Mapped[str] = mapped_column(Text, default="")
+    iban_last4: Mapped[str] = mapped_column(String(4), default="")
+    holder_name: Mapped[str] = mapped_column(String(255), default="")
+    bank_name: Mapped[str] = mapped_column(String(128), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

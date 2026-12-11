@@ -22,6 +22,15 @@ def _db():
     return next(base.app.dependency_overrides[base.get_db]())
 
 
+def test_legacy_payout_writes_are_blocked_only_when_vendor_wallet_is_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    assert client.post("/admin/payouts", json={"vendor_ids": [1]}, headers=ADM).status_code == 409
+    assert client.post("/admin/payouts/1/cancel", headers=ADM).status_code == 409
+    assert client.post("/admin/payouts/1/items/1/paid", json={"bank_reference": "BANK-123"}, headers=ADM).status_code == 409
+    assert client.get("/admin/payouts/1/csv", headers=ADM).status_code == 409
+
+
 def vo(vid, items, *, c=0, f=0, ship=0, mode="vendor_direct", status="delivered", delivered=None, own=False):
     return {"id": next(_seq), "vendor_id": vid, "status": status, "fulfillment_mode": mode, "own": own,
             "vendor_delivers": mode in ("vendor_direct", "in_person_pickup"), "items_toman": items, "commission_toman": c,

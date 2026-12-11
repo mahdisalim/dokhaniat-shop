@@ -3,7 +3,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
+from fastapi import HTTPException
 
+from app import finance_api
 from app.db import Base
 from app.ledger import (
     IdempotencyConflict,
@@ -26,6 +28,7 @@ from app.models import (
     WalletPosting,
     WalletTransaction,
 )
+from app.config import settings
 
 
 @pytest.fixture
@@ -212,6 +215,329 @@ def test_withdrawal_hold_uses_only_vendor_or_creator_available_bucket(session):
         assert balance(session, "vendor", holder_id, "available") == 50
         assert balance(session, "vendor", holder_id, "deposit") == 200
         assert balance(session, "vendor", holder_id, "gift") == 100
+
+
+def _enable_withdrawals(monkeypatch):
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    monkeypatch.setattr(settings, "feature_wallet_creator", True)
+    monkeypatch.setattr(settings, "maker_checker_enabled", False)
+    monkeypatch.setattr(finance_api, "_account_for_payout", lambda *_: {"iban": "IR000000000000000000000000"})
+
+
+def test_withdrawal_request_reserves_only_available_and_rejection_releases_it(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    holder_id = "vendor-withdraw-request"
+    with session.begin():
+        fund(session, "vendor", holder_id, "available", 500, "withdraw-request-available")
+        fund(session, "vendor", holder_id, "deposit", 70, "withdraw-request-deposit")
+        fund(session, "vendor", holder_id, "gift", 30, "withdraw-request-gift")
+
+    row = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=300,
+        idempotency_key="withdraw-request-key-1", requested_by="vendor-user",
+    )
+    assert row.status == "requested"
+    assert balance(session, "vendor", holder_id, "available") == 200
+    assert balance(session, "vendor", holder_id, "reserved") == 300
+    assert balance(session, "vendor", holder_id, "deposit") == 70
+    assert balance(session, "vendor", holder_id, "gift") == 30
+    queued = finance_api.admin_withdrawals(None, 100, session, {"sub": "admin"})
+    assert queued["withdrawals"][0]["available_toman"] == 200
+
+    result = finance_api.decide_withdrawal(
+        row.id, finance_api.WithdrawalDecisionIn(status="rejected", reason_fa="اطلاعات نیاز به اصلاح دارد"),
+        session, {"sub": "reviewer-1"},
+    )
+    assert result["status"] == "rejected"
+    assert balance(session, "vendor", holder_id, "available") == 500
+    assert balance(session, "vendor", holder_id, "reserved") == 0
+    assert reconcile_balances(session) == []
+
+
+def test_withdrawal_idempotency_key_rejects_a_changed_amount(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    holder_id = "vendor-withdraw-idempotency"
+    with session.begin():
+        fund(session, "vendor", holder_id, "available", 500, "withdraw-idempotency-seed")
+    first = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=200,
+        idempotency_key="withdraw-key-reused", requested_by="vendor-user",
+    )
+    replay = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=200,
+        idempotency_key="withdraw-key-reused", requested_by="vendor-user",
+    )
+    assert replay.id == first.id
+    with pytest.raises(HTTPException) as error:
+        finance_api.request_withdrawal(
+            session, holder_type="vendor", holder_id=holder_id, amount_toman=250,
+            idempotency_key="withdraw-key-reused", requested_by="vendor-user",
+        )
+    assert error.value.status_code == 409
+    assert balance(session, "vendor", holder_id, "available") == 300
+
+
+def test_expiring_a_withdrawal_marks_it_expired_and_releases_the_hold(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    holder_id = "vendor-withdraw-expiry"
+    with session.begin():
+        fund(session, "vendor", holder_id, "available", 400, "withdraw-expiry-seed")
+    row = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=100,
+        idempotency_key="withdraw-expiry-key", requested_by="vendor-user",
+    )
+    hold = session.get(WalletHold, row.hold_id)
+    hold.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    session.commit()
+    now = datetime.now(timezone.utc)
+    with session.begin():
+        assert expire_holds(session, now=now) == 1
+    session.refresh(row)
+    assert row.status == "expired"
+    assert balance(session, "vendor", holder_id, "available") == 400
+    assert balance(session, "vendor", holder_id, "reserved") == 0
+
+
+def test_legacy_mirror_adjusts_a_mutable_source_row_with_new_transactions(session):
+    from app.ledger_sync import sync_row
+
+    with session.begin():
+        assert sync_row(session, source="payments", ref_key="payments:mutable-1", status="pending",
+                        target=("vendor", "vendor-mirror", "pending", 400))
+        first_txn_count = session.scalar(select(func.count()).select_from(WalletTransaction))
+        assert sync_row(session, source="payments", ref_key="payments:mutable-1", status="payable",
+                        target=("vendor", "vendor-mirror", "available", 300))
+        assert not sync_row(session, source="payments", ref_key="payments:mutable-1", status="payable",
+                            target=("vendor", "vendor-mirror", "available", 300))
+        assert session.scalar(select(func.count()).select_from(WalletTransaction)) == first_txn_count + 1
+        assert balance(session, "vendor", "vendor-mirror", "pending") == 0
+        assert balance(session, "vendor", "vendor-mirror", "available") == 300
+        assert reconcile_balances(session) == []
+
+
+def test_legacy_mirror_bounds_long_transaction_keys_and_references(session):
+    from app.ledger_sync import sync_row
+
+    ref_key = "payments:" + "x" * 190
+    with session.begin():
+        assert sync_row(session, source="payments", ref_key=ref_key, status="payable",
+                        target=("vendor", "vendor-long-ref", "available", 10))
+        row = session.scalar(select(WalletTransaction).where(WalletTransaction.kind == "mirror_adjust"))
+        assert row is not None
+        assert len(row.idempotency_key) <= 200
+        assert len(row.ref_id) <= 128
+
+
+def test_opening_migration_records_the_source_target_and_is_idempotent(session):
+    from app.migrate_legacy import _opening_state
+
+    item = {"source": "payments", "ref_key": "payments:legacy-opening-1", "status": "payable",
+            "target": ("vendor", "vendor-opening", "available", 450)}
+    with session.begin():
+        assert _opening_state(session, item)
+        assert not _opening_state(session, item)
+        assert balance(session, "vendor", "vendor-opening", "available") == 450
+        assert session.scalar(select(func.count()).select_from(WalletTransaction)) == 1
+        assert reconcile_balances(session) == []
+
+
+def test_legacy_dry_run_report_lists_each_opening_and_open_payout(monkeypatch):
+    from app import migrate_legacy
+
+    monkeypatch.setattr(migrate_legacy, "_payments_entries", lambda: [{
+        "ref_key": "ledger-1", "party": "vendor", "vendor_id": "17", "amount_toman": 450,
+        "status": "payable",
+    }])
+
+    def id_pages(url, key):
+        if url.endswith("/internal/payouts/open-export"):
+            return [{"id": 8, "status": "draft", "items": [
+                {"id": 31, "vendor_id": "17", "amount_toman": 125},
+            ]}]
+        if url.endswith("/internal/affiliate/commissions/export"):
+            return [{"row_type": "commission", "id": 12, "creator_user_id": 44, "payout_mode": "cash",
+                     "amount_toman": 90, "status": "approved", "commission_status": "approved"}]
+        return [{"id": 5, "cash_batch_id": 3, "creator_user_id": 44, "amount_toman": 90,
+                 "status": "exported"}]
+
+    monkeypatch.setattr(migrate_legacy, "_id_pages", id_pages)
+    plan = migrate_legacy.load_plan()
+    assert plan["report"]["opening_entries"] == [
+        {"source": "payments", "ref_key": "payments:ledger-1", "status": "payable",
+         "holder_type": "vendor", "holder_id": "17", "bucket": "available", "amount_toman": 450},
+        {"source": "club", "ref_key": "club:commission:12", "status": "approved:approved",
+         "holder_type": "creator", "holder_id": "44", "bucket": "available", "amount_toman": 90},
+    ]
+    assert plan["report"]["open_payout_batches"]["payments"][0]["items"] == [
+        {"id": 31, "vendor_id": "17", "amount_toman": 125},
+    ]
+    assert plan["report"]["open_payout_batches"]["club"][0]["cash_batch_id"] == 3
+
+
+def test_club_sync_resumes_bounded_pages_and_restarts_a_full_sweep(monkeypatch, session):
+    from app import ledger_sync
+    from app.models import LedgerSyncCursor
+
+    monkeypatch.setattr(ledger_sync, "MAX_SYNC_PAGES", 1)
+    calls = []
+    pages = {
+        0: {"rows": [{"row_type": "commission", "id": 1, "creator_user_id": 82, "payout_mode": "cash",
+                       "amount_toman": 25, "status": "approved", "commission_status": "approved"}],
+            "next_id": 1, "more": True},
+        1: {"rows": [{"row_type": "commission", "id": 2, "creator_user_id": 82, "payout_mode": "cash",
+                       "amount_toman": 35, "status": "approved", "commission_status": "approved"}],
+            "next_id": 2, "more": False},
+    }
+
+    def request(_url, params):
+        cursor = int(params["after_id"])
+        calls.append(cursor)
+        return pages[cursor]
+
+    monkeypatch.setattr(ledger_sync, "_request", request)
+    assert ledger_sync.sync_club(session) == 1
+    assert session.get(LedgerSyncCursor, "club").row_id == 1
+    assert ledger_sync.sync_club(session) == 1
+    assert session.get(LedgerSyncCursor, "club").row_id == 0
+    assert calls == [0, 1]
+    assert balance(session, "creator", "82", "available") == 60
+    assert reconcile_balances(session) == []
+
+
+def test_legacy_payments_payout_adopts_reserved_balance_and_can_release(session):
+    from app.migrate_legacy import _new_legacy_hold
+
+    holder_id = "vendor-legacy-batch"
+    with session.begin():
+        fund(session, "vendor", holder_id, "reserved", 225, "legacy-reserved-seed")
+        request = _new_legacy_hold(
+            session, source_ref="payments:payout:11:vendor:23", holder_type="vendor", holder_id=holder_id,
+            amount=225, from_reserved=True, requested_by="legacy:payments:payout:11",
+        )
+        assert request.status == "requested"
+        assert balance(session, "vendor", holder_id, "reserved") == 225
+        assert balance(session, "vendor", holder_id, "available") == 0
+        assert release_hold(session, request.hold_id).kind == "withdraw_release"
+        assert balance(session, "vendor", holder_id, "reserved") == 0
+        assert balance(session, "vendor", holder_id, "available") == 225
+        assert reconcile_balances(session) == []
+
+
+def test_payout_batch_maker_checker_csv_and_paid_result_are_audited(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    monkeypatch.setattr(settings, "maker_checker_enabled", True)
+    monkeypatch.setattr(finance_api, "_iban_accounts", lambda holder, ids: {
+        str(value): {"iban": "IR000000000000000000000000", "holder_name": "Test Holder"}
+        for value in ids
+    })
+    holder_id = "vendor-payout-batch"
+    with session.begin():
+        fund(session, "vendor", holder_id, "available", 600, "payout-batch-seed")
+    withdrawal = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=250,
+        idempotency_key="payout-batch-withdraw", requested_by="vendor-user",
+    )
+    finance_api.decide_withdrawal(
+        withdrawal.id, finance_api.WithdrawalDecisionIn(status="approved"), session, {"sub": "reviewer"},
+    )
+    batch = finance_api.create_payout_batch(
+        finance_api.PayoutBatchIn(withdrawal_ids=[withdrawal.id]), session, {"sub": "maker"},
+    )
+    assert batch["status"] == "draft"
+    detail = finance_api.payout_batch_detail(batch["id"], session, {"sub": "admin"})
+    assert detail["items"][0]["withdrawal_id"] == withdrawal.id
+    assert detail["items"][0]["holder_type"] == "vendor"
+    with pytest.raises(HTTPException) as same_maker:
+        finance_api.approve_payout_batch(batch["id"], finance_api.PayoutBatchApprovalIn(), session, {"sub": "maker"})
+    assert same_maker.value.status_code == 409
+    finance_api.approve_payout_batch(
+        batch["id"], finance_api.PayoutBatchApprovalIn(reason_fa="بررسی دومرحله‌ای"), session, {"sub": "checker"},
+    )
+    with pytest.raises(HTTPException) as creator_export:
+        finance_api.payout_batch_csv(batch["id"], session, {"sub": "maker"})
+    assert creator_export.value.status_code == 409
+    csv_response = finance_api.payout_batch_csv(batch["id"], session, {"sub": "exporter"})
+    assert csv_response.body.startswith("\ufeff".encode("utf-8"))
+    assert "شناسهٔ برداشت".encode("utf-8") in csv_response.body
+    item_id = session.scalar(select(finance_api.PayoutBatchItem.id).where(
+        finance_api.PayoutBatchItem.batch_id == batch["id"]
+    ))
+    result = finance_api.resolve_payout_item(
+        batch["id"], item_id, finance_api.PayoutItemResultIn(status="paid", bank_reference="bank-ref-123"),
+        session, {"sub": "payout-operator"},
+    )
+    assert result["status"] == "paid"
+    assert balance(session, "vendor", holder_id, "reserved") == 0
+    assert balance(session, "system", f"payout_clearing:vendor:{holder_id}", "clearing") == 250
+    finance = finance_api.internal_holder_finance("vendor", holder_id, session)
+    paid_row = next(row for row in finance["payouts"] if row["id"] == withdrawal.id)
+    assert paid_row["bank_reference"] == "bank-ref-123"
+    assert paid_row["paid_at"]
+    assert reconcile_balances(session) == []
+
+    second = finance_api.request_withdrawal(
+        session, holder_type="vendor", holder_id=holder_id, amount_toman=100,
+        idempotency_key="payout-batch-withdraw-failed", requested_by="vendor-user",
+    )
+    finance_api.decide_withdrawal(
+        second.id, finance_api.WithdrawalDecisionIn(status="approved"), session, {"sub": "reviewer-2"},
+    )
+    failed_batch = finance_api.create_payout_batch(
+        finance_api.PayoutBatchIn(withdrawal_ids=[second.id]), session, {"sub": "maker-2"},
+    )
+    finance_api.approve_payout_batch(
+        failed_batch["id"], finance_api.PayoutBatchApprovalIn(), session, {"sub": "checker-2"},
+    )
+    finance_api.payout_batch_csv(failed_batch["id"], session, {"sub": "exporter-2"})
+    failed_item_id = session.scalar(select(finance_api.PayoutBatchItem.id).where(
+        finance_api.PayoutBatchItem.batch_id == failed_batch["id"]
+    ))
+    failed = finance_api.resolve_payout_item(
+        failed_batch["id"], failed_item_id,
+        finance_api.PayoutItemResultIn(status="failed", reason_fa="شماره شبا نیاز به بررسی دارد"),
+        session, {"sub": "payout-operator-2"},
+    )
+    assert failed["status"] == "failed"
+    assert session.get(finance_api.PayoutBatchItem, failed_item_id).failure_reason == "شماره شبا نیاز به بررسی دارد"
+    assert balance(session, "vendor", holder_id, "available") == 350
+    assert balance(session, "vendor", holder_id, "reserved") == 0
+    assert reconcile_balances(session) == []
+
+
+def test_wallet_admin_withdrawal_queue_is_unavailable_when_all_wallet_flags_are_off(session, monkeypatch):
+    monkeypatch.setattr(settings, "feature_wallet", False)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", False)
+    monkeypatch.setattr(settings, "feature_wallet_creator", False)
+    with pytest.raises(HTTPException) as error:
+        finance_api.admin_withdrawals(None, 100, session, {"sub": "admin"})
+    assert error.value.status_code == 503
+
+
+def test_creator_payout_batch_actions_stop_when_creator_wallet_flag_is_turned_off(session, monkeypatch):
+    _enable_withdrawals(monkeypatch)
+    holder_id = "creator-payout-flag"
+    with session.begin():
+        fund(session, "creator", holder_id, "available", 250, "creator-payout-flag-seed")
+    withdrawal = finance_api.request_withdrawal(
+        session, holder_type="creator", holder_id=holder_id, amount_toman=100,
+        idempotency_key="creator-payout-flag-key", requested_by="creator-user",
+    )
+    finance_api.decide_withdrawal(
+        withdrawal.id, finance_api.WithdrawalDecisionIn(status="approved"), session, {"sub": "reviewer"},
+    )
+    batch = finance_api.create_payout_batch(
+        finance_api.PayoutBatchIn(withdrawal_ids=[withdrawal.id]), session, {"sub": "maker"},
+    )
+    monkeypatch.setattr(settings, "feature_wallet_creator", False)
+    with pytest.raises(HTTPException) as approval_error:
+        finance_api.approve_payout_batch(
+            batch["id"], finance_api.PayoutBatchApprovalIn(), session, {"sub": "checker"},
+        )
+    assert approval_error.value.status_code == 503
+    with pytest.raises(HTTPException) as detail_error:
+        finance_api.payout_batch_detail(batch["id"], session, {"sub": "admin"})
+    assert detail_error.value.status_code == 503
 
 
 def test_hold_idempotency_replays_and_conflicts_on_changed_body(session):
