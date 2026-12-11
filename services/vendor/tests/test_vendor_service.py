@@ -384,7 +384,7 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert client.post("/applications", json={"shop_name_fa": "فروشگاه اعلان", "slug": "notify-shop"}, headers=u).status_code == 200
     s = client.get("/me/notification-settings", headers=u).json()
     assert s["email"] == "" and s["email_sending_available"] is False and s["email_message_fa"]
-    assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence", "returns", "fulfilment"}
+    assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence", "returns", "fulfilment", "wallet_debt"}
     assert client.put("/me/notification-email", json={"email": "not-an-email"}, headers=u).status_code == 422
     r = client.put("/me/notification-email", json={"email": "Seller@Example.test"}, headers=u)
     assert r.status_code == 200 and r.json()["email"] == "seller@example.test" and r.json()["email_verified"] is False
@@ -458,5 +458,77 @@ def test_wholesale_inbox_handles_duplicate_and_out_of_order_events(monkeypatch):
     inbox = client.get("/wholesale-requests", headers=tok(3425)).json()
     assert inbox[0]["status"] == "approved"
     assert client.get("/wholesale-requests", headers=tok(3425), params={"status": "requested"}).json() == []
+
+
+def test_wallet_debt_sweep_hides_products_and_reminds_at_tehran_hours(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.config import settings
+    from app.models import VendorNotification, VendorProfile
+    from app.selling import sync_wallet_debt
+
+    db = Session()
+    profile = VendorProfile(user_id=3426, slug="wallet-debt-reminder-test", shop_name_fa="فروشگاه بدهکار",
+                            phone="09120000000", status="approved", catalog_vendor_id=901)
+    db.add(profile)
+    db.commit()
+    calls = []
+    notified = []
+
+    def request(method, base_url, path, *, json=None, params=None, files=None):
+        calls.append((method, path, json))
+        if method == "GET" and path.endswith("/debt-status"):
+            return 200, {"debt_toman": 125000, "hide_products": True, "reminder_days": 2}
+        return 200, {"id": 901, **(json or {})}
+
+    monkeypatch.setattr(core, "request", request)
+    monkeypatch.setattr(core, "notify", lambda payload: notified.append(payload))
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    now = datetime(2026, 12, 11, 9, 0, tzinfo=ZoneInfo("Asia/Tehran"))
+    first = sync_wallet_debt(db, profile, now=now)
+    second = sync_wallet_debt(db, profile, now=now)
+
+    assert first == {"hidden": 1, "reminders": 1, "failed": 0}
+    assert second == {"hidden": 1, "reminders": 0, "failed": 0}
+    assert [row[2] for row in calls if row[0] == "PATCH"] == [{"wallet_hidden": True}, {"wallet_hidden": True}]
+    assert len(notified) == 1 and notified[0]["event"] == "vendor_wallet_debt_reminder"
+    assert db.query(VendorNotification).filter_by(profile_id=profile.id, event="vendor_wallet_debt_reminder").count() == 1
+    db.query(VendorProfile).filter_by(id=profile.id).delete()
+    db.commit()
+    db.close()
+
+
+def test_wallet_debt_reminders_respect_quiet_hours_and_wallet_outage(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.config import settings
+    from app.models import VendorProfile
+    from app.selling import sync_wallet_debt
+
+    db = Session()
+    profile = VendorProfile(user_id=3427, slug="wallet-debt-quiet-test", shop_name_fa="فروشگاه بدهکار",
+                            phone="09120000000", status="approved", catalog_vendor_id=902)
+    db.add(profile)
+    db.commit()
+    calls, notified = [], []
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    monkeypatch.setattr(core, "notify", lambda payload: notified.append(payload))
+    monkeypatch.setattr(core, "request", lambda method, base_url, path, **kwargs: (
+        calls.append((method, path, kwargs.get("json"))) or
+        ((200, {"debt_toman": 125000, "hide_products": True, "reminder_days": 2})
+         if method == "GET" else (200, {"id": 902}))
+    ))
+    quiet = sync_wallet_debt(db, profile, now=datetime(2026, 12, 11, 7, 0, tzinfo=ZoneInfo("Asia/Tehran")))
+    assert quiet["hidden"] == 1 and quiet["reminders"] == 0 and not notified
+
+    calls.clear()
+    monkeypatch.setattr(core, "request", lambda *args, **kwargs: (503, {"detail": "wallet_unavailable"}))
+    unavailable = sync_wallet_debt(db, profile, now=datetime(2026, 12, 11, 10, 0, tzinfo=ZoneInfo("Asia/Tehran")))
+    assert unavailable["failed"] == 1 and not [call for call in calls if call[0] == "PATCH"]
+    db.query(VendorProfile).filter_by(id=profile.id).delete()
+    db.commit()
+    db.close()
     with Session() as db:
         assert db.query(VendorNotification).filter_by(profile_id=profile_id, event="wholesale_request_new").count() == 1

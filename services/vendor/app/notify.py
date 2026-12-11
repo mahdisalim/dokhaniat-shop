@@ -26,6 +26,8 @@ GROUPS = {
                    "events": ["vendor_fulfilment_update"]},
     "licence": {"label_fa": "یادآوری انقضای مجوزها", "hint_fa": "۳۰، ۷ و ۱ روز پیش از انقضا و روز انقضا.",
                 "events": ["vendor_license_expiring", "vendor_license_expired"]},
+    "wallet_debt": {"label_fa": "یادآوری بدهی کیف پول", "hint_fa": "یادآوری دوره‌ای بدهی فروشگاه در کیف پول.",
+                    "events": ["vendor_wallet_debt_reminder"]},
 }
 EVENT_GROUP = {e: g for g, v in GROUPS.items() for e in v["events"]}
 
@@ -59,6 +61,9 @@ def _text(event: str, data: dict) -> tuple[str, str]:
     if event == "vendor_license_expired":
         return (f"{data.get('license_fa', 'مجوز')} منقضی شد",
                 "تا بارگذاری و تأیید مجوز معتبر، فروش متوقف است.")
+    if event == "vendor_wallet_debt_reminder":
+        return ("یادآوری بدهی کیف پول فروشگاه",
+                f"ماندهٔ بدهی {data.get('debt_toman', '0')} تومان است. برای بررسی و تسویه، پنل فروشنده را ببینید.")
     if event == "vendor_return_update":
         return (f"مرجوعی #{data.get('return_id', '')}: {data.get('status_fa', '')}",
                 f"سفارش #{data.get('order_id', '')} — دلیل: {data.get('reason_fa', '')}")

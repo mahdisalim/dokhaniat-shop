@@ -469,6 +469,7 @@ def internal_vendor_debt_status(holder_id: str, db: Session = Depends(get_db)):
         "debt_toman": debt_toman,
         "can_create_listing": listing_limit is None or debt_toman <= int(listing_limit),
         "hide_products": hide_limit is not None and debt_toman > int(hide_limit),
+        "reminder_days": settings.debt_reminder_days,
     }
 
 

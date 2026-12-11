@@ -53,6 +53,8 @@ EVENTS: dict[str, dict] = {
                                 "vars": ["shop_name_vendor", "license_fa", "expires_at", "days_left", "panel_url"]},
     "vendor_license_expired": {"label": "انقضای مجوز (فروشنده)", "audience": "vendor",
                                "vars": ["shop_name_vendor", "license_fa", "expires_at", "panel_url"]},
+    "vendor_wallet_debt_reminder": {"label": "یادآوری بدهی کیف پول (فروشنده)", "audience": "vendor",
+                                    "vars": ["shop_name_vendor", "debt_toman", "panel_url"]},
     "vendor_return_update": {"label": "درخواست مرجوعی (فروشنده)", "audience": "vendor",
                              "vars": ["shop_name_vendor", "return_id", "order_id", "status_fa", "reason_fa", "panel_url"]},
     "vendor_fulfilment_update": {"label": "تحویل به انبار فروشگاه (فروشنده)", "audience": "vendor",
@@ -158,6 +160,12 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                   "text": "{license_fa} فروشگاه {shop_name_vendor} در تاریخ {expires_at} منقضی شد و فروش تا تأیید مجوز جدید متوقف است.\n{panel_url}",
                   "html": "<p><b>{license_fa}</b> فروشگاه <b>{shop_name_vendor}</b> منقضی شد و فروش تا تأیید مجوز جدید متوقف است.</p>{button:panel_url:بارگذاری مجوز جدید}"},
         "sms": {"subject": "", "text": "{license_fa} شما منقضی شد و فروش متوقف است؛ مجوز جدید را در پنل بارگذاری کنید.", "html": ""},
+    },
+    "vendor_wallet_debt_reminder": {
+        "email": {"subject": "یادآوری بدهی کیف پول فروشگاه {shop_name_vendor}",
+                  "text": "ماندهٔ بدهی کیف پول فروشگاه {shop_name_vendor} برابر {debt_toman} تومان است. برای بررسی و تسویه وارد پنل فروشنده شوید.\n{panel_url}",
+                  "html": "<p>ماندهٔ بدهی کیف پول فروشگاه <b>{shop_name_vendor}</b> برابر <b>{debt_toman} تومان</b> است.</p>{button:panel_url:بررسی کیف پول}"},
+        "sms": {"subject": "", "text": "بدهی کیف پول فروشگاه {shop_name_vendor}: {debt_toman} تومان. برای بررسی وارد پنل فروشنده شوید.", "html": ""},
     },
     "vendor_return_update": {
         "email": {"subject": "مرجوعی #{return_id} — {status_fa}",

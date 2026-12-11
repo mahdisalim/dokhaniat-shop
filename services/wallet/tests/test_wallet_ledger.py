@@ -15,6 +15,7 @@ from app.ledger import (
     capture_hold,
     create_hold,
     expire_holds,
+    offset_vendor_debt_from_existing_deposits,
     post_txn,
     reconcile_balances,
     release_hold,
@@ -248,6 +249,69 @@ def test_vendor_deposit_idempotency_rejects_changed_amount(session, monkeypatch)
         finance_api.book_vendor_deposit(session, vendor_id="vendor-deposit-conflict", payment_id=8502, amount_toman=1000)
         with pytest.raises(IdempotencyConflict):
             finance_api.book_vendor_deposit(session, vendor_id="vendor-deposit-conflict", payment_id=8502, amount_toman=1200)
+
+
+def test_vendor_debt_threshold_blocks_holds_only_when_configured(session, monkeypatch):
+    holder_id = "vendor-debt-spend-threshold"
+    monkeypatch.setattr(settings, "debt_block_spend_above_toman", 50)
+    with session.begin():
+        fund(session, "vendor", holder_id, "deposit", 500, "debt-threshold-deposit")
+        post_txn(session, "vendor_refund_debit", [
+            PostingSpec("vendor", holder_id, "available", -100),
+            PostingSpec("system", "refund-clearing", "clearing", 100),
+        ], "debt-threshold-reversal", actor="system:return-reversal")
+        with pytest.raises(InsufficientBalance) as blocked:
+            create_hold(
+                session, holder_type="vendor", holder_id=holder_id, purpose="order",
+                amount_toman=100, idempotency_key="debt-threshold-hold",
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            )
+        assert blocked.value.code == "vendor_debt_spend_blocked"
+        assert balance(session, "vendor", holder_id, "deposit") == 500
+        assert balance(session, "vendor", holder_id, "available") == -100
+
+
+def test_vendor_debt_status_exposes_each_configured_gate(session, monkeypatch):
+    holder_id = "vendor-debt-policy-status"
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    monkeypatch.setattr(settings, "debt_block_new_listings_above_toman", 100)
+    monkeypatch.setattr(settings, "debt_hide_products_above_toman", 50)
+    monkeypatch.setattr(settings, "debt_reminder_days", 7)
+    with session.begin():
+        post_txn(session, "commission_reversal", [
+            PostingSpec("vendor", holder_id, "available", -200),
+            PostingSpec("system", "commission-reversal-clearing", "clearing", 200),
+        ], "debt-policy-status-reversal", actor="system:commission-reconciliation")
+        state = finance_api.internal_vendor_debt_status(holder_id, session)
+        assert state == {
+            "vendor_id": holder_id,
+            "debt_toman": 200,
+            "can_create_listing": False,
+            "hide_products": True,
+            "reminder_days": 7,
+        }
+
+
+def test_existing_vendor_deposit_offsets_debt_created_after_deposit(session, monkeypatch):
+    holder_id = "vendor-debt-after-deposit"
+    monkeypatch.setattr(settings, "auto_offset_debt_from_deposit", True)
+    with session.begin():
+        finance_api.book_vendor_deposit(session, vendor_id=holder_id, payment_id=8503, amount_toman=600)
+        debt_txn = post_txn(session, "commission_reversal", [
+            PostingSpec("vendor", holder_id, "available", -250),
+            PostingSpec("system", "commission-reversal-clearing", "clearing", 250),
+        ], "debt-after-deposit-reversal", actor="system:commission-reconciliation")
+
+        offset = offset_vendor_debt_from_existing_deposits(session)
+        assert offset == 250
+        assert balance(session, "vendor", holder_id, "available") == 0
+        assert balance(session, "vendor", holder_id, "deposit") == 350
+        assert session.query(WalletTransaction).filter_by(
+            idempotency_key=f"debt-offset:{debt_txn.id}"
+        ).count() == 1
+        assert offset_vendor_debt_from_existing_deposits(session) == 0
+        assert session.scalar(select(func.sum(WalletPosting.amount_toman))) == 0
 
 
 def test_vendor_withdrawal_is_blocked_while_available_is_debt(session, monkeypatch):
