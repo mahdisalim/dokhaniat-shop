@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from conftest import INTERNAL_HEADERS
 from app import core
+from app.config import settings
 from app.db import Base, get_db
 from app.main import app
 
@@ -106,7 +107,7 @@ IBAN = iban_for("0170000000123456789012")
 NID = "0499370899"  # checksum-valid test national code
 
 
-def _fill_wizard(u, app_body=None):
+def _fill_wizard(u, app_body=None, monkeypatch=None):
     r = client.post("/applications", json=app_body or {"shop_name_fa": "فروشگاه نمونه", "slug": "sample-shop"}, headers=u)
     assert r.status_code == 200 and r.json()["status"] == "draft", r.text
     st = client.get("/me/onboarding", headers=u).json()
@@ -127,6 +128,10 @@ def _fill_wizard(u, app_body=None):
     blocked = client.put("/me/onboarding/operations", json=ops, headers=u)
     assert blocked.status_code == 422 and blocked.json()["detail"]["code"] == "vendor_pickup_disabled"
     assert client.put("/me/onboarding/operations", json={**ops, "delivery_modes": ["vendor_shipping"]}, headers=u).status_code == 200
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
+    enabled_ops = client.put("/me/onboarding/operations", json={**ops,
+        "delivery_modes": ["vendor_shipping", "in_person_pickup"], "pickup_address": "تهران، نشانی آزمون"}, headers=u)
+    assert enabled_ops.status_code == 200
     exp = (date.today() + timedelta(days=400)).isoformat()
     for t in ("business_license", "sales_permit"):
         st = client.post("/me/licenses", json={"type": t, "number": "12345", "expires_at": exp}, headers=u).json()
@@ -148,7 +153,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     monkeypatch.setattr(core, "request", fake)
     u, admin = tok(31), tok(1, "super_admin")
     assert client.get("/me", headers=u).status_code == 404
-    st = _fill_wizard(u)
+    st = _fill_wizard(u, monkeypatch=monkeypatch)
     # sensitive values are encrypted at rest
     from app.models import VendorPayoutAccount, VendorProfile
     db = Session()
@@ -245,15 +250,16 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert detail["offers"] and detail["documents"]
     # Phase 2b: delivery terms per mode (vendor-written), platform fulfilment only when the platform enabled it
     d = client.get("/me/delivery", headers=u).json()
-    assert d["modes"] == ["vendor_direct"] and d["platform_fulfilment_allowed"] is False
-    assert all(m["value"] != "in_person_pickup" for m in d["available_modes"])
+    assert d["modes"] == ["vendor_direct", "in_person_pickup"] and d["platform_fulfilment_allowed"] is False
+    assert any(m["value"] == "in_person_pickup" for m in d["available_modes"])
     assert "روش‌های ارسال توسط خودم" in d["missing"]
     body = {"modes": ["vendor_direct"],
             "vendor_direct": {"terms_fa": "ارسال با پیک در همان روز", "rate_toman": 50000, "eta_days_min": 1, "eta_days_max": 2,
                               "coverage_cities": ["تهران"]},
             "in_person_pickup": {"address": "تهران، خیابان نمونه", "hours_fa": "۱۰ تا ۱۸", "map_url": "http://x"}}
     pickup = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "in_person_pickup"]}, headers=u)
-    assert pickup.status_code == 422 and pickup.json()["detail"]["code"] == "vendor_pickup_disabled"
+    assert pickup.status_code == 200
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert client.put("/me/delivery", json={**body, "vendor_direct": {**body["vendor_direct"], "rate_toman": None}},
                       headers=u).json()["detail"]["code"] == "rate_required"
     assert client.put("/me/delivery", json={**body, "modes": ["platform_fulfilment"]}, headers=u).json()["detail"]["code"] == \
@@ -313,7 +319,7 @@ def test_core_down_is_502_and_reconcile(monkeypatch):
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     u, admin = tok(41), tok(1, "super_admin")
-    _fill_wizard(u, {"shop_name_fa": "دوم", "slug": "second-shop"})
+    _fill_wizard(u, {"shop_name_fa": "دوم", "slug": "second-shop"}, monkeypatch=monkeypatch)
     client.post("/me/onboarding/submit", headers=u)
     pid = next(v["id"] for v in client.get("/admin/vendors", headers=admin).json() if v["slug"] == "second-shop")
     monkeypatch.setattr(core, "request", lambda *a, **k: (503, {"detail": "core_unreachable"}))
@@ -336,7 +342,7 @@ def test_kyc_privacy_encryption_and_file_access(monkeypatch):
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     owner, other = tok(301), tok(302)
-    st = _fill_wizard(owner, {"shop_name_fa": "فروشگاه خصوصی", "slug": "private-shop"})
+    st = _fill_wizard(owner, {"shop_name_fa": "فروشگاه خصوصی", "slug": "private-shop"}, monkeypatch=monkeypatch)
     doc = st["licenses"][0]["documents"][0]
     # sensitive values are never stored or returned in clear
     with engine.connect() as c:

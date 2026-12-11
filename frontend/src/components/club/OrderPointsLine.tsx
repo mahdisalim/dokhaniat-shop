@@ -36,7 +36,7 @@ export default function OrderPointsLine({ orderId }: { orderId: number }) {
     {data.state === 'reversed' && !earned && !pending ? 'امتیاز پس از لغو یا مرجوعی برگشت خورد.' : null}
     {earned > 0 ? `کسب‌شده ${earned.toLocaleString('fa-IR')}` : null}
     {pending > 0 ? `${earned > 0 ? ' · ' : ''}در انتظار ${pending.toLocaleString('fa-IR')}${data.finalize_at ? ` تا ${new Date(data.finalize_at).toLocaleDateString('fa-IR')}` : ''}` : null}
-    {spent > 0 ? `${earned > 0 || pending > 0 ? ' · ' : ''}خرج‌شده ${spent.toLocaleString('fa-IR')}` : null}
+    {spent > 0 ? `${earned > 0 || pending > 0 ? ' · ' : ''}از امتیاز همین سفارش خرج‌شده ${spent.toLocaleString('fa-IR')}` : null}
     {' امتیاز'}
   </p>;
 }

@@ -177,6 +177,8 @@ def _validate(data: dict) -> dict:
         modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in data["delivery_modes"]) if m in DELIVERY_MODES]
         if not modes or len(modes) != len(set(data["delivery_modes"])):
             raise HTTPException(422, detail={"message_fa": "روش تحویل نامعتبر است", "code": "bad_delivery_modes"})
+        if "in_person_pickup" in modes and not settings.vendor_pickup_enabled:
+            raise HTTPException(422, detail={"message_fa": "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "code": "vendor_pickup_disabled"})
         data["delivery_modes_json"] = json.dumps(modes)
         del data["delivery_modes"]
     return data
