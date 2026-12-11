@@ -30,10 +30,12 @@ async function getJson<T>(path: string): Promise<T | null> {
       next: { revalidate: PRODUCT_REVALIDATE },
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('بارگذاری انجام نشد؛ دوباره تلاش کنید.');
     return (await res.json()) as T;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'بارگذاری انجام نشد؛ دوباره تلاش کنید.') throw error;
+    throw new Error('بارگذاری انجام نشد؛ دوباره تلاش کنید.');
   }
 }
 
@@ -62,7 +64,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     alternates: { canonical: url },
     openGraph: { type: 'website', title, description, url, images: [{ url: img, alt: p.alt_fa || name }] },
     twitter: { card: 'summary_large_image', title, description, images: [img] },
-    other: p.price_toman == null ? undefined : { 'product:price:amount': String(p.price_toman), 'product:price:currency': 'IRT' },
+    other: p.price_toman == null ? undefined : { 'product:price:amount': String(Math.round(p.price_toman * 10)), 'product:price:currency': 'IRR' },
   };
 }
 
@@ -96,7 +98,7 @@ export default async function ProductPage({ params }: { params: { id: string } }
         initialRelated={related || []}
         initialReviews={reviews || []}
         trustBadges={site?.site?.product_trust_badges}
-        initialError={product ? '' : 'Product not found'}
+        initialError={product ? '' : 'این محصول پیدا نشد.'}
       />
     </>
   );

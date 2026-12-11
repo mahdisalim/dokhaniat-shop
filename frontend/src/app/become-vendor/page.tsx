@@ -28,7 +28,7 @@ export default async function BecomeVendorPage() {
           <h1>{v.title || 'همکاری با ما'}</h1>
           {v.lead && <p>{v.lead}</p>}
           <a href={href} className="btn lg mk-gold">{cta}</a>
-          {panel && <p style={{ marginTop: 12 }}>قبلاً ثبت‌نام کرده‌اید؟ <a href={`${panel}/login`} style={{ textDecoration: 'underline' }}>ورود به پنل فروشندگان</a></p>}
+          {panel && <p style={{ marginTop: 12 }}>قبلاً ثبت‌نام کرده‌اید؟ <a className="touch-target-link" href={`${panel}/login`} style={{ textDecoration: 'underline' }}>ورود به پنل فروشندگان</a></p>}
         </div>
       </section>
       {!!v.benefits?.length && (

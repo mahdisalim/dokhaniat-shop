@@ -259,14 +259,14 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         </div>
         </div>
       </div>
-      {FEATURES.wholesale && <div className="container wholesale-mode stack">
-        <div className="row" role="group" aria-label="حالت خرید">
+      {FEATURES.wholesale && <div className="container wholesale-mode">
+        <div className="row buy-mode-switch" role="group" aria-label="حالت خرید">
           <button type="button" className={`chip ${buyMode === 'retail' ? 'active' : ''}`}
             aria-pressed={buyMode === 'retail'} onClick={() => selectBuyMode('retail')}>خرده</button>
           <button type="button" className={`chip ${buyMode === 'wholesale' ? 'active' : ''}`}
             aria-pressed={buyMode === 'wholesale'} onClick={() => selectBuyMode('wholesale')}>عمده</button>
         </div>
-        <small>خرید عمده: تعداد بالا با قیمت کمتر، با تأیید هر فروشنده.</small>
+        <small className="wholesale-hint">عمده: تعداد بیشتر، قیمت کمتر، با تأیید فروشنده.</small>
         {buyMode === 'wholesale' && <span className="badge trust" role="status">حالت خرید عمده</span>}
       </div>}
     </header>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { formatJalali, formatToman } from '@/lib/i18n';
 import { BRAND } from '@/lib/brand';
 import { useToast } from '@/context/ToastContext';
@@ -55,9 +55,28 @@ export default function AccountClubPage() {
       return;
     }
     let cancelled = false;
-    Promise.all([api<ClubData>('/club/me'), api<Subscription>('/club/subscriptions/me'), api<Mission[]>('/club/missions')]).then(([c, s, m]) => {
-      if (!cancelled) { setClub(c); setSubscription(s); setMissions(m); }
-    }).catch((e) => { if (!cancelled) setError(String(e.message || e)); });
+    void (async () => {
+      const [clubResult, subscriptionResult, missionsResult] = await Promise.allSettled([
+        api<ClubData>('/club/me'), api<Subscription>('/club/subscriptions/me'), api<Mission[]>('/club/missions'),
+      ]);
+      if (cancelled) return;
+      if (clubResult.status === 'rejected') {
+        if (clubResult.reason instanceof ApiError && clubResult.reason.code === 'club_disabled') {
+          setClub({ enabled: false, balance: 0, pending_points: 0, expiring_points_30d: 0, tier: null, recent_ledger: [] });
+          setSubscription({ active: false, subscription: null });
+          return;
+        }
+        setError(String(clubResult.reason?.message || 'خطایی رخ داد؛ دوباره تلاش کنید.'));
+        return;
+      }
+      if (subscriptionResult.status === 'rejected') {
+        setError(String(subscriptionResult.reason?.message || 'خطایی رخ داد؛ دوباره تلاش کنید.'));
+        return;
+      }
+      setClub(clubResult.value);
+      setSubscription(subscriptionResult.value);
+      setMissions(missionsResult.status === 'fulfilled' ? missionsResult.value : []);
+    })();
     const params = new URLSearchParams(window.location.search);
     if (params.has('paid')) toast.push('پرداخت ثبت شد؛ وضعیت اشتراک را همین‌جا بررسی کنید.', 'ok');
     if (params.has('pending')) toast.push('پرداخت انجام شده و فعال‌سازی اشتراک در حال پیگیری است.', 'danger');
@@ -168,7 +187,7 @@ export default function AccountClubPage() {
   }
 
   if (!club || !subscription) return <div className="stack"><h1>باشگاه من</h1>{error ? <section className="card" role="alert"><p>{error}</p><button className="btn secondary" onClick={() => window.location.reload()}>تلاش دوباره</button></section> : <div className="card skeleton" style={{ height: 220 }} />}</div>;
-  if (!club.enabled) return <div className="stack"><h1>باشگاه من</h1><section className="card stack"><p>باشگاه در حال حاضر فعال نیست.</p></section></div>;
+  if (!club.enabled) return <div className="stack"><h1>باشگاه من</h1><section className="card stack"><p>باشگاه مشتریان فعلاً فعال نیست.</p></section></div>;
   return <div className="stack fade-up">
     <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><h1 style={{ margin: 0 }}>باشگاه من</h1><Link className="btn secondary" href="/club/plans">مشاهدهٔ اشتراک‌ها</Link></div>
     <section className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>

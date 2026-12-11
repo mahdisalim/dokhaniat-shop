@@ -13,7 +13,7 @@ type Site = {
 
 // #18: rendered on the server so the contact card does not jump in after load.
 export default async function SupportPage() {
-  const site = await fetchSite<Site>().catch(() => null);
+  const site = await fetchSite<Site>();
 
   const pages = (site?.support?.pages || []).filter((p) => !['guides', 'downloads', 'guide', 'download'].includes(p.slug));
   const contact = site?.site?.contact;
@@ -23,7 +23,7 @@ export default async function SupportPage() {
       <SupportHashRedirect />
       <h1 style={{ margin: 0 }}>{t.support.title}</h1>
       <p className="muted" style={{ margin: 0 }}>
-        برای پرسش‌های رایج به <Link href="/faq">{t.support.faq}</Link> سر بزنید؛ برای تماس مستقیم از راه‌های زیر استفاده کنید.
+        برای پرسش‌های رایج به <Link className="touch-target-link" href="/faq">{t.support.faq}</Link> سر بزنید؛ برای تماس مستقیم از راه‌های زیر استفاده کنید.
       </p>
       <Link className="btn" href="/faq">{t.support.see_faq}</Link>
       {pages.map((p) => (

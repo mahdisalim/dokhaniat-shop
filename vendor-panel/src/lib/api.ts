@@ -18,14 +18,15 @@ export class ApiError extends Error {
 }
 
 function messageOf(d: unknown, fallback: string): string {
-  if (typeof d === 'string' && d.trim()) return d;
+  if (typeof d === 'string' && d.trim()) return /[\u0600-\u06ff]/.test(d) ? d : fallback;
   if (Array.isArray(d) && d.length) {
-    const f = d[0] as { msg?: string; message_fa?: string };
-    return (f && (f.message_fa || f.msg)) || fallback;
+    const f = d[0] as { msg?: string; message_fa?: string } | string;
+    if (typeof f === 'string') return /[\u0600-\u06ff]/.test(f) ? f : fallback;
+    return (f && (f.message_fa || (f.msg && /[\u0600-\u06ff]/.test(f.msg) ? f.msg : ''))) || fallback;
   }
   if (d && typeof d === 'object') {
-    const o = d as { message_fa?: string; message?: string };
-    return o.message_fa || o.message || fallback;
+    const o = d as { message_fa?: string; message?: string; detail?: string };
+    return o.message_fa || (o.message && /[\u0600-\u06ff]/.test(o.message) ? o.message : '') || (o.detail && /[\u0600-\u06ff]/.test(o.detail) ? o.detail : '') || fallback;
   }
   return fallback;
 }
@@ -85,9 +86,9 @@ export async function api<T = unknown>(path: string, opts: Opts = {}, retried = 
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!r.ok) {
-    const detail = data && typeof data === 'object' ? data.detail : data;
+    const detail = data && typeof data === 'object' ? (data.detail ?? data) : data;
     const code = detail && typeof detail === 'object' ? detail.code : undefined;
-    throw new ApiError(messageOf(detail, r.status >= 500 ? 'خطای سرور؛ کمی بعد دوباره تلاش کنید' : 'درخواست ناموفق بود'), r.status, code, detail);
+    throw new ApiError(messageOf(detail, `خطایی رخ داد؛ دوباره تلاش کنید${code ? ` (کد ${code})` : ''}.`), r.status, code, detail);
   }
   return data as T;
 }
@@ -106,9 +107,9 @@ export async function vupload<T = unknown>(path: string, fd: FormData, retried =
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!r.ok) {
-    const detail = data && typeof data === 'object' ? data.detail : data;
+    const detail = data && typeof data === 'object' ? (data.detail ?? data) : data;
     const code = detail && typeof detail === 'object' ? detail.code : undefined;
-    const fallback = r.status === 413 ? 'حجم فایل بیش از حد مجاز است' : 'بارگذاری ناموفق بود';
+    const fallback = r.status === 413 ? 'حجم فایل بیش از حد مجاز است' : `خطایی رخ داد؛ دوباره تلاش کنید${code ? ` (کد ${code})` : ''}.`;
     throw new ApiError(messageOf(detail, fallback), r.status, code, detail);
   }
   return data as T;

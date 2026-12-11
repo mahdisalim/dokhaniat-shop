@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { safeJsonLd } from '@/lib/safe-jsonld.mjs';
 
 export type Crumb = { label: string; href?: string };
 
@@ -24,7 +25,7 @@ export default function Breadcrumb({ items }: { items: Crumb[] }) {
           );
         })}
       </ol>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }} />
     </nav>
   );
 }
