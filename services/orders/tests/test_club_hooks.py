@@ -41,20 +41,29 @@ def test_order_feed_reports_prior_paid_orders_for_true_first_order_missions():
 
 def test_referral_eligibility_and_order_ownership_are_internal_and_read_only():
     db = base.TestingSession()
-    owned = Order(user_id=9901010, status="pending", total_toman=3000)
-    db.add(owned)
+    unpaid = Order(user_id=9901010, status="pending", total_toman=3000)
+    paid = Order(user_id=9901012, status="pending", paid_at=datetime.now(timezone.utc), total_toman=3000)
+    delivered = Order(user_id=9901013, status="delivered", total_toman=3000)
+    expired = Order(user_id=9901014, status="pending", payment_expires_at=datetime(2026, 12, 1, tzinfo=timezone.utc), total_toman=3000)
+    db.add_all([unpaid, paid, delivered, expired])
     db.commit()
-    order_id = owned.id
+    order_id = unpaid.id
     db.close()
 
     assert base.client.get("/internal/club/users/9901010/eligibility").status_code == 403
     eligible = base.client.get("/internal/club/users/9901011/eligibility", headers=IH)
-    existing = base.client.get("/internal/club/users/9901010/eligibility", headers=IH)
+    unpaid_result = base.client.get("/internal/club/users/9901010/eligibility", headers=IH)
+    paid_result = base.client.get("/internal/club/users/9901012/eligibility", headers=IH)
+    delivered_result = base.client.get("/internal/club/users/9901013/eligibility", headers=IH)
+    expired_result = base.client.get("/internal/club/users/9901014/eligibility", headers=IH)
     own_order = base.client.get(f"/internal/club/users/9901010/orders/{order_id}/ownership", headers=IH)
     other_order = base.client.get(f"/internal/club/users/9901011/orders/{order_id}/ownership", headers=IH)
 
     assert eligible.status_code == 200 and eligible.json() == {"eligible": True, "has_prior_order": False}
-    assert existing.status_code == 200 and existing.json() == {"eligible": False, "has_prior_order": True}
+    assert unpaid_result.status_code == 200 and unpaid_result.json() == {"eligible": True, "has_prior_order": False}
+    assert paid_result.status_code == 200 and paid_result.json() == {"eligible": False, "has_prior_order": True}
+    assert delivered_result.status_code == 200 and delivered_result.json() == {"eligible": False, "has_prior_order": True}
+    assert expired_result.status_code == 200 and expired_result.json() == {"eligible": True, "has_prior_order": False}
     assert own_order.status_code == 200 and own_order.json() == {"owned": True}
     assert other_order.status_code == 200 and other_order.json() == {"owned": False}
 
