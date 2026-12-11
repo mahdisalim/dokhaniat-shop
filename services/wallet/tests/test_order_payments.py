@@ -202,7 +202,7 @@ def test_wallet_refund_card_marker_retries_after_wallet_commit(session, monkeypa
     assert replay["transaction_id"] == card_txn.id
     assert replay["status"] == "card_refund_due"
     assert calls == [("order-811-retry-refund", source_txn_id)] * 2
-    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{card_txn.id}"}
+    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{source_txn_id}"}
     assert session.query(WalletTransaction).filter_by(
         kind="customer_refund_card", holder_id="81",
     ).count() == 1
@@ -336,7 +336,7 @@ def test_paid_payment_card_refund_marker_retries_after_wallet_commit(monkeypatch
     assert replay["transaction_id"] == card_txn.id
     assert replay["status"] == "card_refund_due"
     assert calls == [(916, source.id)] * 2
-    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{card_txn.id}"}
+    assert payment_refund == {"status": "refund_due", "reference": f"wallet-card:{source.id}"}
     assert session.query(WalletTransaction).filter_by(
         idempotency_key="customer-refund-card:payment:916",
     ).count() == 1
