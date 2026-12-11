@@ -273,7 +273,10 @@ def test_kavenegar_lookup_and_send(monkeypatch):
     assert calls[1][0].endswith("sms/send.json") and calls[1][1]["message"] == "سلام"
 
 
-def test_expired_otp_not_sent():
+def test_expired_otp_not_sent(monkeypatch):
+    # This case exercises worker expiry, so keep the channel active; provider-off
+    # sensitive messages are now skipped immediately during enqueue.
+    monkeypatch.setenv("SMS_PROVIDER", "devlog")
     db = TestingSession()
     msgs, _ = outbox.enqueue(db, event="otp_login", to=[("sms", "09120000000")], data={"code": "1"},
                              expires_in_sec=30, sensitive=True)
@@ -387,6 +390,8 @@ def test_sms_goes_live_with_key_otp_and_staff(monkeypatch):
 def test_otp_permanent_failure_raises_admin_alert(monkeypatch):
     calls = []
     import httpx
+    # Exercise worker expiry/alerting rather than the provider-off fast path.
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("ORDERS_SERVICE_URL", "http://orders:8000")
     monkeypatch.setattr(httpx, "post", lambda url, **kw: calls.append((url, kw.get("json"))))
     db = TestingSession()
