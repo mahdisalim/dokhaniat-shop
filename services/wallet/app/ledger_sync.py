@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.internal_auth import internal_headers
 from app.ledger import PostingSpec, post_txn
+from app.order_payments import refund_order
 from app.models import LedgerSyncCursor, LedgerSyncFailure, LedgerSyncState, WalletTransaction
 
 log = logging.getLogger("wallet.ledger_sync")
@@ -36,6 +37,8 @@ def _payments_target(row: dict) -> tuple[str, str, str, int] | None:
     amount = int(row.get("amount_toman") or 0)
     if amount == 0:
         return None
+    if party == "customer" and row.get("payment_gateway_code") == "wallet":
+        return None
     if party == "vendor":
         vendor_id = str(row.get("vendor_id") or "")
         if not vendor_id:
@@ -52,7 +55,7 @@ def _payments_target(row: dict) -> tuple[str, str, str, int] | None:
         # legacy card queue. A wallet refund remains mirrored after its queue row
         # is atomically marked refunded in Payments.
         if status == "refund_due" and reference.startswith("wallet-card:"):
-            return None
+            return "system", "customer_refund_clearing", "clearing", amount
         if status == "refunded" and reference.startswith("wallet:") and customer_id:
             return "customer", customer_id, "refund", amount
         if (status == "refund_due" and customer_id and settings.feature_wallet
@@ -158,10 +161,11 @@ def _request(url: str, params: dict) -> dict:
 
 
 def _post_wallet_refund(entry_id: int, txn_id: int) -> None:
-    if not settings.internal_api_token:
+    headers = internal_headers()
+    if not headers:
         raise RuntimeError("INTERNAL_API_TOKEN is required for wallet refund sync")
     url = f"{settings.payments_service_url.rstrip('/')}/internal/ledger/entries/{entry_id}/wallet-refunded"
-    with httpx.Client(timeout=20, headers=internal_headers()) as client:
+    with httpx.Client(timeout=20, headers=headers) as client:
         response = client.post(url, json={"txn_id": txn_id})
         response.raise_for_status()
 
@@ -183,10 +187,31 @@ def _process_payment_row(session: Session, row: dict) -> bool:
         return False
     ref = f"payments:{row['ref_key']}"
     status = str(row.get("status") or "")
+    if row.get("party") == "customer" and row.get("payment_gateway_code") == "wallet":
+        if status in {"refund_due", "refunded"} and not row.get("reference"):
+            payment_id = row.get("payment_id")
+            customer_id = row.get("customer_id")
+            amount_toman = abs(int(row.get("amount_toman") or 0))
+            if not payment_id or not customer_id or amount_toman <= 0:
+                raise RuntimeError("wallet order refund is missing its payment, customer, or amount")
+            refund = refund_order(
+                session, holder_id=str(customer_id), payment_id=int(payment_id),
+                amount_toman=amount_toman, refund_ref=str(row["ref_key"]),
+            )
+            row["_wallet_order_refund_txn_id"] = int(refund["transaction_id"])
+        # Wallet-funded orders and their refunds are already accounted for by
+        # the wallet hold/refund ledger. Keep the source status without mirroring
+        # the same amount a second time.
+        return sync_row(session, source="payments", ref_key=ref, status=status, target=None)
     return sync_row(session, source="payments", ref_key=ref, status=status, target=_payments_target(row))
 
 
 def _after_payment_sync(session: Session, row: dict) -> None:
+    if row.get("party") == "customer" and row.get("payment_gateway_code") == "wallet":
+        txn_id = row.get("_wallet_order_refund_txn_id")
+        if txn_id:
+            _post_wallet_refund(int(row["id"]), int(txn_id))
+        return
     target = _payments_target(row)
     if (row.get("party") == "customer" and row.get("status") == "refund_due" and target
             and target[0] == "customer" and target[2] == "refund"):
@@ -302,7 +327,10 @@ def sync_payments(session: Session) -> int:
         payload = _request(f"{settings.payments_service_url.rstrip('/')}/internal/ledger/export", params)
         rows = payload.get("entries") or []
         for row in rows:
-            if row.get("party") not in {"vendor", "customer"}:
+            party = row.get("party")
+            if party not in {"vendor", "customer"}:
+                continue
+            if party == "vendor" and not settings.feature_wallet_vendor:
                 continue
             ref = f"payments:{row['ref_key']}"
             if ref in failed_refs:

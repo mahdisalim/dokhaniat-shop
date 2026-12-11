@@ -8,14 +8,19 @@ import pytest
 
 import test_payments as base
 from test_payments import client
+from app import finance as finance_api
 from app import ledger as L
 from app.config import settings
-from app.models import LedgerEntry, Payout, PayoutItem
+from app.models import LedgerEntry, Payment, Payout, PayoutItem
 from conftest import INTERNAL_HEADERS as IH
 
 ADM = {"Authorization": "Bearer " + jwt.encode({"sub": "1", "role": "super_admin", "type": "access", "name": "مدیر"}, "test-secret", algorithm="HS256")}
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
 _seq = iter(range(5000, 99999))
+
+CUSTOMER = {"Authorization": "Bearer " + jwt.encode(
+    {"sub": "73", "role": "customer", "type": "access"}, "test-secret", algorithm="HS256"
+)}
 
 
 def _db():
@@ -52,6 +57,148 @@ def test_wallet_customer_refund_is_idempotent_and_cannot_be_paid_again():
     db.expire_all()
     current = db.get(LedgerEntry, due.id)
     assert current.status == "refunded" and current.reference == "wallet:987"
+    db.close()
+
+
+def test_customer_refunds_endpoint_shows_only_the_current_customer_wallet_refunds():
+    db = _db()
+    o = order([vo(73, 20_000, status="cancelled")])
+    L.sync_order(db, o, now=NOW)
+    db.commit()
+    due = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="customer", status="refund_due").one()
+    due.status, due.reference = "refunded", "wallet:987"
+    db.add(Payment(order_id=o["order_id"], purpose="order", user_id=73, amount_toman=20_000,
+                   gateway_code="fake", status="paid"))
+    wallet_order = order([vo(73, 10_000, status="cancelled")])
+    L.sync_order(db, wallet_order, now=NOW)
+    db.commit()
+    wallet_due = db.query(LedgerEntry).filter_by(
+        order_id=wallet_order["order_id"], party="customer", status="refund_due",
+    ).one()
+    wallet_due.status, wallet_due.reference = "refunded", "wallet:988"
+    db.add(Payment(order_id=wallet_order["order_id"], purpose="order", user_id=73, amount_toman=10_000,
+                   gateway_code="wallet", status="paid"))
+    pending = Payment(order_id=0, purpose="wallet_topup", user_id=73, amount_toman=500,
+                      gateway_code="fake", status="paid_needs_refund")
+    hidden = Payment(order_id=0, purpose="wallet_topup", user_id=74, amount_toman=700,
+                     gateway_code="fake", status="paid_needs_refund")
+    db.add_all((pending, hidden))
+    db.commit()
+
+    response = client.get("/me/refunds", headers=CUSTOMER)
+    assert response.status_code == 200
+    body = response.json()
+    ledger_by_order = {row["order_id"]: row for row in body["ledger"]}
+    assert ledger_by_order[o["order_id"]]["entry_id"] == due.id
+    assert ledger_by_order[o["order_id"]]["transaction_id"] == 987
+    assert ledger_by_order[o["order_id"]]["can_return_to_card"] is True
+    assert ledger_by_order[wallet_order["order_id"]]["entry_id"] == wallet_due.id
+    assert ledger_by_order[wallet_order["order_id"]]["transaction_id"] == 988
+    assert ledger_by_order[wallet_order["order_id"]]["can_return_to_card"] is False
+    assert [row["id"] for row in body["payments"]] == [pending.id]
+    db.close()
+
+
+def test_customer_can_route_paid_needs_refund_to_wallet_and_admin_cannot_pay_again(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"transaction_id": 4321}
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, **kwargs):
+            calls.append((url, kwargs["json"]))
+            return Response()
+
+    monkeypatch.setattr(finance_api.httpx, "Client", Client)
+    monkeypatch.setattr(settings, "feature_wallet", True)
+    monkeypatch.setattr(settings, "feature_wallet_customer_topup", True)
+    db = _db()
+    payment = Payment(order_id=0, purpose="wallet_topup", user_id=73, amount_toman=500,
+                      gateway_code="fake", status="paid_needs_refund")
+    db.add(payment)
+    db.commit()
+    result = client.post(f"/me/refunds/payments/{payment.id}/wallet", headers=CUSTOMER)
+    assert result.status_code == 200 and result.json()["transaction_id"] == 4321
+    assert calls == [(f"http://wallet:8000/internal/holders/customer/73/payment-refunds/{payment.id}",
+                      {"amount_toman": 500})]
+    replay = client.post(f"/me/refunds/payments/{payment.id}/wallet", headers=CUSTOMER)
+    assert replay.status_code == 200 and replay.json()["transaction_id"] == 4321
+    assert len(calls) == 1
+    db.expire_all()
+    current = db.get(Payment, payment.id)
+    assert current.status == "refunded" and current.note == "wallet:4321"
+    blocked = client.post(f"/admin/refunds/payments/{payment.id}/done", json={"reference": "BANK-123"}, headers=ADM)
+    assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "wallet_refunded"
+    db.close()
+
+
+def test_customer_card_choice_reopens_the_existing_admin_refund_entry():
+    db = _db()
+    o = order([vo(73, 20_000, status="cancelled")])
+    L.sync_order(db, o, now=NOW)
+    db.commit()
+    due = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="customer", status="refund_due").one()
+    claimed = client.post(f"/internal/ledger/entries/{due.id}/wallet-refunded", json={"txn_id": 765}, headers=IH)
+    assert claimed.status_code == 200
+    selected = client.post("/internal/ledger/entries/wallet-card-selected",
+                           json={"ref_key": due.ref_key, "txn_id": 765}, headers=IH)
+    assert selected.status_code == 200 and selected.json()["reference"] == "wallet-card:765"
+    replay = client.post("/internal/ledger/entries/wallet-card-selected",
+                         json={"ref_key": due.ref_key, "txn_id": 765}, headers=IH)
+    assert replay.status_code == 200
+    done = client.post(f"/admin/refunds/entries/{due.id}/done", json={"reference": "BANK-765"}, headers=ADM)
+    assert done.status_code == 200 and done.json()["reference"] == "BANK-765"
+    db.close()
+
+
+def test_admin_card_refund_finishes_wallet_clearing(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"status": "paid"}
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, **kwargs):
+            calls.append((url, kwargs["json"]))
+            return Response()
+
+    monkeypatch.setattr(finance_api.httpx, "Client", Client)
+    db = _db()
+    payment = Payment(order_id=0, purpose="wallet_topup", user_id=73, amount_toman=500,
+                      gateway_code="fake", status="paid_needs_refund", note="wallet-card:765")
+    db.add(payment)
+    db.commit()
+    result = client.post(f"/admin/refunds/payments/{payment.id}/done", json={"reference": "BANK-765"}, headers=ADM)
+    assert result.status_code == 200 and result.json()["status"] == "refunded"
+    assert calls == [(f"http://wallet:8000/internal/holders/customer/73/payment-refunds/{payment.id}/card-paid",
+                      {"txn_id": 765})]
     db.close()
 
 

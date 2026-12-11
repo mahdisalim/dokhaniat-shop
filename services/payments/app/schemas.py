@@ -25,6 +25,11 @@ class StartPaymentOut(BaseModel):
     redirect_url: str
     gateway_code: str
 
+class WalletOrderPayIn(BaseModel):
+    order_id: int = Field(gt=0)
+    user_id: int = Field(gt=0)
+    idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+
 class PaymentOut(BaseModel):
     id: int
     order_id: int

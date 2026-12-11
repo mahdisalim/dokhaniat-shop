@@ -199,6 +199,24 @@ class WalletHold(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class WalletOrderRefund(Base):
+    __tablename__ = "wallet_order_refunds"
+    __table_args__ = (
+        UniqueConstraint("refund_ref", name="uq_wallet_order_refund_ref"),
+        Index("ix_wallet_order_refunds_payment", "payment_id", "id"),
+        CheckConstraint("amount_toman > 0", name="ck_wallet_order_refund_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    payment_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    holder_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    refund_ref: Mapped[str] = mapped_column(String(128), nullable=False)
+    amount_toman: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    transaction_id: Mapped[int] = mapped_column(ForeignKey("wallet_transactions.id", ondelete="RESTRICT"), nullable=False)
+    allocations_json: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class WalletAuditLog(Base):
     __tablename__ = "wallet_audit_log"
     __table_args__ = (Index("ix_wallet_audit_entity", "entity", "entity_id", "created_at"),)

@@ -46,7 +46,7 @@ def run_sync_once() -> dict[str, int]:
     with SessionLocal() as session:
         try:
             counts = {}
-            if settings.feature_wallet and settings.feature_wallet_vendor:
+            if settings.feature_wallet:
                 counts["payments"] = sync_payments(session)
             if settings.feature_wallet and settings.feature_wallet_creator:
                 counts["club"] = sync_club(session)
@@ -69,7 +69,7 @@ def main() -> None:
             continue
         reconcile_today = last_reconciliation_day != now.date()
         try:
-            wallet_sync_enabled = settings.feature_wallet and (settings.feature_wallet_vendor or settings.feature_wallet_creator)
+            wallet_sync_enabled = settings.feature_wallet
             if wallet_sync_enabled and (last_sync is None or (now - last_sync).total_seconds() >= 300):
                 counts = run_sync_once()
                 last_sync = now
