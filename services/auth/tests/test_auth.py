@@ -740,11 +740,14 @@ def test_password_reset_revokes_refresh_p2():
 
 
 def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(monkeypatch):
-    from app import notify_client
+    from app import identity, notify_client
 
     calls = []
     monkeypatch.setattr(notify_client, "security_recorders", calls)
     monkeypatch.setattr(notify_client, "notifications_url", lambda: "")  # no network or real email in tests
+    # Route handlers import this callable directly; bind it to the instrumented
+    # module instance used by the test before exercising successful changes.
+    monkeypatch.setattr(identity, "send_security_alert", notify_client.send_security_alert)
     monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "true")
     email, tokens = _verified_user()
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
@@ -765,7 +768,6 @@ def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(m
 
     # An already-verified account email cannot be replaced by adding a second
     # email. Exercise the supported second-identifier flow with a phone number.
-    from app import identity
     monkeypatch.setattr(identity, "phone_signup_enabled", lambda: True)
     new_phone = "0912" + f"{abs(hash(unique('security_phone'))) % 10**7:07d}"
     requested = client.post("/account/identifiers/request", headers=headers, json={"phone": new_phone})
