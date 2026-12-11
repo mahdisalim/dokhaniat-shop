@@ -1,21 +1,28 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
+import { asciiDigits } from '@/lib/digits.mjs';
 
-type Step = 'login' | 'phone' | 'verify' | 'password';
+type Step = 'login' | 'otp-phone' | 'otp-code' | 'phone' | 'verify' | 'password';
 const titles: Record<Step, string> = {
   login: 'ورود تولیدکننده',
+  'otp-phone': 'ورود با کد پیامکی',
+  'otp-code': 'تأیید کد ورود',
   phone: 'عضویت با موبایل',
   verify: 'تأیید شماره موبایل',
   password: 'تعیین رمز عبور',
 };
 const actions: Record<Step, string> = {
   login: 'ورود',
+  'otp-phone': 'ارسال کد ورود',
+  'otp-code': 'ورود',
   phone: 'ارسال کد پیامکی',
   verify: 'تأیید کد',
   password: 'ساخت حساب',
 };
 type TermsSummary = { version: string };
+type SignupConfig = { phone_signup_enabled: boolean };
+
 export default function Login() {
   const [step, setStep] = useState<Step>('login'),
     [phone, setPhone] = useState(''),
@@ -26,7 +33,15 @@ export default function Login() {
     [recoverySent, setRecoverySent] = useState(false),
     [acceptTerms, setAcceptTerms] = useState(false),
     [termsVersion, setTermsVersion] = useState(''),
-    [termsError, setTermsError] = useState('');
+    [termsError, setTermsError] = useState(''),
+    [otpLoginEnabled, setOtpLoginEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api<SignupConfig>('/auth/signup-config', { auth: false })
+      .then((config) => { if (active) setOtpLoginEnabled(Boolean(config.phone_signup_enabled)); })
+      .catch(() => { if (active) setOtpLoginEnabled(false); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (step !== 'password' || recover) return;
     let active = true;
@@ -47,13 +62,13 @@ export default function Login() {
     try {
       if (recover) {
         if (!recoverySent) {
-          await post('/auth/password/forgot', { identifier: phone });
+          await post('/auth/password/forgot', { identifier: asciiDigits(phone) });
           setRecoverySent(true);
           setMsg('اگر این شماره در حساب تولیدکننده تأیید شده باشد، کد بازیابی پیامک می‌شود.');
         } else {
           await post('/auth/password/reset', {
-            identifier: phone,
-            code: f.get('recoveryCode'),
+            identifier: asciiDigits(phone),
+            code: asciiDigits(f.get('recoveryCode')),
             new_password: f.get('newPassword'),
           });
           setRecover(false);
@@ -66,7 +81,7 @@ export default function Login() {
       if (step === 'phone') {
         const r = await post<{ dev_code?: string }>(
           '/auth/creator/register/request',
-          { identifier: phone },
+          { identifier: asciiDigits(phone) },
         );
         setStep('verify');
         setMsg(r.dev_code ? 'کد توسعه ' + r.dev_code : 'کد تأیید پیامک شد');
@@ -75,10 +90,28 @@ export default function Login() {
       if (step === 'verify') {
         const r = await post<{ ticket: string }>(
           '/auth/creator/register/verify',
-          { identifier: phone, code: f.get('code') },
+          { identifier: asciiDigits(phone), code: asciiDigits(f.get('code')) },
         );
         setTicket(r.ticket);
         setStep('password');
+        return;
+      }
+      if (step === 'otp-phone') {
+        const r = await post<{ dev_code?: string }>('/auth/otp/request', {
+          phone: asciiDigits(phone),
+        });
+        setStep('otp-code');
+        setMsg(r.dev_code ? 'کد توسعه ' + r.dev_code : 'کد ورود پیامکی ارسال شد');
+        return;
+      }
+      if (step === 'otp-code') {
+        const t = await post<TokenBundle>('/auth/otp/verify', {
+          phone: asciiDigits(phone),
+          code: asciiDigits(f.get('code')),
+        });
+        if (t.role !== 'content_creator') throw Error('این حساب تولیدکننده نیست');
+        saveAuth(t);
+        location.assign('/');
         return;
       }
       const t =
@@ -90,7 +123,7 @@ export default function Login() {
               terms_version: termsVersion,
             })
           : await post<TokenBundle>('/auth/login', {
-              identifier: phone,
+              identifier: asciiDigits(phone),
               password: f.get('password'),
             });
       if (t.role !== 'content_creator') throw Error('این حساب تولیدکننده نیست');
@@ -113,14 +146,14 @@ export default function Login() {
           dir="ltr"
           autoComplete="tel"
           required
-          readOnly={recover ? recoverySent : step === 'verify' || step === 'password'}
+          readOnly={recover ? recoverySent : step === 'verify' || step === 'password' || step === 'otp-code'}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
         />
       </label>
-      {!recover && step === 'verify' && (
+      {!recover && (step === 'verify' || step === 'otp-code') && (
         <label>
-          کد پیامکی
+          {step === 'otp-code' ? 'کد ورود پیامکی' : 'کد پیامکی'}
           <input
             className="input"
             name="code"
@@ -161,7 +194,7 @@ export default function Login() {
         <>
           <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
             <input id="accept-terms" type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
-            <span><label htmlFor="accept-terms">متن </label><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
+            <span><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
           </div>
           {termsError && <p role="alert" className="muted">{termsError}</p>}
         </>
@@ -176,6 +209,10 @@ export default function Login() {
         </button>
       ) : (
         <>
+          {step === 'login' && !otpLoginEnabled && <p className="muted">ورود با کد پیامکی فعلاً فعال نیست.</p>}
+          {step === 'login' && <button type="button" className="btn ghost" disabled={busy || !otpLoginEnabled} onClick={() => { setStep('otp-phone'); setMsg(''); }}>
+            ورود با کد پیامکی
+          </button>}
           {step === 'login' && <button type="button" className="btn ghost" onClick={() => { setRecover(true); setRecoverySent(false); setMsg(''); }}>
             رمز را فراموش کرده‌ام
           </button>}

@@ -157,7 +157,9 @@ def test_signup_phone_then_password_login():
 
 
 def test_terms_document_is_public_persona_specific_and_brand_aware(monkeypatch):
-    monkeypatch.setenv("BRAND_NAME_FA", "فروشگاه آزمایشی")
+    from app import branding
+
+    monkeypatch.setattr(branding, "BRAND_FA", "فروشگاه آزمایشی")
     expected = {
         "customer": "خرید، تحویل و مرجوعی",
         "vendor": "فروشگاه و سفارش‌ها",
@@ -173,7 +175,12 @@ def test_terms_document_is_public_persona_specific_and_brand_aware(monkeypatch):
         assert any(section["heading"] == "اطلاعات حساب" for section in document["sections"])
         assert any(section["heading"] == heading for section in document["sections"])
     assert len(versions) == 1
-    assert client.get("/terms?persona=admin").status_code == 422
+    for path in ("/terms", "/terms?persona=admin"):
+        invalid = client.get(path)
+        assert invalid.status_code == 422
+        assert invalid.json()["detail"] == {
+            "message_fa": "نوع حساب برای نمایش قوانین معتبر نیست.", "code": "invalid_persona",
+        }
 
 
 def test_customer_signup_requires_current_terms_and_records_acceptance():
@@ -255,9 +262,16 @@ def test_creator_and_vendor_signups_require_and_record_terms(monkeypatch):
         "terms_version": vendor_terms["version"],
     })
     assert vendor.status_code == 200, vendor.text
+    repeated = client.post("/vendor/register", json={
+        "phone": vendor_phone, "password": "password123", "accept_terms": True,
+        "terms_version": vendor_terms["version"],
+    })
+    assert repeated.status_code == 200, repeated.text
     with TestingSession() as db:
         user = db.query(User).filter_by(phone=vendor_target).one()
-        acceptance = db.query(TermsAcceptance).filter_by(user_id=user.id).one()
+        acceptances = db.query(TermsAcceptance).filter_by(user_id=user.id).all()
+        assert len(acceptances) == 1
+        acceptance = acceptances[0]
         assert acceptance.persona == "vendor"
         assert acceptance.terms_version == vendor_terms["version"]
 

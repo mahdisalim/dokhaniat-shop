@@ -1,15 +1,14 @@
 """Public, file-backed terms content and signup acceptance helpers."""
 from __future__ import annotations
 
-import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
+from app import branding
 from app.models import TermsAcceptance
 from app.ratelimit import client_ip
 
@@ -85,6 +84,11 @@ def record_terms_acceptance(
     terms_version: str,
     request: Request | None = None,
 ) -> None:
+    existing = db.query(TermsAcceptance.id).filter_by(
+        user_id=user_id, persona=persona, terms_version=terms_version,
+    ).first()
+    if existing:
+        return
     client = request.client if request is not None else None
     user_agent = request.headers.get("user-agent") if request is not None else None
     ip = client_ip(request) if request is not None else None
@@ -99,9 +103,14 @@ def record_terms_acceptance(
 
 
 @router.get("/terms")
-def get_terms(persona: Literal["customer", "vendor", "creator"] = Query(...)):
+def get_terms(persona: str | None = Query(None)):
+    if persona not in PERSONAS:
+        raise HTTPException(
+            status_code=422,
+            detail={"message_fa": "نوع حساب برای نمایش قوانین معتبر نیست.", "code": "invalid_persona"},
+        )
     version, title, groups = _read_terms()
-    brand = os.environ.get("BRAND_NAME_FA", "").strip() or os.environ.get("BRAND_NAME", "").strip() or "فروشگاه"
+    brand = branding.BRAND_FA
     sections = groups["common"] + groups[persona]
     return {
         "version": version,

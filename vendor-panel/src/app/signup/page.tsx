@@ -91,7 +91,7 @@ export default function SignupPage() {
             <small id="p-hint" className="muted">حداقل ۸ کاراکتر</small></div>
           <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
             <input id="accept-terms" type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
-            <span><label htmlFor="accept-terms">متن </label><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
+            <span><a href="/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>قوانین و مقررات</a><label htmlFor="accept-terms"> را خوانده‌ام و می‌پذیرم.</label></span>
           </div>
           {termsError && <p role="alert" className="muted">{termsError}</p>}
           <Msg kind="err" text={err} />
