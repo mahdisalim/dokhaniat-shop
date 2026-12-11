@@ -154,6 +154,52 @@ def test_rejection_refunds_exact_source_buckets_and_gift_lot(session, monkeypatc
     assert reconcile_balances(session) == []
 
 
+@pytest.mark.parametrize("grace_days", [0, 5])
+def test_rejection_refunds_expired_gift_by_order_refund_policy(session, monkeypatch, grace_days):
+    _enable(monkeypatch)
+    monkeypatch.setattr(settings, "gift_refund_grace_days", grace_days)
+    holder_id = f"expired-gift-{grace_days}"
+    offer = _offer(session, price=100)
+    gift_account = ensure_account(session, "customer", holder_id, "gift")
+    lot = WalletGiftLot(account_id=gift_account.id, amount_toman=100,
+                        remaining_toman=0, expires_at=datetime.now(timezone.utc) + timedelta(days=2))
+    session.add(lot)
+    session.flush()
+    _fund(session, "customer", holder_id, "gift", 100,
+          f"offer-expired-gift-seed-{grace_days}", lot_id=lot.id)
+
+    purchase = buy_offer(session, offer_id=offer.id, holder_type="customer", holder_id=holder_id,
+                         idempotency_key=f"customer-expired-gift-buy-{grace_days}")
+    lot.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    decide_purchase(session, purchase_id=purchase.id, action="start", actor="admin-1",
+                    idempotency_key=f"offer-expired-gift-start-{grace_days}")
+    refunded = decide_purchase(session, purchase_id=purchase.id, action="reject", actor="admin-2",
+                               idempotency_key=f"offer-expired-gift-reject-{grace_days}",
+                               reason_fa="بازپرداخت آزمایشی")
+
+    assert refunded.status == "refunded"
+    assert _balance(session, "system", "platform_revenue", "revenue") == 0
+    if grace_days == 0:
+        assert _balance(session, "customer", holder_id, "gift") == 0
+        assert _balance(session, "system", "expired-order-gifts", "gift_expired") == 100
+        assert session.scalar(select(func.count()).select_from(WalletGiftLot).where(
+            WalletGiftLot.account_id == gift_account.id
+        )) == 1
+    else:
+        assert _balance(session, "customer", holder_id, "gift") == 100
+        lots = session.execute(select(WalletGiftLot).where(
+            WalletGiftLot.account_id == gift_account.id
+        ).order_by(WalletGiftLot.id)).scalars().all()
+        assert len(lots) == 2
+        assert lots[0].remaining_toman == 0
+        assert lots[1].remaining_toman == 100
+        new_expiry = lots[1].expires_at
+        if new_expiry.tzinfo is None:
+            new_expiry = new_expiry.replace(tzinfo=timezone.utc)
+        assert new_expiry > datetime.now(timezone.utc)
+    assert reconcile_balances(session) == []
+
+
 def test_offer_decision_idempotency_rejects_key_reuse_with_different_action(session, monkeypatch):
     _enable(monkeypatch)
     offer = _offer(session)

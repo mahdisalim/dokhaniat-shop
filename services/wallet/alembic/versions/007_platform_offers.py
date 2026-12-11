@@ -1,10 +1,13 @@
 """Add manually priced platform offers and wallet purchases."""
+import os
+import re
+
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "006_platform_offers"
-down_revision = "005_order_wallet_refunds"
+revision = "007_platform_offers"
+down_revision = "006_order_wallet_refunds"
 branch_labels = None
 depends_on = None
 
@@ -81,6 +84,22 @@ def upgrade() -> None:
     )
     op.create_index("ix_offer_purchase_decisions_purchase_created", "offer_purchase_decisions", ["purchase_id", "created_at"])
 
+    if op.get_bind().dialect.name == "postgresql":
+        runtime_user = os.getenv("WALLET_RUNTIME_USER", "wallet_app")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", runtime_user):
+            raise RuntimeError("WALLET_RUNTIME_USER must be a simple PostgreSQL role name")
+        exists = op.get_bind().execute(
+            sa.text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": runtime_user}
+        ).scalar()
+        if exists:
+            role = f'"{runtime_user}"'
+            op.execute(f"GRANT SELECT, INSERT, UPDATE ON platform_offers, offer_purchases TO {role}")
+            op.execute(f"GRANT SELECT, INSERT ON offer_purchase_decisions TO {role}")
+            op.execute(
+                'GRANT USAGE ON SEQUENCE "platform_offers_id_seq", "offer_purchases_id_seq", '
+                f'"offer_purchase_decisions_id_seq" TO {role}'
+            )
+
 
 def downgrade() -> None:
     bind = op.get_bind()
@@ -88,7 +107,7 @@ def downgrade() -> None:
     nonempty = [name for name in tables if bind.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {name})")).scalar()]
     if nonempty:
         raise RuntimeError(
-            "Cannot downgrade 006_platform_offers while offer data exists; "
+            "Cannot downgrade 007_platform_offers while offer data exists; "
             "export or remove platform offers and purchases before retrying."
         )
     op.drop_index("ix_offer_purchase_decisions_purchase_created", table_name="offer_purchase_decisions")

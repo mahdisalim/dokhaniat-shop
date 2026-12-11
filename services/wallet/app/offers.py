@@ -26,6 +26,7 @@ from app.ledger import (
     release_hold,
     write_audit,
 )
+from app.order_payments import refund_destination_for_allocation
 from app.models import OfferPurchase, OfferPurchaseDecision, PlatformOffer, WalletHold, WalletTransaction
 from app.security import get_auth_payload, require_admin
 
@@ -285,10 +286,19 @@ def _refund_purchase(db: Session, row: OfferPurchase, *, actor: str, reason_fa: 
     if hold.status == "active":
         txn = release_hold(db, hold.id)
     elif hold.status == "captured":
-        postings = [
-            PostingSpec(row.holder_type, row.holder_id, item["bucket"], int(item["amount_toman"]), item.get("lot_id"))
-            for item in hold.allocation_json
-        ]
+        now = datetime.now(timezone.utc)
+        postings = []
+        for item in hold.allocation_json:
+            destination = refund_destination_for_allocation(
+                db, holder_type=row.holder_type, holder_id=row.holder_id,
+                account_id=int(item["account_id"]),
+                source_lot_id=int(item["lot_id"]) if item.get("lot_id") is not None else None,
+                amount_toman=int(item["amount_toman"]), now=now,
+            )
+            postings.append(PostingSpec(
+                destination["holder_type"], destination["holder_id"], destination["bucket"],
+                int(item["amount_toman"]), destination.get("lot_id"),
+            ))
         postings.append(PostingSpec("system", "platform_revenue", "revenue", -int(row.price_toman_snapshot)))
         txn = post_txn(
             db,
