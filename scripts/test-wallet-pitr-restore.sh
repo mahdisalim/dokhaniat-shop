@@ -36,7 +36,7 @@ docker run -d --name "$NAME" \
 
 ready=false
 for _ in $(seq 1 60); do
-  if docker exec "$NAME" pg_isready -U marketplace -d wallet >/dev/null 2>&1; then ready=true; break; fi
+  if docker exec "$NAME" psql -U marketplace -d wallet -tAc 'SELECT 1' >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done
 [[ "$ready" == true ]] || { docker logs "$NAME"; echo "wallet PostgreSQL failed to start" >&2; exit 1; }
@@ -48,7 +48,7 @@ docker run -d --name "$MAIN" \
   postgres:16-alpine >/dev/null
 ready=false
 for _ in $(seq 1 60); do
-  if docker exec "$MAIN" pg_isready -U marketplace -d postgres >/dev/null 2>&1; then ready=true; break; fi
+  if docker exec "$MAIN" psql -U marketplace -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done
 [[ "$ready" == true ]] || { docker logs "$MAIN"; echo "main PostgreSQL failed to start" >&2; exit 1; }
@@ -98,7 +98,7 @@ docker run -d --name "$RESTORED" \
   -v "$TMP/restored/data:/var/lib/postgresql/data" postgres:16-alpine >/dev/null
 ready=false
 for _ in $(seq 1 60); do
-  if docker exec "$RESTORED" pg_isready -U marketplace -d wallet >/dev/null 2>&1; then ready=true; break; fi
+  if docker exec "$RESTORED" psql -U marketplace -d wallet -tAc 'SELECT 1' >/dev/null 2>&1; then ready=true; break; fi
   sleep 1
 done
 [[ "$ready" == true ]] || { docker logs "$RESTORED"; echo "restored wallet database failed to start" >&2; exit 1; }
