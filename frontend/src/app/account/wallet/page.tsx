@@ -11,7 +11,7 @@ type WalletFinance = {
   wallet_enabled: boolean;
   balance_toman: number;
   balances: { topup: number; gift: number; refund: number };
-  topup: { enabled: boolean; min_toman: number | null; max_toman: number; max_balance_toman: number | null };
+  topup: { enabled: boolean; min_toman: number | null; max_toman: number | null; max_balance_toman: number | null };
   gift_campaigns?: { id: number; name_fa: string; trigger: string; starts_on: string; ends_on: string;
     gift_valid_days: number | null; min_topup_toman: number | null; bonus_bp: number | null; fixed_amount: number | null }[];
 };
@@ -23,6 +23,13 @@ type Refunds = {
     destination: 'wallet' | 'card_pending'; transaction_id: number | null; created_at: string | null }[];
 };
 const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
+const asciiDigits = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) => {
+  const code = digit.charCodeAt(0);
+  return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+});
+const formatAmountInput = (value: string) => value
+  ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(Number(value))
+  : '';
 
 export default function AccountWalletPage() {
   const toast = useToast();
@@ -102,9 +109,11 @@ export default function AccountWalletPage() {
   }
 
   async function startTopup() {
-    if (!wallet?.topup.enabled || !wallet.topup.min_toman || !gatewayCode) return;
+    if (!wallet?.topup.enabled || !gatewayCode) return;
     const toman = Number(amount);
-    if (!Number.isSafeInteger(toman) || toman < wallet.topup.min_toman || toman > wallet.topup.max_toman) {
+    if (!Number.isSafeInteger(toman) || toman <= 0
+      || (wallet.topup.min_toman !== null && toman < wallet.topup.min_toman)
+      || (wallet.topup.max_toman !== null && toman > wallet.topup.max_toman)) {
       toast.push('مبلغ باید در بازهٔ مجاز شارژ باشد.', 'danger');
       return;
     }
@@ -174,15 +183,20 @@ export default function AccountWalletPage() {
 
     {wallet.topup.enabled && wallet.topup.min_toman !== null ? <section className="card stack" aria-labelledby="wallet-topup-title">
       <h2 id="wallet-topup-title" style={{ margin: 0 }}>شارژ کیف پول</h2>
-      <p className="muted" style={{ margin: 0 }}>
+      {wallet.topup.max_toman !== null ? <p className="muted" style={{ margin: 0 }}>
         مبلغ هر شارژ از {formatToman(wallet.topup.min_toman)} تا {formatToman(wallet.topup.max_toman)} تومان است.
         شارژ کیف پول قابل برداشت نیست و فقط در خریدهای سایت استفاده می‌شود.
-      </p>
+      </p> : wallet.topup.min_toman > 1 ? <p className="muted" style={{ margin: 0 }}>
+        حداقل مبلغ شارژ {formatToman(wallet.topup.min_toman)} تومان است.
+        شارژ کیف پول قابل برداشت نیست و فقط در خریدهای سایت استفاده می‌شود.
+      </p> : <p className="muted" style={{ margin: 0 }}>
+        شارژ کیف پول قابل برداشت نیست و فقط در خریدهای سایت استفاده می‌شود.
+      </p>}
       {gateways.length > 0 ? <>
         <label className="label" htmlFor="wallet-topup-amount">مبلغ شارژ به تومان</label>
-        <input id="wallet-topup-amount" className="input" type="number" inputMode="numeric" dir="ltr"
-          min={wallet.topup.min_toman} max={wallet.topup.max_toman} step={1} value={amount}
-          onChange={(event) => setAmount(event.target.value)} />
+        <input id="wallet-topup-amount" className="input" type="text" inputMode="numeric" dir="ltr"
+          value={formatAmountInput(amount)}
+          onChange={(event) => setAmount(asciiDigits(event.target.value).replace(/\D/g, ''))} />
         <label className="label" htmlFor="wallet-topup-gateway">درگاه پرداخت</label>
         <select id="wallet-topup-gateway" className="input" value={gatewayCode}
           onChange={(event) => setGatewayCode(event.target.value)}>
@@ -194,7 +208,7 @@ export default function AccountWalletPage() {
       </> : <p className="muted" role="status">درگاه پرداخت فعلاً در دسترس نیست.</p>}
     </section> : <section className="card">
       <h2 style={{ marginTop: 0 }}>شارژ کیف پول غیرفعال است</h2>
-      <p className="muted" style={{ marginBottom: 0 }}>برای فعال شدن شارژ، حداقل، حداکثر و سقف موجودی باید توسط مدیر تنظیم شود.</p>
+      <p className="muted" style={{ marginBottom: 0 }}>شارژ کیف پول هنوز توسط مدیر فعال نشده است.</p>
     </section>}
     {!!wallet.gift_campaigns?.length && <section className="card stack" aria-labelledby="wallet-gifts-title">
       <h2 id="wallet-gifts-title" style={{ margin: 0 }}>کمپین‌های فعال برای شما</h2>

@@ -512,18 +512,26 @@ def _customer_wallet_state(db: Session, holder_id: str) -> dict:
     ).scalar_one()
     balances["gift"] = int(available_gifts or 0)
     total = sum(balances.values())
+    unlimited = settings.topup_unlimited
     minimum = settings.topup_min_toman
     maximum = settings.topup_max_toman
     ceiling = settings.wallet_max_balance_toman
-    configured = (
-        minimum is not None and maximum is not None and ceiling is not None
-        and int(minimum) > 0 and int(maximum) >= int(minimum) and int(ceiling) > 0
-    )
-    headroom = max(0, int(ceiling) - total) if ceiling is not None else 0
-    max_charge = min(int(maximum), headroom) if configured else 0
+    if unlimited:
+        minimum = int(minimum) if minimum is not None else 1
+        maximum = None
+        ceiling = None
+        configured = True
+        max_charge = None
+    else:
+        configured = (
+            minimum is not None and maximum is not None and ceiling is not None
+            and int(minimum) > 0 and int(maximum) >= int(minimum) and int(ceiling) > 0
+        )
+        headroom = max(0, int(ceiling) - total) if ceiling is not None else 0
+        max_charge = min(int(maximum), headroom) if configured else 0
     topup_enabled = bool(
         settings.feature_wallet and settings.feature_wallet_customer_topup
-        and configured and max_charge >= int(minimum)
+        and configured and (unlimited or max_charge >= int(minimum))
     )
     return {
         "wallet_enabled": bool(settings.feature_wallet),
@@ -547,7 +555,7 @@ def _validate_customer_topup(db: Session, holder_id: str, amount_toman: int) -> 
     amount = int(amount_toman)
     if amount < topup["min_toman"]:
         _fa_error(422, "topup_below_minimum", "مبلغ شارژ از حداقل مجاز کمتر است.")
-    if amount > topup["max_toman"]:
+    if topup["max_toman"] is not None and amount > topup["max_toman"]:
         _fa_error(422, "topup_above_limit", "مبلغ شارژ از سقف مجاز این کیف پول بیشتر است.")
     return {"allowed": True, "amount_toman": amount, "balance_toman": state["balance_toman"],
             "max_balance_toman": topup["max_balance_toman"]}
