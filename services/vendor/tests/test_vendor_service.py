@@ -257,6 +257,9 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
             "vendor_direct": {"terms_fa": "ارسال با پیک در همان روز", "rate_toman": 50000, "eta_days_min": 1, "eta_days_max": 2,
                               "coverage_cities": ["تهران"]},
             "in_person_pickup": {"address": "تهران، خیابان نمونه", "hours_fa": "۱۰ تا ۱۸", "map_url": "http://x"}}
+    # Pickup is disabled by default (covered in _fill_wizard); enable it explicitly
+    # for the legacy delivery-edit flow exercised below.
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     pickup = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "in_person_pickup"]}, headers=u)
     assert pickup.status_code == 200
     monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
