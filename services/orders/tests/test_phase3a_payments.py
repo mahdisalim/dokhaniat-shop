@@ -129,7 +129,9 @@ def test_phase3a_unpaid_expiry_payable_and_recon():
     assert client.get(f"/internal/orders/{o['id']}/payable").status_code == 403
     from app.payment_expiry import expire_unpaid
     db = _db()
-    assert expire_unpaid(db, now=datetime.now(timezone.utc)) == 0          # not yet due
+    now = datetime.now(timezone.utc)
+    expire_unpaid(db, now=now)  # unrelated expired test orders may also be swept
+    assert db.query(Order).filter_by(id=o["id"]).one().status in {"pending", "pending_payment"}
     assert expire_unpaid(db, now=datetime.now(timezone.utc) + timedelta(hours=2)) >= 1
     db.close()
     db = _db()
