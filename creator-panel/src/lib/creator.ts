@@ -24,8 +24,9 @@ export const stateName: Record<string, string> = {
   processing: 'در حال پردازش',
   uploading: 'در حال بارگذاری',
 };
-export const creatorApi = <T>(path: string, method = 'GET', data?: unknown) =>
+export const creatorApi = <T>(path: string, method = 'GET', data?: unknown, headers?: HeadersInit) =>
   api<T>('/creator' + path, {
     method,
     body: data === undefined ? undefined : JSON.stringify(data),
+    headers,
   });

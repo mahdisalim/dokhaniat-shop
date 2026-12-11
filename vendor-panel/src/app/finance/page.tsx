@@ -5,6 +5,7 @@ import { api, faNum, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
+import PlatformOffersPanel from './PlatformOffersPanel';
 
 type Entry = { channel?: 'retail' | 'wholesale' | null; id: number; txn_id?: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number; bucket?: string;
   status: string; payable_at: string | null; payout_id: number | null; note_fa: string; created_at: string | null };
@@ -127,6 +128,10 @@ export default function FinancePage() {
         {fin.wallet_mode && b.deposit ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.deposit)}</b>واریزهای فروشنده</div> : null}
         {fin.wallet_mode && b.gift ? <div className="card vp-stat" role="listitem"><b className="vp-fin-amt">{toman(b.gift)}</b>هدیهٔ غیرقابل برداشت</div> : null}
       </div>
+
+      {fin.wallet_mode && ['1', 'true', 'yes', 'on'].includes(
+        (process.env.NEXT_PUBLIC_FEATURE_WALLET_OFFERS || '').toLowerCase(),
+      ) && <PlatformOffersPanel />}
 
       {fin.wallet_mode && (b.debt_toman || Math.max(0, -b.payable)) > 0 &&
         <Msg kind="err" text={`بدهی کیف پول: ${toman(b.debt_toman ?? Math.max(0, -b.payable))}. واریز فروشنده ابتدا این بدهی را تسویه می‌کند.`} />}

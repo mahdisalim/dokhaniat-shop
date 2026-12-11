@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     wallet_service_url: str = "http://wallet:8000"
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
+    feature_wallet_offers: bool = False
     auth_service_url: str = "http://auth:8000"
     notifications_service_url: str = "http://notifications:8000"
     # Public URL of the vendor panel (links in vendor notifications).

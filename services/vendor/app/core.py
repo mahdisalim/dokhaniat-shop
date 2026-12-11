@@ -12,9 +12,10 @@ from app.internal_auth import internal_headers
 log = logging.getLogger("vendor.core")
 
 
-def request(method: str, base: str, path: str, *, json=None, params=None, files=None) -> tuple[int, object]:
+def request(method: str, base: str, path: str, *, json=None, params=None, files=None, headers=None) -> tuple[int, object]:
     try:
-        with httpx.Client(timeout=settings.core_timeout_sec, headers=internal_headers()) as client:
+        request_headers = {**(headers or {}), **internal_headers()}
+        with httpx.Client(timeout=settings.core_timeout_sec, headers=request_headers) as client:
             r = client.request(method, f"{base.rstrip('/')}{path}", json=json, params=params, files=files)
     except httpx.HTTPError as exc:
         log.warning("core call failed %s %s: %s", method, path, type(exc).__name__)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,11 @@ def _wallet_enabled() -> bool:
 class WithdrawalIn(BaseModel):
     amount_toman: int = Field(gt=0)
     idempotency_key: str = Field(min_length=8, max_length=200)
+
+
+def _wallet_offers_enabled() -> None:
+    if not (settings.feature_wallet and settings.feature_wallet_vendor and settings.feature_wallet_offers):
+        raise HTTPException(503, detail={"code": "wallet_offers_unavailable", "message_fa": "خدمات کیف پول فعلاً در دسترس نیست."})
 
 
 @router.get("/finance")
@@ -71,6 +76,39 @@ def request_withdrawal(body: WithdrawalIn, p: VendorProfile = Depends(require_ap
         detail = data.get("detail") if isinstance(data, dict) else None
         raise HTTPException(code if code < 500 else 503, detail=detail or {
             "code": "wallet_unavailable", "message_fa": "اطلاعات مالی فعلاً در دسترس نیست."
+        })
+    return data
+
+
+@router.get("/finance/platform-offers")
+def my_platform_offers(p: VendorProfile = Depends(require_approved)):
+    _wallet_offers_enabled()
+    if not p.catalog_vendor_id:
+        raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز آماده نیست."})
+    code, data = core.request("GET", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/offers")
+    if code != 200 or not isinstance(data, dict):
+        detail = data.get("detail") if isinstance(data, dict) else None
+        raise HTTPException(code if code < 500 else 503, detail=detail or {
+            "code": "wallet_unavailable", "message_fa": "پیشنهادهای کیف پول فعلاً در دسترس نیست."
+        })
+    return data
+
+
+@router.post("/finance/platform-offers/{offer_id}/purchase")
+def buy_platform_offer(offer_id: int,
+                       idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=200),
+                       p: VendorProfile = Depends(require_approved)):
+    _wallet_offers_enabled()
+    if not p.catalog_vendor_id:
+        raise HTTPException(409, detail={"code": "not_synced", "message_fa": "حساب فروشندگی هنوز آماده نیست."})
+    code, data = core.request("POST", settings.wallet_service_url,
+        f"/internal/holders/vendor/{p.catalog_vendor_id}/offers/{offer_id}/purchase",
+        headers={"Idempotency-Key": idempotency_key})
+    if code not in (200, 201) or not isinstance(data, dict):
+        detail = data.get("detail") if isinstance(data, dict) else None
+        raise HTTPException(code if code < 500 else 503, detail=detail or {
+            "code": "wallet_unavailable", "message_fa": "خرید پیشنهاد انجام نشد."
         })
     return data
 

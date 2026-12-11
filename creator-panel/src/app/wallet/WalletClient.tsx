@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { creatorApi } from '@/lib/creator';
+import PlatformOffersPanel from './PlatformOffersPanel';
 
 type WalletEntry = { id: number; txn_id: number; kind: string; kind_fa: string; amount_toman: number; bucket: string; note_fa: string; created_at: string | null };
 type Withdrawal = { id: number; amount_toman: number; status: string; iban_masked: string; review_note: string; created_at: string | null };
@@ -113,6 +114,9 @@ export default function WalletPage() {
         {campaign.gift_valid_days !== null && <p className="muted">هدیهٔ دریافتی تا {new Intl.NumberFormat('fa-IR').format(campaign.gift_valid_days)} روز قابل استفاده است.</p>}
       </article>)}
     </div>}
+
+    {['1', 'true', 'yes', 'on'].includes((process.env.NEXT_PUBLIC_FEATURE_WALLET_OFFERS || '').toLowerCase())
+      && <PlatformOffersPanel />}
 
     <div className="card stack">
       <h2>حساب بانکی تسویه</h2>
