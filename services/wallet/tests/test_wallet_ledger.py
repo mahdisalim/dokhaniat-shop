@@ -521,6 +521,60 @@ def test_club_sync_resumes_bounded_pages_and_restarts_a_full_sweep(monkeypatch, 
     assert reconcile_balances(session) == []
 
 
+def test_club_sync_refreshes_quarantined_rows_and_adjustments_before_retry(monkeypatch, session):
+    from app import ledger_sync
+    from app.models import LedgerSyncFailure
+
+    broken = {"enabled": True}
+    original_sync_row = ledger_sync.sync_row
+    bad_refs = {"club:commission:101", "club:adjustment:71"}
+
+    def sync_row_with_temporary_failures(db, **kwargs):
+        if broken["enabled"] and kwargs["ref_key"] in bad_refs:
+            raise RuntimeError("temporary club row failure")
+        return original_sync_row(db, **kwargs)
+
+    old_row = {
+        "row_type": "commission", "id": 101, "creator_user_id": 83, "payout_mode": "cash",
+        "amount_toman": 40, "status": "approved", "commission_status": "approved",
+        "adjustments": [{"id": 71, "amount_toman": 5, "payout_mode": "cash", "status": "accepted"}],
+    }
+    new_row = {
+        **old_row, "amount_toman": 90,
+        "adjustments": [{"id": 71, "amount_toman": 35, "payout_mode": "cash", "status": "accepted"}],
+    }
+    calls = {"count": 0}
+
+    def request(_url, _params):
+        calls["count"] += 1
+        return {"rows": [old_row if calls["count"] == 1 else new_row], "next_id": 101, "more": False}
+
+    monkeypatch.setattr(ledger_sync, "sync_row", sync_row_with_temporary_failures)
+    monkeypatch.setattr(ledger_sync, "_request", request)
+
+    assert ledger_sync.sync_club(session) == 0
+    row_failure = session.get(LedgerSyncFailure, "club:commission:101")
+    adjustment_failure = session.get(LedgerSyncFailure, "club:adjustment:71")
+    assert row_failure and row_failure.payload_json["amount_toman"] == 40
+    assert adjustment_failure and adjustment_failure.payload_json["adjustment"]["amount_toman"] == 5
+
+    assert ledger_sync.sync_club(session) == 0
+    session.refresh(row_failure)
+    session.refresh(adjustment_failure)
+    assert row_failure.payload_json["amount_toman"] == 90
+    assert adjustment_failure.payload_json["row"]["amount_toman"] == 90
+    assert adjustment_failure.payload_json["adjustment"]["amount_toman"] == 35
+    assert row_failure.attempts == adjustment_failure.attempts == 2
+
+    broken["enabled"] = False
+    assert ledger_sync.sync_club(session) == 2
+    session.refresh(row_failure)
+    session.refresh(adjustment_failure)
+    assert row_failure.resolved_at is not None and adjustment_failure.resolved_at is not None
+    assert balance(session, "creator", "83", "available") == 125
+    assert reconcile_balances(session) == []
+
+
 def test_payments_sync_quarantines_one_bad_row_and_retries_it(monkeypatch, session):
     from app import ledger_sync
     from app.models import LedgerSyncCursor, LedgerSyncFailure

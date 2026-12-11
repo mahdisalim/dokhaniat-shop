@@ -49,6 +49,10 @@ py_service() {
   docker cp "$src/alembic.ini" "$c:/app/alembic.ini"
   if [ -d "$src/content" ]; then docker cp "$src/content" "$c:/app/content"; fi
   docker cp "$src/entrypoint.sh" "$c:/entrypoint.sh"
+  if [ "$svc" = "wallet" ]; then
+    docker cp "$src/scripts/migrate-ledger-to-wallet" "$c:/usr/local/bin/migrate-ledger-to-wallet"
+    docker exec "$c" chmod 755 /usr/local/bin/migrate-ledger-to-wallet
+  fi
   if [ -d "vendor-wheels/$svc" ]; then
     docker cp "vendor-wheels/$svc" "$c:/tmp/wheels"
     docker cp "$src/requirements.txt" "$c:/tmp/requirements.txt"
@@ -87,6 +91,9 @@ fe_service() {
     -e NEXT_PUBLIC_FEATURE_WALLET_VENDOR="$(envval FEATURE_WALLET_VENDOR)" \
     -e NEXT_PUBLIC_FEATURE_WALLET_CREATOR="$(envval FEATURE_WALLET_CREATOR)" \
     -e NEXT_PUBLIC_FEATURE_WALLET_OFFERS="$(envval FEATURE_WALLET_OFFERS)" \
+    -e NEXT_PUBLIC_FEATURE_WALLET_GIFTS="$(envval FEATURE_WALLET_GIFTS)" \
+    -e NEXT_PUBLIC_LOCALE="$(envval NEXT_PUBLIC_LOCALE)" \
+    -e NEXT_PUBLIC_BRAND_THEME_COLOR="$(envval BRAND_THEME_COLOR)" \
     -e NEXT_PUBLIC_FEATURE_WHOLESALE="$(envval FEATURE_WHOLESALE)" -e NEXT_PUBLIC_FEATURE_CREATORS="$(envval FEATURE_CREATORS)" \
     -e NEXT_PUBLIC_VENDOR_PANEL_URL="$(envval VENDOR_PANEL_URL)" \
     -e CATALOG_INTERNAL_URL=http://127.0.0.1:9 \
