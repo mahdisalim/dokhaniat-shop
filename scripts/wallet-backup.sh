@@ -3,7 +3,12 @@
 set -euo pipefail
 umask 077
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:?usage: wallet-backup.sh OUTPUT_DIRECTORY}"
+MODE="full"
+if [[ "${1:-}" == --wal-only ]]; then
+  MODE="wal-only"
+  shift
+fi
+OUT="${1:?usage: wallet-backup.sh [--wal-only] OUTPUT_DIRECTORY}"
 mkdir -p "$OUT"
 
 ENV_FILE="${WALLET_ENV_FILE:-${BACKUP_ENV_FILE:-$ROOT_DIR/.env}}"
@@ -31,6 +36,30 @@ cleanup() {
   rm -rf -- "$TMP"
 }
 trap cleanup EXIT
+
+if [[ "$MODE" == wal-only ]]; then
+  mkdir "$TMP/wal"
+  docker cp "$CONTAINER:/var/lib/postgresql/wal-archive/." "$TMP/wal/"
+  tar czf "$OUT/wallet-wal.tar.gz" -C "$TMP/wal" .
+  wal_file="$(docker exec "$CONTAINER" psql -U "$PGUSER_" -d wallet -tAc \
+    "SELECT COALESCE(last_archived_wal, '') FROM pg_stat_archiver" | tr -d '[:space:]')"
+  [[ -n "$wal_file" ]] || { echo "wallet has no archived WAL segments" >&2; exit 1; }
+  if [[ -f "$OUT/wallet-backup-metadata.txt" ]]; then
+    sed "s/^wal_archived_through=.*/wal_archived_through=$wal_file/" \
+      "$OUT/wallet-backup-metadata.txt" > "$TMP/wallet-backup-metadata.txt"
+    mv "$TMP/wallet-backup-metadata.txt" "$OUT/wallet-backup-metadata.txt"
+  else
+    printf 'postgres_image=postgres:16-alpine\nwal_archived_through=%s\n' "$wal_file" \
+      > "$OUT/wallet-backup-metadata.txt"
+  fi
+  chmod 600 "$OUT/wallet-wal.tar.gz" "$OUT/wallet-backup-metadata.txt"
+  if [[ -f "$OUT/SHA256SUMS" ]]; then
+    (cd "$OUT" && shopt -s nullglob && files=( *.gz *.txt ) && sha256sum "${files[@]}" > SHA256SUMS)
+    chmod 600 "$OUT/SHA256SUMS"
+  fi
+  echo "wallet WAL archive refreshed in $OUT through $wal_file"
+  exit 0
+fi
 
 docker exec "$CONTAINER" pg_dump -U "$PGUSER_" --no-owner wallet | gzip -6 > "$OUT/wallet.sql.gz"
 dump_head="$( (gzip -dc "$OUT/wallet.sql.gz" 2>/dev/null || true) | head -c 4096 || true)"

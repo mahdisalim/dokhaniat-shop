@@ -9,6 +9,8 @@ The wallet PostgreSQL database has its own data volume and WAL archive volume. K
 
 The normal `scripts/backup.sh` reads `CONTAINER_PREFIX` from the repository `.env`. When `<prefix>-wallet-postgres` is running, it calls `scripts/wallet-backup.sh` and stores those files under that day's backup directory. With the wallet profile off, the wallet backup is skipped. The archive is also included in the daily `SHA256SUMS`.
 
+For a backup set that is still being prepared for a restore test, `scripts/wallet-backup.sh --wal-only <backup-directory>` refreshes `wallet-wal.tar.gz` from the running archive, updates `wal_archived_through`, and recalculates `SHA256SUMS` when present. It does not replace the base backup. Keep the matching base backup and WAL archive together; a refreshed archive can contain more WAL than the original snapshot.
+
 ## Enable the wallet database profile
 
 The profile is separate from application feature flags. To start the database and service containers for an explicitly enabled environment:

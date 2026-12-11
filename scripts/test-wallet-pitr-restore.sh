@@ -71,8 +71,9 @@ target_time="$(docker exec "$NAME" psql -U marketplace -d wallet -tAc \
 sleep 1
 docker exec "$NAME" psql -U marketplace -d wallet -v ON_ERROR_STOP=1 -c \
   "INSERT INTO pitr_probe VALUES ('after_target');" >/dev/null
+docker exec "$NAME" psql -U marketplace -d wallet -c "SELECT pg_switch_wal()" >/dev/null
 wal_file="$(docker exec "$NAME" psql -U marketplace -d wallet -tAc \
-  "SELECT pg_walfile_name(pg_current_wal_lsn())" | tr -d '[:space:]')"
+  "SELECT pg_walfile_name(pg_create_restore_point('pitr_archive_end'))" | tr -d '[:space:]')"
 docker exec "$NAME" psql -U marketplace -d wallet -c "SELECT pg_switch_wal()" >/dev/null
 archived=false
 for _ in $(seq 1 60); do
@@ -82,6 +83,8 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [[ "$archived" == true ]] || { echo "WAL archive did not flush the test transaction" >&2; exit 1; }
+BACKUP_ENV_FILE="$TMP/wallet.env" "$ROOT_DIR/scripts/wallet-backup.sh" --wal-only "$backup_dir"
+(cd "$backup_dir" && sha256sum -c SHA256SUMS)
 
 "$ROOT_DIR/scripts/restore-wallet-pitr.sh" \
   "$backup_dir/wallet-base.tar.gz" "$backup_dir/wallet-wal.tar.gz" \
