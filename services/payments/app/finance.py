@@ -188,6 +188,16 @@ def breakdown(rows: list[LedgerEntry]) -> dict:
 
 
 # ---------------------------------------------------------------- seller view (vendor service proxies this)
+@router.get("/internal/finance/balances")
+def internal_vendor_balances(db: Session = Depends(get_db)):
+    """Read-only per-vendor buckets for Wallet's operational reconciliation."""
+    current = balances(db)
+    return {"vendors": [
+        {"vendor_id": vendor_id, "balances": values}
+        for vendor_id, values in sorted(current.items())
+    ]}
+
+
 @router.get("/internal/vendors/{vendor_id}/finance")
 def vendor_finance(vendor_id: int, limit: int = Query(100, ge=1, le=500),
                    channel: Channel | None = None, db: Session = Depends(get_db)):

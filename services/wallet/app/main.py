@@ -8,6 +8,7 @@ from app.internal_auth import install as install_internal_guard
 from app.finance_api import router as finance_router
 from app.order_payments import router as order_payments_router
 from app.offers import router as offers_router
+from app.operations_api import router as operations_router
 
 
 app = FastAPI(title="Wallet Service", version="0.1.0", **docs_kwargs())
@@ -15,6 +16,7 @@ install_internal_guard(app)
 app.include_router(finance_router)
 app.include_router(order_payments_router)
 app.include_router(offers_router)
+app.include_router(operations_router)
 
 
 @app.get("/health")

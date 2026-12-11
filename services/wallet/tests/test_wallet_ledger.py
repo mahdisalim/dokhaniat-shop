@@ -648,6 +648,58 @@ def test_payments_sync_rewinds_recent_cursor_window(monkeypatch, session):
     assert stored.row_id == 99
 
 
+def test_payments_sync_picks_up_late_commit_older_than_cursor(monkeypatch, session):
+    from datetime import timedelta
+    from app import ledger_sync
+    from app.models import LedgerSyncCursor
+
+    cursor_time = datetime.now(timezone.utc) - timedelta(minutes=2)
+    late_row_time = cursor_time - timedelta(minutes=5)
+    session.add(LedgerSyncCursor(source="payments", updated_at=cursor_time, row_id=99))
+    session.commit()
+    row = {
+        "id": 50,
+        "ref_key": "late-committing-vendor-entry",
+        "party": "vendor",
+        "vendor_id": 902,
+        "status": "payable",
+        "amount_toman": 735,
+        "changed_at": late_row_time.isoformat(),
+    }
+    calls = []
+
+    def request(_url, params):
+        calls.append(dict(params))
+        if len(calls) == 1:
+            return {"entries": [], "next_updated": cursor_time.isoformat(), "next_id": 99, "more": False}
+        return {"entries": [row], "next_updated": late_row_time.isoformat(), "next_id": 50, "more": False}
+
+    monkeypatch.setattr(settings, "feature_wallet_vendor", True)
+    monkeypatch.setattr(settings, "ledger_sync_overlap_sec", 900)
+    monkeypatch.setattr(ledger_sync, "_request", request)
+
+    assert ledger_sync.sync_payments(session) == 0
+    # No wallet balance row exists until the late payment entry is imported.
+    assert session.execute(
+        select(WalletBalance.balance_toman)
+        .join(WalletAccount, WalletAccount.id == WalletBalance.account_id)
+        .where(
+            WalletAccount.holder_type == "vendor",
+            WalletAccount.holder_id == "902",
+            WalletAccount.bucket == "available",
+        )
+    ).scalar_one_or_none() is None
+    assert ledger_sync.sync_payments(session) == 1
+
+    rewound = datetime.fromisoformat(calls[1]["after_updated"])
+    assert rewound <= late_row_time
+    assert calls[1]["after_id"] == 0
+    assert balance(session, "vendor", "902", "available") == 735
+    stored = session.get(LedgerSyncCursor, "payments")
+    assert stored.updated_at.replace(tzinfo=timezone.utc) == cursor_time
+    assert stored.row_id == 99
+
+
 def test_customer_refund_mirror_is_feature_gated_and_claims_payments_row(monkeypatch, session):
     from app import ledger_sync
 

@@ -42,6 +42,33 @@ def test_legacy_payout_writes_are_blocked_only_when_vendor_wallet_is_enabled(mon
     db.close()
 
 
+def test_internal_vendor_balance_feed_is_read_only_and_requires_internal_token():
+    db = _db()
+    vendor_id = 987_654_321
+    key = f"internal-balance-feed-{next(_seq)}"
+    db.add_all([
+        LedgerEntry(ref_key=f"{key}:pending", order_id=0, party="vendor", vendor_id=vendor_id,
+                    kind="sale", amount_toman=120, status="pending"),
+        LedgerEntry(ref_key=f"{key}:payable", order_id=0, party="vendor", vendor_id=vendor_id,
+                    kind="sale", amount_toman=450, status="payable"),
+        LedgerEntry(ref_key=f"{key}:payout", order_id=0, party="vendor", vendor_id=vendor_id,
+                    kind="sale", amount_toman=30, status="in_payout"),
+        LedgerEntry(ref_key=f"{key}:paid", order_id=0, party="vendor", vendor_id=vendor_id,
+                    kind="sale", amount_toman=80, status="paid"),
+    ])
+    db.commit()
+    before_count = db.query(LedgerEntry).count()
+
+    assert client.get("/internal/finance/balances").status_code == 403
+    response = client.get("/internal/finance/balances", headers=IH)
+
+    assert response.status_code == 200
+    vendor = next(row for row in response.json()["vendors"] if row["vendor_id"] == vendor_id)
+    assert vendor["balances"] == {"pending": 120, "payable": 450, "in_payout": 30, "paid": 80}
+    assert db.query(LedgerEntry).count() == before_count
+    db.close()
+
+
 def test_wallet_customer_refund_is_idempotent_and_cannot_be_paid_again():
     db = _db()
     o = order([vo(73, 20_000, status="cancelled")])

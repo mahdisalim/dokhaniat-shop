@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, authFetch } from '@/lib/api';
 
 type Holder = 'vendor' | 'creator';
+type AdjustmentHolder = 'customer' | 'vendor' | 'creator';
 type Withdrawal = {
   id: number; holder_type: Holder; holder_id: string; amount_toman: number; available_toman: number;
   status: string; iban_masked: string; review_note: string; requested_by: string; created_at: string | null;
@@ -18,19 +19,69 @@ type BatchItem = {
   status: string; bank_reference: string; failure_reason: string; paid_at: string | null; iban_masked: string;
 };
 type BatchDetail = Batch & { items: BatchItem[] };
+type ManualAdjustment = {
+  id: number; holder_type: AdjustmentHolder; holder_id: string; bucket: string; amount_toman: number;
+  reason_fa: string; status: string; proposed_by: string; approved_by: string | null; txn_id: number | null;
+  created_at: string | null;
+};
+type Overview = {
+  balances_by_holder_type: Record<'customer' | 'vendor' | 'creator', Record<string, number>>;
+  debt_by_holder_type_toman: Record<'vendor' | 'creator', number>;
+  total_debt_toman: number;
+  pending_gifts: { count: number; amount_toman: number };
+  reconciliation: {
+    status: 'balanced' | 'attention'; checked_at: string; discrepancy_count: number;
+    discrepancies: { account_id: number; balance_toman: number; posted_total_toman: number; difference_toman: number }[];
+  };
+  vendor_reconciliation: {
+    status: 'disabled' | 'unavailable' | 'balanced' | 'attention'; checked_at: string; vendor_count: number;
+    discrepancy_count: number; warning_code: string | null;
+    discrepancies: { vendor_id: number; payments_bucket: string; wallet_amount_toman: number;
+      payments_amount_toman: number; difference_toman: number }[];
+  };
+  ledger_sync_failures: {
+    count: number;
+    items: { ref_key: string; source: string; attempts: number; last_error: string; last_attempt_at: string | null }[];
+  };
+};
 
 const faNumber = (value: number) => Number(value || 0).toLocaleString('fa-IR');
 const holderName = (value: Holder) => value === 'vendor' ? 'فروشنده' : 'کریتور';
+const holderTypeName = { customer: 'مشتری', vendor: 'فروشنده', creator: 'کریتور' } as const;
+const bucketName: Record<string, string> = {
+  pending: 'در انتظار', available: 'قابل برداشت', reserved: 'رزروشده', paid: 'پرداخت‌شده',
+  gift: 'هدیه', topup: 'شارژ', deposit: 'واریز', refund: 'بازپرداخت', in_payout: 'در حال تسویه',
+};
+const adjustmentBuckets: Record<AdjustmentHolder, { value: string; label: string }[]> = {
+  customer: [{ value: 'topup', label: 'شارژ' }, { value: 'refund', label: 'بازپرداخت' }],
+  vendor: [{ value: 'available', label: 'قابل برداشت' }, { value: 'deposit', label: 'واریز' }],
+  creator: [{ value: 'available', label: 'قابل برداشت' }],
+};
 const statusName: Record<string, string> = {
   requested: 'در انتظار بررسی', approved: 'تأییدشده', rejected: 'ردشده', batched: 'در دستهٔ واریز',
   paid: 'واریزشده', failed: 'ناموفق', cancelled: 'لغوشده', expired: 'منقضی', draft: 'پیش‌نویس',
   exported: 'فایل دریافت‌شده', partially_paid: 'پرداخت بخشی از دسته',
 };
+const newIdempotencyKey = () => {
+  const bytes = new Uint8Array(24);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(bytes);
+  else bytes.forEach((_, index) => { bytes[index] = Math.floor(Math.random() * 256); });
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+};
 
 export default function WalletAdminClient() {
+  const [overview, setOverview] = useState<Overview | null>(null);
   const [requested, setRequested] = useState<Withdrawal[]>([]);
   const [approved, setApproved] = useState<Withdrawal[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [manualAdjustments, setManualAdjustments] = useState<ManualAdjustment[]>([]);
+  const [adjustmentHolder, setAdjustmentHolder] = useState<AdjustmentHolder>('customer');
+  const [adjustmentBucket, setAdjustmentBucket] = useState('topup');
+  const [adjustmentHolderId, setAdjustmentHolderId] = useState('');
+  const [adjustmentAmount, setAdjustmentAmount] = useState('');
+  const [adjustmentReason, setAdjustmentReason] = useState('');
+  const [adjustmentRejectReasons, setAdjustmentRejectReasons] = useState<Record<number, string>>({});
+  const adjustmentIdempotency = useRef<{ fingerprint: string; key: string } | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [detail, setDetail] = useState<BatchDetail | null>(null);
   const [resultValues, setResultValues] = useState<Record<number, { reference: string; reason: string }>>({});
@@ -42,14 +93,18 @@ export default function WalletAdminClient() {
   const load = useCallback(async (batchId?: number) => {
     setError('');
     try {
-      const [requestedResult, approvedResult, batchResult] = await Promise.all([
+      const [overviewResult, requestedResult, approvedResult, batchResult, adjustmentResult] = await Promise.all([
+        api<Overview>('/wallet/admin/overview'),
         api<{ withdrawals: Withdrawal[] }>('/wallet/admin/withdrawals?status=requested'),
         api<{ withdrawals: Withdrawal[] }>('/wallet/admin/withdrawals?status=approved'),
         api<{ batches: Batch[] }>('/wallet/admin/payout-batches'),
+        api<{ adjustments: ManualAdjustment[] }>('/wallet/admin/manual-adjustments?status=proposed'),
       ]);
+      setOverview(overviewResult);
       setRequested(requestedResult.withdrawals || []);
       setApproved(approvedResult.withdrawals || []);
       setBatches(batchResult.batches || []);
+      setManualAdjustments(adjustmentResult.adjustments || []);
       if (batchId) setDetail(await api<BatchDetail>(`/wallet/admin/payout-batches/${batchId}`));
       else if (detail?.id) setDetail(await api<BatchDetail>(`/wallet/admin/payout-batches/${detail.id}`));
     } catch (e) {
@@ -78,6 +133,42 @@ export default function WalletAdminClient() {
     void act(() => api(`/wallet/admin/withdrawals/${row.id}`, {
       method: 'PUT', body: JSON.stringify({ status, reason_fa }),
     }), status === 'approved' ? 'درخواست تأیید شد.' : 'درخواست رد و مبلغ آزاد شد.');
+  }
+
+  function proposeManualAdjustment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(adjustmentAmount);
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      setError('مبلغ اصلاح باید عدد صحیح و غیرصفر باشد؛ برای کسر، عدد منفی وارد کنید.'); return;
+    }
+    if (adjustmentReason.trim().length < 5) { setError('برای اصلاح، دلیل مستند بنویسید.'); return; }
+    const payload = { holder_type: adjustmentHolder, holder_id: adjustmentHolderId.trim(),
+      bucket: adjustmentBucket, amount_toman: amount, reason_fa: adjustmentReason.trim() };
+    const fingerprint = JSON.stringify(payload);
+    if (!adjustmentIdempotency.current || adjustmentIdempotency.current.fingerprint !== fingerprint) {
+      adjustmentIdempotency.current = { fingerprint, key: newIdempotencyKey() };
+    }
+    void act(async () => {
+      const result = await api<ManualAdjustment>('/wallet/admin/manual-adjustments', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': adjustmentIdempotency.current!.key },
+        body: JSON.stringify(payload),
+      });
+      adjustmentIdempotency.current = null;
+      setAdjustmentHolderId(''); setAdjustmentAmount(''); setAdjustmentReason('');
+      return result;
+    }, 'درخواست اصلاح ثبت شد و برای تأیید مدیر دوم در صف قرار گرفت.');
+  }
+
+  function decideManualAdjustment(row: ManualAdjustment, status: 'approved' | 'rejected') {
+    const reason_fa = adjustmentRejectReasons[row.id] || '';
+    if (status === 'rejected' && reason_fa.trim().length < 3) {
+      setError('برای رد اصلاح، دلیل کوتاهی بنویسید.'); return;
+    }
+    void act(() => api(`/wallet/admin/manual-adjustments/${row.id}/decision`, {
+      method: 'PUT', body: JSON.stringify({ status, reason_fa }),
+    }), status === 'approved' ? 'اصلاح در دفتر ثبت شد.' : 'درخواست اصلاح رد شد.',
+    detail?.id);
   }
 
   function makeBatch() {
@@ -129,6 +220,111 @@ export default function WalletAdminClient() {
 
       {error && <div className="notice error" role="alert">{error}</div>}
       {notice && <div className="notice success" role="status">{notice}</div>}
+
+      {overview && <section className="card stack" aria-labelledby="wallet-overview-title">
+        {(() => {
+          const warningCount = overview.reconciliation.discrepancy_count
+            + overview.vendor_reconciliation.discrepancy_count + overview.ledger_sync_failures.count
+            + (overview.vendor_reconciliation.status === 'unavailable' ? 1 : 0);
+          const needsAttention = warningCount > 0 || overview.vendor_reconciliation.status === 'unavailable';
+          return <div className="section-head"><div><h2 id="wallet-overview-title">نمای کلی کیف‌ها و تطبیق</h2><p className="muted">وضعیت تطبیق هنگام بازشدن این گزارش دوباره محاسبه می‌شود.</p></div>
+            <span className={`badge ${needsAttention ? 'error' : ''}`}>
+              {needsAttention ? `نیازمند بررسی: ${faNumber(warningCount)} مورد` : 'دفتر متوازن'}
+            </span>
+          </div>;
+        })()}
+        <div className="row wrap">
+          <div className="card"><strong>بدهی کل</strong><div>{faNumber(overview.total_debt_toman)} تومان</div></div>
+          <div className="card"><strong>هدیه‌های در انتظار</strong><div>{faNumber(overview.pending_gifts.amount_toman)} تومان · {faNumber(overview.pending_gifts.count)} مورد</div></div>
+          <span className="muted">آخرین بررسی: {new Date(overview.reconciliation.checked_at).toLocaleString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran' })}</span>
+        </div>
+        {!!overview.reconciliation.discrepancies.length && <div className="notice error" role="alert">
+          <strong>اختلاف‌های قابل نمایش</strong>
+          <ul>{overview.reconciliation.discrepancies.map((item) => <li key={item.account_id}>
+            حساب {faNumber(item.account_id)} · مانده {faNumber(item.balance_toman)} · جمع دفتر {faNumber(item.posted_total_toman)} · اختلاف {faNumber(item.difference_toman)} تومان
+          </li>)}</ul>
+          {overview.reconciliation.discrepancy_count > overview.reconciliation.discrepancies.length &&
+            <p>فقط ۵۰ مورد نخست نمایش داده می‌شود؛ تعداد کل {faNumber(overview.reconciliation.discrepancy_count)} است.</p>}
+        </div>}
+        <div className={`notice ${overview.vendor_reconciliation.status === 'attention' || overview.vendor_reconciliation.status === 'unavailable' ? 'error' : ''}`} role={overview.vendor_reconciliation.status === 'attention' || overview.vendor_reconciliation.status === 'unavailable' ? 'alert' : 'status'}>
+          <strong>تطبیق Wallet با دفتر Payments</strong>
+          {overview.vendor_reconciliation.status === 'disabled' && <p>مقایسهٔ دفتر فروشندگان غیرفعال است.</p>}
+          {overview.vendor_reconciliation.status === 'unavailable' && <p>دفتر Payments در دسترس نبود؛ مقایسه انجام نشد.</p>}
+          {overview.vendor_reconciliation.status === 'balanced' && <p>موجودی‌های فروشندگان در {faNumber(overview.vendor_reconciliation.vendor_count)} فروشنده با دفتر Payments برابر است.</p>}
+          {overview.vendor_reconciliation.status === 'attention' && <>
+            <p>{faNumber(overview.vendor_reconciliation.discrepancy_count)} اختلاف در {faNumber(overview.vendor_reconciliation.vendor_count)} فروشنده پیدا شد. این گزارش فقط هشدار می‌دهد و موجودی‌ها را تغییر نمی‌دهد.</p>
+            <p className="muted">مقایسه بر اساس سطل‌های pending، payable، in_payout و paid است؛ سطل paid با حساب clearing متناظر Wallet سنجیده می‌شود.</p>
+            <ul>{overview.vendor_reconciliation.discrepancies.map((item) => <li key={`${item.vendor_id}-${item.payments_bucket}`}>
+              فروشندهٔ {faNumber(item.vendor_id)} · {item.payments_bucket} · Wallet: {faNumber(item.wallet_amount_toman)} · Payments: {faNumber(item.payments_amount_toman)} · اختلاف: {faNumber(item.difference_toman)} تومان
+            </li>)}</ul>
+            {overview.vendor_reconciliation.discrepancy_count > overview.vendor_reconciliation.discrepancies.length &&
+              <p>فقط ۵۰ مورد نخست نمایش داده می‌شود.</p>}
+          </>}
+        </div>
+        {!!overview.ledger_sync_failures.count && <div className="notice error" role="alert">
+          <strong>{faNumber(overview.ledger_sync_failures.count)} ردیف همگام‌سازی دفتر حل‌نشده مانده است.</strong>
+          <ul>{overview.ledger_sync_failures.items.map((item) => <li key={item.ref_key}>
+            {item.source} · {item.ref_key} · تلاش {faNumber(item.attempts)} بار · {item.last_error}
+            {item.last_attempt_at && <span className="muted"> · آخرین تلاش: {new Date(item.last_attempt_at).toLocaleString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran' })}</span>}
+          </li>)}</ul>
+          {overview.ledger_sync_failures.count > overview.ledger_sync_failures.items.length && <p>فقط ۵۰ ردیف آخر نمایش داده می‌شود.</p>}
+        </div>}
+        <div className="row wrap" role="list" aria-label="جمع موجودی بر اساس نوع دارنده و سطل">
+          {(['customer', 'vendor', 'creator'] as const).map((holder) => <article className="card stack" key={holder} role="listitem">
+            <strong>{holderTypeName[holder]}</strong>
+            {Object.entries(overview.balances_by_holder_type[holder] || {}).map(([bucket, amount]) =>
+              <span key={bucket}>{bucketName[bucket] || bucket}: {faNumber(amount)} تومان</span>)}
+            {holder !== 'customer' && <span className="muted">بدهی: {faNumber(overview.debt_by_holder_type_toman[holder])} تومان</span>}
+          </article>)}
+        </div>
+      </section>}
+
+      <section className="card stack" aria-labelledby="wallet-manual-adjustment-title">
+        <div><h2 id="wallet-manual-adjustment-title">اصلاح مستند موجودی</h2>
+          <p className="muted">هر اصلاح ابتدا پیشنهاد می‌شود و مدیر دیگری باید آن را تأیید کند. سطل هدیه از این مسیر تغییر نمی‌کند.</p></div>
+        <form className="row wrap" onSubmit={proposeManualAdjustment}>
+          <label className="stack">نوع دارنده
+            <select className="input" value={adjustmentHolder} onChange={(event) => {
+              const next = event.target.value as AdjustmentHolder;
+              setAdjustmentHolder(next); setAdjustmentBucket(adjustmentBuckets[next][0].value);
+            }}>
+              <option value="customer">مشتری</option><option value="vendor">فروشنده</option><option value="creator">کریتور</option>
+            </select>
+          </label>
+          <label className="stack">سطل
+            <select className="input" value={adjustmentBucket} onChange={(event) => setAdjustmentBucket(event.target.value)}>
+              {adjustmentBuckets[adjustmentHolder].map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <label className="stack">شناسهٔ دارنده
+            <input className="input" value={adjustmentHolderId} onChange={(event) => setAdjustmentHolderId(event.target.value)} maxLength={128} required />
+          </label>
+          <label className="stack">مبلغ اصلاح به تومان، عدد منفی برای کسر
+            <input className="input" type="number" step="1" value={adjustmentAmount} onChange={(event) => setAdjustmentAmount(event.target.value)} required />
+          </label>
+          <label className="stack">دلیل مستند
+            <input className="input" value={adjustmentReason} onChange={(event) => setAdjustmentReason(event.target.value)} minLength={5} maxLength={1000} required />
+          </label>
+          <button className="btn" disabled={busy}>ثبت برای بررسی</button>
+        </form>
+        <div className="stack">
+          <h3>درخواست‌های در انتظار</h3>
+          {!manualAdjustments.length ? <p className="muted">درخواست بازی وجود ندارد.</p> : manualAdjustments.map((row) => <article className="card stack" key={row.id}>
+            <div className="row wrap"><strong>درخواست {faNumber(row.id)}</strong>
+              <span>{holderTypeName[row.holder_type]} · {row.holder_id} · {bucketName[row.bucket] || row.bucket}</span>
+              <b>{faNumber(row.amount_toman)} تومان</b><span>ثبت‌کننده: {row.proposed_by}</span></div>
+            <p className="muted">{row.reason_fa}</p>
+            <label className="stack">دلیل رد، در صورت رد
+              <input className="input" value={adjustmentRejectReasons[row.id] || ''}
+                onChange={(event) => setAdjustmentRejectReasons((current) => ({ ...current, [row.id]: event.target.value }))} maxLength={1000} />
+            </label>
+            <div className="row wrap">
+              <button className="btn" disabled={busy} onClick={() => decideManualAdjustment(row, 'approved')}>تأیید و ثبت در دفتر</button>
+              <button className="btn danger" disabled={busy} onClick={() => decideManualAdjustment(row, 'rejected')}>رد درخواست</button>
+            </div>
+          </article>)}
+        </div>
+      </section>
 
       <section className="card stack">
         <div className="section-head"><div><h2>درخواست‌های در انتظار بررسی</h2><p className="muted">شمارهٔ شبا در صف ماسک‌شده است؛ برداشت فقط از سطل قابل برداشت انجام می‌شود.</p></div><button className="btn secondary sm" disabled={busy} onClick={() => void load()}>به‌روزرسانی</button></div>
