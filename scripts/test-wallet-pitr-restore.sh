@@ -68,9 +68,13 @@ docker exec "$NAME" psql -U marketplace -d wallet -v ON_ERROR_STOP=1 -c \
 target_time="$(docker exec "$NAME" psql -U marketplace -d wallet -tAc \
   "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00')" | tr -d '[:space:]')"
 [[ -n "$target_time" ]] || { echo "could not capture PITR target time" >&2; exit 1; }
-sleep 1
+echo "PITR target time: $target_time"
+sleep 5
 docker exec "$NAME" psql -U marketplace -d wallet -v ON_ERROR_STOP=1 -c \
   "INSERT INTO pitr_probe VALUES ('after_target');" >/dev/null
+after_target_time="$(docker exec "$NAME" psql -U marketplace -d wallet -tAc \
+  "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00')" | tr -d '[:space:]')"
+echo "PITR after-target insert completed at: $after_target_time"
 docker exec "$NAME" psql -U marketplace -d wallet -c "SELECT pg_switch_wal()" >/dev/null
 wal_file="$(docker exec "$NAME" psql -U marketplace -d wallet -tAc \
   "SELECT pg_walfile_name(pg_create_restore_point('pitr_archive_end'))" | tr -d '[:space:]')"
