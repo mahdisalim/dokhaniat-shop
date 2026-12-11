@@ -743,11 +743,8 @@ def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(m
     from app import identity, notify_client
 
     calls = []
-    monkeypatch.setattr(notify_client, "security_recorders", calls)
+    monkeypatch.setattr(notify_client, "security_recorders", [calls.append])
     monkeypatch.setattr(notify_client, "notifications_url", lambda: "")  # no network or real email in tests
-    # Route handlers import this callable directly; bind it to the instrumented
-    # module instance used by the test before exercising successful changes.
-    monkeypatch.setattr(identity, "send_security_alert", notify_client.send_security_alert)
     monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "true")
     email, tokens = _verified_user()
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
