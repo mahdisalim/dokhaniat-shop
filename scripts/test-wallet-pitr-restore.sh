@@ -18,6 +18,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$TMP/wal-archive" "$TMP/media"
+docker run --rm --user root -v "$TMP/wal-archive:/var/lib/postgresql/wal-archive" \
+  postgres:16-alpine chown postgres:postgres /var/lib/postgresql/wal-archive
 cat > "$TMP/wallet.env" <<EOF
 CONTAINER_PREFIX=$PREFIX
 WALLET_POSTGRES_USER=marketplace
@@ -27,12 +29,10 @@ EOF
 docker run -d --name "$NAME" \
   -e POSTGRES_USER=marketplace -e POSTGRES_PASSWORD=ci-test-password -e POSTGRES_DB=wallet \
   -v "$TMP/wal-archive:/var/lib/postgresql/wal-archive" \
-  postgres:16-alpine sh -ec '
-    chown postgres:postgres /var/lib/postgresql/wal-archive
-    exec /usr/local/bin/docker-entrypoint.sh postgres \
-      -c wal_level=replica -c archive_mode=on -c archive_timeout=1s \
-      -c "archive_command=if test -f /var/lib/postgresql/wal-archive/%f; then cmp -s %p /var/lib/postgresql/wal-archive/%f; else cp %p /var/lib/postgresql/wal-archive/%f; fi"
-  ' >/dev/null
+  postgres:16-alpine postgres \
+    -c wal_level=replica -c archive_mode=on -c archive_timeout=1s \
+    -c "archive_command=if test -f /var/lib/postgresql/wal-archive/%f; then cmp -s %p /var/lib/postgresql/wal-archive/%f; else cp %p /var/lib/postgresql/wal-archive/%f; fi" \
+  >/dev/null
 
 ready=false
 for _ in $(seq 1 60); do

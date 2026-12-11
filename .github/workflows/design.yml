@@ -251,6 +251,7 @@ jobs:
         if: matrix.service != 'wallet'
         env:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+          JWT_SECRET: ci-migration-placeholder
         run: alembic upgrade head && alembic downgrade base
 
   wallet-pitr:
