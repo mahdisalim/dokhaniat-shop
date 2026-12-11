@@ -7,10 +7,19 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app import operations_api
 from app.config import settings
 from app.db import Base
 from app.ledger import PostingSpec, post_txn, reconcile_balances
-from app.models import ManualAdjustment, WalletAccount, WalletBalance, WalletGiftCampaign, WalletGiftGrant
+from app.models import (
+    LedgerSyncFailure,
+    ManualAdjustment,
+    WalletAccount,
+    WalletBalance,
+    WalletGiftCampaign,
+    WalletGiftGrant,
+    WalletTransaction,
+)
 from app.operations_api import (
     ManualAdjustmentCreateIn,
     ManualAdjustmentDecisionIn,
@@ -50,6 +59,7 @@ def test_manual_adjustment_rejects_zero_amount():
 
 def test_admin_overview_sums_holder_buckets_debt_pending_gifts_and_reconciliation(session, monkeypatch):
     _enable_wallet(monkeypatch)
+    monkeypatch.setattr(operations_api, "_fetch_payments_balances", lambda: ({}, None))
     post_txn(session, "opening_balance", [
         PostingSpec("customer", "801", "topup", 75),
         PostingSpec("system", "overview-seed", "adjustments", -75),
@@ -84,6 +94,47 @@ def test_admin_overview_sums_holder_buckets_debt_pending_gifts_and_reconciliatio
     assert result["pending_gifts"] == {"count": 1, "amount_toman": 50}
     assert result["reconciliation"]["status"] == "balanced"
     assert result["reconciliation"]["discrepancy_count"] == 0
+
+
+def test_admin_overview_reports_sync_failures_and_read_only_vendor_differences(session, monkeypatch):
+    _enable_wallet(monkeypatch)
+    vendor_id = "901"
+    post_txn(session, "opening_balance", [
+        PostingSpec("vendor", vendor_id, "pending", 40),
+        PostingSpec("vendor", vendor_id, "available", 300),
+        PostingSpec("system", "vendor-reconciliation-seed", "adjustments", -340),
+    ], "vendor-reconciliation-seed")
+    session.add(LedgerSyncFailure(
+        ref_key="payments:late-vendor-row",
+        source="payments",
+        payload_json={"ref_key": "late-vendor-row"},
+        last_error="temporary sync failure",
+        attempts=2,
+        last_attempt_at=datetime.now(ZoneInfo("UTC")),
+    ))
+    session.flush()
+    transaction_count = session.query(WalletTransaction).count()
+    monkeypatch.setattr(operations_api, "_fetch_payments_balances", lambda: ({
+        901: {"pending": 40, "payable": 250, "in_payout": 0, "paid": 0},
+    }, None))
+
+    result = admin_wallet_overview(session, _admin={"sub": "admin"})
+
+    assert result["ledger_sync_failures"]["count"] == 1
+    assert result["ledger_sync_failures"]["items"][0]["ref_key"] == "payments:late-vendor-row"
+    assert result["vendor_reconciliation"]["status"] == "attention"
+    assert result["vendor_reconciliation"]["discrepancies"] == [{
+        "vendor_id": 901,
+        "payments_bucket": "payable",
+        "wallet_amount_toman": 300,
+        "payments_amount_toman": 250,
+        "difference_toman": 50,
+    }]
+    assert session.query(WalletTransaction).count() == transaction_count
+    assert session.query(WalletBalance).join(WalletAccount).filter(
+        WalletAccount.holder_type == "vendor", WalletAccount.holder_id == vendor_id,
+        WalletAccount.bucket == "available",
+    ).one().balance_toman == 300
 
 
 def test_jalali_month_range_is_tehran_local_and_rejects_nonexistent_esfand_day():

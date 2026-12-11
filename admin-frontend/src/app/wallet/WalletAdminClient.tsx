@@ -33,6 +33,16 @@ type Overview = {
     status: 'balanced' | 'attention'; checked_at: string; discrepancy_count: number;
     discrepancies: { account_id: number; balance_toman: number; posted_total_toman: number; difference_toman: number }[];
   };
+  vendor_reconciliation: {
+    status: 'disabled' | 'unavailable' | 'balanced' | 'attention'; checked_at: string; vendor_count: number;
+    discrepancy_count: number; warning_code: string | null;
+    discrepancies: { vendor_id: number; payments_bucket: string; wallet_amount_toman: number;
+      payments_amount_toman: number; difference_toman: number }[];
+  };
+  ledger_sync_failures: {
+    count: number;
+    items: { ref_key: string; source: string; attempts: number; last_error: string; last_attempt_at: string | null }[];
+  };
 };
 
 const faNumber = (value: number) => Number(value || 0).toLocaleString('fa-IR');
@@ -212,11 +222,17 @@ export default function WalletAdminClient() {
       {notice && <div className="notice success" role="status">{notice}</div>}
 
       {overview && <section className="card stack" aria-labelledby="wallet-overview-title">
-        <div className="section-head"><div><h2 id="wallet-overview-title">نمای کلی کیف‌ها و تطبیق</h2><p className="muted">وضعیت تطبیق هنگام بازشدن این گزارش دوباره محاسبه می‌شود.</p></div>
-          <span className={`badge ${overview.reconciliation.status === 'balanced' ? '' : 'error'}`}>
-            {overview.reconciliation.status === 'balanced' ? 'دفتر متوازن' : `نیازمند بررسی: ${faNumber(overview.reconciliation.discrepancy_count)} اختلاف`}
-          </span>
-        </div>
+        {(() => {
+          const warningCount = overview.reconciliation.discrepancy_count
+            + overview.vendor_reconciliation.discrepancy_count + overview.ledger_sync_failures.count
+            + (overview.vendor_reconciliation.status === 'unavailable' ? 1 : 0);
+          const needsAttention = warningCount > 0 || overview.vendor_reconciliation.status === 'unavailable';
+          return <div className="section-head"><div><h2 id="wallet-overview-title">نمای کلی کیف‌ها و تطبیق</h2><p className="muted">وضعیت تطبیق هنگام بازشدن این گزارش دوباره محاسبه می‌شود.</p></div>
+            <span className={`badge ${needsAttention ? 'error' : ''}`}>
+              {needsAttention ? `نیازمند بررسی: ${faNumber(warningCount)} مورد` : 'دفتر متوازن'}
+            </span>
+          </div>;
+        })()}
         <div className="row wrap">
           <div className="card"><strong>بدهی کل</strong><div>{faNumber(overview.total_debt_toman)} تومان</div></div>
           <div className="card"><strong>هدیه‌های در انتظار</strong><div>{faNumber(overview.pending_gifts.amount_toman)} تومان · {faNumber(overview.pending_gifts.count)} مورد</div></div>
@@ -229,6 +245,29 @@ export default function WalletAdminClient() {
           </li>)}</ul>
           {overview.reconciliation.discrepancy_count > overview.reconciliation.discrepancies.length &&
             <p>فقط ۵۰ مورد نخست نمایش داده می‌شود؛ تعداد کل {faNumber(overview.reconciliation.discrepancy_count)} است.</p>}
+        </div>}
+        <div className={`notice ${overview.vendor_reconciliation.status === 'attention' || overview.vendor_reconciliation.status === 'unavailable' ? 'error' : ''}`} role={overview.vendor_reconciliation.status === 'attention' || overview.vendor_reconciliation.status === 'unavailable' ? 'alert' : 'status'}>
+          <strong>تطبیق Wallet با دفتر Payments</strong>
+          {overview.vendor_reconciliation.status === 'disabled' && <p>مقایسهٔ دفتر فروشندگان غیرفعال است.</p>}
+          {overview.vendor_reconciliation.status === 'unavailable' && <p>دفتر Payments در دسترس نبود؛ مقایسه انجام نشد.</p>}
+          {overview.vendor_reconciliation.status === 'balanced' && <p>موجودی‌های فروشندگان در {faNumber(overview.vendor_reconciliation.vendor_count)} فروشنده با دفتر Payments برابر است.</p>}
+          {overview.vendor_reconciliation.status === 'attention' && <>
+            <p>{faNumber(overview.vendor_reconciliation.discrepancy_count)} اختلاف در {faNumber(overview.vendor_reconciliation.vendor_count)} فروشنده پیدا شد. این گزارش فقط هشدار می‌دهد و موجودی‌ها را تغییر نمی‌دهد.</p>
+            <p className="muted">مقایسه بر اساس سطل‌های pending، payable، in_payout و paid است؛ سطل paid با حساب clearing متناظر Wallet سنجیده می‌شود.</p>
+            <ul>{overview.vendor_reconciliation.discrepancies.map((item) => <li key={`${item.vendor_id}-${item.payments_bucket}`}>
+              فروشندهٔ {faNumber(item.vendor_id)} · {item.payments_bucket} · Wallet: {faNumber(item.wallet_amount_toman)} · Payments: {faNumber(item.payments_amount_toman)} · اختلاف: {faNumber(item.difference_toman)} تومان
+            </li>)}</ul>
+            {overview.vendor_reconciliation.discrepancy_count > overview.vendor_reconciliation.discrepancies.length &&
+              <p>فقط ۵۰ مورد نخست نمایش داده می‌شود.</p>}
+          </>}
+        </div>
+        {!!overview.ledger_sync_failures.count && <div className="notice error" role="alert">
+          <strong>{faNumber(overview.ledger_sync_failures.count)} ردیف همگام‌سازی دفتر حل‌نشده مانده است.</strong>
+          <ul>{overview.ledger_sync_failures.items.map((item) => <li key={item.ref_key}>
+            {item.source} · {item.ref_key} · تلاش {faNumber(item.attempts)} بار · {item.last_error}
+            {item.last_attempt_at && <span className="muted"> · آخرین تلاش: {new Date(item.last_attempt_at).toLocaleString('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran' })}</span>}
+          </li>)}</ul>
+          {overview.ledger_sync_failures.count > overview.ledger_sync_failures.items.length && <p>فقط ۵۰ ردیف آخر نمایش داده می‌شود.</p>}
         </div>}
         <div className="row wrap" role="list" aria-label="جمع موجودی بر اساس نوع دارنده و سطل">
           {(['customer', 'vendor', 'creator'] as const).map((holder) => <article className="card stack" key={holder} role="listitem">

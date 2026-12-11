@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import date, datetime, time, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, select
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app.internal_auth import internal_headers
 from app.ledger import (
     IdempotencyConflict,
     InsufficientBalance,
@@ -27,6 +30,7 @@ from app.ledger import (
 )
 from app.models import (
     ManualAdjustment,
+    LedgerSyncFailure,
     WalletAccount,
     WalletBalance,
     WalletGiftGrant,
@@ -37,8 +41,110 @@ from app.security import require_admin
 
 
 router = APIRouter(tags=["wallet operations"])
+log = logging.getLogger("wallet.operations")
 _TEHRAN = ZoneInfo("Asia/Tehran")
 _HOLDER_TYPES = ("customer", "vendor", "creator")
+_PAYMENTS_BUCKETS = ("pending", "payable", "in_payout", "paid")
+_WALLET_BUCKETS = {"pending": "pending", "payable": "available", "in_payout": "reserved"}
+
+
+def _fetch_payments_balances() -> tuple[dict[int, dict[str, int]] | None, str | None]:
+    base = (settings.payments_service_url or "").strip().rstrip("/")
+    headers = internal_headers()
+    if not base or not headers:
+        return None, "payments_unavailable"
+    try:
+        with httpx.Client(timeout=8.0, headers=headers) as client:
+            response = client.get(f"{base}/internal/finance/balances")
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        log.warning("payments vendor balance comparison unavailable (%s)", type(exc).__name__)
+        return None, "payments_unavailable"
+
+    vendors = payload.get("vendors") if isinstance(payload, dict) else None
+    if not isinstance(vendors, list):
+        return None, "payments_invalid_response"
+    result: dict[int, dict[str, int]] = {}
+    try:
+        for item in vendors:
+            if not isinstance(item, dict) or not isinstance(item.get("balances"), dict):
+                return None, "payments_invalid_response"
+            vendor_id = int(item["vendor_id"])
+            values = item["balances"]
+            result[vendor_id] = {bucket: int(values.get(bucket) or 0) for bucket in _PAYMENTS_BUCKETS}
+    except (KeyError, TypeError, ValueError):
+        return None, "payments_invalid_response"
+    return result, None
+
+
+def _vendor_reconciliation(db: Session, checked_at: datetime) -> dict:
+    if not settings.feature_wallet_vendor:
+        return {"status": "disabled", "checked_at": checked_at.isoformat(), "vendor_count": 0,
+                "discrepancy_count": 0, "discrepancies": [], "warning_code": None}
+    payments, warning_code = _fetch_payments_balances()
+    if payments is None:
+        return {"status": "unavailable", "checked_at": checked_at.isoformat(), "vendor_count": 0,
+                "discrepancy_count": 0, "discrepancies": [], "warning_code": warning_code}
+
+    wallet_rows = db.execute(
+        select(WalletAccount.holder_id, WalletAccount.bucket,
+               func.coalesce(func.sum(WalletBalance.balance_toman), 0))
+        .join(WalletBalance, WalletBalance.account_id == WalletAccount.id)
+        .where(WalletAccount.holder_type == "vendor")
+        .group_by(WalletAccount.holder_id, WalletAccount.bucket)
+    ).all()
+    wallet_by_vendor: dict[int, dict[str, int]] = {}
+    for holder_id, bucket, amount in wallet_rows:
+        try:
+            vendor_id = int(holder_id)
+        except (TypeError, ValueError):
+            continue
+        wallet_by_vendor.setdefault(vendor_id, {})[str(bucket)] = int(amount or 0)
+
+    vendor_ids = sorted(set(wallet_by_vendor) | set(payments))
+    clearing_by_vendor: dict[str, int] = {}
+    if vendor_ids:
+        clearing_rows = db.execute(
+            select(WalletAccount.holder_id, func.coalesce(func.sum(WalletBalance.balance_toman), 0))
+            .join(WalletBalance, WalletBalance.account_id == WalletAccount.id)
+            .where(
+                WalletAccount.holder_type == "system",
+                WalletAccount.bucket == "clearing",
+                WalletAccount.holder_id.in_([f"payout_clearing:vendor:{vendor_id}" for vendor_id in vendor_ids]),
+            )
+            .group_by(WalletAccount.holder_id)
+        ).all()
+        clearing_by_vendor = {str(holder_id): int(amount or 0) for holder_id, amount in clearing_rows}
+
+    discrepancies: list[dict] = []
+    for vendor_id in vendor_ids:
+        wallet = wallet_by_vendor.get(vendor_id, {})
+        payments_balance = payments.get(vendor_id, {})
+        for payments_bucket in _PAYMENTS_BUCKETS:
+            wallet_amount = (
+                clearing_by_vendor.get(f"payout_clearing:vendor:{vendor_id}", 0)
+                if payments_bucket == "paid"
+                else wallet.get(_WALLET_BUCKETS[payments_bucket], 0)
+            )
+            payments_amount = payments_balance.get(payments_bucket, 0)
+            if wallet_amount != payments_amount:
+                discrepancies.append({
+                    "vendor_id": vendor_id,
+                    "payments_bucket": payments_bucket,
+                    "wallet_amount_toman": wallet_amount,
+                    "payments_amount_toman": payments_amount,
+                    "difference_toman": wallet_amount - payments_amount,
+                })
+
+    return {
+        "status": "attention" if discrepancies else "balanced",
+        "checked_at": checked_at.isoformat(),
+        "vendor_count": len(vendor_ids),
+        "discrepancy_count": len(discrepancies),
+        "discrepancies": discrepancies[:50],
+        "warning_code": None,
+    }
 
 
 class ManualAdjustmentCreateIn(BaseModel):
@@ -121,6 +227,12 @@ def _admin_overview(db: Session) -> dict:
     ).one()
     discrepancies = reconcile_balances(db)
     checked_at = datetime.now(timezone.utc)
+    failure_count = int(db.scalar(select(func.count()).select_from(LedgerSyncFailure).where(
+        LedgerSyncFailure.resolved_at.is_(None)
+    )) or 0)
+    failures = db.execute(select(LedgerSyncFailure).where(
+        LedgerSyncFailure.resolved_at.is_(None)
+    ).order_by(LedgerSyncFailure.last_attempt_at.desc(), LedgerSyncFailure.ref_key.asc()).limit(50)).scalars().all()
     return {
         "balances_by_holder_type": balances,
         "debt_by_holder_type_toman": debt_by_holder,
@@ -131,6 +243,17 @@ def _admin_overview(db: Session) -> dict:
             "checked_at": checked_at.isoformat(),
             "discrepancy_count": len(discrepancies),
             "discrepancies": discrepancies[:50],
+        },
+        "vendor_reconciliation": _vendor_reconciliation(db, checked_at),
+        "ledger_sync_failures": {
+            "count": failure_count,
+            "items": [{
+                "ref_key": row.ref_key,
+                "source": row.source,
+                "attempts": int(row.attempts or 0),
+                "last_error": row.last_error,
+                "last_attempt_at": row.last_attempt_at.isoformat() if row.last_attempt_at else None,
+            } for row in failures],
         },
     }
 
