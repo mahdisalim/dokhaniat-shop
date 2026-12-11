@@ -4,6 +4,7 @@ from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
 import json
+import hashlib
 from datetime import datetime, timezone
 
 import httpx
@@ -11,6 +12,7 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import Gateway, Payment
@@ -149,6 +151,10 @@ def _payment_back(payment: Payment, kind: str, extra: str = "") -> RedirectRespo
         else:
             destination = f"{settings.public_base_url.rstrip('/')}/club"
         return RedirectResponse(f"{destination}?{status}={payment.subject_id}{suffix}", status_code=302)
+    if payment.purpose == "wallet_topup":
+        status = "paid" if kind == "paid" else "failed"
+        suffix = f"&{extra}" if extra else ""
+        return RedirectResponse(f"{settings.public_base_url.rstrip('/')}/account/wallet?topup={status}{suffix}", status_code=302)
     return _back(kind, payment.order_id, extra)
 
 
@@ -161,12 +167,86 @@ def _alert(title: str, body: str, entity_id: str) -> None:
         pass
 
 
+WALLET_TOPUP_NOTIFICATION_PENDING = "wallet_topup_notification_pending"
+
+
+def _lock_wallet_topup_user(db: Session, user_id: int) -> None:
+    """Serialize customer top-up starts so two simultaneous requests cannot both pass the balance cap."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    raw = hashlib.sha256(f"wallet-topup:{int(user_id)}".encode("ascii")).digest()[:8]
+    lock_key = int.from_bytes(raw, byteorder="big", signed=True)
+    db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+
+
+def _authorize_wallet_topup(user_id: int, amount_toman: int) -> None:
+    base = (settings.wallet_service_url or "").strip().rstrip("/")
+    if not base:
+        _fa_err(503, "wallet_unavailable", "کیف پول برای شروع شارژ در دسترس نیست.")
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            response = client.post(
+                f"{base}/internal/holders/customer/{int(user_id)}/topup-policy",
+                headers=internal_headers(),
+                json={"amount_toman": int(amount_toman)},
+            )
+    except Exception:
+        _fa_err(503, "wallet_unavailable", "امکان بررسی سقف شارژ کیف پول وجود ندارد؛ دوباره تلاش کنید.")
+    if response.status_code == 200:
+        return
+    if 400 <= response.status_code < 500:
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            detail = None
+        if detail:
+            raise HTTPException(response.status_code, detail=detail)
+    _fa_err(503, "wallet_unavailable", "امکان بررسی سقف شارژ کیف پول وجود ندارد؛ دوباره تلاش کنید.")
+
+
+def _notify_wallet_topup(payment: Payment) -> bool:
+    base = (settings.notifications_service_url or "").strip().rstrip("/")
+    if not base:
+        return False
+    amount = f"{int(payment.verified_amount_toman or payment.amount_toman):,}".translate(
+        str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    )
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            response = client.post(
+                f"{base}/internal/send",
+                headers=internal_headers(),
+                json={
+                    "event": "wallet_topup",
+                    "data": {"amount": amount,
+                             "wallet_url": f"{settings.public_base_url.rstrip('/')}/account/wallet"},
+                    "user_id": int(payment.user_id),
+                    "idempotency_key": f"wallet-topup:{int(payment.id)}",
+                },
+            )
+        return response.status_code == 200
+    except Exception:
+        return False
+
+
+def _ensure_wallet_topup_notification(payment: Payment, db: Session) -> None:
+    if _notify_wallet_topup(payment):
+        if payment.note == WALLET_TOPUP_NOTIFICATION_PENDING:
+            payment.note = ""
+            db.commit()
+    else:
+        payment.note = WALLET_TOPUP_NOTIFICATION_PENDING
+        db.commit()
+
+
 @app.post("/pay", response_model=StartPaymentOut)
 def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     gw_row = db.query(Gateway).filter(Gateway.code == body.gateway_code, Gateway.is_enabled.is_(True)).first()
     if not gw_row:
         _fa_err(400, "gateway_unavailable", "این درگاه پرداخت در دسترس نیست.")
     uid = int(payload["sub"])
+    if body.purpose == "wallet_topup":
+        _lock_wallet_topup_user(db, uid)
     if body.purpose == "order":
         if body.order_id <= 0 or body.subject_id is not None:
             _fa_err(422, "invalid_payment_target", "سفارش پرداخت معتبر نیست.")
@@ -192,6 +272,14 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         payment_order_id, subject_id = 0, int(body.subject_id)
         amount = int(body.amount_toman)
         description = f"Vendor deposit {subject_id}"
+    elif body.purpose == "wallet_topup":
+        if not (settings.feature_wallet and settings.feature_wallet_customer_topup):
+            _fa_err(503, "wallet_unavailable", "شارژ کیف پول مشتری فعلاً فعال نیست.")
+        if body.order_id not in (0, None) or body.subject_id is not None or body.amount_toman is None:
+            _fa_err(422, "invalid_payment_target", "مبلغ شارژ کیف پول معتبر نیست.")
+        payment_order_id, subject_id = 0, None
+        amount = int(body.amount_toman)
+        description = f"Customer wallet top-up {uid}"
     else:
         if body.purpose not in ("club_subscription", "vendor_plan") or body.order_id not in (0, None) or not body.subject_id:
             _fa_err(422, "invalid_payment_target", "نوع پرداخت اشتراک معتبر نیست.")
@@ -208,12 +296,27 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
                                          Payment.purpose == body.purpose, Payment.subject_id == subject_id,
                                          Payment.order_id == payment_order_id, Payment.user_id == uid)
                 .order_by(Payment.id.desc()).first())
-        if same and body.purpose == "vendor_deposit" and same.amount_toman != amount:
+        if same and body.purpose in ("vendor_deposit", "wallet_topup") and same.amount_toman != amount:
             _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای مبلغ دیگری استفاده شده است.")
         if same and same.status in ("initiated", "redirected") and same.amount_toman == amount and same.redirect_url:
             return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
         if same and body.purpose == "vendor_deposit":
             _fa_err(409, "vendor_deposit_payment_finalized", "این درخواست واریز قبلاً نهایی شده است؛ برای واریز جدید کلید تازه بسازید.")
+        if same and body.purpose == "wallet_topup":
+            if same.status in ("initiated", "redirected"):
+                _fa_err(409, "payment_in_progress", "درخواست شارژ در حال آماده‌سازی است؛ کمی بعد دوباره تلاش کنید.")
+            _fa_err(409, "wallet_topup_payment_finalized", "این درخواست شارژ قبلاً نهایی شده است؛ برای شارژ جدید کلید تازه بسازید.")
+    if body.purpose == "wallet_topup":
+        active = (db.query(Payment).filter(Payment.purpose == "wallet_topup", Payment.user_id == uid,
+                 Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
+        if active:
+            if active.amount_toman != amount:
+                _fa_err(409, "wallet_topup_in_progress", "یک درخواست شارژ با مبلغ دیگری هنوز نهایی نشده است.")
+            if active.redirect_url:
+                return StartPaymentOut(payment_id=active.id, authority=active.authority or "",
+                                       redirect_url=active.redirect_url, gateway_code=active.gateway_code)
+            _fa_err(409, "payment_in_progress", "درخواست شارژ در حال آماده‌سازی است؛ کمی بعد دوباره تلاش کنید.")
+        _authorize_wallet_topup(uid, amount)
     # One live gateway attempt per purchase, even if a client retries with a new key.
     if body.purpose not in ("order", "vendor_deposit"):
         same = (db.query(Payment).filter(Payment.purpose == body.purpose, Payment.subject_id == subject_id,
@@ -278,6 +381,37 @@ def _mark_paid(payment: Payment, db: Session) -> RedirectResponse:
         payment.note = f"wallet deposit sync HTTP {r.status_code}"
         db.commit()
         _alert("واریز فروشنده در کیف پول همگام نشد", f"پرداخت #{payment.id} تأیید شد اما ثبت واریز کیف پول نیاز به تلاش دوباره دارد.", str(payment.id))
+        return _payment_back(payment, "paid", "pending=1")
+    if payment.purpose == "wallet_topup":
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                r = client.post(
+                    f"{settings.wallet_service_url.rstrip('/')}/internal/holders/customer/{int(payment.user_id)}/topups",
+                    headers=internal_headers(),
+                    json={"payment_id": int(payment.id),
+                          "amount_toman": int(payment.verified_amount_toman or payment.amount_toman)},
+                )
+        except Exception as exc:
+            payment.status = "paid_wallet_sync_failed"
+            payment.note = f"wallet customer topup sync error: {type(exc).__name__}"[:255]
+            db.commit()
+            _alert("شارژ کیف پول پس از پرداخت ثبت نشد", f"پرداخت #{payment.id} تأیید شد اما ثبت شارژ کیف پول نیاز به تلاش دوباره دارد.", str(payment.id))
+            return _payment_back(payment, "paid", "pending=1")
+        if r.status_code == 200:
+            result = r.json()
+            payment.status = "paid"
+            payment.note = ""
+            db.commit()
+            if result.get("max_balance_exceeded"):
+                _alert("سقف موجودی کیف پول پس از پرداخت رد شد",
+                       f"پرداخت تأییدشدهٔ #{payment.id} به کیف پول مشتری افزوده شد و موجودی از سقف تنظیم‌شده بیشتر است.",
+                       str(payment.id))
+            _ensure_wallet_topup_notification(payment, db)
+            return _payment_back(payment, "paid")
+        payment.status = "paid_wallet_sync_failed"
+        payment.note = f"wallet customer topup sync HTTP {r.status_code}"
+        db.commit()
+        _alert("شارژ کیف پول پس از پرداخت ثبت نشد", f"پرداخت #{payment.id} تأیید شد اما ثبت شارژ کیف پول نیاز به تلاش دوباره دارد.", str(payment.id))
         return _payment_back(payment, "paid", "pending=1")
     if payment.purpose in ("club_subscription", "vendor_plan"):
         base = settings.club_service_url.strip().rstrip("/")
@@ -345,10 +479,14 @@ def payment_callback(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(404, "Payment not found")
     # Idempotent: a repeated callback never verifies or books the money twice.
     if payment.status == "paid":
+        if payment.purpose == "wallet_topup" and payment.note == WALLET_TOPUP_NOTIFICATION_PENDING:
+            _ensure_wallet_topup_notification(payment, db)
         return _payment_back(payment, "paid")
     if payment.status in ("paid_order_sync_failed", "paid_club_sync_failed", "paid_wallet_sync_failed"):
         return _mark_paid(payment, db)
-    if payment.status not in ("initiated", "redirected"):
+    if payment.status not in ("initiated", "redirected") and not (
+        payment.purpose == "wallet_topup" and payment.status == "failed"
+    ):
         return _payment_back(payment, "failed", "refund=1" if payment.status == "paid_needs_refund" else "")
     gateway = get_gateway(payment.gateway_code)
     result = gateway.verify(amount_toman=payment.amount_toman, authority=authority, callback_data=params)

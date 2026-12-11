@@ -40,8 +40,10 @@ from app.models import (
     WalletTransaction,
     WithdrawalRequest,
     WalletHold,
+    WalletGiftLot,
+    utcnow,
 )
-from app.security import require_admin
+from app.security import get_auth_payload, require_admin
 
 log = logging.getLogger("wallet.finance")
 router = APIRouter(tags=["wallet finance"])
@@ -55,6 +57,15 @@ class WithdrawalCreateIn(BaseModel):
 
 
 class VendorDepositIn(BaseModel):
+    payment_id: int = Field(gt=0)
+    amount_toman: int = Field(gt=0)
+
+
+class CustomerTopupIn(BaseModel):
+    amount_toman: int = Field(gt=0)
+
+
+class CustomerTopupCreditIn(BaseModel):
     payment_id: int = Field(gt=0)
     amount_toman: int = Field(gt=0)
 
@@ -429,6 +440,139 @@ def _balance_for(db: Session, holder_type: str, holder_id: str, bucket: str) -> 
                WalletAccount.bucket == bucket)
     ).scalar_one_or_none()
     return int(value or 0)
+
+
+def _customer_wallet_state(db: Session, holder_id: str) -> dict:
+    rows = db.execute(
+        select(WalletAccount.bucket, WalletBalance.balance_toman)
+        .join(WalletBalance, WalletBalance.account_id == WalletAccount.id)
+        .where(WalletAccount.holder_type == "customer", WalletAccount.holder_id == str(holder_id))
+    ).all()
+    balances = {str(bucket): int(amount or 0) for bucket, amount in rows}
+    now = utcnow()
+    available_gifts = db.execute(
+        select(func.coalesce(func.sum(WalletGiftLot.remaining_toman), 0))
+        .join(WalletAccount, WalletAccount.id == WalletGiftLot.account_id)
+        .where(
+            WalletAccount.holder_type == "customer",
+            WalletAccount.holder_id == str(holder_id),
+            WalletAccount.bucket == "gift",
+            WalletGiftLot.remaining_toman > 0,
+            (WalletGiftLot.expires_at.is_(None)) | (WalletGiftLot.expires_at > now),
+        )
+    ).scalar_one()
+    balances["gift"] = int(available_gifts or 0)
+    total = sum(balances.values())
+    minimum = settings.topup_min_toman
+    maximum = settings.topup_max_toman
+    ceiling = settings.wallet_max_balance_toman
+    configured = (
+        minimum is not None and maximum is not None and ceiling is not None
+        and int(minimum) > 0 and int(maximum) >= int(minimum) and int(ceiling) > 0
+    )
+    headroom = max(0, int(ceiling) - total) if ceiling is not None else 0
+    max_charge = min(int(maximum), headroom) if configured else 0
+    topup_enabled = bool(
+        settings.feature_wallet and settings.feature_wallet_customer_topup
+        and configured and max_charge >= int(minimum)
+    )
+    return {
+        "wallet_enabled": bool(settings.feature_wallet),
+        "balance_toman": total,
+        "balances": {bucket: balances.get(bucket, 0) for bucket in ("topup", "gift", "refund")},
+        "topup": {
+            "enabled": topup_enabled,
+            "min_toman": int(minimum) if minimum is not None else None,
+            "max_toman": max_charge,
+            "max_balance_toman": int(ceiling) if ceiling is not None else None,
+        },
+    }
+
+
+def _validate_customer_topup(db: Session, holder_id: str, amount_toman: int) -> dict:
+    state = _customer_wallet_state(db, holder_id)
+    topup = state["topup"]
+    if not topup["enabled"]:
+        _fa_error(503, "customer_topup_unavailable", "شارژ کیف پول فعلاً فعال نیست یا سقف‌های آن تنظیم نشده‌اند.")
+    amount = int(amount_toman)
+    if amount < topup["min_toman"]:
+        _fa_error(422, "topup_below_minimum", "مبلغ شارژ از حداقل مجاز کمتر است.")
+    if amount > topup["max_toman"]:
+        _fa_error(422, "topup_above_limit", "مبلغ شارژ از سقف مجاز این کیف پول بیشتر است.")
+    return {"allowed": True, "amount_toman": amount, "balance_toman": state["balance_toman"],
+            "max_balance_toman": topup["max_balance_toman"]}
+
+
+def book_customer_topup(db: Session, *, customer_id: str | int, payment_id: int, amount_toman: int) -> dict:
+    """Credit gateway-confirmed funds exactly once to the non-withdrawable customer topup bucket."""
+    customer_id = str(customer_id)
+    amount = int(amount_toman)
+    if not customer_id or not customer_id.isdigit() or amount <= 0 or int(payment_id) <= 0:
+        raise InvalidTransaction("شارژ کیف پول مشتری نامعتبر است")
+    topup_account = ensure_account(db, "customer", customer_id, "topup")
+    clearing_account = ensure_account(db, "system", "payment-clearing", "clearing")
+    account_ids = [topup_account.id, clearing_account.id]
+    locked = db.execute(
+        select(WalletBalance)
+        .where(WalletBalance.account_id.in_(account_ids))
+        .order_by(WalletBalance.account_id.asc())
+        .with_for_update()
+    ).scalars().all()
+    txn = post_txn(
+        db,
+        "customer_topup",
+        [
+            PostingSpec("customer", customer_id, "topup", amount),
+            PostingSpec("system", "payment-clearing", "clearing", -amount),
+        ],
+        f"payment:{int(payment_id)}",
+        ref_type="payment",
+        ref_id=str(int(payment_id)),
+        holder_type="customer",
+        holder_id=customer_id,
+        actor="system:payments",
+        note_fa="شارژ کیف پول مشتری از درگاه پرداخت",
+    )
+    db.flush()
+    balances = _customer_wallet_state(db, customer_id)
+    ceiling = balances["topup"]["max_balance_toman"]
+    return {
+        "payment_id": int(payment_id),
+        "transaction_id": int(txn.id),
+        "credited_toman": amount,
+        "balance_toman": balances["balance_toman"],
+        "max_balance_exceeded": ceiling is not None and balances["balance_toman"] > ceiling,
+    }
+
+
+@router.get("/me/finance")
+def customer_finance(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+    if not settings.feature_wallet:
+        _fa_error(503, "wallet_unavailable", "کیف پول فعلاً در دسترس نیست.")
+    try:
+        customer_id = str(int(payload.get("sub")))
+    except (TypeError, ValueError):
+        raise HTTPException(401, "Invalid customer identity")
+    return _customer_wallet_state(db, customer_id)
+
+
+@router.post("/internal/holders/customer/{holder_id}/topup-policy")
+def internal_customer_topup_policy(holder_id: str, body: CustomerTopupIn, db: Session = Depends(get_db)):
+    if not holder_id.isdigit():
+        _fa_error(422, "invalid_customer", "شناسهٔ مشتری معتبر نیست.")
+    return _validate_customer_topup(db, holder_id, body.amount_toman)
+
+
+@router.post("/internal/holders/customer/{holder_id}/topups")
+def internal_customer_topup(holder_id: str, body: CustomerTopupCreditIn, db: Session = Depends(get_db)):
+    try:
+        result = book_customer_topup(db, customer_id=holder_id, payment_id=body.payment_id,
+                                     amount_toman=body.amount_toman)
+        db.commit()
+        return result
+    except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
+        db.rollback()
+        _fa_error(exc.status_code, exc.code, str(exc))
 
 
 @router.post("/internal/holders/{holder_type}/{holder_id}/withdrawals")

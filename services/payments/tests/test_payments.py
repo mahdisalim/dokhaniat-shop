@@ -45,6 +45,9 @@ class FakeClient:
     ORDERS = {1: {"id": 1, "user_id": 7, "status": "pending", "total_toman": 5000, "payable": True, "reason": ""}}
     MARK = 200
     WALLET_DEPOSIT_STATUS = 200
+    WALLET_TOPUP_POLICY_STATUS = 200
+    WALLET_TOPUP_STATUS = 200
+    NOTIFICATION_STATUS = 200
     RECON: list = []
     def __init__(self, *a, **k): pass
     def __enter__(self): return self
@@ -63,6 +66,12 @@ class FakeClient:
         FakeClient.post_bodies.append((str(url), dict(json or {})))
         if "/internal/holders/vendor/" in str(url) and str(url).endswith("/deposits"):
             return FakeResp({"ok": True}, FakeClient.WALLET_DEPOSIT_STATUS)
+        if "/internal/holders/customer/" in str(url) and str(url).endswith("/topup-policy"):
+            return FakeResp({"allowed": True}, FakeClient.WALLET_TOPUP_POLICY_STATUS)
+        if "/internal/holders/customer/" in str(url) and str(url).endswith("/topups"):
+            return FakeResp({"ok": True, "max_balance_exceeded": False}, FakeClient.WALLET_TOPUP_STATUS)
+        if str(url).endswith("/internal/send"):
+            return FakeResp({"ok": True}, FakeClient.NOTIFICATION_STATUS)
         if "/internal/mark-paid/" in str(url):
             oid = int(str(url).rstrip("/").split("/")[-1])
             if FakeClient.MARK == 200 and oid in FakeClient.ORDERS:

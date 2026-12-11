@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.finance_api import book_customer_topup
 from app.ledger import InsufficientBalance, PostingSpec, create_hold, post_txn, write_audit
 from app.models import WalletAccount, WalletAuditLog, WalletBalance, WalletHold, WalletPosting, WalletTransaction
 
@@ -108,6 +109,38 @@ def test_concurrent_withdrawals_cannot_spend_deposit_or_overspend_available_post
                 for bucket in ("available", "reserved", "deposit", "gift")
             }
             assert balances == {"available": 300, "reserved": 700, "deposit": 200, "gift": 100}
+    finally:
+        engine.dispose()
+
+
+def test_concurrent_customer_topup_callbacks_credit_once_postgres():
+    engine, SessionLocal = _session_factory()
+    holder_id = str(int(uuid.uuid4().int % 2_000_000_000) + 1)
+    payment_id = int(uuid.uuid4().int % 2_000_000_000) + 1
+    try:
+        barrier = threading.Barrier(2)
+
+        def credit(_index):
+            barrier.wait(timeout=15)
+            with SessionLocal.begin() as session:
+                return book_customer_topup(session, customer_id=holder_id, payment_id=payment_id,
+                                            amount_toman=2500)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(credit, (1, 2)))
+        assert results[0]["transaction_id"] == results[1]["transaction_id"]
+
+        with SessionLocal() as session:
+            transactions = session.query(WalletTransaction).filter_by(
+                idempotency_key=f"payment:{payment_id}"
+            ).all()
+            assert len(transactions) == 1
+            account = session.execute(select(WalletAccount).where(
+                WalletAccount.holder_type == "customer",
+                WalletAccount.holder_id == holder_id,
+                WalletAccount.bucket == "topup",
+            )).scalar_one()
+            assert session.get(WalletBalance, account.id).balance_toman == 2500
     finally:
         engine.dispose()
 

@@ -73,6 +73,21 @@ def test_otp_email_devlog_delivered_and_redacted(capsys):
     assert r2.json()["deduplicated"] == 1 and r2.json()["messages"] == []
 
 
+def test_customer_wallet_topup_notice_is_registered_and_idempotent():
+    payload = {
+        "event": "wallet_topup", "user_id": 73,
+        "data": {"amount": "۲٬۵۰۰", "wallet_url": "https://shop.example/account/wallet"},
+        "idempotency_key": "wallet-topup:payment-901",
+    }
+    first = client.post("/internal/send", headers=H, json=payload)
+    assert first.status_code == 200, first.text
+    assert {item["channel"] for item in first.json()["messages"]} == {"email", "sms"}
+    repeated = client.post("/internal/send", headers=H, json=payload)
+    assert repeated.status_code == 200
+    assert repeated.json()["deduplicated"] == 2
+    assert repeated.json()["messages"] == []
+
+
 def test_retry_backoff_then_dead(monkeypatch):
     class Boom(providers.Provider):
         name = "boom"

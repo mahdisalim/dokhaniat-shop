@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     orders_service_url: str = "http://orders:8000"
     club_service_url: str = ""
     wallet_service_url: str = "http://wallet:8000"
+    notifications_service_url: str = "http://notifications:8000"
     public_base_url: str = "http://shop.local"
     vendor_panel_url: str = ""
     vendor_service_url: str = "http://vendor:8000"
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     platform_vendor_id: int = 1
     feature_wallet: bool = False
     feature_wallet_vendor: bool = False
+    feature_wallet_customer_topup: bool = False
     ledger_export_lag_sec: int = 120
 
 settings = Settings()
