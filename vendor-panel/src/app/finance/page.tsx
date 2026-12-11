@@ -83,7 +83,8 @@ export default function FinancePage() {
   async function submitDeposit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amount = Number(depositAmount);
-    if (!Number.isSafeInteger(amount) || amount <= 0 || !profile.catalog_vendor_id) {
+    const vendorId = profile?.catalog_vendor_id;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !vendorId) {
       setDepositMessage('مبلغ و حساب فروشگاه را بررسی کنید.');
       return;
     }
@@ -93,10 +94,10 @@ export default function FinancePage() {
       const payment = await api<{ redirect_url: string }>('/payments/pay', { method: 'POST', body: JSON.stringify({
         order_id: 0,
         purpose: 'vendor_deposit',
-        subject_id: profile.catalog_vendor_id,
+        subject_id: vendorId,
         amount_toman: amount,
         gateway_code: gateway,
-        idempotency_key: `vendor-deposit-${profile.catalog_vendor_id}-${crypto.randomUUID()}`,
+        idempotency_key: `vendor-deposit-${vendorId}-${crypto.randomUUID()}`,
       }) });
       window.location.assign(payment.redirect_url);
     } catch (error) {
