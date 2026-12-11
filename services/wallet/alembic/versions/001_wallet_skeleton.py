@@ -1,4 +1,4 @@
-"""Wallet migration baseline; W2 adds ledger tables.
+"""Wallet migration baseline.
 
 Revision ID: 001_wallet_skeleton
 Revises:
