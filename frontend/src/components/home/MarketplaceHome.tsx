@@ -7,6 +7,8 @@ import { storefrontName, storefrontText } from '@/lib/display';
 import { fetchSite, fetchSections, fetchJson } from '@/lib/server-catalog';
 import { sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { t } from '@/lib/i18n';
+import { FEATURES } from '@/lib/features';
+import TasteHomePersonalized from '@/components/taste/TasteHomePersonalized';
 
 /** Every block reads its copy from the content pack (site.yaml → /catalog/site); empty blocks are hidden.
  *  Trust / Enamad badges live in the footer (site.trust_badges), so they are not repeated here. */
@@ -140,6 +142,8 @@ export default async function MarketplaceHome() {
           </div>
         </section>
       )}
+
+      {FEATURES.tasteTest && <TasteHomePersonalized />}
 
       {brands.length > 0 && (
         <section className="mk-section" aria-labelledby="mk-brands">

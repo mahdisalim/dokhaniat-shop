@@ -8,6 +8,7 @@ import { guestHeaders, setGuestToken } from '@/lib/guest';
 import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
 import HookahReadySetsBlock, { type HookahReadySet } from '@/components/shop/HookahReadySetsBlock';
+import { TASTE_RESULTS_CHANGED_EVENT } from '@/lib/taste';
 
 type Answer = string | string[];
 type Answers = Record<string, Answer>;
@@ -171,8 +172,11 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
         ]);
         if (cancelled) return;
         const previous = Array.isArray(saved) ? saved.find((row) => row.test_key === testKey) : undefined;
+        const inheritedAnswers = Object.fromEntries(detail.questions
+          .filter((row) => detail.prefill_answers?.[row.dimension_key] !== undefined)
+          .map((row) => [row.key, detail.prefill_answers[row.dimension_key]]));
         setTest(detail);
-        setAnswers(previous?.answers || {});
+        setAnswers({ ...inheritedAnswers, ...(previous?.answers || {}) });
         setResult(previous || null);
       } catch (loadError) {
         if (!cancelled) setError(errorText(loadError));
@@ -239,6 +243,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
       }
       setAnswers(saved.answers || answers);
       setResult(saved);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(TASTE_RESULTS_CHANGED_EVENT));
       setStep(0);
       setEditingQuestionKey(null);
     } catch (saveError) {

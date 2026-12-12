@@ -22,5 +22,6 @@ export const config = { matcher: [
   '/taste-test/:path*',
   '/guide/hookah/:path*',
   '/account/wallet/:path*',
+  '/account/taste/:path*',
   '/account/wholesale/:path*', '/account/business/:path*',
 ] };
