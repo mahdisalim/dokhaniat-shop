@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asciiDigits } from '../creator-panel/src/lib/digits.mjs';
+import { asciiDigits } from '../creator-panel/src/lib/digits.ts';
 
 test('creator auth converts Persian and Arabic numerals to ASCII before requests', () => {
   assert.equal(asciiDigits('۰۹۱۲٣٤٥٦٧٨٩'), '09123456789');

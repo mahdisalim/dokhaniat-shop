@@ -281,7 +281,7 @@ export default function QuoteBuilderPage() {
                             <option value="amount">مبلغ</option>
                           </select>
                           {ln.discount_kind !== 'none' && (
-                            {ln.discount_kind === 'amount'
+                            ln.discount_kind === 'amount'
                               ? <MoneyInput ariaLabel="مبلغ تخفیف ردیف به تومان" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />
                               : <NumberInput ariaLabel="درصد تخفیف ردیف" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />}
                           )}
@@ -313,7 +313,7 @@ export default function QuoteBuilderPage() {
                 <option value="amount">مبلغ</option>
               </select>
               {q.manual_discount_kind !== 'none' && (
-                {q.manual_discount_kind === 'amount'
+                q.manual_discount_kind === 'amount'
                   ? <MoneyInput ariaLabel="مبلغ تخفیف کل به تومان" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />
                   : <NumberInput ariaLabel="درصد تخفیف کل" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />}
               )}
