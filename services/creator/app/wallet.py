@@ -52,7 +52,7 @@ def _profile(db: Session, user: dict) -> Profile:
     require_verified_email(user_id)
     row = db.scalar(select(Profile).where(Profile.user_id == user_id))
     if not row or row.status != "approved":
-        raise HTTPException(403, detail={"code": "creator_not_approved", "message_fa": "ابتدا پروفایل کریتور باید تأیید شود."})
+        raise HTTPException(403, detail={"code": "creator_not_approved", "message_fa": "ابتدا پروفایل تولیدکننده باید تأیید شود."})
     return row
 
 

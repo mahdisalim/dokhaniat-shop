@@ -76,6 +76,7 @@ def withdrawal_status(row, *, status: str | None = None, reason_fa: str | None =
 
 
 def staff_withdrawal_request(row) -> None:
+    admin_base = (settings.admin_base_url or "").strip().rstrip("/")
     payload = {
         "event": "staff_withdrawal_request",
         "staff": True,
@@ -84,6 +85,7 @@ def staff_withdrawal_request(row) -> None:
             "amount_toman": int(row.amount_toman),
             "holder_type_fa": "فروشنده" if row.holder_type == "vendor" else "تولیدکننده",
             "holder_id": str(row.holder_id),
+            "admin_url": f"{admin_base}/wallet" if admin_base else "",
         },
         "idempotency_key": f"wallet-withdrawal:{int(row.id)}:staff-requested",
     }

@@ -43,7 +43,7 @@ export default function WorkQueue({ pending }: { pending?: number }) {
   }, []);
   return <section className="stack" aria-labelledby="admin-work-queue">
     <h2 id="admin-work-queue">صف کار</h2>
-    <div className="grid grid-3">
+    <div className="grid grid-3 admin-work-queue-grid">
       {!!pending && <Link href="/orders?status=pending" className="card stack">
         سفارش‌ها در انتظار پذیرش <strong>{pending.toLocaleString('fa-IR')}</strong>
       </Link>}

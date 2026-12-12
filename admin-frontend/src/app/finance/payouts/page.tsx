@@ -6,12 +6,14 @@ import Link from 'next/link';
 import { api, authFetch } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import { useConfirm } from '@/context/ConfirmContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { BREAK_FA, type Payout, STATUS_FA, badgeOf, signedToman } from '@/lib/finance';
 
 export default function PayoutsPage() {
   const { ready } = useRequireAdmin();
   const toast = useToast();
+  const confirm = useConfirm();
   const [list, setList] = useState<Payout[]>([]);
   const [cur, setCur] = useState<Payout | null>(null);
   const [note, setNote] = useState('');
@@ -28,7 +30,7 @@ export default function PayoutsPage() {
   useEffect(() => { if (ready) load().catch(err); }, [ready]); // eslint-disable-line
 
   async function create() {
-    if (!window.confirm('همهٔ موجودی‌های قابل تسویه در یک دستهٔ واریز جدید قرار می‌گیرند. ادامه می‌دهید؟')) return;
+    if (!(await confirm({ title: 'ساخت دستهٔ واریز', message: 'همهٔ موجودی‌های قابل تسویه در یک دستهٔ واریز جدید قرار می‌گیرند.', confirmLabel: 'ساخت دسته' }))) return;
     setBusy(true);
     try {
       const p = await api<Payout>('/payments/admin/payouts', { method: 'POST', body: JSON.stringify({ note }) });
@@ -57,7 +59,7 @@ export default function PayoutsPage() {
     } catch (e) { err(e); } finally { setBusy(false); }
   }
   async function cancel(p: Payout) {
-    if (!window.confirm('ردیف‌های پرداخت‌نشدهٔ این دسته لغو و موجودی‌شان دوباره «قابل تسویه» می‌شود. ادامه می‌دهید؟')) return;
+    if (!(await confirm({ title: 'لغو دستهٔ واریز', message: 'ردیف‌های پرداخت‌نشدهٔ این دسته لغو و موجودی‌شان دوباره «قابل تسویه» می‌شود.', danger: true, confirmLabel: 'لغو دسته' }))) return;
     try { setCur(await api<Payout>(`/payments/admin/payouts/${p.id}/cancel`, { method: 'POST' })); await load(p.id); } catch (e) { err(e); }
   }
 

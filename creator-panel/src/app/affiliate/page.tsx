@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { getAuth } from '@/lib/api';
 import { creatorApi } from '@/lib/creator';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 type Affiliate = { applied: boolean; id?: number; status?: string; kind?: string; payout_mode?: string;
   links?: { code: string; target_path: string; active: boolean }[] };
@@ -100,8 +101,8 @@ export default function AffiliatePage() {
           <h2>ساخت لینک معرفی</h2>
           <label className="label">مسیر مقصد<input className="input" value={targetPath} onChange={(e) => setTargetPath(e.target.value)} maxLength={500} placeholder="/product/123" /></label>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
-            <label className="label">شناسه کالا، اختیاری<input className="input" type="number" min="1" value={productId} onChange={(e) => setProductId(e.target.value)} /></label>
-            <label className="label">شناسه فروشگاه، فقط با دعوت پذیرفته‌شده<input className="input" type="number" min="1" value={vendorId} onChange={(e) => setVendorId(e.target.value)} /></label>
+            <label className="label">شناسه کالا، اختیاری<NumberInput ariaLabel="شناسهٔ کالای مقصد، اختیاری" min={1} value={productId ? Number(productId) : null} onChange={(value) => setProductId(value === null ? '' : String(value))} /></label>
+            <label className="label">شناسه فروشگاه، فقط با دعوت پذیرفته‌شده<NumberInput ariaLabel="شناسهٔ فروشگاه مقصد، فقط با دعوت پذیرفته‌شده" min={1} value={vendorId ? Number(vendorId) : null} onChange={(value) => setVendorId(value === null ? '' : String(value))} /></label>
           </div>
           <button className="btn" disabled={busy}>ساخت لینک</button>
         </form>

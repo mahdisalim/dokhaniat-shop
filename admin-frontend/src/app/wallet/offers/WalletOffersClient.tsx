@@ -2,6 +2,8 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { useConfirm } from '@/context/ConfirmContext';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 type Holder = 'customer' | 'vendor' | 'creator';
 type Offer = {
@@ -14,7 +16,7 @@ type Purchase = {
   price_toman: number; status: string; created_at: string | null;
 };
 
-const holderLabels: Record<Holder, string> = { customer: 'مشتری', vendor: 'فروشنده', creator: 'کریتور' };
+const holderLabels: Record<Holder, string> = { customer: 'مشتری', vendor: 'فروشنده', creator: 'تولیدکننده' };
 const statusLabels: Record<string, string> = {
   held: 'رزرو شده', paid: 'پرداخت‌شده، در صف اجرا', fulfilling: 'در حال اجرا',
   fulfilled: 'انجام‌شده', rejected: 'ردشده', refunded: 'بازپرداخت‌شده',
@@ -28,6 +30,7 @@ const toUtc = (value: string) => {
 };
 
 export default function WalletOffersClient() {
+  const confirm = useConfirm();
   const [offers, setOffers] = useState<Offer[]>([]);
   const [queue, setQueue] = useState<Purchase[]>([]);
   const [code, setCode] = useState('');
@@ -105,8 +108,11 @@ export default function WalletOffersClient() {
 
   async function decide(purchase: Purchase, action: 'start' | 'fulfill' | 'reject') {
     setBusy(true); setError(''); setNotice('');
-    const reason = action === 'reject' ? window.prompt('دلیل رد و بازپرداخت را بنویسید:') : '';
-    if (action === 'reject' && reason === null) { setBusy(false); return; }
+    const reasonResult = action === 'reject'
+      ? await confirm({ title: 'رد خرید پیشنهاد', reason: 'required', reasonLabel: 'دلیل رد و بازپرداخت', danger: true, confirmLabel: 'رد و بازپرداخت' })
+      : '';
+    if (action === 'reject' && (typeof reasonResult !== 'string' || reasonResult.trim().length < 3)) { setBusy(false); return; }
+    const reason = typeof reasonResult === 'string' ? reasonResult : '';
     try {
       await api('/wallet/admin/offer-purchases/' + purchase.id + '/decision', {
         method: 'PUT',
@@ -132,14 +138,14 @@ export default function WalletOffersClient() {
       <label className="stack">توضیح<textarea className="input" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} /></label>
       <fieldset className="stack"><legend>مخاطب</legend>{(Object.keys(holderLabels) as Holder[]).map((type) =>
         <label key={type}><input type="checkbox" checked={holderTypes.includes(type)} onChange={() => toggleHolder(type)} /> {holderLabels[type]}</label>)}</fieldset>
-      <label className="stack">قیمت (تومان)<input className="input" type="number" min="1" step="1" value={price} onChange={(event) => setPrice(event.target.value)} required /></label>
+      <label className="stack">قیمت (تومان)<MoneyInput ariaLabel="قیمت پیشنهاد به تومان" min={1} value={price ? Number(price) : null} onChange={(value) => setPrice(value === null ? '' : String(value))} required /></label>
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <label className="stack">شروع (زمان محلی)<input className="input" type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} required /></label>
         <label className="stack">پایان (زمان محلی)<input className="input" type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} required /></label>
       </div>
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label className="stack">ظرفیت کلی، خالی = بدون سقف<input className="input" type="number" min="1" step="1" value={capacity} onChange={(event) => setCapacity(event.target.value)} /></label>
-        <label className="stack">سقف هر دارنده، خالی = بدون سقف<input className="input" type="number" min="1" step="1" value={perHolder} onChange={(event) => setPerHolder(event.target.value)} /></label>
+        <label className="stack">ظرفیت کلی، خالی = بدون سقف<NumberInput ariaLabel="ظرفیت کلی پیشنهاد" min={1} value={capacity ? Number(capacity) : null} onChange={(value) => setCapacity(value === null ? '' : String(value))} /></label>
+        <label className="stack">سقف هر دارنده، خالی = بدون سقف<NumberInput ariaLabel="سقف خرید هر دارنده" min={1} value={perHolder ? Number(perHolder) : null} onChange={(value) => setPerHolder(value === null ? '' : String(value))} /></label>
       </div>
       <label><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> فعال شود</label>
       <button className="btn" disabled={busy || !holderTypes.length}>{busy ? 'در حال ثبت…' : 'ثبت پیشنهاد'}</button>

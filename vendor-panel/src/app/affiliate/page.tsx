@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { vapi } from '@/lib/api';
+import { useVendor } from '@/components/useVendor';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 type Creator = { partner_id: number; creator_user_id: number };
 type Invite = { id: number; partner_id: number; creator_user_id: number | null; creator_status: string;
@@ -12,6 +14,7 @@ const statusFa: Record<string, string> = { invited: 'دعوت‌شده', accepte
 function iso(value: string) { return value ? new Date(value).toISOString() : null; }
 
 export default function VendorAffiliatePage() {
+  const { loading: vendorLoading, profile, error: vendorError } = useVendor({ needApproved: true });
   const [creators, setCreators] = useState<Creator[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [partnerId, setPartnerId] = useState('');
@@ -48,6 +51,7 @@ export default function VendorAffiliatePage() {
     finally { setBusy(false); }
   }
 
+  if (vendorLoading || !profile) return <main className="container stack" role="status">{vendorError || 'در حال بررسی دسترسی…'}</main>;
   return <main className="container stack" style={{ paddingBlock: 28 }}>
     <h1>دعوت تولیدکننده برای همکاری در فروش</h1>
     {message && <p className="card" role="status">{message}</p>}
@@ -65,10 +69,10 @@ export default function VendorAffiliatePage() {
         </select>
       </label>
       {scope !== 'all' && <label className="label">شناسهٔ {scope === 'category' ? 'دسته' : 'کالا'}
-        <input className="input" type="number" min="1" value={scopeId} onChange={(e) => setScopeId(e.target.value)} required />
+        <NumberInput ariaLabel="شناسهٔ دسته یا کالا" min={1} value={scopeId ? Number(scopeId) : null} onChange={(value) => setScopeId(value === null ? '' : String(value))} required />
       </label>}
       <label className="label">نرخ ویژه (نقطهٔ پایه، ۱۰۰ یعنی ۱٪)
-        <input className="input" type="number" min="1" max="10000" value={rateBp} onChange={(e) => setRateBp(e.target.value)} required />
+        <NumberInput ariaLabel="نرخ کمیسیون دعوت بر حسب واحد پایه" min={1} max={10000} value={rateBp ? Number(rateBp) : null} onChange={(value) => setRateBp(value === null ? '' : String(value))} required />
       </label>
       <label className="label">شرایطی که تولیدکننده باید ببیند
         <textarea className="input" rows={3} maxLength={2000} value={terms} onChange={(e) => setTerms(e.target.value)} />

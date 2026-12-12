@@ -232,10 +232,11 @@ def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     assert client.delete("/internal/admin/templates/consult_received/email", headers=H).json()["customized"] is False
 
 
-def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
+def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons(monkeypatch):
     from app import templates
     from app.messages import spec_for
 
+    monkeypatch.setattr(templates.settings, "admin_base_url", "https://shop.example.com")
     cases = [
         ("order_placed", {"order_id": 12, "tracking_code": "TR-12", "total": 1000,
                            "order_url": "https://shop.example.com/orders/12"}, "order_url"),
@@ -262,6 +263,72 @@ def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
         assert staff["text"].splitlines()[0] == spec_for("staff_new_consult", staff_data).text.format(**staff_data)
         assert "جزئیات درخواست" in staff["text"]
         assert "https://shop.example.com/admin/consults/4" in staff["html"]
+    finally:
+        db.close()
+
+
+def test_staff_default_emails_do_not_repeat_legacy_titles_and_keep_action_links(monkeypatch):
+    from app import templates
+    from app.messages import spec_for
+
+    monkeypatch.setattr(templates.settings, "admin_base_url", "http://admin.shop.dokhaniat.lan")
+    url = "http://admin.shop.dokhaniat.lan/wallet"
+    cases = [
+        ("staff_new_order", {"order_id": 5, "total": "12,000", "customer_name": "مینا", "admin_url": url},
+         "سفارش جدید #5", "در انتظار پذیرش"),
+        ("staff_new_consult", {"consult_id": 4, "contact_name": "مینا", "phone": "09120000000",
+                                "email": "m@example.com", "project_type_fa": "مشاوره", "section": "فروش",
+                                "visit_date": "فردا", "details": "جزئیات درخواست", "note": "یادداشت",
+                                "admin_url": url}, "درخواست جدید #4", "جزئیات درخواست"),
+        ("staff_new_ticket", {"ticket_id": 7, "subject": "پرسش", "category_fa": "فنی",
+                               "excerpt": "پاسخ کوتاه", "customer_name": "مینا", "admin_url": url},
+         "تیکت جدید #7", "پاسخ کوتاه"),
+    ]
+    db = TestingSession()
+    try:
+        for event, data, legacy_heading, detail in cases:
+            out = templates.render(db, event, "email", data)
+            canonical = spec_for(event, data).text.format(**data)
+            assert out["text"].splitlines()[0] == canonical
+            assert legacy_heading not in "\n".join(out["text"].splitlines()[1:])
+            assert detail in out["text"]
+            assert detail in out["html"]
+            assert f'href="{url}"' in out["html"]
+
+        alert = templates.render(db, "staff_alert", "email",
+                                 {"title": "اعلان مشترک", "body": "متن جزئیات", "admin_url": url})
+        assert alert["text"].count("اعلان مشترک") == 1
+        assert alert["html"].count("متن جزئیات") == 1
+        assert f'href="{url}"' in alert["html"]
+
+        withdrawal = templates.render(db, "staff_withdrawal_request", "email", {
+            "amount_toman": 12500, "holder_type_fa": "فروشنده", "holder_id": "vendor-9",
+            "withdrawal_id": 71, "admin_url": url,
+        })
+        assert f'href="{url}"' in withdrawal["html"]
+        assert "بررسی درخواست برداشت در پنل" in withdrawal["html"]
+    finally:
+        db.close()
+
+
+def test_staff_vendor_application_keeps_only_safe_admin_action_link(monkeypatch):
+    from app import templates
+
+    admin_base_url = "http://admin.shop.dokhaniat.lan"
+    monkeypatch.setattr(templates.settings, "admin_base_url", admin_base_url)
+    db = TestingSession()
+    try:
+        safe = templates.render(db, "staff_vendor_application", "email", {
+            "shop_name_vendor": "فروشگاه آزمایشی", "vendor_id": 3, "admin_url": "/vendors/3",
+        })
+        assert f'href="{admin_base_url}/vendors/3"' in safe["html"]
+
+        for unsafe_url in ("//evil.example", "javascript:alert(1)"):
+            unsafe = templates.render(db, "staff_vendor_application", "email", {
+                "shop_name_vendor": "فروشگاه آزمایشی", "vendor_id": 3, "admin_url": unsafe_url,
+            })
+            assert "evil.example" not in unsafe["html"]
+            assert "href=\"javascript:" not in unsafe["html"]
     finally:
         db.close()
 

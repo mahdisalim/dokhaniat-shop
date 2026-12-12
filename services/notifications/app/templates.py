@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -205,14 +206,14 @@ DEFAULTS: dict[str, dict[str, dict]] = {
     },
     "staff_new_order": {
         "email": {"subject": "سفارش جدید #{order_id} — {total} تومان",
-                  "text": "سفارش جدید #{order_id}\nمشتری: {customer_name}\nمبلغ: {total} تومان — در انتظار پذیرش\n{admin_url}",
-                  "html": "<p>سفارش جدید <b>#{order_id}</b> ثبت شد و در انتظار پذیرش است.</p><p>مشتری: {customer_name}<br>مبلغ: <b>{total} تومان</b></p>{button:admin_url:باز کردن در پنل}"},
+                  "text": "مشتری: {customer_name}\nمبلغ: {total} تومان — در انتظار پذیرش\n{admin_url}",
+                  "html": "<p>در انتظار پذیرش است.</p><p>مشتری: {customer_name}<br>مبلغ: <b>{total} تومان</b></p>{button:admin_url:باز کردن در پنل}"},
         "sms": {"subject": "", "text": "سفارش جدید #{order_id}. مبلغ {total} تومان — در انتظار پذیرش", "html": ""},
     },
     "staff_new_consult": {
         "email": {"subject": "درخواست جدید #{consult_id} — {project_type_fa}",
-                  "text": "درخواست جدید #{consult_id}\nنام: {contact_name}\nموبایل: {phone}\nایمیل: {email}\nنوع درخواست: {project_type_fa}\nبخش: {section}\nزمان بازدید: {visit_date}\n\nجزئیات:\n{details}\n\nتوضیحات: {note}\n{admin_url}",
-                  "html": "<p>درخواست جدید <b>#{consult_id}</b></p>"
+                  "text": "نام: {contact_name}\nموبایل: {phone}\nایمیل: {email}\nنوع درخواست: {project_type_fa}\nبخش: {section}\nزمان بازدید: {visit_date}\n\nجزئیات:\n{details}\n\nتوضیحات: {note}\n{admin_url}",
+                  "html": ""
                           '<table style="border-collapse:collapse;width:100%;font-size:14px">'
                           '<tr><td style="padding:4px 0;color:#877868;width:120px">نام</td><td>{contact_name}</td></tr>'
                           '<tr><td style="padding:4px 0;color:#877868">موبایل</td><td dir="ltr" style="text-align:right">{phone}</td></tr>'
@@ -227,16 +228,26 @@ DEFAULTS: dict[str, dict[str, dict]] = {
     },
     "staff_new_ticket": {
         "email": {"subject": "تیکت جدید #{ticket_id}: {subject}",
-                  "text": "تیکت جدید #{ticket_id}\nمشتری: {customer_name}\nدسته: {category_fa}\nموضوع: {subject}\n\n{excerpt}\n{admin_url}",
-                  "html": "<p>تیکت جدید <b>#{ticket_id}</b> از {customer_name}</p><p>دسته: {category_fa}<br>موضوع: <b>{subject}</b></p>"
+                  "text": "مشتری: {customer_name}\nدسته: {category_fa}\nموضوع: {subject}\n\n{excerpt}\n{admin_url}",
+                  "html": "<p>دسته: {category_fa}<br>موضوع: <b>{subject}</b></p>"
                           '<blockquote style="margin:12px 0;padding:10px 14px;background:#fcf9f5;border-right:4px solid #a67730;border-radius:8px">{excerpt}</blockquote>'
                           "{button:admin_url:پاسخ در پنل}"},
         "sms": {"subject": "", "text": "تیکت جدید #{ticket_id}. {subject}", "html": ""},
     },
     "staff_alert": {
-        "email": {"subject": "{title}", "text": "{title}\n{body}\n{admin_url}",
-                  "html": "<p><b>{title}</b></p><p>{body}</p>{button:admin_url:باز کردن در پنل}"},
+        "email": {"subject": "{title}", "text": "{admin_url}",
+                  "html": "{button:admin_url:باز کردن در پنل}"},
         "sms": {"subject": "", "text": "{title}. {body}", "html": ""},
+    },
+    "staff_vendor_application": {
+        "email": {"subject": "درخواست فروشگاه برای بررسی",
+                  "text": "درخواست فروشگاه تازه از {shop_name_vendor} برای بررسی ثبت شد.\n{admin_url}",
+                  "html": "<p>درخواست فروشگاه تازه از <b>{shop_name_vendor}</b> برای بررسی ثبت شد.</p>"
+                          "{button:admin_url:بررسی درخواست فروشگاه در پنل}"},
+    },
+    "staff_withdrawal_request": {
+        "email": {"subject": "درخواست برداشت برای بررسی", "text": "{admin_url}",
+                  "html": "{button:admin_url:بررسی درخواست برداشت در پنل}"},
     },
     "test": {
         "email": {"subject": "پیام آزمایشی {shop_name}",
@@ -332,11 +343,42 @@ def public_url(url: str) -> str:
     return "" if ("." not in host or _PRIVATE_HOST.search(host)) else u
 
 
+def _trusted_admin_url(url: str) -> bool:
+    try:
+        candidate = urlsplit(str(url or "").strip())
+        configured = urlsplit(str(settings.admin_base_url or "").strip())
+    except ValueError:
+        return False
+    return (
+        configured.scheme.lower() in {"http", "https"}
+        and bool(configured.netloc)
+        and configured.username is None
+        and configured.password is None
+        and candidate.scheme.lower() in {"http", "https"}
+        and candidate.scheme.lower() == configured.scheme.lower()
+        and candidate.netloc.casefold() == configured.netloc.casefold()
+        and bool(candidate.netloc)
+        and candidate.username is None
+        and candidate.password is None
+    )
+
+
 def _strip_private_urls(data: dict) -> dict:
     out = dict(data)
     for k, v in data.items():
         if (k.endswith("_url") or k == "site_url") and isinstance(v, str):
-            out[k] = public_url(v)
+            if k == "admin_url":
+                candidate = v.strip()
+                if _trusted_admin_url(candidate):
+                    out[k] = candidate
+                elif candidate.startswith("/") and not candidate.startswith("//") and "\\" not in candidate:
+                    configured = str(settings.admin_base_url or "").strip().rstrip("/")
+                    absolute = f"{configured}{candidate}"
+                    out[k] = absolute if _trusted_admin_url(absolute) else ""
+                else:
+                    out[k] = ""
+            else:
+                out[k] = public_url(v)
     return out
 
 
@@ -417,19 +459,25 @@ def render(db: Session, event: str, channel: str, data: dict) -> dict:
     t = get_template(db, event, channel)
     full = _strip_private_urls({"shop_name": settings.shop_name_fa, "site_url": settings.public_base_url, **(data or {})})
     canonical = spec_for(event, full) if channel == "email" and not t["customized"] else None
+    body_text_template = t["body_text"]
+    body_html_template = t["body_html"]
+    if canonical and event.startswith("staff_"):
+        defaults = DEFAULTS.get(event, {}).get("email", {})
+        body_text_template = defaults.get("text", body_text_template)
+        body_html_template = defaults.get("html", body_html_template)
     subject_template = canonical.subject if canonical else t["subject"]
     if canonical:
         text_template = canonical.text
-        if event.startswith("staff_") and t["body_text"].strip():
-            text_template += "\n" + t["body_text"].strip()
+        if event.startswith("staff_") and body_text_template.strip():
+            text_template += "\n" + body_text_template.strip()
         elif not event.startswith("staff_"):
-            url_match = re.search(r"\{([a-zA-Z_][a-zA-Z0-9_]*_url)\}", t["body_text"])
+            url_match = re.search(r"\{([a-zA-Z_][a-zA-Z0-9_]*_url)\}", body_text_template)
             if url_match:
                 text_template += "\n{" + url_match.group(1) + "}"
-        html_template = "<p>" + canonical.text + "</p>" + t["body_html"]
+        html_template = "<p>" + canonical.text + "</p>" + body_html_template
     else:
-        text_template = t["body_text"]
-        html_template = t["body_html"]
+        text_template = body_text_template
+        html_template = body_html_template
     out = {
         "enabled": t["enabled"],
         "subject": _sub(subject_template, full, escape=False).replace("\n", " ").strip()[:250],

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { NumberInput } from '@/components/ui/NumericInput';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import CommerceSettings from '@/components/admin/CommerceSettings';
@@ -156,8 +157,8 @@ export default function SettingsPage() {
           finally { setThresholdBusy(false); }
         }}>
           <label className="label" htmlFor="low-stock-th">آستانه نمایش موجودی کم (عمومی)</label>
-          <input id="low-stock-th" className="input" type="number" min={1} max={99} style={{ maxWidth: 140 }}
-            value={lowStockThreshold} onChange={(e) => setLowStockThreshold(Number(e.target.value) || 5)} />
+          <NumberInput id="low-stock-th" ariaLabel="آستانه نمایش موجودی کم" min={1} max={99} style={{ maxWidth: 140 }}
+            value={lowStockThreshold} onChange={(value) => setLowStockThreshold(value ?? 5)} />
           <button className="btn" type="submit" disabled={thresholdBusy}>{thresholdBusy ? '…' : 'ذخیره آستانه نمایش'}</button>
         </form>
       </section>

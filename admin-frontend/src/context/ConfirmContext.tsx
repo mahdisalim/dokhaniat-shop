@@ -88,6 +88,6 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
 export function useConfirm(): ConfirmFn {
   const c = useContext(Ctx);
-  if (!c) return async (o) => (typeof window !== 'undefined' && window.confirm(o.title) ? true : false);
+  if (!c) return async () => false;
   return c;
 }

@@ -114,7 +114,7 @@ export default function SitePage() {
       {advanced ? (
         <div className="card stack">
           <p className="muted" style={{ margin: 0 }}>ویرایش مستقیم JSON. بعد از ذخیره، فروشگاه همان محتوا را نشان می‌دهد.</p>
-          <textarea className="input" rows={22} value={jsonText} onChange={(e) => setJsonText(e.target.value)} dir="ltr" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
+          <textarea className="input" aria-label="محتوای سایت به صورت JSON" rows={22} value={jsonText} onChange={(e) => setJsonText(e.target.value)} dir="ltr" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
         </div>
       ) : (
         <>
@@ -122,11 +122,11 @@ export default function SitePage() {
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>شناسه و تماس</h2>
             <div className="cms-grid">
               <div><label className="label">نام فروشگاه</label>
-                <input className="input" value={site.name || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name: e.target.value }; })} /></div>
+                <input className="input" aria-label="نام فروشگاه" value={site.name || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name: e.target.value }; })} /></div>
               <div><label className="label">نام انگلیسی</label>
-                <input className="input" dir="ltr" value={site.name_en || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name_en: e.target.value }; })} /></div>
+                <input className="input" aria-label="نام انگلیسی فروشگاه" dir="ltr" value={site.name_en || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name_en: e.target.value }; })} /></div>
               <div className="cms-wide"><label className="label">شعار</label>
-                <input className="input" value={site.tagline || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), tagline: e.target.value }; })} /></div>
+                <input className="input" aria-label="شعار فروشگاه" value={site.tagline || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), tagline: e.target.value }; })} /></div>
               <ContactListEditor
                 title="تلفن‌ها"
                 hint="هر شماره می‌تواند برچسب داشته باشد، مثلاً دفتر تهران. ترتیب همین‌جا عوض می‌شود."
@@ -180,9 +180,9 @@ export default function SitePage() {
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>منوی اصلی</h2>
             {nav.map((item, i) => (
               <div key={i} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <input className="input" style={{ flex: 1, minWidth: 120 }} value={item.label} placeholder="عنوان"
+                <input className="input" aria-label="عنوان گزینهٔ منوی سایت" style={{ flex: 1, minWidth: 120 }} value={item.label} placeholder="عنوان"
                   onChange={(e) => patch((p) => { const n = [...(p.site?.nav || [])]; n[i] = { ...n[i], label: e.target.value }; p.site = { ...(p.site || {}), nav: n }; })} />
-                <input className="input" dir="ltr" style={{ flex: 1, minWidth: 120 }} value={item.href} placeholder="/path"
+                <input className="input" aria-label="مسیر گزینهٔ منوی سایت" dir="ltr" style={{ flex: 1, minWidth: 120 }} value={item.href} placeholder="/path"
                   onChange={(e) => patch((p) => { const n = [...(p.site?.nav || [])]; n[i] = { ...n[i], href: e.target.value }; p.site = { ...(p.site || {}), nav: n }; })} />
                 <button type="button" className="btn sm secondary" onClick={() => patch((p) => { p.site = { ...(p.site || {}), nav: (p.site?.nav || []).filter((_, j) => j !== i) }; })}>حذف</button>
               </div>
@@ -200,14 +200,14 @@ export default function SitePage() {
             {(faq.groups || []).map((g, gi) => (
               <div key={g.id || gi} className="card stack" style={{ background: 'var(--color-bg, #fcfaf8)' }}>
                 <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                  <input className="input" value={g.title} onChange={(e) => patch((p) => { const groups = [...(p.faq?.groups || [])]; groups[gi] = { ...groups[gi], title: e.target.value }; p.faq = { ...(p.faq || {}), groups }; })} />
+                  <input className="input" aria-label="عنوان گروه پرسش‌های متداول" value={g.title} onChange={(e) => patch((p) => { const groups = [...(p.faq?.groups || [])]; groups[gi] = { ...groups[gi], title: e.target.value }; p.faq = { ...(p.faq || {}), groups }; })} />
                   <button type="button" className="btn sm secondary" onClick={() => patch((p) => { p.faq = { ...(p.faq || {}), groups: (p.faq?.groups || []).filter((_, j) => j !== gi) }; })}>حذف گروه</button>
                 </div>
                 {(g.items || []).map((it, ii) => (
                   <div key={ii} className="stack" style={{ gap: 4 }}>
-                    <input className="input" value={it.q} placeholder="سؤال"
+                    <input className="input" aria-label="پرسش متداول" value={it.q} placeholder="سؤال"
                       onChange={(e) => patch((p) => { const groups = [...(p.faq?.groups || [])]; const items = [...(groups[gi].items || [])]; items[ii] = { ...items[ii], q: e.target.value }; groups[gi] = { ...groups[gi], items }; p.faq = { ...(p.faq || {}), groups }; })} />
-                    <textarea className="input" rows={3} value={it.a} placeholder="پاسخ"
+                    <textarea className="input" aria-label="پاسخ پرسش متداول" rows={3} value={it.a} placeholder="پاسخ"
                       onChange={(e) => patch((p) => { const groups = [...(p.faq?.groups || [])]; const items = [...(groups[gi].items || [])]; items[ii] = { ...items[ii], a: e.target.value }; groups[gi] = { ...groups[gi], items }; p.faq = { ...(p.faq || {}), groups }; })} />
                     <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }}
                       onClick={() => patch((p) => { const groups = [...(p.faq?.groups || [])]; groups[gi] = { ...groups[gi], items: (groups[gi].items || []).filter((_, j) => j !== ii) }; p.faq = { ...(p.faq || {}), groups }; })}>حذف سؤال</button>

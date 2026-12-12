@@ -6,16 +6,14 @@ import { api } from '@/lib/api';
 import { t, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import { formatPersianNumber, toPersianDigits } from '@/lib/digits';
 
 type CatStats = { products: number; active_products: number; categories: number; pending_reviews: number; low_stock: number };
 type OrdStats = { orders_total: number; orders_paid: number; orders_pending_acceptance?: number; revenue_toman: number; revenue_by_day: { day: string; total: number }[]; recent: { id: number; status: string; total_toman: number }[] };
 
-function faDigits(n: number | string) {
-  return String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-}
 function dayLabel(iso: string) {
   const part = (iso || '').slice(5) || iso;
-  return faDigits(part);
+  return toPersianDigits(part);
 }
 
 export default function AdminDashboard() {
@@ -47,12 +45,12 @@ export default function AdminDashboard() {
       <WorkQueue pending={oStats?.orders_pending_acceptance} />
 
       <div className="grid grid-3 admin-dashboard-stats">
-        <div className="card stack"><div className="muted">محصولات فعال</div><strong style={{ fontSize: 28 }}>{cStats?.active_products ?? '—'}</strong></div>
-        <div className="card stack"><div className="muted">سفارش‌های پرداخت‌شده</div><strong style={{ fontSize: 28 }}>{oStats?.orders_paid ?? '—'}</strong></div>
+        <div className="card stack"><div className="muted">محصولات فعال</div><strong style={{ fontSize: 28 }}>{cStats?.active_products == null ? '—' : formatPersianNumber(cStats.active_products)}</strong></div>
+        <div className="card stack"><div className="muted">سفارش‌های پرداخت‌شده</div><strong style={{ fontSize: 28 }}>{oStats?.orders_paid == null ? '—' : formatPersianNumber(oStats.orders_paid)}</strong></div>
         <div className="card stack"><div className="muted">درآمد</div><strong style={{ fontSize: 22 }}>{formatToman(oStats?.revenue_toman || 0)}</strong></div>
-        <Link href="/reviews" className="card stack"><div className="muted">نظرات در انتظار</div><strong style={{ fontSize: 28 }}>{cStats?.pending_reviews ?? '—'}</strong></Link>
-        <Link href="/alerts" className="card stack"><div className="muted">کم‌موجودی</div><strong style={{ fontSize: 28 }}>{cStats?.low_stock ?? '—'}</strong></Link>
-        <Link href="/categories" className="card stack"><div className="muted">دسته‌ها</div><strong style={{ fontSize: 28 }}>{cStats?.categories ?? '—'}</strong></Link>
+        <Link href="/reviews" className="card stack"><div className="muted">نظرات در انتظار</div><strong style={{ fontSize: 28 }}>{cStats?.pending_reviews == null ? '—' : formatPersianNumber(cStats.pending_reviews)}</strong></Link>
+        <Link href="/alerts" className="card stack"><div className="muted">کم‌موجودی</div><strong style={{ fontSize: 28 }}>{cStats?.low_stock == null ? '—' : formatPersianNumber(cStats.low_stock)}</strong></Link>
+        <Link href="/categories" className="card stack"><div className="muted">دسته‌ها</div><strong style={{ fontSize: 28 }}>{cStats?.categories == null ? '—' : formatPersianNumber(cStats.categories)}</strong></Link>
       </div>
 
       <div className="card stack chart-wrap">

@@ -20,17 +20,21 @@ service is unreachable, auth falls back to its in-process devlog provider, so si
 
 ## Events
 Customer events: `otp_signup`, `otp_login`, `otp_add_identifier`, `otp_reset`, `order_placed`,
-`order_status`, `consult_received`, `quote_sent`, `ticket_created`, `ticket_replied`.
+`order_status`, `suborder_status`, `return_status`, `withdrawal_status`, `back_in_stock`,
+`account_security`, `club_points_final`, `club_points_expiring`, `club_reward_code`,
+`consult_received`, `quote_sent`, `ticket_created`, `ticket_replied`.
 
 Staff events: `staff_new_order`, `staff_new_consult`, `staff_new_ticket`, and `staff_alert`
-(quote actions and customer ticket replies).
+(quote actions and customer ticket replies), `staff_vendor_application`, and
+`staff_withdrawal_request`.
 
 Customer messages addressed to a `user_id` go only to verified identifiers, which the service
 looks up from auth `GET /internal/users/{id}/contact`.
 
 Templates are Persian with RTL HTML. They have built-in defaults and can be edited in the admin
 panel under «اعلان‌ها» (stored in the `templates` table). Staff recipients are kept in
-`staff_recipients`; the sales phones in Settings also get staff SMS.
+`staff_recipients`. Sales phones in Settings receive non-OTP staff SMS only when
+`NOTIF_SMS_NON_OTP_ENABLED=true` and the provider has an approved event template configured.
 
 ## Environment (`/srv/marketplace/.env`)
 | Variable | Purpose |
@@ -44,7 +48,19 @@ panel under «اعلان‌ها» (stored in the `templates` table). Staff recip
 | `KAVENEGAR_API_KEY` | Turns on Kavenegar SMS. Devlog is used until it is set. |
 | `KAVENEGAR_SENDER` | Optional line number. |
 | `KAVENEGAR_OTP_TEMPLATE` | Optional Verify Lookup template name for OTP codes. |
+| `KAVENEGAR_EVENT_TEMPLATES_JSON` | JSON mapping of approved non-OTP event names to Kavenegar Verify Lookup template names. |
 | `NOTIF_MAIL_PROVIDER` / `NOTIF_SMS_PROVIDER` | `auto` (default), `smtp`/`kavenegar`, `devlog` or `off`. |
+| `NOTIF_SMS_NON_OTP_ENABLED` | Defaults to `false`; when false, SMS is reserved for OTP messages. |
+| `MAIL_BRAND_COLOR`, `MAIL_BG_COLOR`, `MAIL_TEXT_COLOR`, `MAIL_MUTED_COLOR` | Optional email brand, background, text and muted colors. |
+| `MAIL_BORDER_COLOR`, `MAIL_SOFT_BG_COLOR`, `MAIL_FOOTER_BG_COLOR` | Optional email border and panel colors. |
+| `MAIL_LOGO_URL` | Optional logo image URL in email headers. |
+| `ORDER_CODE_PREFIX`, `QUOTE_CODE_PREFIX` | Prefixes for newly generated order tracking codes and quote numbers; existing values are unchanged. |
 | `NOTIF_RETENTION_DAYS` | Default 90. Finished messages older than this are purged. |
+
+## Stale-message preview
+`POST /internal/admin/messages/expire-stale` previews stale `dead`, `skipped`, and `failed`
+messages older than 24 hours by default. `dry_run` defaults to `true`; inspect the count before
+setting it to `false` to mark matching rows `expired`. The endpoint processes at most 5,000 rows
+per request.
 
 To apply a change: `docker compose up -d notifications notifications-worker`.

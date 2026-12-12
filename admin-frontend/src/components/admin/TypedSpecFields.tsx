@@ -36,9 +36,10 @@ export default function TypedSpecFields({ schema, typeKey, values, onChange }: {
 
 function FieldInput({ f, v, set }: { f: SchemaField; v: unknown; set: (v: unknown) => void }) {
   const id = `spec-${f.type_key}-${f.key}`;
+  const fieldLabel = f.label_fa?.trim() || 'مقدار';
   const label = (
     <label className="label" htmlFor={id}>
-      {f.label_fa}{f.unit ? <span className="muted"> ({f.unit})</span> : null}
+      {fieldLabel}{f.unit ? <span className="muted"> ({f.unit})</span> : null}
     </label>
   );
   const help = f.help_fa ? <span className="muted" style={{ fontSize: 12 }}>{f.help_fa}</span> : null;
@@ -76,7 +77,7 @@ function FieldInput({ f, v, set }: { f: SchemaField; v: unknown; set: (v: unknow
     const toggle = (val: string) => set(cur.includes(val) ? cur.filter((x) => x !== val) : [...cur, val]);
     return (
       <div className="stack cms-wide" style={{ gap: 4 }}>
-        <span className="label">{f.label_fa}</span>
+        <span className="label">{fieldLabel}</span>
         <div className="row" style={{ flexWrap: 'wrap', gap: '4px 14px' }}>
           {f.options.map((o) => (
             <label key={o.value} className="cms-check"><input type="checkbox" checked={cur.includes(o.value)} onChange={() => toggle(o.value)} /> {o.label}</label>
@@ -93,7 +94,7 @@ function FieldInput({ f, v, set }: { f: SchemaField; v: unknown; set: (v: unknow
   return (
     <div className="stack" style={{ gap: 4 }}>
       {label}
-      <input id={id} className="input" inputMode={f.kind === 'number' ? 'decimal' : undefined} dir={f.kind === 'number' ? 'ltr' : undefined}
+      <input id={id} className="input" aria-label={fieldLabel} inputMode={f.kind === 'number' ? 'decimal' : undefined} dir={f.kind === 'number' ? 'ltr' : undefined}
         value={v == null ? '' : String(v)} onChange={(e) => set(e.target.value)} />
       {help}
     </div>

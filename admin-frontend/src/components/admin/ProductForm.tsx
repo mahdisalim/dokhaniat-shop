@@ -13,6 +13,7 @@ import { IMG_ACCEPT, validateImageFile, prepareImageFile } from "@/lib/images";
 import { fieldsForType, isEmptyValue, type Schema } from "@/lib/schema";
 import TypedSpecFields from "./TypedSpecFields";
 import ProductContentEditor, { parseContent, type ProductContent } from "./ProductContentEditor";
+import { MoneyInput, NumberInput } from "@/components/ui/NumericInput";
 import RequiresEditor from "./RequiresEditor";
 
 type Img = { id: number; path: string; sort_order: number; alt_fa: string };
@@ -500,13 +501,13 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
                   تماس بگیرید (بدون قیمت و سفارش آنلاین)
                 </label>
                 <label className="label" htmlFor="p-price">قیمت (تومان)</label>
-                <input id="p-price" className="input" type="number" min={0} disabled={!!p.price_on_request} value={p.price_on_request ? "" : Number(p.price_toman || 0)} onChange={(e) => setField("price_toman", Number(e.target.value))} />
+                <MoneyInput id="p-price" ariaLabel="قیمت کالا (تومان)" min={0} disabled={!!p.price_on_request} value={p.price_on_request ? null : Number(p.price_toman || 0)} onChange={(value) => setField("price_toman", value ?? 0)} />
                 <FieldError msg={errors.price_toman} />
                 {p.price_on_request ? <p className="muted" style={{ margin: 0, fontSize: 12 }}>با روشن بودن این گزینه، در فروشگاه «تماس بگیرید» نشان داده می‌شود و افزودن به سبد ممکن نیست.</p> : null}
               </div>
               <div>
                 <label className="label" htmlFor="p-stock">موجودی انبار</label>
-                <input id="p-stock" className="input" type="number" min={0} value={Number((p.on_hand ?? p.stock) || 0)} onChange={(e) => setField("on_hand", Number(e.target.value))} />
+                <NumberInput id="p-stock" ariaLabel="موجودی انبار" min={0} value={Number((p.on_hand ?? p.stock) || 0)} onChange={(value) => setField("on_hand", value ?? 0)} />
                 <FieldError msg={errors.stock} />
                 <p className="muted" style={{ margin: 0, fontSize: 12 }}>رزروشده: {Number(p.reserved || 0)} — قابل فروش: {Math.max(0, Number((p.on_hand ?? p.stock) || 0) - Number(p.reserved || 0))}</p>
               </div>
@@ -517,12 +518,12 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
               </div>
               <div>
                 <label className="label" htmlFor="p-low">آستانه کم‌موجودی</label>
-                <input id="p-low" className="input" type="number" min={0} value={Number(p.low_stock_threshold ?? 5)} onChange={(e) => setField("low_stock_threshold", Number(e.target.value))} />
+                <NumberInput id="p-low" ariaLabel="آستانهٔ کم‌موجودی" min={0} value={Number(p.low_stock_threshold ?? 5)} onChange={(value) => setField("low_stock_threshold", value ?? 0)} />
               </div>
               <div>
                 <label className="label" htmlFor="p-weight">وزن بسته‌بندی‌شده (گرم) <span className="muted">(اختیاری)</span></label>
-                <input id="p-weight" className="input" type="number" inputMode="numeric" min={1} dir="ltr" value={p.weight_grams ?? ""}
-                  onChange={(e) => setField("weight_grams", e.target.value === "" ? null : Number(e.target.value))} aria-describedby="p-weight-h" />
+                <NumberInput id="p-weight" ariaLabel="وزن بسته‌بندی‌شده به گرم" min={1} dir="ltr" value={p.weight_grams ?? null}
+                  onChange={(value) => setField("weight_grams", value)} aria-describedby="p-weight-h" />
                 <small id="p-weight-h" className="muted">برای روش‌های ارسال وزنی فروشنده‌ها؛ هر فروشنده می‌تواند وزن بستهٔ خودش را جداگانه بگذارد.</small>
               </div>
             </div>
@@ -667,9 +668,9 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
               <div className="stack" style={{ marginTop: 8 }}>
             {specs.map((row, i) => (
               <div key={i} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <input className="input" placeholder="عنوان (مثلاً ولتاژ)" value={row.key} style={{ flex: "1 1 160px" }}
+                <input className="input" aria-label="عنوان مشخصهٔ محصول" placeholder="عنوان (مثلاً ولتاژ)" value={row.key} style={{ flex: "1 1 160px" }}
                   onChange={(e) => setSpecs((rs) => rs.map((r, j) => j === i ? { ...r, key: e.target.value } : r))} />
-                <input className="input" placeholder="مقدار" value={row.value} style={{ flex: "1 1 160px" }}
+                <input className="input" aria-label="مقدار مشخصهٔ محصول" placeholder="مقدار" value={row.value} style={{ flex: "1 1 160px" }}
                   onChange={(e) => setSpecs((rs) => rs.map((r, j) => j === i ? { ...r, value: e.target.value } : r))} />
                 <button type="button" className="btn sm ghost" onClick={() => setSpecs((rs) => rs.filter((_, j) => j !== i).length ? rs.filter((_, j) => j !== i) : [{ key: "", value: "" }])}>حذف</button>
               </div>

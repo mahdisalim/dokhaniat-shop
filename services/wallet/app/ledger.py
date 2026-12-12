@@ -373,7 +373,7 @@ def get_spend_allocations(
         raise InvalidTransaction("مبلغ hold باید عدد صحیح مثبت باشد")
     if purpose == "withdrawal":
         if holder_type not in {"vendor", "creator"}:
-            raise InvalidTransaction("درخواست برداشت فقط برای فروشنده و کریتور مجاز است")
+            raise InvalidTransaction("درخواست برداشت فقط برای فروشنده و تولیدکننده مجاز است")
         # A withdrawal must never consume gift, deposit, or customer top-up funds.
         order = ("available",)
     else:
@@ -455,7 +455,7 @@ def create_hold(
     if not idempotency_key or len(idempotency_key) > 200:
         raise InvalidTransaction("کلید Idempotency-Key الزامی است و باید حداکثر ۲۰۰ نویسه باشد")
     if purpose == "withdrawal" and holder_type not in {"vendor", "creator"}:
-        raise InvalidTransaction("درخواست برداشت فقط برای فروشنده و کریتور مجاز است")
+        raise InvalidTransaction("درخواست برداشت فقط برای فروشنده و تولیدکننده مجاز است")
     if expires_at.tzinfo is None:
         raise InvalidTransaction("زمان انقضای hold باید timezone-aware باشد")
     if expires_at <= datetime.now(timezone.utc):

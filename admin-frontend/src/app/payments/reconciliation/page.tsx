@@ -1,5 +1,6 @@
 'use client';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
+import JalaliDateInput from '@/components/admin/JalaliDateInput';
 /** Phase 3a: daily reconciliation of verified gateway payments against orders marked paid (Tehran days). */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -65,8 +66,7 @@ export default function ReconciliationPage() {
           بازپرداخت‌ها در صفحهٔ «بازپرداخت به مشتری» ثبت می‌شوند.
         </p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label className="stack" style={{ gap: 2 }}><span className="label">روز (میلادی، خالی = امروز)</span>
-            <input className="input" type="date" dir="ltr" value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          <JalaliDateInput label="روز (شمسی، خالی = امروز)" value={day} onChange={setDay} />
           <button type="button" className="btn" disabled={busy} onClick={run}>{busy ? '…' : 'اجرای تطبیق'}</button>
         </div>
       </section>

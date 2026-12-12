@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
 import { asciiDigits } from '@/lib/digits';
+import { toFaDigits } from '@/lib/display';
 
 type NumericInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange' | 'min' | 'max' | 'inputMode'> & {
   value: number | null;
@@ -40,10 +41,10 @@ function NumericInput({ value, onValueChange, min, max, minMessage, maxMessage, 
       value={focused ? draft : formatted(value)}
       aria-invalid={error ? true : props['aria-invalid']}
       aria-describedby={error ? `${props['aria-describedby'] || ''} ${hintId}`.trim() : props['aria-describedby']}
-      onFocus={(event) => { setFocused(true); setDraft(value === null ? '' : String(value)); props.onFocus?.(event); }}
+      onFocus={(event) => { setFocused(true); setDraft(value === null ? '' : toFaDigits(value)); props.onFocus?.(event); }}
       onChange={(event) => {
         const next = asciiDigits(event.currentTarget.value).replace(/\D/g, '');
-        setDraft(next);
+        setDraft(toFaDigits(next));
         onValueChange(next ? Number(next) : null);
       }}
       onBlur={(event) => { setFocused(false); setDraft(formatted(value)); props.onBlur?.(event); }} />

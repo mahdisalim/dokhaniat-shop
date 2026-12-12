@@ -1,6 +1,6 @@
 'use client';
 import { isSuperAdmin } from '@/lib/roles';
-import { BRAND } from '@/lib/brand';
+import { BRAND, bk } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -72,9 +72,27 @@ export default function AdminShell({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<TokenBundle | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [query, setQuery] = useState('');
+  const [dark, setDark] = useState(false);
   const isLogin = pathname?.startsWith('/login');
 
   const [checked, setChecked] = useState(false);
+
+  useEffect(() => {
+    setDark(document.documentElement.getAttribute('data-theme') === 'dark');
+  }, []);
+  useEffect(() => {
+    if (isLogin) { document.title = `ورود | ${BRAND.name}`; return; }
+    const section = NAV.filter((link) => link.href === '/' ? pathname === '/' : pathname?.startsWith(link.href))
+      .sort((a, b) => b.href.length - a.href.length)[0]?.label || 'پنل مدیریت';
+    document.title = `${section} | ${BRAND.name}`;
+  }, [pathname, isLogin]);
+
+  function toggleTheme() {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem(bk('theme'), next); } catch { /* private mode */ }
+    setDark(!dark);
+  }
 
   // Guard every admin route: only an admin session may see anything but /login.
   useEffect(() => {
@@ -126,6 +144,9 @@ export default function AdminShell({ children }: { children: ReactNode }) {
         <div className="admin-top-actions">
           {auth ? (
             <>
+              <button type="button" className="btn ghost sm admin-theme-toggle" onClick={toggleTheme} aria-label={dark ? 'تغییر به حالت روشن' : 'تغییر به حالت تیره'} title={dark ? 'حالت روشن' : 'حالت تیره'}>
+                {dark ? <span aria-hidden="true">☀</span> : <span aria-hidden="true">☾</span>}
+              </button>
               <NotificationBell />
               <span className="admin-user">{auth.full_name || 'ادمین'}</span>
               <button type="button" className="btn sm secondary" onClick={logout}>خروج</button>

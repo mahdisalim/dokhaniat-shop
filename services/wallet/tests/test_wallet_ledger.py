@@ -981,3 +981,18 @@ def test_failed_hold_is_atomic_when_caller_handles_insufficient_balance(session)
         ) == 0
         assert session.scalar(select(func.count()).select_from(WalletTransaction)) == 1
         assert balance(session, "customer", "cust-failed-hold", "topup") == 100
+
+
+def test_staff_withdrawal_request_includes_admin_wallet_url(monkeypatch):
+    from app import notify_client
+
+    recorded = []
+    monkeypatch.setattr(notify_client.settings, "admin_base_url", "https://admin.example.test/root")
+    monkeypatch.setattr(notify_client, "recorders", [recorded.append])
+    row = type("Withdrawal", (), {"id": 71, "amount_toman": 12500, "holder_type": "vendor",
+                                  "holder_id": "vendor-9"})()
+
+    notify_client.staff_withdrawal_request(row)
+
+    assert recorded[0]["kind"] == "staff"
+    assert recorded[0]["payload"]["data"]["admin_url"] == "https://admin.example.test/root/wallet"

@@ -1,6 +1,5 @@
 /** Storefront display helpers — strip admin-only markers from demo copy. */
 const EDITABLE_RE = /\s*\(قابل ویرایش\)\s*/g;
-const EDITABLE_INLINE = /قابل ویرایش/g;
 
 export function storefrontText(s: string | null | undefined): string {
   if (!s) return '';
