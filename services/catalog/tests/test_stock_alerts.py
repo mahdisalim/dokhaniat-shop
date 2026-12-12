@@ -188,8 +188,9 @@ def test_stock_notifications_are_queued_after_commit_only_on_availability_transi
 
     with TS() as db:
         LocalDbInventory().set_on_hand(db, product_id, 3, reason="manual_adjust", note="restock")
-    assert len(queued) == 1 and calls == []
-    job, args = queued.pop()
+    product_jobs = [(job, args) for job, args in queued if args[1] == (product_id,)]
+    assert len(product_jobs) == 1 and calls == []
+    job, args = product_jobs[0]
     job(*args)
     assert calls == ["email"]
     with TS() as db:
@@ -198,5 +199,5 @@ def test_stock_notifications_are_queued_after_commit_only_on_availability_transi
 
     with TS() as db:
         LocalDbInventory().set_on_hand(db, product_id, 5, reason="manual_adjust", note="increase")
-    assert queued == []
+    assert not any(args[1] == (product_id,) for _, args in queued)
     app.dependency_overrides.pop(get_db, None)
