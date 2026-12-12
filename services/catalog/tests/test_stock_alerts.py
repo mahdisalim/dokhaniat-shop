@@ -191,6 +191,7 @@ def test_stock_notifications_are_queued_after_commit_only_on_availability_transi
     product_jobs = [(job, args) for job, args in queued if args[1] == (product_id,)]
     assert len(product_jobs) == 1 and calls == []
     job, args = product_jobs[0]
+    queued.remove(product_jobs[0])
     job(*args)
     assert calls == ["email"]
     with TS() as db:
