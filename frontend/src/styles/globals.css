@@ -1270,8 +1270,8 @@ html[data-theme="dark"] .sticky-atc-bar,
 
 .wholesale-mode { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
 .wholesale-mode .buy-mode-switch { flex-wrap: nowrap; gap: var(--space-2); }
-.wholesale-mode .chip { min-height: 44px; background: transparent; color: var(--header-text); border-color: currentColor; }
-.wholesale-mode .chip.active { background: var(--brand, #a67730); color: #20170d; border-color: var(--brand, #a67730); font-weight: 700; }
+.wholesale-mode .chip { min-height: 44px; background: transparent; color: var(--header-text); border-color: color-mix(in srgb, var(--header-text) 45%, transparent); }
+.wholesale-mode .chip.active { background: var(--color-gold, #c59949); color: var(--cta-text, #1a120c); border-color: var(--color-gold, #c59949); font-weight: 700; }
 .wholesale-mode .wholesale-hint { color: var(--header-text); }
 @media (max-width: 600px) {
   .wholesale-mode { flex-wrap: nowrap; gap: var(--space-2); min-width: 0; }

@@ -257,16 +257,24 @@ DEFAULT_ENABLED: dict[tuple[str, str], bool] = {
     ("club_reward_code", "email"): False, ("club_reward_code", "sms"): False,
 }
 
-# Keep the canonical copy visible to the admin editor and use it as the default
-# plain-text email. Existing OTP and vendor-email verification templates stay as-is.
+# Keep the canonical copy visible to the admin editor and at the start of every
+# built-in email. Preserve the older detail blocks and action buttons below it.
 for _event, _spec in MESSAGES.items():
     if _event not in EVENTS:
         EVENTS[_event] = {"label": _event.replace("_", " "), "audience": "customer", "vars": list(_spec.variables)}
     _base = DEFAULTS.setdefault(_event, {})
+    _email = _base.get("email") or {}
+    _detail_text = str(_email.get("text") or "")
+    _detail_html = str(_email.get("html") or "")
+    _url_match = re.search(r"\{([a-zA-Z_][a-zA-Z0-9_]*_url)\}", _detail_text)
+    # Staff messages keep their full text details after the canonical first line.
+    # Customer plain text stays short and may carry one useful link line.
+    _text = (_detail_text if _event.startswith("staff_") else
+             _spec.text + (f"\n{{{_url_match.group(1)}}}" if _url_match else ""))
     _base["email"] = {
         "subject": _spec.subject,
-        "text": _spec.text,
-        "html": "<p>" + _spec.text + "</p>",
+        "text": _text,
+        "html": _detail_html,
     }
     _base.setdefault("sms", {"subject": "", "text": _spec.text, "html": ""})
 
@@ -410,8 +418,18 @@ def render(db: Session, event: str, channel: str, data: dict) -> dict:
     full = _strip_private_urls({"shop_name": settings.shop_name_fa, "site_url": settings.public_base_url, **(data or {})})
     canonical = spec_for(event, full) if channel == "email" and not t["customized"] else None
     subject_template = canonical.subject if canonical else t["subject"]
-    text_template = canonical.text if canonical else t["body_text"]
-    html_template = "<p>" + canonical.text + "</p>" if canonical else t["body_html"]
+    if canonical:
+        text_template = canonical.text
+        if event.startswith("staff_") and t["body_text"].strip():
+            text_template += "\n" + t["body_text"].strip()
+        elif not event.startswith("staff_"):
+            url_match = re.search(r"\{([a-zA-Z_][a-zA-Z0-9_]*_url)\}", t["body_text"])
+            if url_match:
+                text_template += "\n{" + url_match.group(1) + "}"
+        html_template = "<p>" + canonical.text + "</p>" + t["body_html"]
+    else:
+        text_template = t["body_text"]
+        html_template = t["body_html"]
     out = {
         "enabled": t["enabled"],
         "subject": _sub(subject_template, full, escape=False).replace("\n", " ").strip()[:250],

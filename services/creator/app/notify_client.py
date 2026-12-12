@@ -46,5 +46,7 @@ def review_status(*, user_id: int, item_fa: str, status_fa: str, reason: str, ke
 
 
 def withdrawal_status(*, user_id: int, data: dict, key: str) -> None:
-    send({"event": "withdrawal_status", "user_id": int(user_id), "channels": ["email"],
+    variant = str(data.get("variant") or "")
+    channels = ["email", "sms"] if variant in {"paid", "rejected"} else ["email"]
+    send({"event": "withdrawal_status", "user_id": int(user_id), "channels": channels,
           "data": data, "idempotency_key": key[:160]})

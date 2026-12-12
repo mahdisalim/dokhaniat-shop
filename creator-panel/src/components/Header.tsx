@@ -57,7 +57,7 @@ export default function Header() {
     <header className="vp-header">
       <div className="container">
         <Link href="/" className="vp-brand">
-          <img src={BRAND.logo} alt="" width={32} height={32} />
+          <img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} />
           {BRAND.name}{!loginPage && <small>پنل تولیدکنندگان</small>}
         </Link>
         {!loginPage && authed && (

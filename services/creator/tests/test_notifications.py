@@ -22,6 +22,16 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         data={"withdrawal_id": 9, "amount_toman": 125000, "status_fa": "واریز شد", "variant": "paid"},
         key="wallet-withdrawal:9:paid",
     )
+    notify_client.withdrawal_status(
+        user_id=42,
+        data={"withdrawal_id": 10, "amount_toman": 80000, "status_fa": "رد شد", "variant": "rejected"},
+        key="wallet-withdrawal:10:rejected",
+    )
+    notify_client.withdrawal_status(
+        user_id=42,
+        data={"withdrawal_id": 11, "amount_toman": 50000, "status_fa": "در حال بررسی", "variant": "requested"},
+        key="wallet-withdrawal:11:requested",
+    )
 
     assert calls == [
         {
@@ -34,8 +44,22 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         {
             "event": "withdrawal_status",
             "user_id": 42,
-            "channels": ["email"],
+            "channels": ["email", "sms"],
             "data": {"withdrawal_id": 9, "amount_toman": 125000, "status_fa": "واریز شد", "variant": "paid"},
             "idempotency_key": "wallet-withdrawal:9:paid",
+        },
+        {
+            "event": "withdrawal_status",
+            "user_id": 42,
+            "channels": ["email", "sms"],
+            "data": {"withdrawal_id": 10, "amount_toman": 80000, "status_fa": "رد شد", "variant": "rejected"},
+            "idempotency_key": "wallet-withdrawal:10:rejected",
+        },
+        {
+            "event": "withdrawal_status",
+            "user_id": 42,
+            "channels": ["email"],
+            "data": {"withdrawal_id": 11, "amount_toman": 50000, "status_fa": "در حال بررسی", "variant": "requested"},
+            "idempotency_key": "wallet-withdrawal:11:requested",
         },
     ]

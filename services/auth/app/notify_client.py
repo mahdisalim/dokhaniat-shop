@@ -11,6 +11,7 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -33,8 +34,8 @@ def send_security_alert(*, user_id: int, action_fa: str) -> bool:
     payload = {
         "event": "account_security",
         "user_id": int(user_id),
-        "channels": ["email"],
-        "data": {"action_fa": action_fa, "time_hm": datetime.now().astimezone().strftime("%H:%M")},
+        "channels": ["email", "sms"],
+        "data": {"action_fa": action_fa, "time_hm": datetime.now(ZoneInfo("Asia/Tehran")).strftime("%H:%M")},
         "idempotency_key": f"account-security:{int(user_id)}:{uuid.uuid4().hex}",
     }
     for recorder in list(security_recorders):
