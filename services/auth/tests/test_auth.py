@@ -776,7 +776,7 @@ def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(m
     assert [c["data"]["action_fa"] for c in calls] == [
         "تغییر رمز عبور", "بازیابی رمز عبور", "افزودن شناسهٔ جدید به حساب",
     ]
-    assert all(c["event"] == "account_security" and c["channels"] == ["email"] for c in calls)
+    assert all(c["event"] == "account_security" and c["channels"] == ["email", "sms"] for c in calls)
     assert all(c["user_id"] == tokens["user_id"] and c["data"]["time_hm"] for c in calls)
     assert len({c["idempotency_key"] for c in calls}) == 3
 
