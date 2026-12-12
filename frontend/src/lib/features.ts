@@ -12,6 +12,7 @@ export const FEATURES = {
   club: flag(process.env.NEXT_PUBLIC_FEATURE_CLUB, false),
   wallet: flag(process.env.NEXT_PUBLIC_FEATURE_WALLET, false),
   hookahReadySets: flag(process.env.NEXT_PUBLIC_FEATURE_HOOKAH_READY_SETS, false),
+  hookahBuilder: flag(process.env.NEXT_PUBLIC_FEATURE_HOOKAH_BUILDER, false),
   wholesale: flag(process.env.NEXT_PUBLIC_FEATURE_WHOLESALE, false),
   smartPlanner: flag(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),
   projects: flag(process.env.NEXT_PUBLIC_FEATURE_PROJECTS, false),
@@ -23,6 +24,7 @@ export const FEATURES = {
 export const GATED_ROUTES: [string, boolean][] = [
   ['/account/club', FEATURES.club],
   ['/account/wallet', FEATURES.wallet],
+  ['/hookah-builder', FEATURES.hookahBuilder],
   ['/club', FEATURES.club],
   ['/account/business', FEATURES.wholesale],
   ['/account/wholesale', FEATURES.wholesale],
