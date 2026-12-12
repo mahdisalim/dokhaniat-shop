@@ -1,0 +1,383 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '@/lib/api';
+import { formatToman } from '@/lib/i18n';
+import { guestHeaders, setGuestToken } from '@/lib/guest';
+import { FEATURES } from '@/lib/features';
+import { productHref } from '@/lib/productHref';
+
+type Answer = string | string[];
+type Answers = Record<string, Answer>;
+type TestOption = { value: string; label_fa: string };
+type TestQuestion = {
+  key: string;
+  dimension_key: string;
+  label_fa: string;
+  answer_kind: 'single' | 'multiple';
+  allow_unsure: boolean;
+  help_fa: string;
+  options: TestOption[];
+};
+type TasteTest = {
+  key: string;
+  title_fa: string;
+  description_fa: string;
+  questions: TestQuestion[];
+  prefill_answers: Record<string, Answer>;
+};
+type ProfileLine = { question_key: string; question_fa: string; value: string; label_fa: string };
+type TasteProduct = {
+  id: number;
+  name_fa: string;
+  slug?: string | null;
+  image_path?: string | null;
+  price_toman?: number | null;
+  available: number;
+  reasons: string[];
+};
+type RecommendationGroup = { dimension_key: string; items: TasteProduct[] };
+type TypeRanking = { test_type_key: string; label_fa: string; score: number; reasons: string[] };
+type EngineSnapshot = {
+  type_rankings: TypeRanking[];
+  recommendations: {
+    configured?: boolean;
+    by_dimension: RecommendationGroup[];
+    by_type?: { test_type_key: string; by_dimension: RecommendationGroup[] }[];
+  };
+};
+type TasteResult = {
+  id?: number;
+  test_key: string;
+  answers: Answers;
+  profile: Record<string, ProfileLine[]>;
+  recommendations: EngineSnapshot;
+  guest_token?: string;
+};
+
+const dimensionLabels: Record<string, string> = {
+  flavor_family: 'خانوادهٔ طعم', flavor_notes: 'نت‌های طعم', strength: 'قدرت',
+  session: 'سبک مصرف', social: 'سبک مصرف', intensity: 'شدت', convenience: 'سهولت',
+  ritual: 'آیین مصرف', format: 'فرمت', budget: 'بودجه',
+};
+
+function errorText(value: unknown): string {
+  return value instanceof Error && value.message ? value.message : 'دریافت اطلاعات انجام نشد؛ دوباره تلاش کنید.';
+}
+
+function answerLabel(question: TestQuestion, answer: Answer | undefined): string {
+  if (answer === undefined) return 'پاسخی ثبت نشده';
+  const values = Array.isArray(answer) ? answer : [answer];
+  return values.map((value) => value === 'unsure'
+    ? 'مطمئن نیستم'
+    : question.options.find((option) => option.value === value)?.label_fa || value).join('، ');
+}
+
+function selectType(answers: Answers, rankings: TypeRanking[], questionKey?: string): string | null {
+  const chosen = questionKey ? answers[questionKey] : undefined;
+  if (typeof chosen === 'string' && chosen !== 'unsure') return chosen;
+  const ranked = rankings.find((row) => row.score > 0);
+  return ranked?.test_type_key || null;
+}
+
+function TasteProductCard({ item }: { item: TasteProduct }) {
+  return (
+    <article className="taste-product">
+      <div className="taste-product-main">
+        {item.image_path && <img src={item.image_path} alt="" loading="lazy" width={72} height={72} />}
+        <div>
+          <Link className="taste-product-name" href={productHref(item)}>{item.name_fa}</Link>
+          {item.price_toman != null && item.price_toman > 0
+            ? <p className="muted">از {formatToman(item.price_toman)} تومان</p>
+            : <p className="muted">قیمت در صفحهٔ کالا نمایش داده می‌شود.</p>}
+          <p className="taste-product-stock">موجود: {formatToman(item.available)}</p>
+        </div>
+      </div>
+      {!!item.reasons?.length && <p className="taste-reasons">{item.reasons.join('، ')}</p>}
+    </article>
+  );
+}
+
+function ProductGroups({ groups }: { groups: RecommendationGroup[] }) {
+  const visible = groups.filter((group) => group.items?.length);
+  if (!visible.length) {
+    return <p className="taste-honest-note">با برچسب‌ها و موجودی فعلی، پیشنهاد قابل اتکایی برای این بخش نداریم.</p>;
+  }
+  return <div className="taste-groups">
+    {visible.map((group) => (
+      <section key={group.dimension_key} className="taste-group">
+        <h4>{dimensionLabels[group.dimension_key] || 'پیشنهادها'}</h4>
+        <div className="taste-product-list">{group.items.map((item) => <TasteProductCard key={item.id} item={item} />)}</div>
+      </section>
+    ))}
+  </div>;
+}
+
+export default function TasteTestRunner({ testKey = 'general' }: { testKey?: string }) {
+  const [test, setTest] = useState<TasteTest | null>(null);
+  const [answers, setAnswers] = useState<Answers>({});
+  const [result, setResult] = useState<TasteResult | null>(null);
+  const [step, setStep] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [editingQuestionKey, setEditingQuestionKey] = useState<string | null>(null);
+
+  const questions = test?.questions || [];
+  const question = questions[step];
+  const typeQuestionKey = questions.find((row) => row.key === 'type' || row.dimension_key === 'type')?.key;
+  const rankings = result?.recommendations?.type_rankings || [];
+  const suggestions = result?.recommendations?.recommendations;
+  const rankedTypes = useMemo(() => rankings.filter((row) => row.score > 0).slice(0, 4), [rankings]);
+  const preferredType = selectType(result?.answers || answers, rankings, typeQuestionKey);
+  const selectedTypeLabel = rankedTypes.find((row) => row.test_type_key === preferredType)?.label_fa
+    || questions.find((row) => row.key === typeQuestionKey)?.options.find((option) => option.value === preferredType)?.label_fa
+    || preferredType;
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!FEATURES.tasteTest) {
+        setLoading(false);
+        setError('این بخش در حال حاضر در دسترس نیست.');
+        return;
+      }
+      setLoading(true);
+      setError('');
+      try {
+        const [detail, saved] = await Promise.all([
+          api<TasteTest>(`/taste/tests/${encodeURIComponent(testKey)}`, { headers: guestHeaders() }),
+          api<TasteResult[]>('/taste/me/results', { headers: guestHeaders() }),
+        ]);
+        if (cancelled) return;
+        const previous = Array.isArray(saved) ? saved.find((row) => row.test_key === testKey) : undefined;
+        setTest(detail);
+        setAnswers(previous?.answers || {});
+        setResult(previous || null);
+      } catch (loadError) {
+        if (!cancelled) setError(errorText(loadError));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [testKey]);
+
+  function chooseFor(row: TestQuestion, value: string) {
+    if (row.answer_kind === 'single') {
+      setAnswers((previous) => ({ ...previous, [row.key]: value }));
+      return;
+    }
+    setAnswers((previous) => {
+      const current = previous[row.key];
+      const selected = Array.isArray(current) ? current : typeof current === 'string' ? [current] : [];
+      if (value === 'unsure') return { ...previous, [row.key]: selected.includes('unsure') ? [] : ['unsure'] };
+      const withoutUnsure = selected.filter((item) => item !== 'unsure');
+      const next = withoutUnsure.includes(value) ? withoutUnsure.filter((item) => item !== value) : [...withoutUnsure, value];
+      return { ...previous, [row.key]: next };
+    });
+  }
+
+  function choose(value: string) {
+    if (question) chooseFor(question, value);
+  }
+
+  function hasAnswer(row: TestQuestion): boolean {
+    const value = answers[row.key];
+    return Array.isArray(value) ? value.length > 0 : typeof value === 'string' && value.length > 0;
+  }
+
+  async function submit() {
+    if (!test) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const saved = await api<TasteResult>(`/taste/tests/${encodeURIComponent(testKey)}/result`, {
+        method: 'POST', headers: guestHeaders(), body: JSON.stringify({ answers }),
+      });
+      if (saved.guest_token) {
+        try { setGuestToken(saved.guest_token); } catch { /* the server result remains available in this view */ }
+      }
+      setAnswers(saved.answers || answers);
+      setResult(saved);
+      setStep(0);
+      setEditingQuestionKey(null);
+    } catch (saveError) {
+      setError(errorText(saveError));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function startAgain() {
+    setStep(0);
+    setError('');
+    setEditingQuestionKey(null);
+    setResult(null);
+  }
+
+  function editAnswer(row: TestQuestion) {
+    setAnswers(result?.answers || answers);
+    setError('');
+    setEditingQuestionKey(row.key);
+  }
+
+  if (loading) return <section className="taste-page"><div className="taste-panel" aria-live="polite">در حال آماده‌سازی تست…</div></section>;
+
+  if (error && !test) return <section className="taste-page">
+    <header className="taste-heading"><p className="taste-eyebrow">راهنمای انتخاب</p><h1>تست طعم‌شناسی</h1></header>
+    <p className="taste-error" role="alert">{error}</p>
+  </section>;
+
+  if (!test) return null;
+
+  if (result) {
+    const profileLines = Object.values(result.profile || {}).flat();
+    const profileRows = [...new Map(profileLines.map((line) => [line.question_key, line])).values()];
+    const typeAnswer = typeQuestionKey ? result.answers[typeQuestionKey] : undefined;
+    return <section className="taste-page">
+      <header className="taste-heading">
+        <p className="taste-eyebrow">{test.title_fa}</p>
+        <h1>پروفایل شما</h1>
+        <p>این پیشنهادها بر اساس پاسخ‌های شما، برچسب‌های ثبت‌شده و موجودی فروشگاه آماده شده‌اند.</p>
+      </header>
+      <section className="taste-panel taste-result-panel" aria-live="polite">
+        <div className="taste-result-heading">
+          <h2>پاسخ‌های شما</h2>
+          <button type="button" className="btn sm secondary" onClick={startAgain}>انجام دوباره</button>
+        </div>
+        {profileRows.length > 0 ? <ul className="taste-profile-list">
+          {profileRows.map((line) => {
+            const row = questions.find((item) => item.key === line.question_key);
+            const editing = row?.key === editingQuestionKey;
+            const answer = row ? answers[row.key] : undefined;
+            const answerValues = Array.isArray(answer) ? answer : typeof answer === 'string' ? [answer] : [];
+            return <li key={line.question_key} className={editing ? 'is-editing' : ''}>
+              <span><strong>{line.question_fa}</strong><small>{row ? answerLabel(row, editing ? answers[row.key] : result.answers[row.key]) : line.label_fa}</small></span>
+              {row && !editing && <button type="button" className="taste-edit" onClick={() => editAnswer(row)}>تغییر پاسخ</button>}
+              {row && editing && <div className="taste-inline-editor">
+                <div className="taste-options" role="group" aria-label={row.label_fa}>
+                  {row.options.map((option) => {
+                    const active = answerValues.includes(option.value);
+                    return <button key={option.value} type="button" className={`taste-option${active ? ' active' : ''}`}
+                      aria-pressed={active} onClick={() => chooseFor(row, option.value)}>
+                      <span>{option.label_fa}</span>{active && <span aria-hidden="true">✓</span>}
+                    </button>;
+                  })}
+                  {row.allow_unsure && <button type="button" className={`taste-option taste-unsure${answerValues.includes('unsure') ? ' active' : ''}`}
+                    aria-pressed={answerValues.includes('unsure')} onClick={() => chooseFor(row, 'unsure')}>
+                    <span>مطمئن نیستم</span>{answerValues.includes('unsure') && <span aria-hidden="true">✓</span>}
+                  </button>}
+                </div>
+                <div className="taste-actions">
+                  <button type="button" className="btn" disabled={submitting || !hasAnswer(row)} onClick={submit}>
+                    {submitting ? 'در حال به‌روزرسانی…' : 'ثبت پاسخ و به‌روزرسانی پیشنهادها'}
+                  </button>
+                  <button type="button" className="btn secondary" disabled={submitting} onClick={() => {
+                    setAnswers(result.answers);
+                    setEditingQuestionKey(null);
+                  }}>انصراف</button>
+                </div>
+              </div>}
+            </li>;
+          })}
+        </ul> : <p className="taste-honest-note">پاسخی برای نمایش پروفایل ثبت نشده است.</p>}
+      </section>
+
+      <section className="taste-panel">
+        <h2>پیشنهاد به تفکیک عامل</h2>
+        <ProductGroups groups={suggestions?.by_dimension || []} />
+      </section>
+
+      <section className="taste-panel">
+        <h2>مناسب‌ترین نوع</h2>
+        {rankedTypes.length > 0 ? <ol className="taste-type-rankings">
+          {rankedTypes.map((row) => {
+            const typeProducts = suggestions?.by_type?.find((item) => item.test_type_key === row.test_type_key)?.by_dimension || [];
+            return <li key={row.test_type_key} className={row.test_type_key === preferredType ? 'selected' : ''}>
+              <div className="taste-type-ranking-content">
+                <div className="taste-type-ranking-head">
+                  <div><strong>{row.label_fa}</strong><small>{row.reasons?.length ? row.reasons.join('، ') : 'بر پایهٔ پاسخ‌های ثبت‌شده'}</small></div>
+                  {row.test_type_key === preferredType && <span className="taste-selected-badge">مناسب‌ترین</span>}
+                </div>
+                <ProductGroups groups={typeProducts} />
+              </div>
+            </li>;
+          })}
+        </ol> : <p className="taste-honest-note">با اطلاعات و برچسب‌های فعلی فروشگاه، رتبه‌بندی نوع هنوز آماده نیست.</p>}
+        {preferredType && selectedTypeLabel && <div className="taste-type-cta">
+          <p>{typeof typeAnswer === 'string' && typeAnswer !== 'unsure'
+            ? <>نوع انتخاب‌شدهٔ شما: <strong>{selectedTypeLabel}</strong></>
+            : <>پیشنهاد نوع: <strong>{selectedTypeLabel}</strong></>}</p>
+          <div className="taste-actions">
+            <Link className="btn secondary" href={`/taste-test/${encodeURIComponent(preferredType)}`}>تست تخصصی {selectedTypeLabel}</Link>
+            {preferredType === 'hookah' && FEATURES.hookahBuilder && <Link className="btn" href="/hookah-builder">ساخت ست قلیان</Link>}
+          </div>
+        </div>}
+        {error && <p className="taste-error" role="alert">{error}</p>}
+      </section>
+    </section>;
+  }
+
+  const selected = question ? answers[question.key] : undefined;
+  const selectedValues = Array.isArray(selected) ? selected : typeof selected === 'string' ? [selected] : [];
+  const stepCount = questions.length;
+
+  return <section className="taste-page">
+    <header className="taste-heading">
+      <p className="taste-eyebrow">راهنمای انتخاب</p>
+      <h1>{test.title_fa}</h1>
+      <p>{test.description_fa || 'چند پاسخ کوتاه بدهید تا پروفایل و پیشنهادهای موجود را ببینید.'}</p>
+      {testKey === 'general' && <p className="taste-flow-note">نوع ← سبک مصرف ← طعم</p>}
+    </header>
+
+    <section className="taste-panel" aria-labelledby="taste-question-title">
+      {stepCount > 0 && question ? <>
+        <div className="taste-progress-head">
+          <span>مرحلهٔ {formatToman(step + 1)} از {formatToman(stepCount)}</span>
+          <span>{formatToman(Math.round(((step + 1) / stepCount) * 100))}٪</span>
+        </div>
+        <progress className="taste-progress" max={stepCount} value={step + 1} aria-label={`مرحلهٔ ${step + 1} از ${stepCount}`} />
+        <h2 id="taste-question-title">{question.label_fa}</h2>
+        {question.help_fa ? <details className="taste-why">
+          <summary>چرا می‌پرسیم؟</summary><p>{question.help_fa}</p>
+        </details> : <details className="taste-why">
+          <summary>چرا می‌پرسیم؟</summary><p>پاسخ شما کمک می‌کند پیشنهادها به سلیقهٔ شما نزدیک‌تر باشند.</p>
+        </details>}
+
+        <div className="taste-options" role={question.answer_kind === 'multiple' ? 'group' : 'group'} aria-label={question.label_fa}>
+          {question.options.map((option) => {
+            const active = selectedValues.includes(option.value);
+            return <button key={option.value} type="button" className={`taste-option${active ? ' active' : ''}`}
+              aria-pressed={active} onClick={() => choose(option.value)}>
+              <span>{option.label_fa}</span>{active && <span aria-hidden="true">✓</span>}
+            </button>;
+          })}
+          {question.allow_unsure && <button type="button" className={`taste-option taste-unsure${selectedValues.includes('unsure') ? ' active' : ''}`}
+            aria-pressed={selectedValues.includes('unsure')} onClick={() => choose('unsure')}>
+            <span>مطمئن نیستم</span>{selectedValues.includes('unsure') && <span aria-hidden="true">✓</span>}
+          </button>}
+        </div>
+        {question.options.length === 0 && <p className="taste-honest-note">گزینه‌های این بخش هنوز از واژگان واقعی فروشگاه تکمیل نشده‌اند.</p>}
+        {test.prefill_answers && Object.keys(test.prefill_answers).length > 0 && step === 0 &&
+          <p className="taste-prefill-note">پاسخ‌های مشترک قبلی برای حذف پرسش‌های تکراری استفاده می‌شوند.</p>}
+      </> : <>
+        <h2>پاسخ‌های قبلی کافی است</h2>
+        <p>پرسش تکراری برای این تست باقی نمانده؛ می‌توانید نتیجه را ببینید.</p>
+      </>}
+
+      {error && <p className="taste-error" role="alert">{error}</p>}
+      <div className="taste-actions taste-step-actions">
+        {step > 0 ? <button type="button" className="btn secondary" onClick={() => setStep((value) => Math.max(0, value - 1))}>مرحلهٔ قبل</button>
+          : <Link className="btn secondary" href="/shop">بازگشت به فروشگاه</Link>}
+        {stepCount > 0 && step < stepCount - 1
+          ? <button type="button" className="btn" disabled={!question || !hasAnswer(question)} onClick={() => setStep((value) => Math.min(stepCount - 1, value + 1))}>مرحلهٔ بعد</button>
+          : <button type="button" className="btn" disabled={submitting || (stepCount > 0 && (!question || !hasAnswer(question)))} onClick={submit}>
+            {submitting ? 'در حال آماده‌سازی…' : 'دیدن نتیجه'}
+          </button>}
+      </div>
+    </section>
+  </section>;
+}
