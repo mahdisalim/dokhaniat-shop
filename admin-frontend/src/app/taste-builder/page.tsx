@@ -162,7 +162,7 @@ function NestedTasteManager({ kind }: { kind: 'questions' | 'options' }) {
 
   const questions: Row[] = detail?.questions || [];
   const question = questions.find((row) => String(row.id) === questionId) || questions[0];
-  const records = kind === 'questions' ? questions : question?.options || [];
+  const records: Row[] = kind === 'questions' ? questions : question?.options || [];
 
   function startNew() { setRecordId(null); setRaw('{}'); setMessage('ساختار خالی آماده است؛ مقدارها را با دادهٔ واقعی تکمیل کنید.'); }
   function select(row: Row) { setRecordId(row.id); setRaw(JSON.stringify(row, null, 2)); setMessage(''); }
