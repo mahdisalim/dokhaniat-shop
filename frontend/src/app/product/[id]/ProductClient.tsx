@@ -23,6 +23,7 @@ import Sku from '@/components/ui/Sku';
 import type { MediaImage } from '@/lib/media';
 import {VideoCards,type VideoCard} from '@/components/blog/CreatorVideos';
 import ProductSections from '@/components/shop/ProductSections';
+import ProductTastePlacements from '@/components/taste/ProductTastePlacements';
 import ConsultCta from '@/components/shop/ConsultCta';
 import BuyBox, { type PublicOffer } from '@/components/shop/BuyBox';
 import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductContent, type SpecRow } from '@/lib/plan';
@@ -30,6 +31,7 @@ import WholesaleOffers from '@/components/shop/WholesaleOffers';
 import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 import { productOffer, safeJsonLd } from '@/lib/safe-jsonld.mjs';
+import { placementOn, type TastePlacements } from '@/lib/tastePlacements';
 
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
@@ -37,6 +39,7 @@ type Product = {
   member_price_toman?: number | null;
   image_original_path?: string | null; images?: MediaImage[] | null; slug?: string | null;
   stock_status?: string; remaining?: number | null;
+  product_type?: string;
   gallery_json?: string; avg_rating?: number; review_count?: number; subcategory_id?: number | null;
   content?: ProductContent; spec_rows?: SpecRow[]; product_type_label?: string;
   requires?: MiniProduct[]; articles?: ArticleCard[];
@@ -51,6 +54,7 @@ export default function ProductClient({
   initialReviews = [],
   initialError = '',
   trustBadges,
+  tastePlacements,
 }: {
   initialProduct: Product | null;
   initialVideos?:VideoCard[];
@@ -58,6 +62,7 @@ export default function ProductClient({
   initialReviews?: Review[];
   initialError?: string;
   trustBadges?: { warranty?: boolean; fast_shipping?: boolean };
+  tastePlacements?: TastePlacements;
 }) {
   const params = useParams();
   const buyMode = useBuyMode();
@@ -305,6 +310,8 @@ export default function ProductClient({
         </div>
       </div>
 
+      <ProductTastePlacements product={{ id: p.id, product_type: p.product_type }} placements={tastePlacements} />
+
       {isMirror && (
         <section className="stack">
           <h2 style={{ margin: 0 }}>پیش‌نمایش آینه هوشمند</h2>
@@ -313,7 +320,15 @@ export default function ProductClient({
         </section>
       )}
 
-      <ProductSections videoSlot={<VideoCards videos={initialVideos}/>} content={p.content} requires={p.requires || []} articles={p.articles || []} showConsult={false} />
+      <ProductSections
+        videoSlot={<VideoCards videos={initialVideos}/>}
+        content={p.content}
+        requires={p.requires || []}
+        articles={p.articles || []}
+        showConsult={false}
+        isFullHookah={p.product_type === 'complete-hookah' || (p.product_type === 'hookah' && String(specs.hookah_part || '').includes('قلیان کامل'))}
+        showHookahBoxContents={FEATURES.hookahBuilder && placementOn(tastePlacements, 'hookah_box_contents')}
+      />
 
       <div className="row product-tabs" role="tablist">
         {([['specs', 'مشخصات'], ['guide', 'راهنما'], ['reviews', 'نظرات']] as const)

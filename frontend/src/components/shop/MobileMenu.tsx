@@ -15,6 +15,7 @@ import { t } from '@/lib/i18n';
 import { bev } from '@/lib/brand';
 import Portal from '@/components/ui/Portal';
 import { applyTheme, currentTheme, type Theme } from '@/lib/theme';
+import { tasteNavLinks, type TastePlacements } from '@/lib/tastePlacements';
 
 type Sub = { id: number; slug: string; name_fa: string; icon?: string; is_default?: boolean };
 type Cat = { id: number; slug: string; name_fa: string; icon?: string | null; subcategories: Sub[] };
@@ -30,6 +31,7 @@ const QUICK = [
 export default function MobileMenu({ extra }: { extra: { label: string; href: string }[] }) {
   const [open, setOpen] = useState(false);
   const [cats, setCats] = useState<Cat[] | null>(null);
+  const [placements, setPlacements] = useState<TastePlacements>();
   const [expanded, setExpanded] = useState<string | null>(null);
   const auth = useAuth();
   const pathname = usePathname();
@@ -48,7 +50,10 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
     if (open && !cats) {
-      api<Cat[]>('/catalog/mega-menu', { auth: false }).then((r) => setCats(r || [])).catch(() => setCats([]));
+      Promise.all([
+        api<Cat[]>('/catalog/mega-menu', { auth: false }),
+        api<{ site?: { taste_placements?: TastePlacements } }>('/catalog/site', { auth: false }).catch(() => null),
+      ]).then(([r, site]) => { setCats(r || []); setPlacements(site?.site?.taste_placements); }).catch(() => setCats([]));
     }
   }, [open, cats]);
   useEffect(() => {
@@ -117,6 +122,8 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
             <ul className="mm-sections">
               {(cats || []).map((c) => {
                 const subs = c.subcategories.filter((s) => !s.is_default);
+                const tasteLinks = tasteNavLinks(c.slug, placements, FEATURES.tasteTest, FEATURES.hookahBuilder);
+                const hasChildren = subs.length > 0 || tasteLinks.length > 0;
                 const isOpen = expanded === c.slug;
                 return (
                   <li key={c.slug}>
@@ -125,7 +132,7 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
                         <SectionIcon name={c.icon} size={20} />
                         {storefrontName(c.name_fa)}
                       </Link>
-                      {subs.length > 0 && (
+                      {hasChildren && (
                         <button
                           type="button"
                           className="mm-expand"
@@ -138,11 +145,12 @@ export default function MobileMenu({ extra }: { extra: { label: string; href: st
                         </button>
                       )}
                     </div>
-                    {subs.length > 0 && isOpen && (
+                    {hasChildren && isOpen && (
                       <ul id={`mm-sub-${c.slug}`} className="mm-subs">
                         {subs.map((s) => (
                           <li key={s.slug}><Link href={`/category/${c.slug}/${s.slug}`}>{storefrontName(s.name_fa)}</Link></li>
                         ))}
+                        {tasteLinks.map((item) => <li key={item.href}><Link href={item.href}>{item.label}</Link></li>)}
                       </ul>
                     )}
                   </li>

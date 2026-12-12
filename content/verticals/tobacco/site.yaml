@@ -6,6 +6,24 @@
 # Contact / social / brand values are placeholders: fill them from the admin panel («محتوای سایت»).
 # Images under /images/verticals/tobacco/ are AI-generated placeholders until real photography.
 site:
+  taste_placements:
+    home_taste_test: true
+    home_hookah_builder: true
+    menu_hookah_builder: true
+    menu_hookah_guide: true
+    menu_pipe_guide: true
+    menu_vape_guide: true
+    menu_cigarette_guide: true
+    category_test_hookah: true
+    category_test_pipe: true
+    category_test_vape: true
+    category_test_cigarette: true
+    product_substitutes: true
+    product_compatible: true
+    product_builder_cta: true
+    hookah_box_contents: true
+    cart_missing_parts: true
+    cart_compatibility: true
   name: "دخانیات"
   name_en: "Dokhaniat"
   tagline: "بازارچهٔ چندفروشندهٔ دخانیات"
@@ -150,6 +168,11 @@ home:
       vape: "/images/verticals/tobacco/cat-vape.webp"
       pipe-tobacco: "/images/verticals/tobacco/cat-pipe.webp"
       accessories: "/images/verticals/tobacco/cat-accessories.webp"
+  taste_tools:
+    title: "برای انتخاب بهتر راهنمایی بگیرید"
+    body: "با چند پاسخ کوتاه، راهنمای مرتبط با سلیقه‌تان را ببینید یا ست قلیان را با قطعات موجود کامل کنید."
+    taste_label: "شروع تست طعم‌شناسی"
+    builder_label: "ساخت ست قلیان"
   brands:
     title: "برندهای محبوب"
     items: []   # e.g. - { name: "...", logo: "/images/...", href: "/shop?q=..." } (empty -> strip hidden)

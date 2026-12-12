@@ -7,12 +7,14 @@ import ProductClient from './ProductClient';
 import { fetchJson, fetchSite } from '@/lib/server-catalog';
 import { productHref } from '@/lib/productHref';
 import { storefrontName, storefrontText } from '@/lib/display';
+import type { TastePlacements } from '@/lib/tastePlacements';
 
 type Product = {
   id: number; slug?: string | null; meta_title_fa?: string | null; meta_description_fa?: string | null;
   alt_fa?: string | null; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
   price_toman: number; sku: string; image_path?: string | null;
   stock_status?: string; remaining?: number | null;
+  product_type?: string;
   gallery_json?: string; avg_rating?: number; review_count?: number;
 };
 
@@ -80,7 +82,7 @@ export default async function ProductPage({ params }: { params: { id: string } }
     Promise.resolve(found),
     getJson<Product[]>(`/products/${id}/related`).then((r) => r || []),
     getJson<any[]>(`/products/${id}/reviews`).then((r) => r || []),
-    fetchSite<{ site?: { product_trust_badges?: { warranty?: boolean; fast_shipping?: boolean } } }>(),
+    fetchSite<{ site?: { product_trust_badges?: { warranty?: boolean; fast_shipping?: boolean }; taste_placements?: TastePlacements } }>(),
     found ? fetchJson<VideoCard[]>(`/products/${found.id}/videos`) : Promise.resolve(null),
   ]);
   const primary=videos?.find(v=>v.role==='primary');
@@ -99,6 +101,7 @@ export default async function ProductPage({ params }: { params: { id: string } }
         initialRelated={related || []}
         initialReviews={reviews || []}
         trustBadges={site?.site?.product_trust_badges}
+        tastePlacements={site?.site?.taste_placements}
         initialError={product ? '' : 'این محصول پیدا نشد.'}
       />
     </>

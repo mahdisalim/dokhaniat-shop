@@ -52,7 +52,7 @@ function sortedOffers(candidate: Candidate): Offer[] {
   });
 }
 
-export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFlavorLabel }: { code?: string; suggestedFlavor?: string; suggestedFlavorLabel?: string }) {
+export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFlavorLabel, suggestedProductId }: { code?: string; suggestedFlavor?: string; suggestedFlavorLabel?: string; suggestedProductId?: string }) {
   const router = useRouter();
   const [phase, setPhase] = useState<'start' | 'ready' | 'editing'>(code ? 'editing' : 'start');
   const [stages, setStages] = useState<Stage[]>([]);
@@ -179,6 +179,42 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
       if (flavorLabel) query.set('flavor_label', flavorLabel);
       const suffix = query.toString();
       router.push('/hookah-builder/b/' + encodeURIComponent(created.share_code) + (suffix ? `?${suffix}` : ''));
+    } catch (startError) {
+      setError(messageOf(startError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startWithProduct() {
+    const productId = Number(suggestedProductId);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      setError('شناسهٔ این کالا معتبر نیست.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const product = await api<{ id: number; product_type?: string }>('/products/' + productId, { auth: false });
+      const slot = stages.find((stage) => stage.kind === 'product' && stage.product_type_key && stage.product_type_key === product.product_type);
+      if (!slot) throw new Error('این کالا در جایگاه فعالی از ست‌ساز قرار نمی‌گیرد.');
+      const result = await api<{ candidates?: Candidate[] }>('/hookah-builder/candidates', {
+        method: 'POST', auth: false,
+        body: JSON.stringify({ slot: slot.key, current_build: [], only_compatible: true, limit: 100 }),
+      });
+      const candidate = (result.candidates || []).find((item) => item.id === productId);
+      const offer = candidate && sortedOffers(candidate).find((row) => row.in_stock && row.id > 0);
+      if (!candidate || !offer) throw new Error('برای این کالا پیشنهاد خرده‌فروشیِ موجود پیدا نشد.');
+      const guestToken = await ensureGuestCart();
+      const created = await api<UserBuild>('/hookah-builder/builds', {
+        method: 'POST', headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
+        body: JSON.stringify({
+          title_fa: 'ست قلیان من',
+          slots: [{ slot: slot.key, product_id: productId, offer_id: offer.id, qty: 1 }],
+        }),
+      });
+      if (created.guest_token) setGuestToken(created.guest_token);
+      router.push('/hookah-builder/b/' + encodeURIComponent(created.share_code));
     } catch (startError) {
       setError(messageOf(startError));
     } finally {
@@ -460,6 +496,11 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
           <strong>طعم پیشنهادی آزمون: {suggestedFlavorLabel || suggestedFlavor}</strong>
           <p>در مرحلهٔ تنباکو، گزینه‌های نزدیک به این طعم در اولویت نمایش قرار می‌گیرند.</p>
           <button type="button" className="btn" disabled={busy} onClick={() => startBuild('scratch', suggestedFlavor, suggestedFlavorLabel)}>شروع ست‌ساز با این طعم</button>
+        </section>}
+        {suggestedProductId && <section className="hb-flavor-prefill card" aria-label="تکمیل ست با این کالا">
+          <strong>این کالا را در ست قلیان به کار ببرید</strong>
+          <p>کالا و پیشنهاد فروش موجود دوباره از کاتالوگ بررسی می‌شوند؛ هیچ ستّی تا انتخاب شما ساخته نمی‌شود.</p>
+          <button type="button" className="btn" disabled={busy || !stages.length} onClick={() => void startWithProduct()}>شروع ست با این کالا</button>
         </section>}
         <section className="hb-start-grid" aria-label="روش شروع">
           <button type="button" className="hb-start-card" disabled={busy} onClick={() => startBuild('scratch')}><strong>از صفر شروع می‌کنم</strong><span>قطعات را مرحله‌به‌مرحله انتخاب کنید.</span></button>

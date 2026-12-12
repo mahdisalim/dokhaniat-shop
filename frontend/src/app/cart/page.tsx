@@ -12,6 +12,8 @@ import { useToast } from '@/context/ToastContext';
 import { FEATURES } from '@/lib/features';
 import WholesaleCart from '@/components/shop/WholesaleCart';
 import type { DeliveryOptions } from '@/lib/delivery';
+import CartFitWarnings from '@/components/taste/CartFitWarnings';
+import { type TastePlacements } from '@/lib/tastePlacements';
 
 type Notice = { code: string; message_fa: string; old_price_toman?: number; new_price_toman?: number; available?: number };
 type CartItem = {
@@ -72,6 +74,7 @@ function CartView() {
   const [busy, setBusy] = useState(false);
   const [notifyFor, setNotifyFor] = useState<number | null>(null);
   const [clubBenefits, setClubBenefits] = useState<DeliveryOptions['club'] | null>(null);
+  const [tastePlacements, setTastePlacements] = useState<TastePlacements>();
   const acked = useRef(false);
 
   async function refresh() {
@@ -92,6 +95,15 @@ function CartView() {
       }
       refresh().catch((e) => { if (!cancelled) setErr(String(e.message || e)); });
     })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!FEATURES.hookahBuilder) return;
+    let cancelled = false;
+    api<{ site?: { taste_placements?: TastePlacements } }>('/catalog/site', { auth: false })
+      .then((result) => { if (!cancelled) setTastePlacements(result?.site?.taste_placements); })
+      .catch(() => { if (!cancelled) setTastePlacements(undefined); });
     return () => { cancelled = true; };
   }, []);
 
@@ -226,6 +238,7 @@ function CartView() {
           </tbody>
         </table>
       </div>
+      <CartFitWarnings items={cart!.items.map(({ product_id, qty }) => ({ product_id, qty }))} placements={tastePlacements} />
       {clubLines && <section className="card stack" aria-label="مزایای باشگاه">
         <strong>مزایای باشگاه</strong>
         {(clubBenefits?.member_discount_toman || 0) > 0 ? <div>تخفیف قیمت اعضا: {formatToman(clubBenefits!.member_discount_toman!)} تومان</div> : null}
