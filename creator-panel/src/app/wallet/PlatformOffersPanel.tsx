@@ -40,7 +40,7 @@ export default function PlatformOffersPanel() {
   }
 
   return <section className="card stack" aria-labelledby="creator-platform-offers">
-    <h2 id="creator-platform-offers">پیشنهادهای مخصوص کریتور</h2>
+    <h2 id="creator-platform-offers">پیشنهادهای مخصوص تولیدکننده</h2>
     <p className="muted">خرید از کل موجودی قابل‌خرج کیف انجام می‌شود.</p>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}

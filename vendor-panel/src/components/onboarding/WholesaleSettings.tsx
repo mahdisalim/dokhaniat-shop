@@ -5,6 +5,7 @@ import { pct, useRates } from '@/lib/commission';
 import Msg from '@/components/Msg';
 import { Loading } from '@/components/States';
 import { PACK_UNITS, PackUnit } from '@/components/WholesaleOfferFields';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 const modes = { retail_only: 'خرده', wholesale_only: 'عمده', both: 'هر دو' };
 
@@ -76,8 +77,8 @@ export default function WholesaleSettings() {
           </div>
           {values.sales_mode !== 'retail_only' && <>
             <label className="stack">حداقل مبلغ سفارش عمده (تومان)
-              <input className="input" type="number" min={1} value={values.wholesale_min_order_toman ?? ''}
-                onChange={(e) => setValues({ ...values, wholesale_min_order_toman: Number(e.target.value) || null })} />
+              <MoneyInput ariaLabel="حداقل مبلغ سفارش عمده به تومان" min={1} value={values.wholesale_min_order_toman}
+                onChange={(value) => setValues({ ...values, wholesale_min_order_toman: value })} />
             </label>
             <label className="stack">چه کسی قیمت عمده را ببیند؟
               <select className="input" value={values.wholesale_price_visibility} onChange={(e) => setValues({
@@ -93,8 +94,8 @@ export default function WholesaleSettings() {
                 </select>
               </label>
               <label className="stack">تعداد در بستهٔ پیش‌فرض
-                <input className="input" type="number" min={1} max={10000} required value={values.default_units_per_pack || ''}
-                  onChange={(e) => setValues({ ...values, default_units_per_pack: Number(e.target.value) })} />
+                <NumberInput ariaLabel="تعداد در بستهٔ پیش‌فرض" min={1} max={10000} required value={values.default_units_per_pack || null}
+                  onChange={(value) => setValues({ ...values, default_units_per_pack: value ?? 0 })} />
               </label>
             </div>
             {values.document_options.length > 0 && <fieldset className="vp-fieldset stack">

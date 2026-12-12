@@ -43,7 +43,7 @@ export default function AdminTicketsPage() {
           </button>
         ))}
         <form className="row" onSubmit={(e) => { e.preventDefault(); void load(); }}>
-          <input className="input" placeholder="جستجوی موضوع" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" aria-label="جستجوی تیکت‌ها" placeholder="جستجوی موضوع" value={q} onChange={(e) => setQ(e.target.value)} />
           <button type="submit" className="btn sm">جستجو</button>
         </form>
       </div>

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
 import { FEATURES } from '@/lib/features';
 import { formatJalali } from '@/lib/i18n';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 type Profile = {
   id: number; business_name: string; city: string; blocked_by_admin: boolean; blocked_reason?: string;
@@ -85,8 +86,8 @@ export default function WholesaleBuyersPage() {
     <h1>خریداران عمده</h1>
     <form className="card row" onSubmit={(event) => { event.preventDefault(); load(); }}>
       <label className="stack">نام کسب‌وکار <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label className="stack">شناسهٔ فروشنده <input className="input" type="number" min={1} value={vendor}
-        onChange={(event) => setVendor(event.target.value)} /></label>
+      <label className="stack">شناسهٔ فروشنده <NumberInput ariaLabel="شناسهٔ فروشندهٔ خریدار عمده" min={1} value={vendor ? Number(vendor) : null}
+        onChange={(value) => setVendor(value === null ? '' : String(value))} /></label>
       <label className="stack">وضعیت
         <select className="input" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">همه</option>

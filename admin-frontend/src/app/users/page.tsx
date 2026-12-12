@@ -80,7 +80,7 @@ export default function UsersPage() {
       <h1 style={{ margin: 0 }}>کاربران و نقش‌ها</h1>
       <p className="muted" style={{ margin: 0 }}>رمز عبور در این صفحه نمایش داده نمی‌شود. آخرین مدیر را نمی‌توان از نقش مدیریت خارج یا غیرفعال کرد.</p>
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <input className="input" style={{ width: 240 }} placeholder="جستجوی نام، ایمیل، موبایل یا شناسه" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" style={{ width: 240 }} aria-label="جستجوی کاربران" placeholder="جستجوی نام، ایمیل، موبایل یا شناسه" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" style={{ width: 'auto' }} value={role} onChange={(e) => setRole(e.target.value)} aria-label="نقش">
           <option value="">همه نقش‌ها</option>
           {ROLES.map((r) => <option key={r} value={r}>{ROLE_FA[r]}</option>)}

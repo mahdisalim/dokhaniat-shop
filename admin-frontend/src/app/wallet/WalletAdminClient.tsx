@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, authFetch } from '@/lib/api';
+import { useConfirm } from '@/context/ConfirmContext';
+import { MoneyInput } from '@/components/ui/NumericInput';
 
 type Holder = 'vendor' | 'creator';
 type AdjustmentHolder = 'customer' | 'vendor' | 'creator';
@@ -46,8 +48,8 @@ type Overview = {
 };
 
 const faNumber = (value: number) => Number(value || 0).toLocaleString('fa-IR');
-const holderName = (value: Holder) => value === 'vendor' ? 'فروشنده' : 'کریتور';
-const holderTypeName = { customer: 'مشتری', vendor: 'فروشنده', creator: 'کریتور' } as const;
+const holderName = (value: Holder) => value === 'vendor' ? 'فروشنده' : 'تولیدکننده';
+const holderTypeName = { customer: 'مشتری', vendor: 'فروشنده', creator: 'تولیدکننده' } as const;
 const bucketName: Record<string, string> = {
   pending: 'در انتظار', available: 'قابل برداشت', reserved: 'رزروشده', paid: 'پرداخت‌شده',
   gift: 'هدیه', topup: 'شارژ', deposit: 'واریز', refund: 'بازپرداخت', in_payout: 'در حال تسویه',
@@ -70,6 +72,7 @@ const newIdempotencyKey = () => {
 };
 
 export default function WalletAdminClient() {
+  const confirm = useConfirm();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [requested, setRequested] = useState<Withdrawal[]>([]);
   const [approved, setApproved] = useState<Withdrawal[]>([]);
@@ -204,8 +207,8 @@ export default function WalletAdminClient() {
     }), status === 'paid' ? 'واریز ثبت شد.' : 'ردیف ناموفق شد و مبلغ آزاد شد.', detail?.id);
   }
 
-  function cancelBatch(batch: Batch) {
-    if (!window.confirm(`دستهٔ ${batch.id} لغو شود و رزروهای آن آزاد شوند؟`)) return;
+  async function cancelBatch(batch: Batch) {
+    if (!(await confirm({ title: 'لغو دستهٔ پرداخت', message: `دستهٔ ${batch.id} لغو شود و رزروهای آن آزاد شوند؟`, danger: true, confirmLabel: 'لغو دسته' }))) return;
     void act(() => api(`/wallet/admin/payout-batches/${batch.id}/cancel`, {
       method: 'POST', body: JSON.stringify({ reason_fa: 'لغو توسط اپراتور' }),
     }), 'دسته لغو و رزروها آزاد شدند.', batch.id);
@@ -288,7 +291,7 @@ export default function WalletAdminClient() {
               const next = event.target.value as AdjustmentHolder;
               setAdjustmentHolder(next); setAdjustmentBucket(adjustmentBuckets[next][0].value);
             }}>
-              <option value="customer">مشتری</option><option value="vendor">فروشنده</option><option value="creator">کریتور</option>
+              <option value="customer">مشتری</option><option value="vendor">فروشنده</option><option value="creator">تولیدکننده</option>
             </select>
           </label>
           <label className="stack">سطل
@@ -300,7 +303,7 @@ export default function WalletAdminClient() {
             <input className="input" value={adjustmentHolderId} onChange={(event) => setAdjustmentHolderId(event.target.value)} maxLength={128} required />
           </label>
           <label className="stack">مبلغ اصلاح به تومان، عدد منفی برای کسر
-            <input className="input" type="number" step="1" value={adjustmentAmount} onChange={(event) => setAdjustmentAmount(event.target.value)} required />
+            <MoneyInput ariaLabel="مبلغ تعدیل کیف پول به تومان" inputMode="decimal" value={adjustmentAmount ? Number(adjustmentAmount) : null} onChange={(value) => setAdjustmentAmount(value === null ? '' : String(value))} required />
           </label>
           <label className="stack">دلیل مستند
             <input className="input" value={adjustmentReason} onChange={(event) => setAdjustmentReason(event.target.value)} minLength={5} maxLength={1000} required />

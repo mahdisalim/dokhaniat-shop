@@ -5,6 +5,7 @@ import { api, faNum, toman, vapi } from '@/lib/api';
 import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 import PlatformOffersPanel from './PlatformOffersPanel';
 
 type Entry = { channel?: 'retail' | 'wholesale' | null; id: number; txn_id?: number; order_id: number; vendor_order_id: number | null; kind: string; kind_fa: string; amount_toman: number; bucket?: string;
@@ -206,8 +207,8 @@ export default function FinancePage() {
         <p className="muted" style={{ margin: 0 }}>واریز در سطل جدا ثبت می‌شود و قابل برداشت نیست. اگر بدهی داشته باشید، ابتدا از همین واریز تسویه می‌شود.</p>
         <form className="row" onSubmit={(event) => void submitDeposit(event)}>
           <label className="stack" htmlFor="deposit-amount">مبلغ به تومان
-            <input id="deposit-amount" className="input" type="number" min="1" step="1" inputMode="numeric"
-              value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} required />
+            <MoneyInput id="deposit-amount" ariaLabel="مبلغ واریز به تومان" min={1}
+              value={depositAmount ? Number(depositAmount) : null} onChange={(value) => setDepositAmount(value === null ? '' : String(value))} required />
           </label>
           <label className="stack" htmlFor="deposit-gateway">درگاه پرداخت
             <select id="deposit-gateway" className="input" value={gateway} onChange={(event) => setGateway(event.target.value)} required>
@@ -225,8 +226,8 @@ export default function FinancePage() {
         <h2 id="fin-statement" style={{ margin: 0, fontSize: 'var(--text-lg)' }}>صورت‌حساب ماهانهٔ کیف پول</h2>
         <p className="muted" style={{ margin: 0 }}>گزارش گردش و مانده‌ها بر اساس ماه شمسی.</p>
         <div className="row wrap">
-          <label className="stack">سال شمسی<input className="input" type="number" min="1300" max="1600" value={statementYear} onChange={(event) => setStatementYear(event.target.value)} /></label>
-          <label className="stack">ماه<input className="input" type="number" min="1" max="12" value={statementMonth} onChange={(event) => setStatementMonth(event.target.value)} /></label>
+          <label className="stack">سال شمسی<NumberInput ariaLabel="سال شمسی صورت‌حساب" min={1300} max={1600} value={statementYear ? Number(statementYear) : null} onChange={(value) => setStatementYear(value === null ? '' : String(value))} /></label>
+          <label className="stack">ماه<NumberInput ariaLabel="ماه صورت‌حساب" min={1} max={12} value={statementMonth ? Number(statementMonth) : null} onChange={(value) => setStatementMonth(value === null ? '' : String(value))} /></label>
           <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('csv')}>دریافت CSV</button>
           <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('html')}>دریافت HTML</button>
         </div>
@@ -273,8 +274,8 @@ export default function FinancePage() {
         {fin.withdrawal_rules?.min_toman ? <p className="muted">حداقل درخواست: {toman(fin.withdrawal_rules.min_toman)}</p> : null}
         <form className="row" onSubmit={(event) => void submitWithdrawal(event)}>
           <label className="stack" htmlFor="withdrawal-amount">مبلغ به تومان
-            <input id="withdrawal-amount" className="input" type="number" min="1" step="1" inputMode="numeric"
-              value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} required />
+            <MoneyInput id="withdrawal-amount" ariaLabel="مبلغ برداشت به تومان" min={1}
+              value={withdrawalAmount ? Number(withdrawalAmount) : null} onChange={(value) => setWithdrawalAmount(value === null ? '' : String(value))} required />
           </label>
           <button className="btn" disabled={withdrawalBusy || !fin.payout_account.iban_masked}>
             {withdrawalBusy ? 'در حال ثبت…' : 'ثبت درخواست'}

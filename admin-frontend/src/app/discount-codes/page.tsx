@@ -3,6 +3,7 @@ import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
@@ -81,14 +82,16 @@ export default function DiscountCodesPage() {
               <option value="fixed">مبلغ ثابت (تومان)</option>
             </select>
           </label>
-          <label className="label">مقدار <input className="input" type="number" min={0} value={form.value} onChange={(e) => setForm({ ...form, value: Number(e.target.value) })} /></label>
-          <label className="label">حداقل سفارش <input className="input" value={form.min_order_toman} onChange={(e) => setForm({ ...form, min_order_toman: e.target.value })} /></label>
-          <label className="label">سقف تخفیف <input className="input" value={form.max_cap_toman} onChange={(e) => setForm({ ...form, max_cap_toman: e.target.value })} /></label>
+          <label className="label">مقدار {form.kind === 'fixed'
+            ? <MoneyInput ariaLabel="مبلغ ثابت کد تخفیف به تومان" min={0} value={form.value} onChange={(value) => setForm({ ...form, value: value ?? 0 })} />
+            : <NumberInput ariaLabel="درصد تخفیف کد" min={0} value={form.value} onChange={(value) => setForm({ ...form, value: value ?? 0 })} />}</label>
+          <label className="label">حداقل سفارش <MoneyInput ariaLabel="حداقل مبلغ سفارش به تومان" min={0} value={form.min_order_toman ? Number(form.min_order_toman) : null} onChange={(value) => setForm({ ...form, min_order_toman: value === null ? '' : String(value) })} /></label>
+          <label className="label">سقف تخفیف <MoneyInput ariaLabel="سقف مبلغ تخفیف به تومان" min={0} value={form.max_cap_toman ? Number(form.max_cap_toman) : null} onChange={(value) => setForm({ ...form, max_cap_toman: value === null ? '' : String(value) })} /></label>
           <label className="label">از <input className="input" type="datetime-local" value={form.valid_from} onChange={(e) => setForm({ ...form, valid_from: e.target.value })} /></label>
           <label className="label">تا <input className="input" type="datetime-local" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} /></label>
-          <label className="label">سقف کل <input className="input" value={form.usage_limit_total} onChange={(e) => setForm({ ...form, usage_limit_total: e.target.value })} /></label>
-          <label className="label">سقف هر کاربر <input className="input" value={form.usage_limit_per_user} onChange={(e) => setForm({ ...form, usage_limit_per_user: e.target.value })} /></label>
-          <label className="label">محدود به user_id <input className="input" value={form.restrict_user_id} onChange={(e) => setForm({ ...form, restrict_user_id: e.target.value })} /></label>
+          <label className="label">سقف کل <NumberInput ariaLabel="سقف کل استفاده از کد" min={1} value={form.usage_limit_total ? Number(form.usage_limit_total) : null} onChange={(value) => setForm({ ...form, usage_limit_total: value === null ? '' : String(value) })} /></label>
+          <label className="label">سقف هر کاربر <NumberInput ariaLabel="سقف استفادهٔ هر کاربر" min={1} value={form.usage_limit_per_user ? Number(form.usage_limit_per_user) : null} onChange={(value) => setForm({ ...form, usage_limit_per_user: value === null ? '' : String(value) })} /></label>
+          <label className="label">محدود به user_id <NumberInput ariaLabel="شناسهٔ کاربر محدودشده" min={1} value={form.restrict_user_id ? Number(form.restrict_user_id) : null} onChange={(value) => setForm({ ...form, restrict_user_id: value === null ? '' : String(value) })} /></label>
         </div>
         <label className="label">یادداشت <input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
         <button className="btn" type="submit" disabled={busy}>ساخت کد</button>

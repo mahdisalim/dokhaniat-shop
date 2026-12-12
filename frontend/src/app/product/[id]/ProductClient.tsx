@@ -137,7 +137,7 @@ export default function ProductClient({
     }
     api<Product>(`/catalog/products/${id}`, { auth: false }).then((prod) => {
       setP(prod);
-    }).catch((e) => setErr(String(e.message || e)));
+    }).catch((e) => setErr(e?.status === 404 ? 'این محصول پیدا نشد.' : String(e?.message || e)));
     api<Product[]>(`/catalog/products/${id}/related`, { auth: false }).then(setRelated).catch(() => {});
     api<Review[]>(`/catalog/products/${id}/reviews`, { auth: false }).then(setReviews).catch(() => {});
   }, [id, p]);

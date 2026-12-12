@@ -1,5 +1,6 @@
 'use client';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
+import JalaliDateInput from '@/components/admin/JalaliDateInput';
 import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
@@ -154,7 +155,7 @@ function OrdersPage() {
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t.admin.orders}</h1>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <input className="input" style={{ width: 220 }} placeholder="جستجوی شماره، پیگیری، آدرس…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" style={{ width: 220 }} aria-label="جستجوی سفارش‌ها" placeholder="جستجوی شماره، پیگیری، آدرس…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="input" style={{ width: 'auto' }} value={status} onChange={(e) => setStatusFilter(e.target.value)} aria-label="فیلتر وضعیت">
             <option value="">همه وضعیت‌ها</option>
             {ORDER_STATUSES.map((s) => <option key={s} value={s}>{statusFa(ORDER_STATUS_FA, s)}</option>)}
@@ -166,17 +167,14 @@ function OrdersPage() {
 
       <div className="row list-filters" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="stack" style={{ gap: 2 }}>
-          <span className="label">از تاریخ</span>
+          <span className="label">کانال فروش</span>
           <select className="input" style={{ width: 'auto' }} value={channel} aria-label="کانال فروش"
             onChange={(event) => setChannel(event.target.value)}>
             <option value="">همهٔ کانال‌ها</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
           </select>
-          <input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="از تاریخ" />
         </label>
-        <label className="stack" style={{ gap: 2 }}>
-          <span className="label">تا تاریخ</span>
-          <input type="date" className="input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="تا تاریخ" />
-        </label>
+        <JalaliDateInput label="از تاریخ" value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
+        <JalaliDateInput label="تا تاریخ" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
         {(dateFrom || dateTo) && <button type="button" className="btn sm ghost" onClick={() => { setDateFrom(''); setDateTo(''); }}>پاک کردن تاریخ</button>}
         <span className="muted" style={{ marginInlineStart: 'auto' }}>
           {total != null ? `${orders.length.toLocaleString('fa-IR')} از ${total.toLocaleString('fa-IR')} سفارش` : ''}
@@ -186,7 +184,7 @@ function OrdersPage() {
 
       <div className="admin-tabs">
         <button type="button" className={`chip ${status === 'pending' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'pending' ? '' : 'pending')}>
-          در انتظار پذیرش <span className="muted">({status === '' || status === 'pending' ? pendingCount : '…'})</span>
+          در انتظار پذیرش <span className="muted">({status === '' || status === 'pending' ? pendingCount.toLocaleString('fa-IR') : '…'})</span>
         </button>
         <button type="button" className={`chip ${status === 'rejected' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'rejected' ? '' : 'rejected')}>ردشده</button>
         <button type="button" className={`chip ${status === 'cancelled' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'cancelled' ? '' : 'cancelled')}>لغوشده</button>
@@ -196,7 +194,7 @@ function OrdersPage() {
         <div className="row" style={{ alignItems: 'flex-start', gap: 12, overflowX: 'auto' }}>
           {COLS.map((col) => (
             <div key={col.key} className="card stack" style={{ minWidth: 220, flex: '1 1 200px', background: 'var(--surface-2, #fcfaf8)' }}>
-              <strong>{col.label} <span className="muted">({byStatus[col.key]?.length || 0})</span></strong>
+              <strong>{col.label} <span className="muted">({(byStatus[col.key]?.length || 0).toLocaleString('fa-IR')})</span></strong>
               {(byStatus[col.key] || []).map((o) => (
                 <div key={o.id} className="card stack" style={{ padding: 10 }}>
                   <div className="row" style={{ justifyContent: 'space-between' }}>

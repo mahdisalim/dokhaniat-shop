@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import JalaliDateInput from '@/components/admin/JalaliDateInput';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/i18n';
@@ -103,8 +104,7 @@ export default function HubPage() {
                     </ul>
                     {readyIds.length ? (
                       <div className="rv-grid">
-                        <div><label className="label" htmlFor={`d-${g.vendor_id}`}>تاریخ جمع‌آوری</label>
-                          <input id={`d-${g.vendor_id}`} className="input" type="date" dir="ltr" value={f(`d${g.vendor_id}`) || tomorrow()} onChange={(e) => setF(`d${g.vendor_id}`, e.target.value)} /></div>
+                          <JalaliDateInput label="تاریخ جمع‌آوری" value={f(`d${g.vendor_id}`) || tomorrow()} onChange={(value) => setF(`d${g.vendor_id}`, value)} />
                         <div><label className="label" htmlFor={`c-${g.vendor_id}`}>مأمور / پیک</label>
                           <input id={`c-${g.vendor_id}`} className="input" value={f(`c${g.vendor_id}`)} onChange={(e) => setF(`c${g.vendor_id}`, e.target.value)} /></div>
                         <div style={{ alignSelf: 'end' }}>

@@ -123,6 +123,7 @@ function OrdersInner() {
       <EmptyState
         art="orders"
         title={t.account.no_orders}
+        titleAs="h1"
         body="پس از خرید، وضعیت، کد پیگیری و گارانتی اینجا دیده می‌شود."
         actionHref="/shop"
         actionLabel={t.shop.title}

@@ -29,6 +29,10 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { setAuthed(!!getAuth()); }, [path]);
   useEffect(() => {
+    const section = [...NAV].sort((a, b) => b[0].length - a[0].length).find(([href]) => href === '/' ? path === '/' : path.startsWith(href))?.[1] || 'پنل فروشندگان';
+    document.title = `${section} | ${BRAND.name}`;
+  }, [path]);
+  useEffect(() => {
     if (!authed) return;
     let live = true;
     vapi<Profile>('/me')
@@ -57,20 +61,20 @@ export default function Header() {
   return (
     <header className="vp-header">
       <div className="container">
-        <Link href="/" className="vp-brand"><img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} />{BRAND.name}<small>پنل فروشندگان</small></Link>
+        <Link href="/" className="vp-brand"><img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} /><span className="vp-brand-copy">{BRAND.name}<small>پنل فروشندگان</small></span></Link>
         {authed && (
           <>
           <button type="button" className="btn ghost sm vp-menu-toggle" aria-expanded={menuOpen} aria-controls="vendor-nav" onClick={() => setMenuOpen(!menuOpen)}>منو</button>
           <nav id="vendor-nav" className={`vp-nav ${menuOpen ? 'is-open' : ''}`} aria-label="منوی پنل" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
             {(approved ? NAV.filter(([href]) => (href !== '/club' || clubEnabled)
               && (href !== '/affiliate' || affiliateEnabled)) : STATUS_NAV).map(([href, label]) => (
-              <Link key={href} href={href} onClick={() => setMenuOpen(false)} className={(href === '/' ? path === '/' : path.startsWith(href)) ? 'active' : ''}>{label}</Link>
+              <Link key={href} href={href} onClick={() => setMenuOpen(false)} aria-current={(href === '/' ? path === '/' : path.startsWith(href)) ? 'page' : undefined} className={(href === '/' ? path === '/' : path.startsWith(href)) ? 'active' : ''}>{label}</Link>
             ))}
           </nav>
           </>
         )}
-        <div className="row" style={{ marginInlineStart: 'auto' }}>
-          <button type="button" className="btn ghost sm vp-theme" onClick={toggleTheme} aria-label={dark ? 'حالت روشن' : 'حالت تیره'} title={dark ? 'حالت روشن' : 'حالت تیره'}>
+        <div className="row vp-header-actions" style={{ marginInlineStart: 'auto' }}>
+            <button type="button" className="btn ghost sm vp-theme" onClick={toggleTheme} aria-label={dark ? 'تغییر به حالت روشن' : 'تغییر به حالت تیره'} title={dark ? 'تغییر به حالت روشن' : 'تغییر به حالت تیره'}>
             {dark
               ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
               : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>}
@@ -83,7 +87,7 @@ export default function Header() {
           )}
           <a className="btn ghost sm" href={BRAND.shopUrl}>فروشگاه</a>
           {authed ? (
-            <button className="btn ghost sm" onClick={() => { clearAuth(); setAuthed(false); setApproved(false); router.push('/login'); }}>خروج</button>
+            <button type="button" className="btn ghost sm" aria-label="خروج از حساب فروشنده" onClick={() => { clearAuth(); setAuthed(false); setApproved(false); router.push('/login'); }}>خروج</button>
           ) : (
             <>
               <Link className="btn ghost sm" href="/login">ورود</Link>

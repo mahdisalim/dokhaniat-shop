@@ -1,5 +1,6 @@
 'use client';
 import { faNum, toman } from '@/lib/api';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 export const PACK_UNITS = { piece: 'عدد', pack: 'بسته', carton: 'کارتن', box: 'جعبه' };
 export type PackUnit = keyof typeof PACK_UNITS;
@@ -43,12 +44,12 @@ export default function WholesaleOfferFields({ value, onChange, stock, retailPri
           </select>
         </label>
         <label className="stack">تعداد در {unit}
-          <input className="input" type="number" min={1} max={10000} required value={value.units_per_pack || ''}
-            onChange={(e) => onChange({ ...value, units_per_pack: Number(e.target.value) })} />
+          <NumberInput ariaLabel={`تعداد در ${unit}`} min={1} max={10000} required value={value.units_per_pack || null}
+            onChange={(next) => onChange({ ...value, units_per_pack: next ?? 0 })} />
         </label>
         <label className="stack">وزن هر {unit} (گرم، اختیاری)
-          <input className="input" type="number" min={1} max={1000000} value={value.pack_weight_grams ?? ''}
-            onChange={(e) => onChange({ ...value, pack_weight_grams: Number(e.target.value) || null })} />
+          <NumberInput ariaLabel={`وزن هر ${unit} به گرم`} min={1} max={1000000} value={value.pack_weight_grams}
+            onChange={(next) => onChange({ ...value, pack_weight_grams: next })} />
         </label>
       </div>
       {value.units_per_pack > 0 && <small className="muted">{faNum(stock)} واحد موجودی = {faNum(Math.floor(stock / value.units_per_pack))} {unit} کامل</small>}
@@ -57,12 +58,12 @@ export default function WholesaleOfferFields({ value, onChange, stock, retailPri
           {tierError?.row === i && <p className="vp-banner bad" role="alert">{tierError.message}</p>}
           <div className="vp-form">
             <label className="stack">{i === 0 ? `حداقل ${unit}` : `از ${unit}`}
-              <input className="input" type="number" min={i ? (value.tiers[i - 1].min_qty + 1) : 1}
-                required value={tier.min_qty || ''} onChange={(e) => updateTier(i, { min_qty: Number(e.target.value) })} />
+              <NumberInput ariaLabel={`حداقل تعداد پله ${i + 1}`} min={i ? (value.tiers[i - 1].min_qty + 1) : 1}
+                required value={tier.min_qty || null} onChange={(next) => updateTier(i, { min_qty: next ?? 0 })} />
             </label>
             <label className="stack">قیمت هر {unit} (تومان)
-              <input className="input" type="number" min={1} max={i ? value.tiers[i - 1].price_toman : undefined}
-                required value={tier.price_toman || ''} onChange={(e) => updateTier(i, { price_toman: Number(e.target.value) })} />
+              <MoneyInput ariaLabel={`قیمت هر ${unit} در پله ${i + 1}`} min={1} max={i ? value.tiers[i - 1].price_toman : undefined}
+                required value={tier.price_toman || null} onChange={(next) => updateTier(i, { price_toman: next ?? 0 })} />
             </label>
           </div>
           {tier.price_toman > 0 && value.units_per_pack > 0 && <small className="muted">

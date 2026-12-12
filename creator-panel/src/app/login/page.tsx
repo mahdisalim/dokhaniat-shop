@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
-import { asciiDigits } from '@/lib/digits.mjs';
+import { asciiDigits } from '@/lib/digits';
 
 type Step = 'login' | 'otp-phone' | 'otp-code' | 'phone' | 'verify' | 'password';
 const titles: Record<Step, string> = {

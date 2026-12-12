@@ -1,5 +1,6 @@
 'use client';
 import { useConfirm } from '@/context/ConfirmContext';
+import { NumberInput } from '@/components/ui/NumericInput';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
@@ -98,7 +99,7 @@ export default function BuilderRulesPage() {
 
       {jsonMode ? (
         <div className="card stack">
-          <textarea className="input" rows={28} dir="ltr" style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }}
+          <textarea className="input" aria-label="قوانین سازنده به صورت JSON" rows={28} dir="ltr" style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }}
             value={raw} onChange={(e) => setRaw(e.target.value)} />
         </div>
       ) : (
@@ -115,8 +116,8 @@ export default function BuilderRulesPage() {
             <div className="row" style={{ flexWrap: 'wrap', gap: 16 }}>
               <label className="stack" style={{ gap: 4 }}>
                 <span className="muted">آستانه کم‌موجودی</span>
-                <input className="input" type="number" value={Number(cfg.low_stock_threshold ?? 5)}
-                  onChange={(e) => setRules({ ...rules, config: { ...cfg, low_stock_threshold: Number(e.target.value) } })} />
+                <NumberInput ariaLabel="آستانهٔ کم‌موجودی برای ست‌ساز" min={0} value={Number(cfg.low_stock_threshold ?? 5)}
+                  onChange={(value) => setRules({ ...rules, config: { ...cfg, low_stock_threshold: value ?? 0 } })} />
               </label>
               <label className="row" style={{ gap: 8, alignItems: 'center' }}>
                 <input type="checkbox" checked={!!(cfg.ready_allow_wired ?? true)}
@@ -131,7 +132,7 @@ export default function BuilderRulesPage() {
             {(rules.rooms || []).map((r, idx) => (
               <div key={r.key} className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <code dir="ltr">{r.key}</code>
-                <input className="input" style={{ flex: 1, minWidth: 140 }} value={r.label_fa}
+                <input className="input" aria-label="نام اتاق در قوانین سازنده" style={{ flex: 1, minWidth: 140 }} value={r.label_fa}
                   onChange={(e) => {
                     const rooms = [...rules.rooms];
                     rooms[idx] = { ...r, label_fa: e.target.value };
@@ -147,7 +148,7 @@ export default function BuilderRulesPage() {
             {(rules.needs || []).map((n, idx) => (
               <div key={n.key} className="row" style={{ gap: 8, alignItems: 'center' }}>
                 <code dir="ltr">{n.key}</code>
-                <input className="input" style={{ flex: 1 }} value={n.label_fa}
+                <input className="input" aria-label="نام نیاز در قوانین سازنده" style={{ flex: 1 }} value={n.label_fa}
                   onChange={(e) => {
                     const needs = [...rules.needs];
                     needs[idx] = { ...n, label_fa: e.target.value };

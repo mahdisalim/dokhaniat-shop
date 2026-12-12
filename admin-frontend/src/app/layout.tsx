@@ -10,7 +10,7 @@ import { BRAND, bk, THEME_COLOR } from '@/lib/brand';
 export const viewport: Viewport = { themeColor: THEME_COLOR, width: 'device-width', initialScale: 1 };
 
 export const metadata: Metadata = {
-  title: `${BRAND.name} | پنل مدیریت`,
+  title: { default: `داشبورد | ${BRAND.name}`, template: `%s | ${BRAND.name}` },
   description: `پنل مدیریت فروشگاه ${BRAND.name}`,
   icons: { icon: BRAND.logo },
 };

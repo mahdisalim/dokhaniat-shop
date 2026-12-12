@@ -28,6 +28,8 @@ from app.models import (
     WalletTransaction,
 )
 
+NOW = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+
 
 @pytest.fixture
 def session():
@@ -40,14 +42,13 @@ def session():
 
 
 def campaign(session, *, trigger="topup_bonus", holder_types=None, **values):
-    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
     row = WalletGiftCampaign(
         name_fa="کمپین آزمایشی",
         holder_types=holder_types or ["customer"],
         trigger=trigger,
         fixed_amount=values.pop("fixed_amount", 100),
-        starts_at=values.pop("starts_at", now - timedelta(days=1)),
-        ends_at=values.pop("ends_at", now + timedelta(days=1)),
+        starts_at=values.pop("starts_at", NOW - timedelta(days=1)),
+        ends_at=values.pop("ends_at", NOW + timedelta(days=1)),
         active=values.pop("active", True),
         created_by="admin-1",
         spent_toman=0,
@@ -194,7 +195,7 @@ def test_manual_grant_is_credited_immediately_when_checker_is_disabled(session, 
     row = campaign(session, trigger="manual_grant", holder_types=["creator"], fixed_amount=65)
 
     grant = request_manual_grant(session, campaign_id=row.id, holder_type="creator", holder_id="creator-12",
-                                 request_key="manual-unique-03", actor="admin-1")
+                                 request_key="manual-unique-03", actor="admin-1", now=NOW)
 
     assert grant.status == "credited"
     assert gift_balance(session, "creator", "creator-12") == 65

@@ -1,13 +1,13 @@
 'use client';
+import { normalizeDigits } from '@/lib/digits';
 /** Phase 2b.1: the vendor's own shipping methods (پیک، پست، تیپاکس…), 1–4 per store. Each method has ONE pricing
  * rule: a flat fee per order, or weight bands on the whole package. The last band is always "and above". */
 export type Band = { max_grams: number | null; fee_toman: number | null };
 export type Method = { id: string; name_fa: string; pricing: 'flat' | 'weight'; flat_toman: number | null; bands: Band[];
   free_over_toman: number | null; eta_days_min: number | null; eta_days_max: number | null; coverage: 'vendor_city' | 'nationwide' };
 
-const FA = '۰۱۲۳۴۵۶۷۸۹';
 export const num = (v: string) => {
-  const t = v.replace(/[۰-۹]/g, (d) => String(FA.indexOf(d))).replace(/[,٬\s]/g, '');
+  const t = normalizeDigits(v).replace(/[,٬\s]/g, '');
   return t === '' ? null : Math.max(0, Math.floor(Number(t) || 0));
 };
 export const str = (v: number | null | undefined) => (v == null ? '' : String(v));

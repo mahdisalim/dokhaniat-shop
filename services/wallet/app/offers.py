@@ -97,7 +97,7 @@ def _offers_enabled(holder_type: str | None = None) -> None:
     if holder_type == "vendor" and not settings.feature_wallet_vendor:
         raise HTTPException(503, detail={"code": "wallet_offers_unavailable", "message_fa": "خدمات کیف پول فروشنده فعلاً در دسترس نیست."})
     if holder_type == "creator" and not settings.feature_wallet_creator:
-        raise HTTPException(503, detail={"code": "wallet_offers_unavailable", "message_fa": "خدمات کیف پول کریتور فعلاً در دسترس نیست."})
+        raise HTTPException(503, detail={"code": "wallet_offers_unavailable", "message_fa": "خدمات کیف پول تولیدکننده فعلاً در دسترس نیست."})
 
 
 def _as_utc(value: datetime) -> datetime:

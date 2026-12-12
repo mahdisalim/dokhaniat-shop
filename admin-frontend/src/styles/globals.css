@@ -64,6 +64,12 @@ button, input, select, textarea { font: inherit; }
 .grid-2 { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .grid-3 { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .grid-4 { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.admin-work-queue-grid > .card { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  .admin-work-queue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .admin-work-queue-grid > .card { gap: var(--space-2); padding: var(--space-3); font-size: var(--text-sm); line-height: 1.4; }
+  .admin-work-queue-grid > .card strong { font-size: 1.15rem; }
+}
 
 .card {
   background: var(--bg-elevated);
@@ -512,6 +518,8 @@ body { overflow-x: clip; text-size-adjust: 100%; }
 .addr-card.active { border-color: var(--brand, #a67730); box-shadow: 0 0 0 2px rgba(166, 119, 48,.2); }
 .input.invalid { border-color: var(--color-danger, #c0392b); }
 .field-error { color: var(--color-danger, #c0392b); font-size: 12px; margin-top: 4px; }
+.numeric-input { display: grid; gap: var(--space-1, 4px); width: 100%; min-width: 0; }
+.numeric-input > input { width: 100%; }
 
 /* Dark mode polish */
 html[data-theme="dark"] {

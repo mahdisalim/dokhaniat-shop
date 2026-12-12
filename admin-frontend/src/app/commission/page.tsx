@@ -8,6 +8,8 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import { NumberInput } from '@/components/ui/NumericInput';
+import { normalizeDigits } from '@/lib/digits';
 
 type Sub = { id: number; name_fa: string; rate_bp: number | null; effective_bp: number; source: string; is_active?: boolean };
 type Cat = Sub & { subcategories: Sub[]; restricted?: boolean; max_qty_per_order?: number | null; max_qty_per_order_wholesale?: number | null };
@@ -15,7 +17,7 @@ type Tree = { channel: string; wholesale_enabled: boolean; default_bp: number; h
 
 const fa = (n: number) => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
 const pct = (bp: number) => `${fa(bp / 100)}٪`;
-const normNum = (x: string) => x.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[٫/]/g, '.');
+const normNum = (x: string) => normalizeDigits(x).replace(/[٫/]/g, '.');
 const SRC_FA: Record<string, string> = { category: 'از دسته', default: 'از پیش‌فرض کلی', none: 'بدون نرخ', subcategory: 'نرخ خودش' };
 
 function RateCell({ label, own, eff, src, onSave }: {
@@ -77,8 +79,8 @@ function SaleRules({ c, wholesale, onSaved }: { c: Cat; wholesale: boolean; onSa
       </label>}
       <label className="row" style={{ gap: 6, alignItems: 'center' }}>
         <span className="muted">سقف تعداد در هر سفارش</span>
-        <input className="input" type="number" min={1} max={10000} dir="ltr" style={{ width: 90 }} value={cap} placeholder="بدون سقف"
-          aria-label={`سقف تعداد ${c.name_fa} در هر سفارش`} onChange={(e) => setCap(e.target.value)} />
+        <NumberInput ariaLabel={`سقف تعداد ${c.name_fa} در هر سفارش`} min={1} max={10000} dir="ltr" style={{ width: 90 }} value={cap ? Number(cap) : null} placeholder="بدون سقف"
+          onChange={(value) => setCap(value === null ? '' : String(value))} />
       </label>
       {dirty && <button type="button" className="btn sm secondary" disabled={busy} onClick={save}>{busy ? '…' : 'ذخیرهٔ قواعد'}</button>}
     </div>

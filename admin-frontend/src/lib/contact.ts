@@ -1,3 +1,5 @@
+import { normalizeDigits } from './digits';
+
 export type ContactEntry = { value: string; label?: string };
 
 export type SiteContact = {
@@ -28,14 +30,8 @@ export function contactEntries(list?: ContactEntry[] | null, scalar?: string): C
   return out;
 }
 
-function faToAsciiDigits(s: string): string {
-  return s
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-}
-
 export function telHref(value: string): string {
-  const n = faToAsciiDigits(value).replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+  const n = normalizeDigits(value).replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
   return n ? `tel:${n}` : `tel:${value.trim()}`;
 }
 

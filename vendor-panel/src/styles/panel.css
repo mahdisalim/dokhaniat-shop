@@ -1,12 +1,27 @@
 .vp-header { background: var(--header-bg); color: var(--header-text); }
 .vp-header .container { display: flex; align-items: center; gap: var(--space-4); padding-block: var(--space-3); flex-wrap: wrap; }
-.vp-brand { font-weight: 700; font-size: var(--text-lg); }
-.vp-brand small { display: block; font-weight: 400; font-size: var(--text-xs, 12px); opacity: .75; }
+.vp-brand { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; flex: 0 0 auto; font-weight: 700; font-size: var(--text-lg); line-height: 1.2; white-space: nowrap; }
+.vp-brand img { display: block; flex: 0 0 32px; }
+.vp-brand-copy { display: grid; min-width: 0; }
+.vp-brand small { display: block; font-weight: 400; font-size: var(--text-xs, 12px); line-height: 1.2; opacity: .75; }
 .vp-nav { display: flex; gap: var(--space-2); flex-wrap: wrap; flex: 1; }
 .vp-nav a { padding: .4rem .75rem; border-radius: var(--radius-sm); opacity: .85; }
 .vp-nav a.active, .vp-nav a:hover { background: rgba(255,255,255,.08); opacity: 1; color: var(--color-gold, var(--cta)); }
 .vp-main { padding-block: var(--space-6) var(--space-12); }
 .vp-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.vp-status-filters { min-width: 0; overflow-x: auto; flex-wrap: nowrap; padding-block-end: var(--space-2); scroll-snap-type: x proximity; }
+.vp-status-filters .chip { flex: 0 0 auto; scroll-snap-align: start; white-space: nowrap; }
+.vp-status-filters .chip.active { scroll-margin-inline-start: var(--space-2); }
+@media (max-width: 599px) {
+  .vp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .vp-stat { padding: var(--space-3); }
+  .vp-stat b { font-size: 1.6rem; }
+  .vp-header .container { gap: var(--space-2); padding-block: var(--space-2); }
+  .vp-header .vp-brand { max-width: calc(100% - 72px); }
+  .vp-header .vp-brand-copy { overflow: hidden; text-overflow: ellipsis; }
+  .vp-header .vp-menu-toggle { margin-inline-start: auto; }
+  .vp-header .vp-header-actions { flex: 1 0 100%; justify-content: flex-end; gap: 4px; margin-inline-start: 0 !important; }
+}
 .vp-stat { text-align: center; }
 .vp-stat b { display: block; font-size: 1.8rem; color: var(--primary); }
 .vp-auth { max-width: 460px; margin: var(--space-8) auto; }
@@ -49,6 +64,8 @@
 /* ---- dialog ---- */
 .vp-dialog { border: 0; border-radius: var(--radius-md, 12px); padding: var(--space-6); width: min(92vw, 440px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .vp-dialog::backdrop { background: rgba(26,18,12,.55); }
+.vp-confirm-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: var(--space-4); background: rgba(26,18,12,.55); }
+.vp-confirm-card { width: min(92vw, 440px); padding: var(--space-6); border-radius: var(--radius-md, 12px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 
 /* ---- responsive tables: rows become cards on phones ---- */
 @media (max-width: 720px) {

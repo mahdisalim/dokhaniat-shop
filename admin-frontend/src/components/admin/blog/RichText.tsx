@@ -1,21 +1,33 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import { useConfirm } from '@/context/ConfirmContext';
 
 /** Minimal RTL inline editor: bold, italic, link. Output is sanitized again by the catalog service. */
 export default function RichText({ value, onChange, placeholder, rows = 3 }: {
   value: string; onChange: (html: string) => void; placeholder?: string; rows?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const savedRange = useRef<Range | null>(null);
+  const confirm = useConfirm();
   useEffect(() => {
     if (ref.current && ref.current.innerHTML !== value) ref.current.innerHTML = value || '';
   }, [value]);
-  function cmd(name: 'bold' | 'italic' | 'link' | 'unlink') {
-    ref.current?.focus();
+  async function cmd(name: 'bold' | 'italic' | 'link' | 'unlink') {
     if (name === 'link') {
-      const url = window.prompt('آدرس لینک (https://… یا /مسیر-داخلی)');
-      if (!url) return;
+      const selection = window.getSelection();
+      savedRange.current = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+      const answer = await confirm({ title: 'افزودن لینک', reason: 'required', reasonLabel: 'آدرس لینک (https://… یا /مسیر-داخلی)', confirmLabel: 'افزودن لینک' });
+      if (typeof answer !== 'string' || !answer.trim()) return;
+      const url = answer.trim();
+      ref.current?.focus();
+      const currentSelection = window.getSelection();
+      if (currentSelection && savedRange.current) {
+        currentSelection.removeAllRanges();
+        currentSelection.addRange(savedRange.current);
+      }
       document.execCommand('createLink', false, url);
     } else {
+      ref.current?.focus();
       document.execCommand(name);
     }
     if (ref.current) onChange(ref.current.innerHTML);

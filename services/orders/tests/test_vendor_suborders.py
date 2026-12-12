@@ -118,7 +118,7 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
 
 
 def test_suborder_and_return_customer_notifications_are_post_commit(monkeypatch):
-    from app.models import ReturnRequest, VendorOrder
+    from app.models import ReturnRequest, VendorOrder, VendorOrderHistory
     from app.vendor_orders import VendorStatusIn, change_status
     from app.returns import DecisionIn, decide
 
@@ -154,9 +154,12 @@ def test_suborder_and_return_customer_notifications_are_post_commit(monkeypatch)
     change_status(db, vo, VendorStatusIn(vendor_id=9, status="shipped", tracking_code="TRK-1"))
     db.commit()
     assert calls[-1]["data"]["variant"] == "shipped" and calls[-1]["data"]["tracking_code"] == "TRK-1"
+    history_count = db.query(VendorOrderHistory).filter_by(vendor_order_id=vo.id).count()
     change_status(db, vo, VendorStatusIn(vendor_id=9, status="shipped", tracking_code="TRK-2"))
     db.commit()
     assert calls[-1]["data"]["variant"] == "tracking_updated" and calls[-1]["data"]["tracking_code"] == "TRK-2"
+    assert db.query(VendorOrderHistory).filter_by(vendor_order_id=vo.id).count() == history_count
+    assert not db.query(VendorOrderHistory).filter_by(vendor_order_id=vo.id, from_status="shipped", to_status="shipped").count()
     assert len({c["idempotency_key"] for c in calls}) == 3
 
     ret = ReturnRequest(order_id=oid, vendor_order_id=vo.id, vendor_id=9, customer_id=81,

@@ -196,6 +196,7 @@ export function LicensesStep({ st, onState, onNext }: StepProps) {
   const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [uploading, setUploading] = useState<{ lid: number; name: string; preview: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'document' | 'license'; id: number } | null>(null);
   const maxMb = st.limits.doc_max_mb;
   async function saveLicense(b: { type: string; number: string; issuer: string; expires_at: string }, id?: number) {
     const body = JSON.stringify({ ...b, number: asciiDigits(b.number) });
@@ -241,7 +242,7 @@ export function LicensesStep({ st, onState, onNext }: StepProps) {
                   <div className="vp-docs">
                     {lic.documents.map((d) => (
                       <DocTile key={d.id} doc={d} canDelete={!locked && lic.status !== 'approved'}
-                        onDelete={() => { if (confirm('این فایل حذف شود؟')) s.run(() => vapi<Onboarding>(`/me/documents/${d.id}`, { method: 'DELETE' }), 'فایل حذف شد'); }} />
+                        onDelete={() => setDeleteTarget({ kind: 'document', id: d.id })} />
                     ))}
                     {uploading?.lid === lic.id && (
                       <div className="vp-doc uploading" role="status"><span className="vp-doc-thumb">{uploading.preview ? <img src={uploading.preview} alt="" /> : 'PDF'}</span>
@@ -255,7 +256,7 @@ export function LicensesStep({ st, onState, onNext }: StepProps) {
                         <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => upload(lic, e.target.files?.[0], e.currentTarget)} disabled={s.busy} />
                       </label>
                       <button type="button" className="btn ghost sm" onClick={() => { setEditing(lic.id); setAdding(null); }}>ویرایش</button>
-                      <button type="button" className="btn ghost sm" onClick={() => { if (confirm('این مجوز و فایل‌هایش حذف شود؟')) s.run(() => vapi<Onboarding>(`/me/licenses/${lic.id}`, { method: 'DELETE' }), 'مجوز حذف شد'); }}>حذف</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setDeleteTarget({ kind: 'license', id: lic.id })}>حذف</button>
                     </div>
                   )}
                 </>
@@ -266,6 +267,19 @@ export function LicensesStep({ st, onState, onNext }: StepProps) {
         </section>
       ))}
       <Msg kind="err" text={s.err} /><Msg kind="ok" text={s.ok} />
+      {deleteTarget && <div className="vp-confirm-backdrop"><section className="vp-confirm-card stack" role="dialog" aria-modal="true" aria-labelledby="delete-license-title">
+        <h2 id="delete-license-title">تأیید حذف</h2>
+        <p>{deleteTarget.kind === 'document' ? 'این فایل حذف شود؟' : 'این مجوز و فایل‌هایش حذف شود؟'}</p>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn secondary" onClick={() => setDeleteTarget(null)}>انصراف</button>
+          <button type="button" className="btn danger" disabled={s.busy} onClick={() => {
+            const path = deleteTarget.kind === 'document' ? `/me/documents/${deleteTarget.id}` : `/me/licenses/${deleteTarget.id}`;
+            const success = deleteTarget.kind === 'document' ? 'فایل حذف شد' : 'مجوز حذف شد';
+            setDeleteTarget(null);
+            void s.run(() => vapi<Onboarding>(path, { method: 'DELETE' }), success);
+          }}>حذف</button>
+        </div>
+      </section></div>}
       <div className="vp-actions"><button type="button" className="btn" onClick={onNext}>ادامه</button></div>
     </div>
   );

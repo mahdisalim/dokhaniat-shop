@@ -105,10 +105,10 @@ function Editor({ node, kind, consultTypes, pageKinds, onSaved, onCancel }: {
           <label className="label" htmlFor={`${fid}-img`}>تصویر</label>
           <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {d.image_path && <img src={d.image_path} alt="" width={96} height={64} style={{ objectFit: 'cover', borderRadius: 8 }} />}
-            <input id={`${fid}-img`} className="input" dir="ltr" style={{ flex: '1 1 220px' }} placeholder="/images/... یا /media/..." value={d.image_path} onChange={(e) => set('image_path', e.target.value)} />
+            <input id={`${fid}-img`} className="input" aria-label="مسیر تصویر دسته‌بندی" dir="ltr" style={{ flex: '1 1 220px' }} placeholder="/images/... یا /media/..." value={d.image_path} onChange={(e) => set('image_path', e.target.value)} />
             <label className="btn sm secondary" style={{ cursor: 'pointer' }}>
               آپلود
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
+              <input type="file" aria-label="انتخاب تصویر دسته‌بندی" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
             </label>
           </div>
         </div>

@@ -39,7 +39,7 @@ function Inbox() {
         <Link className="btn secondary sm" href="/returns">مرجوعی</Link>
         {profile.wholesale_enabled && <Link className="btn secondary sm" href="/orders/wholesale-buyers">خریداران عمده</Link>}
       </nav>
-      <div className="row" role="group" aria-label="فیلتر وضعیت">{FILTERS.map(([v, l]) => <button key={v} className={`chip ${status === v ? 'active' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}</div>
+      <div className="row vp-status-filters" role="group" aria-label="فیلتر وضعیت">{FILTERS.map(([v, l]) => <button key={v} className={`chip ${status === v ? 'active' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}</button>)}</div>
       {profile.wholesale_enabled && <label className="row">نوع فروش
         <select className="input" value={channel} onChange={(event) => {
           const value = event.target.value;

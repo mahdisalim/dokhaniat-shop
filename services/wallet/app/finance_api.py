@@ -655,7 +655,7 @@ def internal_request_withdrawal(
     db: Session = Depends(get_db),
 ):
     if holder_type not in {"vendor", "creator"}:
-        _fa_error(422, "invalid_withdrawal_holder", "برداشت فقط برای فروشنده و کریتور فعال است.")
+        _fa_error(422, "invalid_withdrawal_holder", "برداشت فقط برای فروشنده و تولیدکننده فعال است.")
     row = request_withdrawal(db, holder_type=holder_type, holder_id=holder_id,
         amount_toman=body.amount_toman, idempotency_key=body.idempotency_key, requested_by=body.requested_by)
     notify_client.withdrawal_status(row, status="requested")

@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
-import { KIND_LABEL, type FieldKind, type ProductType, type Schema, type SchemaField } from '@/lib/schema';
+import { fieldsForType, KIND_LABEL, type FieldKind, type ProductType, type Schema, type SchemaField } from '@/lib/schema';
 
 type FieldDraft = {
   id?: number; key: string; label_fa: string; kind: FieldKind; unit: string; options: string; group_fa: string;
@@ -55,7 +55,7 @@ export default function ProductTypesPage() {
 
   const common = schema?.common_key || '_common';
   const groups = schema?.groups || [];
-  const fields = useMemo(() => (schema?.fields || []).filter((f) => f.type_key === sel).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id), [schema, sel]);
+  const fields = useMemo(() => fieldsForType(schema, sel).filter((f) => f.type_key === sel), [schema, sel]);
   const selType = schema?.types.find((t) => t.key === sel);
 
   async function run(fn: () => Promise<unknown>, ok: string, keep?: string) {

@@ -1,6 +1,7 @@
 'use client';
 import RichText from './RichText';
 import ProductPicker from '../ProductPicker';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 export type Block =
   | { type: 'heading'; level: 2 | 3; text: string }
@@ -430,13 +431,8 @@ function BlockFields({ b, set }: { b: Block; set: (b: Block) => void }) {
       return (
         <label>
           شناسهٔ ویدیوی منتشرشده
-          <input
-            type="number"
-            className="input"
-            min={1}
-            value={b.video_id || ''}
-            onChange={(e) => set({ ...b, video_id: Number(e.target.value) })}
-          />
+          <NumberInput ariaLabel="شناسهٔ ویدیوی منتشرشده" min={1} value={b.video_id || null}
+            onChange={(value) => set({ ...b, video_id: value ?? 0 })} />
         </label>
       );
     case 'product':

@@ -6,6 +6,8 @@ import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
 import WholesaleOfferFields, { emptyPack, PackFields, PackUnit } from '@/components/WholesaleOfferFields';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
+import { normalizeDigits } from '@/lib/digits';
 import { COMMISSION_NOTE, commissionOf, feeForMode, pct, rateForSub, useRates } from '@/lib/commission';
 
 type Offer = {
@@ -14,7 +16,7 @@ type Offer = {
   fulfillment_modes_own?: string[];
   weight_grams?: number | null; product_weight_grams?: number | null;
 } & Partial<PackFields>;
-const grams = (v: string) => { const t = v.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).trim(); return t === '' ? null : Math.max(1, Math.floor(Number(t) || 0)); };
+const grams = (v: string) => { const t = normalizeDigits(v).trim(); return t === '' ? null : Math.max(1, Math.floor(Number(t) || 0)); };
 type Hit = { id: number; name_fa: string; sku: string; price_toman: number; subcategory_id?: number | null };
 
 function tierErrorOf(error: unknown) {
@@ -69,14 +71,14 @@ function OfferRow({ o, modes, wholesaleEnabled, vendorMode, packLabels, onSaved 
     <tr>
       <td data-label="کالا">{o.product?.image_path && <img src={o.product.image_path} alt="" width={40} height={40} loading="lazy" />} {o.product?.name_fa}<div className="muted" dir="ltr" style={{ fontSize: 12 }}>{o.product?.sku}</div></td>
       <td data-label="قیمت (تومان)">
-        {saleMode !== 'wholesale' && <input className="input" style={{ width: 130 }} type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)}
-          onBlur={(e) => { if (o.sale_mode !== 'wholesale' && saleMode === o.sale_mode) void saveInline('price_toman', e.target.value); }} aria-label="قیمت خرده" />}
+        {saleMode !== 'wholesale' && <MoneyInput className="input" style={{ width: 130 }} min={1} value={price ? Number(price) : null} onChange={(value) => setPrice(value === null ? '' : String(value))}
+          onBlur={(e) => { if (o.sale_mode !== 'wholesale' && saleMode === o.sale_mode) void saveInline('price_toman', normalizeDigits(e.currentTarget.value).replace(/[\s,٬]/g, '')); }} ariaLabel="قیمت خرده به تومان" />}
         {saleMode !== 'retail' && <span className="vp-pill">{saleMode === 'both' ? 'هر دو' : 'عمده'} · حداقل {faNum(pack.min_order_qty)}</span>}
         {wholesaleEnabled && vendorMode === 'both' && <select className="input" aria-label="نوع فروش کالا" value={saleMode} onChange={(e) => setSaleMode(e.target.value)}>
           <option value="retail">خرده</option><option value="wholesale">عمده</option><option value="both">هر دو</option>
         </select>}
       </td>
-      <td data-label="موجودی"><input className="input" style={{ width: 90 }} type="number" inputMode="numeric" min={o.reserved} value={stock} onChange={(e) => setStock(e.target.value)} onBlur={(e) => void saveInline('stock', e.target.value)} aria-label="موجودی" />
+      <td data-label="موجودی"><NumberInput className="input" style={{ width: 90 }} ariaLabel={`موجودی کالای ${o.product?.name_fa}`} min={o.reserved} value={stock ? Number(stock) : null} onChange={(value) => setStock(value === null ? '' : String(value))} onBlur={(e) => void saveInline('stock', normalizeDigits(e.currentTarget.value).replace(/[\s,٬]/g, ''))} />
         {o.reserved > 0 && <div className="muted" style={{ fontSize: 12 }}>رزرو: {faNum(o.reserved)}</div>}</td>
       <td data-label="وزن بسته (گرم)"><div className="vp-weight">
         <input className="input" inputMode="numeric" dir="ltr" value={w} onChange={(e) => setW(e.target.value)} aria-label={`وزن بستهٔ «${o.product?.name_fa}» (گرم)`}
@@ -197,8 +199,8 @@ export default function OffersPage() {
               </select>
             </label>}
             {saleMode !== 'retail' && <div className="full"><WholesaleOfferFields value={pack} onChange={(value) => { setTierError(undefined); setPack(value); }} stock={Number(stock)} retailPrice={saleMode === 'both' ? Number(price) : undefined} tierError={tierError} packLabels={packLabels} /></div>}
-            {saleMode !== 'wholesale' && <div><label className="label" htmlFor="np">قیمت خرده (تومان)</label><input id="np" className="input" type="number" inputMode="numeric" min={1} value={price} onChange={(e) => setPrice(e.target.value)} required /></div>}
-            <div><label className="label" htmlFor="ns">موجودی شما</label><input id="ns" className="input" type="number" inputMode="numeric" min={0} value={stock} onChange={(e) => setStock(e.target.value)} required /></div>
+            {saleMode !== 'wholesale' && <div><label className="label" htmlFor="np">قیمت خرده (تومان)</label><MoneyInput id="np" className="input" min={1} value={price ? Number(price) : null} onChange={(value) => setPrice(value === null ? '' : String(value))} required ariaLabel="قیمت خرده به تومان" /></div>}
+            <div><label className="label" htmlFor="ns">موجودی شما</label><NumberInput id="ns" ariaLabel="موجودی کالا" min={0} value={stock ? Number(stock) : null} onChange={(value) => setStock(value === null ? '' : String(value))} required /></div>
             <div><label className="label" htmlFor="nw">وزن بسته (گرم) <span className="muted">(برای روش‌های ارسال وزنی)</span></label><input id="nw" className="input" inputMode="numeric" dir="ltr" value={nw} onChange={(e) => setNw(e.target.value)} /></div>
             <details className="full"><summary>تنظیمات بیشتر</summary><fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="label">روش‌های تحویل این پیشنهاد</legend>
               <div className="row">{profile.delivery_modes.map((m) => (

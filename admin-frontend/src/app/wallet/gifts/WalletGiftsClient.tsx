@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatJalali } from '@/lib/jalali-display';
 import { jalaliDateToIso } from '@/lib/jalali-date';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 type Holder = 'customer' | 'vendor' | 'creator';
 type Trigger = 'topup_bonus' | 'manual_grant';
@@ -19,7 +20,7 @@ type Grant = {
 };
 
 const holders: { value: Holder; label: string }[] = [
-  { value: 'customer', label: 'مشتری' }, { value: 'vendor', label: 'فروشنده' }, { value: 'creator', label: 'کریتور' },
+  { value: 'customer', label: 'مشتری' }, { value: 'vendor', label: 'فروشنده' }, { value: 'creator', label: 'تولیدکننده' },
 ];
 const money = (value: number | null) => value === null ? '—' : `${new Intl.NumberFormat('fa-IR').format(value)} تومان`;
 const dateFa = (value: string | null) => value ? formatJalali(`${value}T12:00:00Z`) : '—';
@@ -177,27 +178,27 @@ export default function WalletGiftsClient() {
         </label>
         <div className="row wrap">
           <label className="stack">مبلغ ثابت هدیه به تومان
-            <input className="input" type="number" min="1" step="1" inputMode="numeric" value={fixedAmount} onChange={(event) => setFixedAmount(event.target.value)} />
+            <MoneyInput ariaLabel="مبلغ ثابت هدیه به تومان" min={1} value={emptyNumber(fixedAmount)} onChange={(value) => setFixedAmount(value === null ? '' : String(value))} />
           </label>
           <label className="stack">درصد هدیه (واحد پایه؛ ۱۰۰ یعنی ۱٪)
-            <input className="input" type="number" min="1" step="1" inputMode="numeric" value={bonusBp} onChange={(event) => setBonusBp(event.target.value)} disabled={trigger === 'manual_grant'} />
+            <NumberInput ariaLabel="درصد هدیه بر پایهٔ واحد پایه" min={1} value={emptyNumber(bonusBp)} onChange={(value) => setBonusBp(value === null ? '' : String(value))} disabled={trigger === 'manual_grant'} />
           </label>
           <label className="stack">حداقل مبلغ شارژ به تومان
-            <input className="input" type="number" min="1" step="1" inputMode="numeric" value={minimum} onChange={(event) => setMinimum(event.target.value)} disabled={trigger === 'manual_grant'} />
+            <MoneyInput ariaLabel="حداقل مبلغ شارژ به تومان" min={1} value={emptyNumber(minimum)} onChange={(value) => setMinimum(value === null ? '' : String(value))} disabled={trigger === 'manual_grant'} />
           </label>
         </div>
         <div className="row wrap">
           <label className="stack">سقف هدیه برای هر تراکنش
-            <input className="input" type="number" min="1" step="1" value={perTxn} onChange={(event) => setPerTxn(event.target.value)} />
+            <MoneyInput ariaLabel="سقف مبلغ هدیه برای هر تراکنش به تومان" min={1} value={emptyNumber(perTxn)} onChange={(value) => setPerTxn(value === null ? '' : String(value))} />
           </label>
           <label className="stack">سقف هدیه برای هر دارنده
-            <input className="input" type="number" min="1" step="1" value={perHolder} onChange={(event) => setPerHolder(event.target.value)} />
+            <MoneyInput ariaLabel="سقف مبلغ هدیه برای هر دارنده به تومان" min={1} value={emptyNumber(perHolder)} onChange={(value) => setPerHolder(value === null ? '' : String(value))} />
           </label>
           <label className="stack">بودجهٔ کل کمپین
-            <input className="input" type="number" min="1" step="1" value={budget} onChange={(event) => setBudget(event.target.value)} />
+            <MoneyInput ariaLabel="بودجهٔ کل کمپین به تومان" min={1} value={emptyNumber(budget)} onChange={(value) => setBudget(value === null ? '' : String(value))} />
           </label>
           <label className="stack">اعتبار هدیه به روز، خالی یعنی بدون انقضا
-            <input className="input" type="number" min="1" step="1" value={validDays} onChange={(event) => setValidDays(event.target.value)} />
+            <NumberInput ariaLabel="اعتبار هدیه به روز" min={1} value={emptyNumber(validDays)} onChange={(value) => setValidDays(value === null ? '' : String(value))} />
           </label>
         </div>
         <div className="row wrap">

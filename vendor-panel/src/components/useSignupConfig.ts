@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { asciiDigits, faDigits } from '@/lib/digits';
 
 /** Seller signup is phone-first (auth /vendor/signup-config). demo_codes = no SMS provider yet: the code is
  *  shown on screen (QA/demo only; a real SMS provider is required in production). */
@@ -16,7 +17,4 @@ export function useSignupConfig(): SignupConfig | null {
   return cfg;
 }
 
-/** Persian/Arabic digits -> ASCII. */
-export const asciiDigits = (s: string) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-
-export const faDigits = (s: string) => s.replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+export { asciiDigits, faDigits };

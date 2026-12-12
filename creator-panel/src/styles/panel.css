@@ -1,10 +1,20 @@
 .vp-header { background: var(--header-bg); color: var(--header-text); }
 .vp-header .container { display: flex; align-items: center; gap: var(--space-4); padding-block: var(--space-3); flex-wrap: wrap; }
-.vp-brand { font-weight: 700; font-size: var(--text-lg); }
+.vp-brand { display: inline-flex; align-items: center; gap: var(--space-2); color: inherit; font-weight: 700; font-size: var(--text-lg); text-decoration: none; }
 .vp-brand small { display: block; font-weight: 400; font-size: var(--text-xs, 12px); opacity: .75; }
 .vp-nav { display: flex; gap: var(--space-2); flex-wrap: wrap; flex: 1; }
-.vp-nav a { padding: .4rem .75rem; border-radius: var(--radius-sm); opacity: .85; }
+.vp-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); opacity: .85; color: inherit; text-decoration: none; }
 .vp-nav a.active, .vp-nav a:hover { background: rgba(255,255,255,.08); opacity: 1; color: var(--color-gold, var(--cta)); }
+.creator-header-actions { margin-inline-start: auto; }
+.vp-menu-toggle.btn { display: none; }
+@media (max-width: 899px) {
+  .vp-header .container { gap: var(--space-2); }
+  .vp-header .btn.sm, .vp-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+  .vp-header .vp-menu-toggle { display: inline-flex; }
+  .vp-header { position: relative; }
+  .vp-nav { display: none; position: absolute; inset-inline-start: 0; top: 100%; min-width: min(240px, 100vw); padding: var(--space-2); z-index: 20; background: var(--header-bg); }
+  .vp-nav.is-open { display: grid; }
+}
 .vp-main { padding-block: var(--space-6) var(--space-12); }
 .vp-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .vp-stat { text-align: center; }
@@ -49,6 +59,8 @@
 /* ---- dialog ---- */
 .vp-dialog { border: 0; border-radius: var(--radius-md, 12px); padding: var(--space-6); width: min(92vw, 440px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .vp-dialog::backdrop { background: rgba(26,18,12,.55); }
+.vp-link-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: var(--space-4); background: rgba(26,18,12,.55); }
+.vp-link-dialog { width: min(92vw, 440px); padding: var(--space-6); border-radius: var(--radius-md, 12px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 
 /* ---- responsive tables: rows become cards on phones ---- */
 @media (max-width: 720px) {

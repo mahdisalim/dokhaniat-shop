@@ -236,7 +236,6 @@ export default function NotificationsPage() {
 
   if (!ready) return <p className="muted">…</p>;
   const p = status?.providers;
-  const evLabel = (ev: string) => events.find((x) => x.event === ev)?.label || staffEvents.find((x) => x.event === ev)?.label || ev;
 
   return (
     <div className="stack fade-up">
@@ -300,7 +299,7 @@ export default function NotificationsPage() {
               {events.map((ev) => <option key={ev.event} value={ev.event}>{ev.label}</option>)}
             </select>
             <form className="row" onSubmit={(e) => { e.preventDefault(); loadLog().catch(err); }}>
-              <input className="input" placeholder="جستجوی گیرنده یا موضوع" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input" aria-label="جستجوی اعلان‌ها" placeholder="جستجوی گیرنده یا موضوع" value={q} onChange={(e) => setQ(e.target.value)} />
               <button type="submit" className="btn sm">جستجو</button>
             </form>
           </div>

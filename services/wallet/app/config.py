@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     vendor_service_url: str = "http://vendor:8000"
     creator_service_url: str = "http://creator:8000"
     notifications_service_url: str = "http://notifications:8000"
+    admin_base_url: str = "http://admin.shop.local"
     withdrawal_request_ttl_hours: int | None = None
     withdrawal_batch_min_toman: int | None = None
 
