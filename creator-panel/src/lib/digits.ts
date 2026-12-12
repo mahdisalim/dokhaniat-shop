@@ -1,4 +1,4 @@
-export function normalizeDigits(value: string | null | undefined): string {
+export function normalizeDigits(value: unknown): string {
   return String(value ?? '')
     .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
