@@ -12,9 +12,10 @@ from app.db import SessionLocal, engine as db_engine
 from app import subscriptions
 from app import vendor_program
 from app import referral_engine
+from app import notify_client
 from app.jalali import TEHRAN, to_jalali
 from app.points import core, engine as points_engine, affiliate_engine, missions_engine
-from app.points.models import (ClubCursor, ClubOrderSync, VendorCampaign, VendorCampaignEnrollment,
+from app.points.models import (ClubBatch, ClubCursor, ClubOrderSync, VendorCampaign, VendorCampaignEnrollment,
     VendorRebate, VendorStatus, VendorTier)
 from app.points.models import SubscriptionPerkUsage
 
@@ -139,6 +140,14 @@ def _previous_jalali_period(now: datetime | None = None) -> str:
     else:
         month -= 1
     return f"{year:04d}-{month:02d}"
+
+
+def _jalali_date(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    local = value.astimezone(TEHRAN)
+    year, month, day = to_jalali(local.year, local.month, local.day)
+    return f"{year:04d}/{month:02d}/{day:02d}"
 
 
 def post_vendor_rebates(client: httpx.Client, db, enabled: bool) -> int:
@@ -393,19 +402,52 @@ def run_once(client: httpx.Client | None = None) -> int:
                 # Do not finalize or expire while an older order-feed page may still hold a return/cancel.
                 return processed
             processed += sync_catalog_mission_events(client, db)
+            point_notifications: list[dict] = []
+            reward_notifications: list[dict] = []
+            finalize_at = datetime.now(timezone.utc)
+            due_batches = db.query(ClubBatch).filter(
+                ClubBatch.status == "pending", ClubBatch.finalize_at <= finalize_at,
+            ).order_by(ClubBatch.finalize_at, ClubBatch.id).limit(500).all()
+            due_ids = [int(batch.id) for batch in due_batches]
             points_engine.finalize_due(db, setting)
-            processed += referral_engine.finalize_due(db, client, setting)
+            for batch in db.query(ClubBatch).filter(
+                ClubBatch.id.in_(due_ids), ClubBatch.status == "available",
+            ).all() if due_ids else []:
+                point_notifications.append({
+                    "event": "club_points_final",
+                    "user_id": int(batch.user_id),
+                    "data": {"points": int(batch.points_total), "balance": core.balance(db, int(batch.user_id), finalize_at)},
+                    "idempotency_key": f"club:points-final:{int(batch.id)}",
+                })
+            processed += referral_engine.finalize_due(db, client, setting, notifications=reward_notifications)
             affiliate_engine.finalize_due(db, setting)
             missions_engine.finalize_due(db)
             affiliate_engine.evaluate_monthly_levels(db, setting)
             post_affiliate_vendor_fees(client, db, bool(setting.affiliate_enabled))
             points_engine.recalculate_retail_tiers(db, setting)
+            expiry_notifications: list[dict] = []
+            if setting.expiry_notice_enabled and int(setting.expiry_notice_days or 0) > 0:
+                expiry_at = finalize_at + timedelta(days=int(setting.expiry_notice_days))
+                expiring = db.query(ClubBatch).filter(
+                    ClubBatch.status == "available", ClubBatch.points_left > 0,
+                    ClubBatch.expires_at.is_not(None), ClubBatch.expires_at > finalize_at,
+                    ClubBatch.expires_at <= expiry_at,
+                ).order_by(ClubBatch.expires_at, ClubBatch.id).limit(500).all()
+                expiry_notifications = [{
+                    "event": "club_points_expiring",
+                    "user_id": int(batch.user_id),
+                    "data": {"points": int(batch.points_left), "expires_at": _jalali_date(batch.expires_at)},
+                    "idempotency_key": f"club:points-expiring:{int(batch.id)}",
+                } for batch in expiring]
             core.expire_due(db)
             db.query(SubscriptionPerkUsage).filter(SubscriptionPerkUsage.status == "reserved",
                 SubscriptionPerkUsage.reserved_until <= datetime.now(timezone.utc)).update(
                     {"status": "released"}, synchronize_session=False)
             setting.worker_last_run_at = datetime.now(timezone.utc)
             db.commit()
+            for notice in point_notifications + expiry_notifications + reward_notifications:
+                notify_client.send(notice["event"], user_id=notice["user_id"], data=notice["data"],
+                                   idempotency_key=notice["idempotency_key"])
             return processed
     except Exception:
         log.exception("club worker iteration failed")

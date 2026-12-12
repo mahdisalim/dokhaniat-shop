@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app import notify_client
 from app.internal_auth import internal_headers
 from app.ledger import (
     IdempotencyConflict,
@@ -573,6 +574,10 @@ def internal_refund_order(holder_id: str, body: OrderRefundIn, db: Session = Dep
         result = refund_order(db, holder_id=holder_id, payment_id=body.payment_id,
                               amount_toman=body.amount_toman, refund_ref=body.refund_ref)
         db.commit()
+        notify_client.customer_credit(
+            int(holder_id), int(result["amount_toman"]),
+            reference_key=f"wallet-credit:order-refund:{int(result['refund_id'])}",
+        )
         return result
     except (IdempotencyConflict, InsufficientBalance, InvalidTransaction) as exc:
         db.rollback()
@@ -587,6 +592,10 @@ def internal_customer_payment_refund(holder_id: str, payment_id: int, body: Paym
             db, holder_id=holder_id, payment_id=payment_id, amount_toman=body.amount_toman,
         )
         db.commit()
+        notify_client.customer_credit(
+            int(holder_id), int(body.amount_toman),
+            reference_key=f"wallet-credit:payment-refund:{int(payment_id)}",
+        )
         return {"payment_id": int(payment_id), "transaction_id": int(txn.id),
                 "amount_toman": int(body.amount_toman)}
     except HTTPException:

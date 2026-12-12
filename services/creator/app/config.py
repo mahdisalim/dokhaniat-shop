@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     catalog_service_url: str = "http://catalog:8000"
     club_service_url: str = "http://club:8000"
     wallet_service_url: str = "http://wallet:8000"
+    notifications_service_url: str = "http://notifications:8000"
     feature_wallet: bool = False
     feature_wallet_creator: bool = False
     feature_wallet_offers: bool = False

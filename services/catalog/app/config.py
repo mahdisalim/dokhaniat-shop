@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     auth_service_url: str = "http://auth:8000"
     club_service_url: str = ""
     orders_service_url: str = ""
+    notifications_service_url: str = ""
+    public_base_url: str = "http://shop.local"
     # Marketplace (Phase 0). Vendor #1 is the operator's own warehouse; its display name is
     # branding, so it comes from config (white-label).
     platform_vendor_id: int = 1

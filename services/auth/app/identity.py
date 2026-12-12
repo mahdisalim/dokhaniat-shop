@@ -56,6 +56,7 @@ from app.security import (
     verify_password,
 )
 from app.terms import record_terms_acceptance, require_terms_acceptance
+from app.notify_client import send_security_alert
 
 router = APIRouter()
 log = logging.getLogger("marketplace.auth.identity")
@@ -479,6 +480,7 @@ def password_reset(body: ResetIn, request: Request, db: Session = Depends(get_db
     user.password_hash = hash_password(body.new_password)
     revoke_all_sessions(user)  # #10: old refresh tokens die with the old password
     db.commit()
+    send_security_alert(user_id=user.id, action_fa="بازیابی رمز عبور")
     return {"ok": True, "message": "رمز عبور به‌روز شد. اکنون می‌توانید وارد شوید."}
 
 
@@ -498,6 +500,7 @@ def account_password(
     revoke_all_sessions(user)  # #10: sign out other devices
     db.add(user)
     db.commit()
+    send_security_alert(user_id=user.id, action_fa="تغییر رمز عبور")
     db.refresh(user)
     out = {"ok": True, "message": "رمز عبور ذخیره شد", "has_password": True}
     out.update(tokens_for(user).model_dump())  # keep this device signed in
@@ -575,6 +578,7 @@ def account_identifier_verify(
         fresh.phone = target
         fresh.phone_verified_at = now_utc()
     db.commit()
+    send_security_alert(user_id=fresh.id, action_fa="افزودن شناسهٔ جدید به حساب")
     db.refresh(fresh)
     return to_user_out(fresh)
 

@@ -56,6 +56,17 @@ def messages(request: Request, _: dict = Depends(require_admin)):
     return _forward("GET", "/messages", params=params)
 
 
+@router.post("/messages/expire-stale")
+def expire_stale(payload: dict, request: Request, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    body = {k: payload[k] for k in ("older_than_hours", "statuses", "dry_run") if k in payload}
+    out = _forward("POST", "/messages/expire-stale", json=body)
+    if not isinstance(out, JSONResponse) and body.get("dry_run") is False:
+        _audit(db, admin, "notify_expire_stale", "notification", "stale", None,
+               {"count": out.get("count"), "older_than_hours": out.get("older_than_hours"), "statuses": out.get("statuses")}, ip=_ip(request))
+        db.commit()
+    return out
+
+
 @router.get("/messages/{message_id}")
 def message(message_id: int, _: dict = Depends(require_admin)):
     return _forward("GET", f"/messages/{message_id}")
@@ -64,6 +75,8 @@ def message(message_id: int, _: dict = Depends(require_admin)):
 @router.post("/messages/{message_id}/retry")
 def retry(message_id: int, _: dict = Depends(require_admin)):
     return _forward("POST", f"/messages/{message_id}/retry")
+
+
 
 
 @router.post("/test")

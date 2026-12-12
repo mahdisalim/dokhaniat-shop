@@ -130,6 +130,29 @@ export default function NotificationsPage() {
     } catch (e) { err(e); }
   }
 
+  async function expireStale() {
+    try {
+      const preview = await api<{ count: number; older_than_hours: number }>('/orders/admin/notify/messages/expire-stale', {
+        method: 'POST', body: JSON.stringify({ older_than_hours: 24, statuses: ['dead', 'skipped', 'failed'], dry_run: true }),
+      });
+      if (!preview.count) {
+        toast.push('پیام قدیمی برای پاک‌سازی پیدا نشد', 'ok');
+        return;
+      }
+      const accepted = await confirm({
+        title: 'منقضی کردن پیام‌های قدیمی',
+        message: `${preview.count.toLocaleString('fa-IR')} پیام ناموفق یا ردشده که بیش از ۲۴ ساعت از آن گذشته، منقضی می‌شود. هیچ پیامی دوباره ارسال نمی‌شود. ادامه می‌دهید؟`,
+        danger: true,
+      });
+      if (!accepted) return;
+      const result = await api<{ count: number }>('/orders/admin/notify/messages/expire-stale', {
+        method: 'POST', body: JSON.stringify({ older_than_hours: 24, statuses: ['dead', 'skipped', 'failed'], dry_run: false }),
+      });
+      toast.push(`${result.count.toLocaleString('fa-IR')} پیام منقضی شد`, 'ok');
+      await Promise.all([loadStatus(), loadLog()]);
+    } catch (e) { err(e); }
+  }
+
   async function saveTpl(e: React.FormEvent) {
     e.preventDefault();
     if (!edit) return;
@@ -259,6 +282,9 @@ export default function NotificationsPage() {
 
       {tab === 'log' && (
         <>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn sm secondary" onClick={expireStale}>پاک‌سازی پیام‌های قدیمی</button>
+          </div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <select className="input" style={{ maxWidth: 180 }} value={fStatus} onChange={(e) => setFStatus(e.target.value)} aria-label="وضعیت">
               <option value="">همه وضعیت‌ها</option>

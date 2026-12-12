@@ -135,6 +135,10 @@ def test_customer_wallet_topup_notice_is_registered_and_idempotent():
     first = client.post("/internal/send", headers=H, json=payload)
     assert first.status_code == 200, first.text
     assert {item["channel"] for item in first.json()["messages"]} == {"email", "sms"}
+    sms = next(item for item in first.json()["messages"] if item["channel"] == "sms")
+    assert sms["status"] == "skipped"
+    detail = client.get(f"/internal/admin/messages/{sms['id']}", headers=H).json()
+    assert detail["last_error"] == "non-otp sms disabled"
     repeated = client.post("/internal/send", headers=H, json=payload)
     assert repeated.status_code == 200
     assert repeated.json()["deduplicated"] == 2
@@ -188,8 +192,8 @@ def test_user_resolution_and_staff_fanout(monkeypatch):
     db = TestingSession()
     e = outbox.process_one(db, ids["email"])
     assert e.status == "sent" and e.resolved_to == "c@x.io" and "#12" in e.subject
-    s = outbox.process_one(db, ids["sms"])
-    assert s.status == "skipped"  # no verified phone
+    s = db.get(Message, ids["sms"])
+    assert s.status == "skipped" and s.last_error == "non-otp sms disabled"
     db.close()
     r = client.post("/internal/send", headers=H, json={"event": "staff_new_order", "staff": True,
                     "extra_staff_phones": ["09121112233", "bad"], "data": {"order_id": 12}})
@@ -200,6 +204,7 @@ def test_user_resolution_and_staff_fanout(monkeypatch):
 def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     items = client.get("/internal/admin/templates", headers=H).json()["items"]
     assert any(t["event"] == "staff_new_consult" and t["channel"] == "email" for t in items)
+    assert any(t["event"] == "account_security" and t["channel"] == "email" for t in items)
     r = client.put("/internal/admin/templates/consult_received/email", headers=H, json={
         "enabled": True, "subject": "مشاوره {consult_id}", "body_text": "سلام {contact_name}", "body_html": "<p>{contact_name}</p>"})
     assert r.status_code == 200 and r.json()["customized"]
@@ -217,11 +222,47 @@ def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     assert client.delete("/internal/admin/templates/consult_received/email", headers=H).json()["customized"] is False
 
 
+def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
+    from app import templates
+    from app.messages import spec_for
+
+    cases = [
+        ("order_placed", {"order_id": 12, "tracking_code": "TR-12", "total": 1000,
+                           "order_url": "https://shop.example.com/orders/12"}, "order_url"),
+        ("quote_sent", {"quote_number": "Q-12", "version": 2, "consult_id": 9,
+                         "quote_url": "https://shop.example.com/quotes/9"}, "quote_url"),
+        ("ticket_replied", {"ticket_id": 7, "subject": "پرسش", "reply_excerpt": "پاسخ کوتاه",
+                             "status_fa": "باز", "customer_name": "مینا",
+                             "ticket_url": "https://shop.example.com/tickets/7"}, "ticket_url"),
+    ]
+    db = TestingSession()
+    try:
+        for event, details, link_field in cases:
+            data = {"shop_name": "فروشگاه آزمایشی", **details}
+            out = templates.render(db, event, "email", data)
+            assert out["text"].splitlines()[0] == spec_for(event, data).text.format(**data)
+            assert out["text"].splitlines()[1] == data[link_field]
+            assert f'href="{data[link_field]}"' in out["html"]
+
+        staff_data = {"shop_name": "فروشگاه آزمایشی", "consult_id": 4, "contact_name": "مینا",
+                      "phone": "09120000000", "email": "m@example.com", "project_type_fa": "مشاوره",
+                      "section": "فروش", "visit_date": "فردا", "details": "جزئیات درخواست",
+                      "note": "یادداشت", "admin_url": "https://shop.example.com/admin/consults/4"}
+        staff = templates.render(db, "staff_new_consult", "email", staff_data)
+        assert staff["text"].splitlines()[0] == spec_for("staff_new_consult", staff_data).text.format(**staff_data)
+        assert "جزئیات درخواست" in staff["text"]
+        assert "https://shop.example.com/admin/consults/4" in staff["html"]
+    finally:
+        db.close()
+
+
 def test_admin_test_send_and_status(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("SMS_PROVIDER", "devlog")
     r = client.post("/internal/admin/test", headers=H, json={"channel": "sms", "address": "09120000000", "message": "hi"})
-    assert r.status_code == 200 and r.json()["status"] == "sent" and r.json()["audience"] == "test"
+    # Arbitrary test text is not an approved Kavenegar Lookup template, and
+    # non-OTP SMS stays disabled by default even when a dev provider is set.
+    assert r.status_code == 200 and r.json()["status"] == "skipped" and r.json()["audience"] == "test"
     st = client.get("/internal/admin/status", headers=H).json()
     assert st["providers"]["email"]["active"] == "devlog" and st["providers"]["sms"]["active"] == "devlog"
     assert "password" not in json.dumps(st).replace("smtp_password_set", "")
@@ -264,13 +305,16 @@ def test_kavenegar_lookup_and_send(monkeypatch):
 
     monkeypatch.setenv("KAVENEGAR_API_KEY", "secretkey")
     monkeypatch.setenv("KAVENEGAR_OTP_TEMPLATE", "isense-otp")
+    monkeypatch.delenv("KAVENEGAR_EVENT_TEMPLATES_JSON", raising=False)
     p = KavenegarProvider(client=C())
     res = p.send(OutMessage(channel="sms", to="+989121234567", text="کد: 1", otp_code="111222"))
     assert res.ref == "99"
     assert calls[0][1]["token"].isascii() and calls[0][1]["token"].isdigit()
     assert calls[0][0].endswith("verify/lookup.json") and calls[0][1] == {"receptor": "09121234567", "token": "111222", "template": "isense-otp"}
-    p.send(OutMessage(channel="sms", to="+989121234567", text="سلام"))
-    assert calls[1][0].endswith("sms/send.json") and calls[1][1]["message"] == "سلام"
+    p.send(OutMessage(channel="sms", to="+989121234567", text="متن آزاد نادیده گرفته می‌شود",
+                      event="wallet_topup", meta={"data": {"amount": "2 500"}}))
+    assert calls[1][0].endswith("verify/lookup.json")
+    assert calls[1][1] == {"receptor": "09121234567", "template": "wallet-topup", "token": "2-500"}
 
 
 def test_expired_otp_not_sent(monkeypatch):
@@ -381,10 +425,214 @@ def test_sms_goes_live_with_key_otp_and_staff(monkeypatch):
     r = client.post("/internal/send", headers=H, json={"event": "staff_new_consult", "staff": True, "data": {"consult_id": 9}})
     sms = [x for x in r.json()["messages"] if x["channel"] == "sms"]
     db = TestingSession()
-    m = outbox.process_one(db, sms[0]["id"])
-    assert m.status == "sent" and m.provider == "kavenegar"
-    assert c.calls[-1][0] == "sms/send.json" and c.calls[-1][1]["receptor"] == "09125550000" and c.calls[-1][1]["message"]
+    m = db.get(Message, sms[0]["id"])
+    assert m.status == "skipped" and m.last_error == "non-otp sms disabled"
+    assert len(c.calls) == 1  # only the OTP used Kavenegar
     db.close()
+
+
+def test_non_otp_sms_requires_flag_and_uses_only_verify_lookup(monkeypatch):
+    from app.config import settings
+    from app.providers import kavenegar as kv
+    c = _KavC()
+    orig = kv.KavenegarProvider.__init__
+    monkeypatch.setattr(kv.KavenegarProvider, "__init__", lambda self, client=None: orig(self, client=c))
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    monkeypatch.setenv("SMS_PROVIDER", "auto")
+    monkeypatch.setenv("KAVENEGAR_API_KEY", "test-key")
+    monkeypatch.delenv("KAVENEGAR_EVENT_TEMPLATES_JSON", raising=False)
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
+    r = client.post("/internal/send", headers=H, json={
+        "event": "wallet_topup", "to": [
+            {"channel": "email", "address": "qa@isense.ir"},
+            {"channel": "sms", "address": "09121234567"},
+        ], "data": {"amount": "25000"}, "idempotency_key": "wallet:qa:25k",
+    })
+    assert r.status_code == 200
+    items = {m["channel"]: m for m in r.json()["messages"]}
+    assert items["email"]["status"] == items["sms"]["status"] == "queued"
+    db = TestingSession()
+    outbox.process_one(db, items["email"]["id"])
+    sms = outbox.process_one(db, items["sms"]["id"])
+    assert sms.status == "sent" and sms.provider == "kavenegar"
+    assert c.calls == [("verify/lookup.json", {
+        "receptor": "09121234567", "template": "wallet-topup", "token": "25000",
+    })]
+    db.close()
+
+
+def test_enabled_non_otp_without_mapping_is_skipped(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
+    monkeypatch.setenv("KAVENEGAR_EVENT_TEMPLATES_JSON", "{}")
+    r = client.post("/internal/send", headers=H, json={
+        "event": "consult_received", "to": [{"channel": "sms", "address": "09121234567"}],
+        "data": {"consult_id": 4},
+    })
+    assert r.status_code == 200 and r.json()["messages"][0]["status"] == "skipped"
+    full = client.get(f"/internal/admin/messages/{r.json()['messages'][0]['id']}", headers=H).json()
+    assert full["last_error"] == "no sms template" and full["attempts"] == 0
+
+
+def test_sms_queued_before_switch_off_is_skipped_before_provider(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
+    r = client.post("/internal/send", headers=H, json={
+        "event": "wallet_topup", "to": [{"channel": "sms", "address": "09121234567"}],
+        "data": {"amount": "25000"}, "idempotency_key": "wallet:toggle-off:1",
+    })
+    assert r.status_code == 200 and r.json()["messages"][0]["status"] == "queued"
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", False)
+    db = TestingSession()
+    message = outbox.process_one(db, r.json()["messages"][0]["id"])
+    assert message.status == "skipped" and message.last_error == "non-otp sms disabled"
+    assert message.attempts == 0 and message.provider == ""
+    db.close()
+
+
+def test_missing_verified_email_is_skipped_without_retry(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    monkeypatch.setattr(contacts, "user_contact", lambda uid: {
+        "email": "", "phone": "+989121234567", "full_name": "علی", "is_active": True,
+    })
+    r = client.post("/internal/send", headers=H, json={
+        "event": "wallet_topup", "user_id": 91, "channels": ["email"],
+        "data": {"amount": "25000"}, "idempotency_key": "wallet:no-email:1",
+    })
+    mid = r.json()["messages"][0]["id"]
+    db = TestingSession()
+    m = outbox.process_one(db, mid)
+    assert m.status == "skipped" and m.last_error == "no email address" and m.attempts == 0
+    assert mid not in outbox.due_ids(db)
+    db.close()
+
+
+def test_expire_stale_messages_defaults_to_preview_and_caps_mutation():
+    from datetime import timedelta
+    from app import outbox as outbox_mod
+    db = TestingSession()
+    old = outbox_mod.now() - timedelta(days=3)
+    rows = []
+    for event, status in (("test", "dead"), ("test", "skipped"), ("test", "failed"), ("test", "queued")):
+        msgs, _ = outbox_mod.enqueue(db, event=event, to=[("email", f"expire-{status}@gmail.com")],
+                                     data={"message": status}, idempotency_key=f"expire-stale:{status}")
+        row = msgs[0]
+        row.status = status
+        row.created_at = old
+        rows.append(row.id)
+    db.commit()
+    db.close()
+
+    preview = client.post("/internal/admin/messages/expire-stale", headers=H, json={"older_than_hours": 24})
+    assert preview.status_code == 200 and preview.json()["dry_run"] is True and preview.json()["count"] == 3
+    db = TestingSession()
+    assert {db.get(Message, mid).status for mid in rows} == {"dead", "skipped", "failed", "queued"}
+    db.close()
+
+    applied = client.post("/internal/admin/messages/expire-stale", headers=H,
+                          json={"older_than_hours": 24, "dry_run": False})
+    assert applied.status_code == 200 and applied.json()["count"] == 3
+    db = TestingSession()
+    expired = [db.get(Message, mid) for mid in rows[:3]]
+    assert all(m.status == "expired" and m.last_error == "پاک‌سازی پس از فعال‌سازی ارسال" for m in expired)
+    assert db.get(Message, rows[3]).status == "queued"
+    db.close()
+
+
+def test_kavenegar_tokens_respect_lookup_limits():
+    from app.providers.kavenegar import _token_value
+    assert _token_value("token", "A B_C\nD") == "A-B-C-D"
+    label = _token_value("token10", "a b c d e f g h")
+    assert label.count(" ") == 5 and "\u200c" in label
+    assert len(_token_value("token20", "x" * 120)) == 100
+
+
+def test_shared_catalog_drives_email_text_and_kavenegar_templates():
+    from app import messages, templates
+    db = TestingSession()
+    cases = [
+        ("order_placed", None, "order-placed", {"token": "order_id", "token2": "tracking_code"},
+         "دخانیات: سفارش 51 ثبت شد. کد پیگیری: TR-51"),
+        ("suborder_status", "shipped", "order-shipped", {"token": "order_id", "token2": "tracking_code"},
+         "دخانیات: سفارش 51 ارسال شد. کد رهگیری مرسوله: TR-51"),
+        ("suborder_status", "tracking_updated", "order-tracking-updated", {"token": "order_id", "token2": "tracking_code"},
+         "دخانیات: کد رهگیری مرسوله سفارش 51 اصلاح شد: TR-51"),
+        ("suborder_status", "ready_for_pickup", "order-ready-pickup", {"token": "order_id", "token2": "tracking_code"},
+         "دخانیات: سفارش 51 آماده تحویل حضوری است. کد پیگیری: TR-51"),
+        ("suborder_status", "cancelled", "order-cancelled", {"token": "order_id"},
+         "دخانیات: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
+        ("suborder_status", "rejected", "order-cancelled", {"token": "order_id"},
+         "دخانیات: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
+        ("return_status", None, "return-status", {"token": "return_id", "token10": "status_fa"},
+         "دخانیات: درخواست مرجوعی 8 به وضعیت تأیید شد رسید."),
+        ("return_status", "refunded", "return-refunded", {"token": "return_id"},
+         "دخانیات: مبلغ مرجوعی 8 بازپرداخت شد."),
+        ("wallet_topup", None, "wallet-topup", {"token": "amount"},
+         "دخانیات: کیف پول شما با مبلغ 25000 تومان شارژ شد."),
+        ("ticket_replied", None, "ticket-replied", {"token": "ticket_id"},
+         "دخانیات: پشتیبانی به تیکت 9 پاسخ داد."),
+        ("back_in_stock", None, "back-in-stock", {"token": "sku", "token10": "product_name"},
+         "دخانیات: محصول تست دوباره موجود شد. کد کالا: SKU-9"),
+        ("vendor_new_suborder", None, "vendor-new-order", {"token": "suborder_id", "token2": "subtotal"},
+         "دخانیات: سفارش جدید 6 برای فروشگاه شما ثبت شد. مبلغ: 900 تومان"),
+        ("vendor_onboarding_status", None, "vendor-review-status", {"token": "vendor_id", "token10": "status_fa"},
+         "دخانیات: وضعیت فروشگاه شما: در انتظار بررسی (کد 4)"),
+        ("vendor_license_expired", None, "vendor-license-expired", {"token": "expires_at", "token10": "license_fa"},
+         "دخانیات: مجوز فروشگاه شما در تاریخ 1405/01/01 منقضی شد و فروش متوقف است."),
+        ("withdrawal_status", "paid", "withdrawal-paid", {"token": "amount_toman"},
+         "دخانیات: برداشت 1000 تومان به حساب شما واریز شد."),
+        ("withdrawal_status", "rejected", "withdrawal-rejected", {"token": "amount_toman"},
+         "دخانیات: درخواست برداشت 1000 تومان رد شد. جزئیات در پنل شماست."),
+        ("account_security", None, "account-security", {"token": "time_hm", "token10": "action_fa"},
+         "دخانیات: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."),
+    ]
+    values = {"order_id": "51", "tracking_code": "TR-51", "return_id": "8", "status_fa": "تأیید شد",
+              "amount": "25000", "ticket_id": "9", "product_name": "محصول تست", "sku": "SKU-9",
+              "suborder_id": "6", "subtotal": "900", "vendor_id": "4", "expires_at": "1405/01/01",
+              "license_fa": "مجوز", "amount_toman": "1000", "time_hm": "22:40", "action_fa": "تغییر رمز",
+              "shop_name": "دخانیات", "variant": ""}
+    for event, variant, template, tokens, expected_text in cases:
+        data = dict(values)
+        if variant:
+            data["variant"] = variant
+        if event == "vendor_onboarding_status":
+            data["status_fa"] = "در انتظار بررسی"
+        spec = messages.sms_mapping(event, data)
+        assert spec == {"template": template, "tokens": tokens}
+        rendered = templates.render(db, event, "email", data)
+        assert rendered["text"] == expected_text
+        assert "lang=\"fa\" dir=\"rtl\"" in rendered["html"]
+    security = templates.render(db, "account_security", "email", values)
+    assert security["text"] == "دخانیات: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."
+    assert messages.sms_mapping("account_security", values) == {
+        "template": "account-security", "tokens": {"token": "time_hm", "token10": "action_fa"},
+    }
+    assert templates.default_enabled("account_security", "email") is True
+    assert templates.default_enabled("account_security", "sms") is False
+    assert messages.sms_mapping("return_status", {**values, "variant": "unknown"}) is None
+    assert messages.sms_mapping("withdrawal_status", {**values, "variant": "batched"}) is None
+    assert messages.sms_mapping("order_status", {**values, "status": "cancelled"}) == {
+        "template": "order-cancelled", "tokens": {"token": "order_id"},
+    }
+    assert messages.sms_mapping("order_status", {**values, "status": "rejected"}) == {
+        "template": "order-cancelled", "tokens": {"token": "order_id"},
+    }
+    db.close()
+
+
+def test_unknown_kavenegar_variant_does_not_fall_back_to_generic_mapping(monkeypatch):
+    from app.providers.kavenegar import event_template
+
+    monkeypatch.setenv("KAVENEGAR_EVENT_TEMPLATES_JSON", json.dumps({
+        "suborder_status": {"template": "generic-order", "tokens": {"token": "order_id"}},
+    }))
+    assert event_template("suborder_status", {"variant": "new-status", "order_id": 55}) is None
+    monkeypatch.setenv("KAVENEGAR_EVENT_TEMPLATES_JSON", json.dumps({
+        "order_status": {"template": "generic-order", "tokens": {"token": "order_id"}},
+        "order_status:cancelled": {"template": "order-cancelled", "tokens": {"token": "order_id"}},
+    }))
+    assert event_template("order_status", {"status": "cancelled", "order_id": 55})["template"] == "order-cancelled"
 
 
 def test_otp_permanent_failure_raises_admin_alert(monkeypatch):

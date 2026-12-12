@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # Vendor notification email (Step 2a.1). OFF by default: the email system is not live yet. When off, vendors
     # can still save an email and pick email preferences; nothing is sent and verification waits.
     vendor_email_enabled: bool = False
+    # Non-OTP SMS remains off until approved event-specific Verify Lookup templates exist.
+    notif_sms_non_otp_enabled: bool = False
     # Seller pickup can be re-enabled independently; disabled by default for new orders.
     vendor_pickup_enabled: bool = False
     vendor_email_code_ttl_min: int = 15

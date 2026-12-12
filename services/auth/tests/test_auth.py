@@ -739,6 +739,52 @@ def test_password_reset_revokes_refresh_p2():
     assert client.post("/login", json={"email": email, "password": "brandnew123"}).status_code == 200
 
 
+def test_security_alerts_follow_successful_account_changes_and_can_be_disabled(monkeypatch):
+    from app import identity, notify_client
+
+    calls = []
+    monkeypatch.setattr(notify_client, "security_recorders", [calls.append])
+    monkeypatch.setattr(notify_client, "notifications_url", lambda: "")  # no network or real email in tests
+    monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "true")
+    email, tokens = _verified_user()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    changed = client.post("/account/password", headers=headers,
+                          json={"current_password": "password123", "new_password": "new-password-1"})
+    assert changed.status_code == 200, changed.text
+    headers = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+
+    forgot = client.post("/password/forgot", json={"email": email})
+    assert forgot.status_code == 200
+    reset = client.post("/password/reset", json={"email": email, "code": sent_code(email, "reset"),
+                                                  "new_password": "reset-password-2"})
+    assert reset.status_code == 200, reset.text
+    login = client.post("/login", json={"email": email, "password": "reset-password-2"})
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # An already-verified account email cannot be replaced by adding a second
+    # email. Exercise the supported second-identifier flow with a phone number.
+    monkeypatch.setattr(identity, "phone_signup_enabled", lambda: True)
+    new_phone = "0912" + f"{abs(hash(unique('security_phone'))) % 10**7:07d}"
+    requested = client.post("/account/identifiers/request", headers=headers, json={"phone": new_phone})
+    assert requested.status_code == 200, requested.text
+    verified = client.post("/account/identifiers/verify", headers=headers,
+                           json={"phone": new_phone, "code": requested.json()["dev_code"]})
+    assert verified.status_code == 200, verified.text
+
+    assert [c["data"]["action_fa"] for c in calls] == [
+        "تغییر رمز عبور", "بازیابی رمز عبور", "افزودن شناسهٔ جدید به حساب",
+    ]
+    assert all(c["event"] == "account_security" and c["channels"] == ["email", "sms"] for c in calls)
+    assert all(c["user_id"] == tokens["user_id"] and c["data"]["time_hm"] for c in calls)
+    assert len({c["idempotency_key"] for c in calls}) == 3
+
+    monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "false")
+    assert notify_client.send_security_alert(user_id=tokens["user_id"], action_fa="تغییر رمز عبور") is False
+    assert len(calls) == 3
+
+
 def test_admin_deactivate_revokes_sessions_p2():
     email, tok = _verified_user()
     aemail, atok = _verified_user()

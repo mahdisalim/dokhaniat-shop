@@ -33,6 +33,7 @@ class Result:
     provider: str
     ref: str = ""
     skipped: bool = False
+    skip_reason: str = ""
 
 
 class Provider(ABC):
