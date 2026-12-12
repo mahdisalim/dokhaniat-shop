@@ -66,7 +66,7 @@ export default function JalaliDateInput({
         type="text"
         inputMode="numeric"
         dir="ltr"
-        placeholder="۱۴۰۵/۰۹/۲۰"
+        placeholder="مثلاً ۱۴۰۵/۰۹/۲۰"
         aria-label={label}
         aria-invalid={!!error || undefined}
         aria-describedby={error ? `${id}-error` : undefined}
@@ -76,6 +76,12 @@ export default function JalaliDateInput({
           setDraft(event.target.value);
           if (event.target.value.trim()) parse(event.target.value);
           else setError('');
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          const iso = parse(event.currentTarget.value);
+          if (iso !== null) onChange(iso);
         }}
         onBlur={(event) => {
           setFocused(false);

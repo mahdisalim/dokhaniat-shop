@@ -69,7 +69,7 @@ export default function VendorAffiliatePage() {
         </select>
       </label>
       {scope !== 'all' && <label className="label">شناسهٔ {scope === 'category' ? 'دسته' : 'کالا'}
-        <NumberInput ariaLabel="شناسهٔ فروشگاه برای دعوت" min={1} value={scopeId ? Number(scopeId) : null} onChange={(value) => setScopeId(value === null ? '' : String(value))} required />
+        <NumberInput ariaLabel="شناسهٔ دسته یا کالا" min={1} value={scopeId ? Number(scopeId) : null} onChange={(value) => setScopeId(value === null ? '' : String(value))} required />
       </label>}
       <label className="label">نرخ ویژه (نقطهٔ پایه، ۱۰۰ یعنی ۱٪)
         <NumberInput ariaLabel="نرخ کمیسیون دعوت بر حسب واحد پایه" min={1} max={10000} value={rateBp ? Number(rateBp) : null} onChange={(value) => setRateBp(value === null ? '' : String(value))} required />

@@ -184,7 +184,7 @@ function OrdersPage() {
 
       <div className="admin-tabs">
         <button type="button" className={`chip ${status === 'pending' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'pending' ? '' : 'pending')}>
-          در انتظار پذیرش <span className="muted">({status === '' || status === 'pending' ? pendingCount : '…'})</span>
+          در انتظار پذیرش <span className="muted">({status === '' || status === 'pending' ? pendingCount.toLocaleString('fa-IR') : '…'})</span>
         </button>
         <button type="button" className={`chip ${status === 'rejected' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'rejected' ? '' : 'rejected')}>ردشده</button>
         <button type="button" className={`chip ${status === 'cancelled' ? 'active' : ''}`} onClick={() => setStatusFilter(status === 'cancelled' ? '' : 'cancelled')}>لغوشده</button>
@@ -194,7 +194,7 @@ function OrdersPage() {
         <div className="row" style={{ alignItems: 'flex-start', gap: 12, overflowX: 'auto' }}>
           {COLS.map((col) => (
             <div key={col.key} className="card stack" style={{ minWidth: 220, flex: '1 1 200px', background: 'var(--surface-2, #fcfaf8)' }}>
-              <strong>{col.label} <span className="muted">({byStatus[col.key]?.length || 0})</span></strong>
+              <strong>{col.label} <span className="muted">({(byStatus[col.key]?.length || 0).toLocaleString('fa-IR')})</span></strong>
               {(byStatus[col.key] || []).map((o) => (
                 <div key={o.id} className="card stack" style={{ padding: 10 }}>
                   <div className="row" style={{ justifyContent: 'space-between' }}>
