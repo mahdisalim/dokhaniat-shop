@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 type Addr = {
   id: number; label: string; full_name: string; phone: string;
@@ -17,6 +18,8 @@ export default function AddressesPage() {
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   function reload() {
     return api<Addr[]>('/orders/addresses').then(setRows).catch(() => setRows([]));
@@ -55,14 +58,18 @@ export default function AddressesPage() {
     }
   }
 
-  async function remove(id: number) {
-    if (!confirm('این آدرس حذف شود؟')) return;
+  async function remove() {
+    if (pendingDelete === null) return;
+    setDeleteBusy(true);
     try {
-      await api(`/orders/addresses/${id}`, { method: 'DELETE' });
+      await api(`/orders/addresses/${pendingDelete}`, { method: 'DELETE' });
       toast.push('آدرس حذف شد', 'ok');
+      setPendingDelete(null);
       await reload();
     } catch (ex: any) {
       toast.push(String(ex.message || ex), 'danger');
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -99,10 +106,19 @@ export default function AddressesPage() {
           <div className="row">
             {!a.is_default && <button type="button" className="btn secondary sm" onClick={() => makeDefault(a.id)}>انتخاب به‌عنوان پیش‌فرض</button>}
             <button type="button" className="btn secondary sm" onClick={() => startEdit(a)}>ویرایش</button>
-            <button type="button" className="btn secondary sm" onClick={() => remove(a.id)}>حذف</button>
+            <button type="button" className="btn secondary sm" onClick={() => setPendingDelete(a.id)}>حذف</button>
           </div>
         </article>
       ))}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="حذف آدرس"
+        message="این آدرس حذف شود؟"
+        confirmLabel="حذف آدرس"
+        busy={deleteBusy}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={remove}
+      />
       {open && (
         <form className="card stack" onSubmit={save}>
           <h2 className="account-section-title">{editing ? 'ویرایش آدرس' : 'آدرس جدید'}</h2>

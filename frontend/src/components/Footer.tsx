@@ -19,7 +19,7 @@ export type FooterSite = {
   about_short?: string;
   age_notice?: string;
   social?: { label: string; href: string }[];
-  newsletter?: { title?: string; body?: string; placeholder?: string; button?: string; note?: string };
+  newsletter?: { enabled?: boolean; title?: string; body?: string; placeholder?: string; button?: string };
   trust_badges?: Badge[];
 };
 type Site = FooterSite;
@@ -181,18 +181,18 @@ function withBlogLink<T extends { kind: string; col?: FooterCol }>(cols: T[]): T
 }
 
 function Newsletter({ cfg }: { cfg: NonNullable<FooterSite['newsletter']> }) {
-  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
   return (
-    <form className="ft-news" onSubmit={(e) => { e.preventDefault(); setSent(true); }}>
+    <form className="ft-news" onSubmit={(e) => { e.preventDefault(); setError('ثبت‌نام در خبرنامه در حال حاضر انجام نمی‌شود.'); }}>
       <div>
         <strong>{cfg.title || 'خبرنامه'}</strong>
         {cfg.body && <p>{cfg.body}</p>}
       </div>
       <div className="ft-news-row">
-        <input className="input" type="text" inputMode="email" aria-label={cfg.placeholder || 'ایمیل'} placeholder={cfg.placeholder || 'ایمیل'} />
+        <input className="input" type="email" inputMode="email" aria-label={cfg.placeholder || 'ایمیل'} placeholder={cfg.placeholder || 'ایمیل'} required />
         <button type="submit" className="btn mk-gold">{cfg.button || 'عضویت'}</button>
       </div>
-      {sent && <p className="ft-news-note" role="status">{cfg.note || 'به‌زودی فعال می‌شود.'}</p>}
+      {error && <p className="ft-news-note" role="alert">{error}</p>}
     </form>
   );
 }
@@ -211,9 +211,9 @@ export default function Footer({ initialSite }: { initialSite?: Site | null }) {
   return (
     <footer className="site-footer ft">
       <div className="container stack" style={{ gap: '2rem' }}>
-        {(site?.newsletter || badges.length > 0) && (
+        {(site?.newsletter?.enabled === true || badges.length > 0) && (
           <div className="ft-top">
-            {site?.newsletter && <Newsletter cfg={site.newsletter} />}
+            {site?.newsletter?.enabled === true && <Newsletter cfg={site.newsletter} />}
             {badges.length > 0 && (
               <ul className="ft-badges" aria-label="نمادها و ضمانت‌ها">
                 {badges.map((b) => (

@@ -5,15 +5,17 @@ const CATALOG_BASE =
   'http://catalog:8000';
 
 async function getJson<T>(path: string, revalidate?: number): Promise<T | null> {
+  const init: RequestInit & { next?: { revalidate: number } } = revalidate
+    ? { next: { revalidate }, headers: { Accept: 'application/json' } }
+    : { cache: 'no-store', headers: { Accept: 'application/json' } };
   try {
-    const init: RequestInit & { next?: { revalidate: number } } = revalidate
-      ? { next: { revalidate }, headers: { Accept: 'application/json' } }
-      : { cache: 'no-store', headers: { Accept: 'application/json' } };
     const res = await fetch(`${CATALOG_BASE}${path}`, init);
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('بارگذاری انجام نشد؛ دوباره تلاش کنید.');
     return (await res.json()) as T;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'بارگذاری انجام نشد؛ دوباره تلاش کنید.') throw error;
+    throw new Error('بارگذاری انجام نشد؛ دوباره تلاش کنید.');
   }
 }
 

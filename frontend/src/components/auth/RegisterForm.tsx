@@ -9,6 +9,7 @@ import { useCountdown } from '@/components/auth/useCountdown';
 import { getGuestToken } from '@/lib/guest';
 import { safeNext } from '@/lib/loginRequired';
 import { usePhoneConfig } from '@/components/auth/usePhoneConfig';
+import { asciiDigits } from '@/lib/digits';
 
 type Channel = 'email' | 'phone';
 type Pending = { identifier: string; dev_code?: string; resend_after_sec?: number };
@@ -41,12 +42,13 @@ export default function RegisterForm() {
   }, []);
 
   async function sendCode(value: string) {
+    const normalizedIdentifier = asciiDigits(value);
     setBusy(true);
     try {
       const result = await api<Pending>('/auth/register/verified/request', {
-        method: 'POST', auth: false, body: JSON.stringify({ identifier: value }),
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: normalizedIdentifier }),
       });
-      setPending({ ...result, identifier: value });
+      setPending({ ...result, identifier: normalizedIdentifier });
       setCode(result.dev_code ?? '');
       setLeft(result.resend_after_sec ?? 60);
       toast.push('کد تأیید ارسال شد', 'ok');
@@ -64,7 +66,7 @@ export default function RegisterForm() {
     setBusy(true);
     try {
       const result = await api<{ ticket: string }>('/auth/register/verified/verify', {
-        method: 'POST', auth: false, body: JSON.stringify({ identifier: pending.identifier, code }),
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(pending.identifier), code: asciiDigits(code) }),
       });
       setTicket(result.ticket);
     } catch (ex: any) {

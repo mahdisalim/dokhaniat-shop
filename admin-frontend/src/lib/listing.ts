@@ -6,8 +6,16 @@ export type Page<T> = { items: T[]; total: number | null; next: string | null };
 export async function apiPage<T>(path: string): Promise<Page<T>> {
   const res = await authFetch(path);
   if (!res.ok) {
-    let msg = res.statusText || 'خطای سرور';
-    try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : (j.detail?.message_fa || msg); } catch { /* ignore */ }
+    let msg = 'خطایی رخ داد؛ دوباره تلاش کنید.';
+    try {
+      const j = await res.json();
+      const detail = j?.detail ?? j;
+      const code = detail && typeof detail === 'object' ? detail.code : j?.code;
+      const fallback = `خطایی رخ داد؛ دوباره تلاش کنید${code ? ` (کد ${code})` : ''}.`;
+      if (typeof detail === 'string' && /[\u0600-\u06ff]/.test(detail)) msg = detail;
+      else if (detail && typeof detail === 'object') msg = detail.message_fa || (/[\u0600-\u06ff]/.test(detail.message || '') ? detail.message : fallback);
+      else msg = fallback;
+    } catch { /* keep the Persian fallback */ }
     throw new Error(msg);
   }
   const items = (await res.json()) as T[];

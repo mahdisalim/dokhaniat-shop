@@ -6,6 +6,7 @@ import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import PlatformOffersPanel from '@/components/account/PlatformOffersPanel';
 import { FEATURES } from '@/lib/features';
+import { MoneyInput } from '@/components/ui/NumericInput';
 
 type WalletFinance = {
   wallet_enabled: boolean;
@@ -23,20 +24,12 @@ type Refunds = {
     destination: 'wallet' | 'card_pending'; transaction_id: number | null; created_at: string | null }[];
 };
 const jalaliDate = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('fa-IR-u-ca-persian', { timeZone: 'UTC' });
-const asciiDigits = (value: string) => value.replace(/[۰-۹٠-٩]/g, (digit) => {
-  const code = digit.charCodeAt(0);
-  return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
-});
-const formatAmountInput = (value: string) => value
-  ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(Number(value))
-  : '';
-
 export default function AccountWalletPage() {
   const toast = useToast();
   const [wallet, setWallet] = useState<WalletFinance | null>(null);
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [gatewayCode, setGatewayCode] = useState('');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [refunds, setRefunds] = useState<Refunds>({ ledger: [], payments: [] });
@@ -110,7 +103,7 @@ export default function AccountWalletPage() {
 
   async function startTopup() {
     if (!wallet?.topup.enabled || !gatewayCode) return;
-    const toman = Number(amount);
+    const toman = amount ?? 0;
     if (!Number.isSafeInteger(toman) || toman <= 0
       || (wallet.topup.min_toman !== null && toman < wallet.topup.min_toman)
       || (wallet.topup.max_toman !== null && toman > wallet.topup.max_toman)) {
@@ -194,9 +187,8 @@ export default function AccountWalletPage() {
       </p>}
       {gateways.length > 0 ? <>
         <label className="label" htmlFor="wallet-topup-amount">مبلغ شارژ به تومان</label>
-        <input id="wallet-topup-amount" className="input" type="text" inputMode="numeric" dir="ltr"
-          value={formatAmountInput(amount)}
-          onChange={(event) => setAmount(asciiDigits(event.target.value).replace(/\D/g, ''))} />
+        <MoneyInput id="wallet-topup-amount" dir="ltr" value={amount} onValueChange={setAmount}
+          min={wallet.topup.min_toman ?? undefined} max={wallet.topup.max_toman ?? undefined} required />
         <label className="label" htmlFor="wallet-topup-gateway">درگاه پرداخت</label>
         <select id="wallet-topup-gateway" className="input" value={gatewayCode}
           onChange={(event) => setGatewayCode(event.target.value)}>

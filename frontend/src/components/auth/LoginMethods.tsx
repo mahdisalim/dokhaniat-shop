@@ -10,6 +10,7 @@ import OtpForm from '@/components/auth/OtpForm';
 import CodeForm from '@/components/auth/CodeForm';
 import { useCountdown } from '@/components/auth/useCountdown';
 import { usePhoneConfig } from '@/components/auth/usePhoneConfig';
+import { asciiDigits } from '@/lib/digits';
 
 export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string; onSuccess: () => void }) {
   const toast = useToast();
@@ -35,7 +36,7 @@ export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string
     setPending((p) => p || { identifier: ident });
     try {
       const r = await api<{ dev_code?: string; expires_in_sec: number; resend_after_sec?: number }>('/auth/register/resend', {
-        method: 'POST', auth: false, body: JSON.stringify({ identifier: ident }),
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(ident) }),
       });
       setPending({ identifier: ident, dev_code: r.dev_code });
       setLeft(r.resend_after_sec ?? 60);
@@ -57,7 +58,7 @@ export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string
     try {
       const tokens = await api<TokenBundle>('/auth/login', {
         method: 'POST', auth: false,
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier: asciiDigits(identifier), password }),
       });
       saveAuth(tokens);
       window.dispatchEvent(new Event(bev('auth')));
@@ -82,7 +83,7 @@ export default function LoginMethods({ nextPath, onSuccess }: { nextPath: string
     try {
       const tokens = await api<TokenBundle>('/auth/register/verify', {
         method: 'POST', auth: false,
-        body: JSON.stringify({ identifier: pending.identifier, code }),
+        body: JSON.stringify({ identifier: asciiDigits(pending.identifier), code: asciiDigits(code) }),
       });
       saveAuth(tokens);
       window.dispatchEvent(new Event(bev('auth')));

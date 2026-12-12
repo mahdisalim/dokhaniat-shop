@@ -1,4 +1,5 @@
 /** Shared contact-list helpers for the storefront (phones / emails / addresses). */
+import { asciiDigits } from '@/lib/digits';
 
 export type ContactEntry = { value: string; label?: string };
 
@@ -14,12 +15,6 @@ export type SiteContact = {
   consult_url?: string;
   consult_label?: string;
 };
-
-function faToAsciiDigits(s: string): string {
-  return s
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-}
 
 export function contactEntries(list?: ContactEntry[] | null, scalar?: string): ContactEntry[] {
   const seen = new Set<string>();
@@ -38,7 +33,7 @@ export function contactEntries(list?: ContactEntry[] | null, scalar?: string): C
 
 /** tel: href; keeps a leading + and digits only. */
 export function telHref(value: string): string {
-  const n = faToAsciiDigits(value).replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+  const n = asciiDigits(value).replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
   return n ? `tel:${n}` : `tel:${value.trim()}`;
 }
 

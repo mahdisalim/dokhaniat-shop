@@ -7,6 +7,7 @@ import { changeBuyMode } from '@/lib/buyMode';
 import { formatToman } from '@/lib/i18n';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import { PACK_LABEL } from '@/components/shop/WholesaleOffers';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 type Line = {
   product_id: number; name_fa: string; qty: number; pack_unit: string; units_per_pack: number;
@@ -23,6 +24,7 @@ export default function WholesaleCart() {
   const [error, setError] = useState('');
   const [guest, setGuest] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [qtyByProduct, setQtyByProduct] = useState<Record<number, number>>({});
 
   function load() {
     setError('');
@@ -71,12 +73,13 @@ export default function WholesaleCart() {
               {(item.problem?.code === 'below_moq' || !item.unavailable) && <form className="row"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const qty = Number(new FormData(event.currentTarget).get('qty'));
+                  const qty = qtyByProduct[item.product_id] ?? Math.max(item.qty, item.min_order_qty);
                   if (Number.isSafeInteger(qty)) void change(item.product_id, qty);
                 }}>
                 <label className="row">تعداد {label}
-                  <input className="input" type="number" inputMode="numeric" name="qty" min={item.min_order_qty}
-                    defaultValue={Math.max(item.qty, item.min_order_qty)} required />
+                  <NumberInput name="qty" aria-label={`تعداد ${label}`} min={item.min_order_qty}
+                    value={qtyByProduct[item.product_id] ?? Math.max(item.qty, item.min_order_qty)}
+                    onValueChange={(value) => setQtyByProduct((current) => ({ ...current, [item.product_id]: value ?? 0 }))} required />
                 </label>
                 <button className="btn secondary sm" disabled={busy}>به‌روزرسانی</button>
               </form>}

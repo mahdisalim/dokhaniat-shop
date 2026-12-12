@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { formatJalali, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import type { Eligibility, ReturnRequest } from '@/lib/delivery';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 function ReturnPolicy({ eligibility }: { eligibility: Eligibility }) {
   return (
@@ -126,8 +127,8 @@ export default function OrderReturns({ orderId, elig, returns, onChange }: {
                       {i.name_fa}
                     </label>
                     {(qty[i.order_item_id] || 0) > 0 && i.returnable_qty > 1 ? (
-                      <input aria-label={`تعداد ${i.name_fa}`} className="input ret-qty" type="number" inputMode="numeric" min={1} max={i.returnable_qty}
-                        value={qty[i.order_item_id]} onChange={(e) => setQty({ ...qty, [i.order_item_id]: Math.max(1, Math.min(i.returnable_qty, Number(e.target.value) || 1)) })} />
+                      <NumberInput aria-label={`تعداد ${i.name_fa}`} className="input ret-qty" min={1} max={i.returnable_qty}
+                        value={qty[i.order_item_id]} onValueChange={(value) => setQty({ ...qty, [i.order_item_id]: value ?? 1 })} />
                     ) : null}
                   </div>
                 ))}

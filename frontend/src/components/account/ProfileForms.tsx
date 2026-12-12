@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import CodeForm from '@/components/auth/CodeForm';
 import { useCountdown } from '@/components/auth/useCountdown';
+import { asciiDigits } from '@/lib/digits';
 
 export default function ProfileForms() {
   const toast = useToast();
@@ -67,7 +68,8 @@ export default function ProfileForms() {
     if (!addKind) return;
     setBusy(true);
     try {
-      const body = addKind === 'email' ? { email: addValue } : { phone: addValue };
+      const value = asciiDigits(addValue);
+      const body = addKind === 'email' ? { email: value } : { phone: value };
       const r = await api<{ dev_code?: string; expires_in_sec: number }>('/auth/account/identifiers/request', {
         method: 'POST', body: JSON.stringify(body),
       });
@@ -88,7 +90,9 @@ export default function ProfileForms() {
     if (!addKind) return;
     setBusy(true);
     try {
-      const body = addKind === 'email' ? { email: addValue, code } : { phone: addValue, code };
+      const value = asciiDigits(addValue);
+      const normalizedCode = asciiDigits(code);
+      const body = addKind === 'email' ? { email: value, code: normalizedCode } : { phone: value, code: normalizedCode };
       const updated = await api<Me>('/auth/account/identifiers/verify', { method: 'POST', body: JSON.stringify(body) });
       setMe(updated);
       setAddKind(null);

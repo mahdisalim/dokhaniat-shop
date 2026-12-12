@@ -141,14 +141,16 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 }
 
 async function errorMessage(res: Response): Promise<string> {
-  let detail: string = res.status === 401 ? SESSION_EXPIRED_FA : (res.statusText || 'خطای سرور');
+  let detail = res.status === 401 ? SESSION_EXPIRED_FA : 'خطایی رخ داد؛ دوباره تلاش کنید.';
   try {
     const j = await res.json();
-    const d = j.detail;
-    if (typeof d === 'string') detail = d;
-    else if (Array.isArray(d) && d.length) detail = d[0]?.message_fa || d[0]?.msg || JSON.stringify(d[0]);
-    else if (d && typeof d === 'object') detail = d.message_fa || d.message || JSON.stringify(d);
-    else if (d) detail = String(d);
+    const d = j?.detail ?? j;
+    const code = d && typeof d === 'object' ? d.code : j?.code;
+    const fallback = `خطایی رخ داد؛ دوباره تلاش کنید${code ? ` (کد ${code})` : ''}.`;
+    if (typeof d === 'string') detail = /[\u0600-\u06ff]/.test(d) ? d : fallback;
+    else if (Array.isArray(d) && d.length) detail = d[0]?.message_fa || (/[\u0600-\u06ff]/.test(d[0]?.msg || '') ? d[0].msg : fallback);
+    else if (d && typeof d === 'object') detail = d.message_fa || (/[\u0600-\u06ff]/.test(d.message || '') ? d.message : fallback);
+    else if (d) detail = /[\u0600-\u06ff]/.test(String(d)) ? String(d) : fallback;
   } catch { /* ignore */ }
   if (res.status === 401 && /invalid token|not authenticated|unauthorized/i.test(detail)) detail = SESSION_EXPIRED_FA;
   return detail;

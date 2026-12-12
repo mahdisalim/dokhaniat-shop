@@ -25,14 +25,11 @@ export function toFaDigits(n: number | string): string {
   return String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 }
 
-const FA_ASCII_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-const AR_ASCII_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+import { asciiDigits } from '@/lib/digits';
 
 /** Convert Persian / Arabic-Indic digits to ASCII. */
 export function toAsciiDigits(s: string): string {
-  return String(s || '')
-    .replace(/[۰-۹]/g, (d) => String(FA_ASCII_DIGITS.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String(AR_ASCII_DIGITS.indexOf(d)));
+  return asciiDigits(s);
 }
 
 export function parseCompareAt(specs_json?: string | null): number | null {

@@ -40,20 +40,24 @@ export class ApiError extends Error {
 
 export const SESSION_EXPIRED_FA = 'نشست شما منقضی شده است. لطفاً دوباره وارد شوید.';
 
+function genericErrorMessage(code?: string): string {
+  return `خطایی رخ داد؛ دوباره تلاش کنید${code ? ` (کد ${code})` : ''}.`;
+}
+
 function messageFromDetail(d: unknown, fallback: string): string {
-  if (typeof d === 'string' && d.trim()) return d;
+  if (typeof d === 'string' && d.trim()) return /[\u0600-\u06ff]/.test(d) ? d : fallback;
   if (Array.isArray(d) && d.length) {
     const first = d[0] as { msg?: string; message_fa?: string; message?: string } | string;
-    if (typeof first === 'string' && first.trim()) return first;
+    if (typeof first === 'string' && first.trim()) return /[\u0600-\u06ff]/.test(first) ? first : fallback;
     if (first && typeof first === 'object') {
-      return first.message_fa || first.msg || first.message || fallback;
+      return first.message_fa || (first.msg && /[\u0600-\u06ff]/.test(first.msg) ? first.msg : '') || (first.message && /[\u0600-\u06ff]/.test(first.message) ? first.message : '') || fallback;
     }
   }
   if (d && typeof d === 'object') {
     const o = d as { message_fa?: string; message?: string; detail?: string };
     if (typeof o.message_fa === 'string' && o.message_fa.trim()) return o.message_fa;
-    if (typeof o.message === 'string' && o.message.trim()) return o.message;
-    if (typeof o.detail === 'string' && o.detail.trim()) return o.detail;
+    if (typeof o.message === 'string' && o.message.trim() && /[\u0600-\u06ff]/.test(o.message)) return o.message;
+    if (typeof o.detail === 'string' && o.detail.trim() && /[\u0600-\u06ff]/.test(o.detail)) return o.detail;
   }
   return fallback;
 }
@@ -338,7 +342,7 @@ export async function api<T = unknown>(
     clearAuthIfPresent();
   }
   if (!res.ok) {
-    let message = res.status === 401 && useAuthHeader ? SESSION_EXPIRED_FA : (res.statusText || 'خطای سرور');
+    let message = res.status === 401 && useAuthHeader ? SESSION_EXPIRED_FA : genericErrorMessage();
     let code: string | undefined;
     let channel: string | undefined;
     let fields: Record<string, string> | undefined;
@@ -346,7 +350,6 @@ export async function api<T = unknown>(
     try {
       const j = await res.json();
       const d = j.detail ?? j;
-      message = messageFromDetail(d, message);
       if (d && typeof d === 'object' && !Array.isArray(d)) {
         const o = d as { code?: string; channel?: string; fields?: Record<string, string>; retry_after?: number };
         code = o.code;
@@ -354,6 +357,7 @@ export async function api<T = unknown>(
         channel = o.channel;
         if (o.fields && typeof o.fields === 'object') fields = o.fields;
       }
+      message = messageFromDetail(d, res.status === 401 && useAuthHeader ? SESSION_EXPIRED_FA : genericErrorMessage(code));
       if (res.status === 401 && useAuthHeader) {
         if (code === 'login_required' && typeof (d as { message_fa?: string })?.message_fa === 'string') {
           /* keep the server's Persian message */

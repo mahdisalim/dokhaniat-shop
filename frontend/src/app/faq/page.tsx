@@ -59,7 +59,7 @@ export default async function FaqPage() {
         </section>
       ))}
       <p className="muted">
-        پاسخ موردنظر را پیدا نکردید؟ <Link href="/support">صفحه پشتیبانی</Link> یا <Link href="/consult?type=product_inquiry">استعلام کالا</Link>.
+        پاسخ موردنظر را پیدا نکردید؟ <Link className="touch-target-link" href="/support">صفحه پشتیبانی</Link> یا <Link href="/consult?type=product_inquiry">استعلام کالا</Link>.
       </p>
     </div>
   );

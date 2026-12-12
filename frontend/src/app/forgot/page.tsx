@@ -9,6 +9,7 @@ import { useCountdown } from '@/components/auth/useCountdown';
 import { usePhoneConfig } from '@/components/auth/usePhoneConfig';
 import SpamHint from '@/components/auth/SpamHint';
 import { safeNext } from '@/lib/loginRequired';
+import { asciiDigits } from '@/lib/digits';
 
 function ForgotInner() {
   const router = useRouter();
@@ -29,7 +30,7 @@ function ForgotInner() {
     try {
       const r = await api<{ ok: boolean; message: string; dev_code?: string; expires_in_sec?: number; resend_after_sec?: number }>(
         '/auth/password/forgot',
-        { method: 'POST', auth: false, body: JSON.stringify({ identifier }) },
+        { method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier) }) },
       );
       setSent(true);
       setLeft(r.resend_after_sec ?? 60);
@@ -51,7 +52,7 @@ function ForgotInner() {
     try {
       const r = await api<{ message: string }>('/auth/password/reset', {
         method: 'POST', auth: false,
-        body: JSON.stringify({ identifier, code, new_password: newPassword }),
+        body: JSON.stringify({ identifier: asciiDigits(identifier), code: asciiDigits(code), new_password: newPassword }),
       });
       toast.push(r.message || 'رمز به‌روز شد', 'ok');
       router.push(loginHref);
