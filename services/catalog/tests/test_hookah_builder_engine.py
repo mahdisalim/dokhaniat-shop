@@ -227,6 +227,8 @@ def test_engine_routes_are_disabled_by_default_and_settings_require_admin():
     _seed(slots=[("stem", "hookah-stem", False)], products=[])
     assert client.post("/hookah-builder/candidates", json={"slot": "stem"}).status_code == 404
     assert client.get("/hookah-builder/slots").status_code == 404
+    assert client.post("/hookah-builder/builds", json={}).status_code == 404
+    assert client.get("/hookah-builder/ready-sets").status_code == 404
     assert client.get("/admin/hookah-builder/settings").status_code == 401
     headers = _admin_headers()
     response = client.get("/admin/hookah-builder/settings", headers=headers)
@@ -234,11 +236,48 @@ def test_engine_routes_are_disabled_by_default_and_settings_require_admin():
     assert response.json() == {"unknown_policy": "block", "min_slot_coverage_for_publish": 100}
 
 
-def test_public_slots_expose_admin_configured_product_slots_only():
-    _seed(slots=[("stem", "hookah-stem", False), ("tobacco", "hookah-tobacco", True)], products=[])
+def test_public_slots_expose_admin_configured_builder_stages():
+    _seed(slots=[("stem", "hookah-stem", False)], products=[])
+    db = Session()
+    db.add(BuilderSlot(
+        key="tobacco", label_fa="تنباکو", product_type_key="hookah-tobacco",
+        kind="flavor_suggest", is_optional=True, is_active=True,
+    ))
+    db.commit()
+    db.close()
     settings.feature_hookah_builder = True
     response = client.get("/hookah-builder/slots")
     assert response.status_code == 200
     assert [row["key"] for row in response.json()] == ["stem", "tobacco"]
+    assert response.json()[0]["kind"] == "product"
+    assert response.json()[1]["kind"] == "flavor_suggest"
     assert response.json()[0]["product_type_key"] == "hookah-stem"
     assert response.json()[1]["is_optional"] is True
+
+
+def test_optional_tobacco_candidates_skip_compatibility_scoring():
+    ids = _seed(
+        slots=[("stem", "hookah-stem", False)],
+        products=[
+            ("stem", "hookah-stem", {"bowl_seat": "x"}, [(1, 200, 3)]),
+            ("tobacco", "hookah-tobacco", {"flavor": ["fruit"], "strength": "medium"}, [(1, 100, 4)]),
+        ],
+    )
+    db = Session()
+    db.add(BuilderSlot(
+        key="tobacco", label_fa="تنباکو", product_type_key="hookah-tobacco",
+        kind="flavor_suggest", is_optional=True, is_active=True,
+    ))
+    db.commit()
+    db.close()
+
+    settings.feature_hookah_builder = True
+    response = client.post("/hookah-builder/flavor-candidates", json={
+        "slot": "tobacco",
+        "current_build": [{"slot": "stem", "product_id": ids["stem"]}],
+    })
+    assert response.status_code == 200, response.text
+    candidates = response.json()["candidates"]
+    assert [row["id"] for row in candidates] == [ids["tobacco"]]
+    assert candidates[0]["compatibility"]["status"] == "compatible"
+    assert candidates[0]["specs"]["flavor"] == ["fruit"]

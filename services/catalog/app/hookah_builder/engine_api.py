@@ -70,7 +70,7 @@ def _slot(db: Session, key: str) -> BuilderSlot:
 def public_slots(db: Session = Depends(get_db)):
     _require_enabled()
     rows = db.query(BuilderSlot).filter(
-        BuilderSlot.is_active.is_(True), BuilderSlot.kind == "product",
+        BuilderSlot.is_active.is_(True), BuilderSlot.kind.in_(("product", "flavor_suggest")),
     ).order_by(BuilderSlot.sort_order, BuilderSlot.id).all()
     result = []
     for row in rows:
@@ -81,12 +81,32 @@ def public_slots(db: Session = Depends(get_db)):
         result.append({
             "key": row.key,
             "label_fa": row.label_fa,
+            "kind": row.kind,
             "product_type_key": row.product_type_key,
             "is_optional": bool(row.is_optional),
             "sort_order": int(row.sort_order or 0),
             "required_interface_keys": required_interfaces if isinstance(required_interfaces, list) else [],
         })
     return result
+
+
+@router.post("/hookah-builder/flavor-candidates")
+def flavor_candidates(payload: CandidateRequest, db: Session = Depends(get_db)):
+    """Return real tobacco offers for the optional flavor step, without compatibility scoring."""
+    _require_enabled()
+    slot = db.query(BuilderSlot).filter(
+        BuilderSlot.key == payload.slot,
+        BuilderSlot.is_active.is_(True),
+        BuilderSlot.kind == "flavor_suggest",
+    ).first()
+    if slot is None:
+        raise HTTPException(status_code=404, detail={"code": "hookah_flavor_slot_unavailable"})
+    return {
+        "slot": slot.key,
+        "candidates": _candidate_products(
+            db, slot, [], payload.filters, only_compatible=False, limit=payload.limit,
+        ),
+    }
 
 
 def _settings(db: Session) -> HookahBuilderSettings:
