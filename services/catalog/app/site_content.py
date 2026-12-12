@@ -1,4 +1,4 @@
-"""Normalize live site JSON: drop guide/download pages, inject FAQ if missing."""
+"""Legacy normalization for imported site JSON: drop old guide links, inject FAQ if missing."""
 from __future__ import annotations
 
 OLD_HREFS = {

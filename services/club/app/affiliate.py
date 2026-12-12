@@ -25,6 +25,7 @@ from app.points.models import (AffiliateAttribution, AffiliateClick, AffiliateCo
 from app.points.affiliate_engine import _rate_bp
 from app.admin import require_admin
 from app.subscriptions import _internal
+from app.branding import AFFILIATE_COOKIE_NAME
 
 router = APIRouter(tags=["affiliate"])
 bearer = HTTPBearer(auto_error=False)
@@ -224,7 +225,7 @@ def redirect(code: str, request: Request, db: Session = Depends(get_db)):
     secret = settings.internal_api_token or settings.jwt_secret
     digest = lambda s: hashlib.sha256((secret + s).encode()).hexdigest()
     db.add(AffiliateClick(link_id=link.id, ip_hash=digest(ip), ua_hash=digest(ua)))
-    visitor = request.cookies.get("dkh_aff") or secrets.token_urlsafe(24)
+    visitor = request.cookies.get(AFFILIATE_COOKIE_NAME) or secrets.token_urlsafe(24)
     attribution_days = int(cfg.affiliate_attribution_days or 0)
     if attribution_days <= 0:
         db.commit()
@@ -240,7 +241,7 @@ def redirect(code: str, request: Request, db: Session = Depends(get_db)):
     response = RedirectResponse(link.target_path, status_code=302)
     forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
     secure_cookie = forwarded_proto == "https" if forwarded_proto else request.url.scheme == "https"
-    response.set_cookie("dkh_aff", visitor, max_age=attribution_days * 86400,
+    response.set_cookie(AFFILIATE_COOKIE_NAME, visitor, max_age=attribution_days * 86400,
         httponly=True, secure=secure_cookie, samesite="lax", path="/")
     return response
 

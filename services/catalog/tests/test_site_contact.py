@@ -41,7 +41,7 @@ def test_existing_lists_are_source_of_truth():
 
 
 def test_site_payload_hook_migrates_contact():
-    payload, changed = normalize_site_payload({"site": {"name": "آی‌سنس", "contact": {"phone": "123"}}})
+    payload, changed = normalize_site_payload({"site": {"name": "فروشگاه نمونه", "contact": {"phone": "123"}}})
     assert changed
     assert payload["site"]["contact"]["phones"] == [{"value": "123"}]
     assert payload["site"]["contact"]["phone"] == "123"

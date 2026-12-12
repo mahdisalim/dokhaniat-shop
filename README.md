@@ -73,8 +73,8 @@ docker compose up -d --build
 ### روی VM فعلی (VMware Ubuntu، `192.168.127.129`)
 
 - استک در `~/dokhaniat-shop` با `docker compose` اجرا می‌شود و پشت `proxy-nginx` میزبان است.
-- ویندوز: `shop.isense.lan` و `admin.shop.isense.lan` در فایل hosts به VM اشاره می‌کنند (این دامنه‌ها
-  فقط مقدار `.env` روی همین VM هستند، نه بخشی از کد).
+- ویندوز: مقدارهای `SHOP_DOMAIN` و `ADMIN_DOMAIN` در `.env` به VM اشاره می‌کنند (این دامنه‌ها
+  فقط تنظیم همین VM هستند، نه بخشی از کد).
 - VM به Docker Hub دسترسی ندارد؛ برای همین `scripts/build-overlay-images.sh` ایمیج‌ها را روی
   ایمیج‌های موجود و بدون رجیستری می‌سازد (کد پایتون جدید + بیلد Next.js داخل کانتینر).
 - قبل از هر مایگریشن داده: `scripts/backup.sh` (یا دامپ دستی هر دیتابیس).

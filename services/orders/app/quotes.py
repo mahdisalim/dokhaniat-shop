@@ -13,6 +13,7 @@ from app.models import (
     Quote,
     QuoteLine,
 )
+from app.branding import QUOTE_CODE_PREFIX
 
 STATUS_FA = {
     "draft": "پیش‌نویس",
@@ -288,7 +289,7 @@ def require_consult_user(db: Session, consultation_id: int) -> ConsultationReque
 
 def assign_quote_number(quote: Quote) -> None:
     if not quote.quote_number:
-        quote.quote_number = f"IS-Q-{int(quote.id):06d}"
+        quote.quote_number = f"{QUOTE_CODE_PREFIX}-{int(quote.id):06d}"
 
 
 def public_quote(quote: Quote, consult: ConsultationRequest | None = None) -> dict:

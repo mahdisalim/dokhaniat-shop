@@ -9,6 +9,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app import notif_client
+from app.branding import ORDER_CODE_PREFIX
 from app.models import AdminNotification, ShopSetting
 
 log = logging.getLogger("marketplace.notify")
@@ -146,7 +147,7 @@ def notify_new_order(db: Session, order) -> None:
     # Customer: "order placed" (fires once the order is paid, like the admin alert).
     notif_client.send(
         "order_placed",
-        data={"order_id": order.id, "total": total, "tracking_code": order.tracking_code or f"IS-{order.id:06d}",
+        data={"order_id": order.id, "total": total, "tracking_code": order.tracking_code or f"{ORDER_CODE_PREFIX}-{order.id:06d}",
               "order_url": notif_client.public_url(f"/account/orders/{order.id}")},
         idempotency_key=f"order:{order.id}:placed",
         user_id=order.user_id,

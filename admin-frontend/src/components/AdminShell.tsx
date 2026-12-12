@@ -120,7 +120,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
             strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
         </button>
         <Link className="brand" href="/" aria-label={`پنل ادمین ${BRAND.name}`}>
-          <img src="/images/logo.png?v=2" alt="" width={32} height={32} />
+          <img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} />
           <span className="admin-brand-text">پنل ادمین {BRAND.name}</span>
         </Link>
         <div className="admin-top-actions">

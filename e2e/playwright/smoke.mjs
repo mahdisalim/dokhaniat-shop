@@ -3,8 +3,9 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const SHOP = process.env.SHOP_BASE || 'http://shop.isense.lan';
-const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.isense.lan';
+const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://shop.local';
+const SHOP = process.env.SHOP_BASE || E2E_BASE_URL;
+const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.local';
 const ADMIN_FILE = process.env.ADMIN_FILE || '/tmp/qa-admin.json';
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const want = (g) => !ONLY.length || ONLY.includes(g);

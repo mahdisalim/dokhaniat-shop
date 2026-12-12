@@ -15,10 +15,11 @@ async function checkAxe(page, label, width) {
   }
 }
 
-const shop = process.env.SHOP_ORIGIN || 'http://shop.dokhaniat.lan:8090';
-const admin = process.env.ADMIN_ORIGIN || 'http://admin.shop.dokhaniat.lan:8090';
-const vendor = process.env.VENDOR_ORIGIN || 'http://seller.dokhaniat.lan:8094';
-const brand = process.env.BRAND_KEY || 'dkh';
+const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://shop.local:8090';
+const shop = process.env.SHOP_ORIGIN || process.env.SHOP_BASE || E2E_BASE_URL;
+const admin = process.env.ADMIN_ORIGIN || process.env.ADMIN_BASE || 'http://admin.shop.local:8090';
+const vendor = process.env.VENDOR_ORIGIN || process.env.VENDOR_BASE || 'http://seller.shop.local:8094';
+const brand = process.env.BRAND_KEY || 'mkt';
 const resolutions = [320, 360, 390, 1280];
 const seller = { id: 1, status: 'draft', status_fa: 'پیش‌نویس' };
 const details = {

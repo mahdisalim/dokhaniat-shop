@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Post-backup cutover on the shop server: rebuild, migrate, import 28 old-site
+# Legacy post-backup cutover on the shop server: rebuild, migrate, import old-site
 # products, then delete the 8 is_demo products without touching order history.
 # Usage (on the server, as the deploy user):
-#   /srv/isense-shop/scripts/cutover-old-site.sh --data-dir /srv/isense-shop/var/old-site
+#   ./scripts/cutover-old-site.sh --data-dir /srv/marketplace/var/old-site
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

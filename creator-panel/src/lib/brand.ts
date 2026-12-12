@@ -3,8 +3,10 @@ const env = (k: string | undefined, d: string) =>
   k && k.trim() ? k.trim() : d;
 
 export const BRAND = {
-  name: env(process.env.NEXT_PUBLIC_BRAND_NAME, 'بازارچه'),
-  theme: env(process.env.NEXT_PUBLIC_BRAND_THEME, 'tobacco-lounge'),
+  name: env(process.env.NEXT_PUBLIC_BRAND_NAME, 'فروشگاه'),
+  tagline: env(process.env.NEXT_PUBLIC_BRAND_TAGLINE, ''),
+  logo: env(process.env.NEXT_PUBLIC_BRAND_LOGO, '/images/logo.png?v=2'),
+  theme: env(process.env.NEXT_PUBLIC_BRAND_THEME, 'default'),
   key: env(process.env.NEXT_PUBLIC_BRAND_KEY, 'mkt'),
   shopUrl: env(process.env.NEXT_PUBLIC_SHOP_URL, 'http://shop.local').replace(
     /\/$/,

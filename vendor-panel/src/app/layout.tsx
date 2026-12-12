@@ -10,13 +10,13 @@ export const viewport: Viewport = { themeColor: THEME_COLOR, width: 'device-widt
 export const metadata: Metadata = {
   title: `پنل فروشندگان | ${BRAND.name}`,
   robots: { index: false, follow: false },
-  icons: { icon: '/images/logo-mark.svg' },
+  icons: { icon: BRAND.logo },
   description: 'پنل فروشندگان: مدیریت پیشنهادها، موجودی و سفارش‌ها',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme} suppressHydrationWarning>
+    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme} data-brand-key={BRAND.key} suppressHydrationWarning>
       <head>
         {/* dark mode before first paint: saved choice, else the system setting */}
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem(${JSON.stringify(bk('theme'))});if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){}` }} />
