@@ -207,7 +207,7 @@ def _valid_product(db: Session, item: BuildItem, slot: BuilderSlot) -> tuple[Pro
     product = db.get(Product, item.product_id)
     if product is None or not product.is_active or product.deleted_at is not None:
         return None, "product_unavailable"
-    if product.product_type != slot.product_type_key:
+    if slot.product_type_key and product.product_type != slot.product_type_key:
         return None, "product_type_does_not_match_slot"
     return product, None
 
