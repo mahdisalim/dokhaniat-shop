@@ -420,6 +420,7 @@ def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_product
             TasteTypeRule(test_type_key="general", rule_kind="product_mapping", product_type_key="hookah-tobacco"),
             TasteSetting(key="recommendation_limit", value_json="2", is_active=True),
             Vendor(id=1, slug="taste-platform", name_fa="فروشگاه اصلی", kind="platform", status="active"),
+            Vendor(id=2, slug="taste-retailer", name_fa="فروشندهٔ تست", kind="third_party", status="active"),
         ])
         db.flush()
         candidates = [
@@ -436,14 +437,14 @@ def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_product
             db.add(TasteProductTag(product_id=product.id, dimension_key="flavor_family", tag_key="fruit", label_fa="میوه‌ای", is_active=True))
             if product.sku in {"TASTE-EXPENSIVE", "TASTE-CHEAP", "TASTE-DEMO"}:
                 db.add(TasteProductTag(product_id=product.id, dimension_key="flavor_family", tag_key="fresh", label_fa="تازه", is_active=True))
-                db.add(Offer(product_id=product.id, vendor_id=1, price_toman=price, stock=5, reserved=0,
+                db.add(Offer(product_id=product.id, vendor_id=2, price_toman=price, stock=5, reserved=0,
                              sale_mode="retail", is_active=True, mirrors_product=False))
             elif product.sku == "TASTE-WHOLESALE":
                 db.add(TasteProductTag(product_id=product.id, dimension_key="flavor_family", tag_key="fresh", label_fa="تازه", is_active=True))
-                db.add(Offer(product_id=product.id, vendor_id=1, price_toman=price, stock=5, reserved=0,
+                db.add(Offer(product_id=product.id, vendor_id=2, price_toman=price, stock=5, reserved=0,
                              sale_mode="wholesale", is_active=True, mirrors_product=False))
             elif product.sku == "TASTE-NO-HARD-TAG":
-                db.add(Offer(product_id=product.id, vendor_id=1, price_toman=price, stock=5, reserved=0,
+                db.add(Offer(product_id=product.id, vendor_id=2, price_toman=price, stock=5, reserved=0,
                              sale_mode="retail", is_active=True, mirrors_product=False))
         db.commit()
     finally:
