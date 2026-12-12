@@ -57,7 +57,7 @@ export default function Header() {
   return (
     <header className="vp-header">
       <div className="container">
-        <Link href="/" className="vp-brand"><img src={BRAND.logo} alt="" width={32} height={32} />{BRAND.name}<small>پنل فروشندگان</small></Link>
+        <Link href="/" className="vp-brand"><img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} />{BRAND.name}<small>پنل فروشندگان</small></Link>
         {authed && (
           <>
           <button type="button" className="btn ghost sm vp-menu-toggle" aria-expanded={menuOpen} aria-controls="vendor-nav" onClick={() => setMenuOpen(!menuOpen)}>منو</button>

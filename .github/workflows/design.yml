@@ -27,6 +27,8 @@ jobs:
           docker compose --profile wallet config --quiet
           docker compose --profile wallet config --format json > /tmp/compose-wallet.json
           jq -e '.services["wallet-postgres"].command as $command | ($command | length) == 1 and ($command[0] | contains("docker-entrypoint.sh postgres") and contains("archive_mode=on"))' /tmp/compose-wallet.json
+          jq -e '.volumes.wallet_pgdata.name == "dokhaniat_wallet_pgdata" and .volumes.wallet_wal_archive.name == "dokhaniat_wallet_wal_archive"' /tmp/compose-wallet.json
+          jq -r '"wallet_pgdata.name=\(.volumes.wallet_pgdata.name)\nwallet_wal_archive.name=\(.volumes.wallet_wal_archive.name)"' /tmp/compose-wallet.json
       - name: Start wallet PostgreSQL and verify WAL archiving
         run: |
           docker compose --project-name wallet-compose-ci --profile wallet up -d wallet-postgres

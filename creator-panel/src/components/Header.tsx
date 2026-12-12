@@ -23,7 +23,7 @@ export default function Header() {
   return (
     <header className="container">
       <Link href="/" className="row" style={{ alignItems: 'center', gap: 8 }}>
-        <img src={BRAND.logo} alt="" width={32} height={32} />
+        <img src={BRAND.logo} alt="" width={32} height={32} onError={(event) => { event.currentTarget.hidden = true; }} />
         <strong>{BRAND.name}</strong>
       </Link>
       <nav

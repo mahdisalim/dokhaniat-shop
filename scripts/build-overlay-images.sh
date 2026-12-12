@@ -76,6 +76,10 @@ fe_service() {
     creator-panel) public_url="http://$(envval CREATOR_DOMAIN)" ;;
     *) public_url="$(envval PUBLIC_BASE_URL)" ;;
   esac
+  if [[ "$app" == admin-frontend || "$app" == vendor-panel || "$app" == creator-panel ]]; then
+    mkdir -p "$ROOT/$app/public/images/verticals"
+    cp -R "$ROOT/frontend/public/images/verticals/." "$ROOT/$app/public/images/verticals/"
+  fi
   # earlier failed runs may leave root-owned build output behind: clean it as root
   docker run --rm -u root -v "$ROOT/$app:/w" --entrypoint sh "$base" -c 'rm -rf /w/.next /w/node_modules'
   docker run --rm -u root --network host -v "$ROOT/$app:/w" -w /w --entrypoint sh \
