@@ -1,6 +1,6 @@
 'use client';
 import { isSuperAdmin } from '@/lib/roles';
-import { BRAND } from '@/lib/brand';
+import { BRAND, bk } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
