@@ -139,46 +139,54 @@ def vendor_order(channel="retail", *, self_dealing=False):
 
 
 def test_order_award_is_pending_idempotent_and_uses_shared_wallet(db):
+    now = datetime.now(timezone.utc)
     cfg = ClubSettings(id=1, enabled=True, earn_every_toman=10_000, earn_points=1,
                        return_window_days=7, expiry_days=90, b2b_points_enabled=True,
                        b2b_toman_per_point=20_000)
     db.add(cfg)
-    record = order()
+    record = order(now.isoformat())
     vo = vendor_order()
+    vo["delivered_at"] = now.isoformat()
     assert engine.process_order(db, record, vo, cfg) is True
     assert engine.process_order(db, record, vo, cfg) is False
     batch = db.query(ClubBatch).one()
     assert batch.points_total == 10 and batch.status == "pending"
     assert db.query(ClubLedger).filter_by(kind="earn_pending").count() == 1
     assert engine.finalize_due(db, cfg, batch.finalize_at + timedelta(seconds=1)) == 1
-    assert core.balance(db, 9) == 10
-    record2 = order("2026-12-11T00:00:00+00:00", channel="wholesale")
+    assert core.balance(db, 9, now) == 10
+    second_award_at = now + timedelta(days=1)
+    record2 = order(second_award_at.isoformat(), channel="wholesale")
     vo2 = vendor_order("wholesale")
+    vo2["delivered_at"] = second_award_at.isoformat()
     vo2["id"] = 72
     vo2["items"] = [{"id": 3, "unit_price_toman": 100_000, "qty": 1}]
     assert engine.process_order(db, record2, vo2, cfg) is True
     assert db.query(ClubBatch).filter_by(vendor_order_id=72).one().points_total == 5
     assert db.query(ClubAccount).filter_by(user_id=9).one().balance_cache == 10
-    assert engine.finalize_due(db, cfg, datetime.now(timezone.utc) + timedelta(days=40)) == 1
-    assert core.balance(db, 9) == 15
+    after_second_award = second_award_at + timedelta(days=40)
+    assert engine.finalize_due(db, cfg, after_second_award) == 1
+    assert core.balance(db, 9, after_second_award) == 15
 
 
 def test_partial_return_reduces_pending_award_and_self_dealing_never_awards(db):
+    now = datetime.now(timezone.utc)
     cfg = ClubSettings(id=1, enabled=True, earn_every_toman=10_000, earn_points=1,
                        return_window_days=7, expiry_days=90, b2b_points_enabled=False)
     db.add(cfg)
-    record = order()
+    record = order(now.isoformat())
     vo = vendor_order()
+    vo["delivered_at"] = now.isoformat()
     engine.process_order(db, record, vo, cfg)
-    updated = order("2026-12-12T00:00:00+00:00", returns=[{"vendor_order_id": 71, "status": "approved",
+    updated = order((now + timedelta(days=1)).isoformat(), returns=[{"vendor_order_id": 71, "status": "approved",
         "items": [{"order_item_id": 1, "qty": 1, "unit_price_toman": 40_000}]}])
     engine.process_order(db, updated, vo, cfg)
     batch = db.query(ClubBatch).filter_by(vendor_order_id=71).one()
     assert batch.points_total == 6
     assert engine.finalize_due(db, cfg, batch.finalize_at + timedelta(seconds=1)) == 1
-    assert core.balance(db, 9) == 6
-    bad = order("2026-12-13T00:00:00+00:00")
+    assert core.balance(db, 9, now + timedelta(days=8)) == 6
+    bad = order((now + timedelta(days=2)).isoformat())
     other = vendor_order(self_dealing=True)
+    other["delivered_at"] = (now + timedelta(days=2)).isoformat()
     other["id"] = 99
     assert engine.process_order(db, bad, other, cfg) is True
     assert db.query(ClubBatch).filter_by(vendor_order_id=99).count() == 0

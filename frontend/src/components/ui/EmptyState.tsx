@@ -3,16 +3,17 @@ import EmptyArt, { type EmptyArtKind } from '@/components/ui/EmptyArt';
 
 /** Intentional empty state: themed inline illustration, title, hint, optional actions. */
 export default function EmptyState({
-  art = 'products', title, body, actionHref, actionLabel, secondaryHref, secondaryLabel,
+  art = 'products', title, titleAs = 'h2', body, actionHref, actionLabel, secondaryHref, secondaryLabel,
 }: {
-  art?: EmptyArtKind; title: string; body: string; actionHref?: string; actionLabel?: string;
+  art?: EmptyArtKind; title: string; titleAs?: 'h1' | 'h2'; body: string; actionHref?: string; actionLabel?: string;
   secondaryHref?: string; secondaryLabel?: string;
 }) {
+  const Title = titleAs;
   return (
     <div className="empty-state card fade-up" role="status">
       <EmptyArt kind={art} />
       <div className="stack" style={{ gap: '0.35rem', maxWidth: '34rem' }}>
-        <h2 style={{ margin: 0 }}>{title}</h2>
+        <Title style={{ margin: 0 }}>{title}</Title>
         <p className="muted" style={{ margin: 0 }}>{body}</p>
       </div>
       {(actionHref || secondaryHref) && (

@@ -122,11 +122,11 @@ export default function SitePage() {
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>شناسه و تماس</h2>
             <div className="cms-grid">
               <div><label className="label">نام فروشگاه</label>
-                <input className="input" value={site.name || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name: e.target.value }; })} /></div>
+                <input className="input" aria-label="نام فروشگاه" value={site.name || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name: e.target.value }; })} /></div>
               <div><label className="label">نام انگلیسی</label>
-                <input className="input" dir="ltr" value={site.name_en || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name_en: e.target.value }; })} /></div>
+                <input className="input" aria-label="نام انگلیسی فروشگاه" dir="ltr" value={site.name_en || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), name_en: e.target.value }; })} /></div>
               <div className="cms-wide"><label className="label">شعار</label>
-                <input className="input" value={site.tagline || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), tagline: e.target.value }; })} /></div>
+                <input className="input" aria-label="شعار فروشگاه" value={site.tagline || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), tagline: e.target.value }; })} /></div>
               <ContactListEditor
                 title="تلفن‌ها"
                 hint="هر شماره می‌تواند برچسب داشته باشد، مثلاً دفتر تهران. ترتیب همین‌جا عوض می‌شود."

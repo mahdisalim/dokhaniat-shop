@@ -310,6 +310,28 @@ def test_staff_default_emails_do_not_repeat_legacy_titles_and_keep_action_links(
         db.close()
 
 
+def test_staff_vendor_application_keeps_only_safe_admin_action_link(monkeypatch):
+    from app import templates
+
+    admin_base_url = "http://admin.shop.dokhaniat.lan"
+    monkeypatch.setattr(templates.settings, "admin_base_url", admin_base_url)
+    db = TestingSession()
+    try:
+        safe = templates.render(db, "staff_vendor_application", "email", {
+            "shop_name_vendor": "فروشگاه آزمایشی", "vendor_id": 3, "admin_url": "/vendors/3",
+        })
+        assert f'href="{admin_base_url}/vendors/3"' in safe["html"]
+
+        for unsafe_url in ("//evil.example", "javascript:alert(1)"):
+            unsafe = templates.render(db, "staff_vendor_application", "email", {
+                "shop_name_vendor": "فروشگاه آزمایشی", "vendor_id": 3, "admin_url": unsafe_url,
+            })
+            assert "evil.example" not in unsafe["html"]
+            assert "href=\"javascript:" not in unsafe["html"]
+    finally:
+        db.close()
+
+
 def test_admin_test_send_and_status(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("SMS_PROVIDER", "devlog")

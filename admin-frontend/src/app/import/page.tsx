@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { authFetch, loadAuth } from '@/lib/api';
+import { authFetch } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 

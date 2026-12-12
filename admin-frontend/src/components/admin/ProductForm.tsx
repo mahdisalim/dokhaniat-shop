@@ -668,9 +668,9 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
               <div className="stack" style={{ marginTop: 8 }}>
             {specs.map((row, i) => (
               <div key={i} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <input className="input" placeholder="عنوان (مثلاً ولتاژ)" value={row.key} style={{ flex: "1 1 160px" }}
+                <input className="input" aria-label="عنوان مشخصهٔ محصول" placeholder="عنوان (مثلاً ولتاژ)" value={row.key} style={{ flex: "1 1 160px" }}
                   onChange={(e) => setSpecs((rs) => rs.map((r, j) => j === i ? { ...r, key: e.target.value } : r))} />
-                <input className="input" placeholder="مقدار" value={row.value} style={{ flex: "1 1 160px" }}
+                <input className="input" aria-label="مقدار مشخصهٔ محصول" placeholder="مقدار" value={row.value} style={{ flex: "1 1 160px" }}
                   onChange={(e) => setSpecs((rs) => rs.map((r, j) => j === i ? { ...r, value: e.target.value } : r))} />
                 <button type="button" className="btn sm ghost" onClick={() => setSpecs((rs) => rs.filter((_, j) => j !== i).length ? rs.filter((_, j) => j !== i) : [{ key: "", value: "" }])}>حذف</button>
               </div>

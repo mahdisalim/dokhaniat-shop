@@ -2,7 +2,7 @@ import {BRAND} from '@/lib/brand';
 import {videoSchema} from '@/lib/videoSchema';
 import type {VideoCard} from '@/components/blog/CreatorVideos';
 import type { Metadata } from 'next';
-import { permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import ProductClient from './ProductClient';
 import { fetchJson, fetchSite } from '@/lib/server-catalog';
 import { productHref } from '@/lib/productHref';
@@ -70,6 +70,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 
 export default async function ProductPage({ params }: { params: { id: string } }) {
   const found = await loadProduct(params.id);
+  if (!found) notFound();
   // Old numeric URLs move permanently to the slug URL (#20).
   if (found && /^\d+$/.test(decodeURIComponent(params.id)) && productHref(found) !== `/product/${found.id}`) {
     permanentRedirect(productHref(found));

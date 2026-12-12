@@ -15,7 +15,6 @@ import { FEATURES } from '@/lib/features';
 import HeaderIcon from '@/components/shop/HeaderIcon';
 import HeaderAccount from '@/components/account/HeaderAccount';
 import { useCartUI } from '@/context/CartUIContext';
-import { storefrontName } from '@/lib/display';
 import { applyTheme, currentTheme } from '@/lib/theme';
 
 import { normalizeHeaderSite, type HeaderSite } from '@/lib/site';

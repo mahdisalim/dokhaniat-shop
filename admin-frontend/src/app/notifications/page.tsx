@@ -236,7 +236,6 @@ export default function NotificationsPage() {
 
   if (!ready) return <p className="muted">…</p>;
   const p = status?.providers;
-  const evLabel = (ev: string) => events.find((x) => x.event === ev)?.label || staffEvents.find((x) => x.event === ev)?.label || ev;
 
   return (
     <div className="stack fade-up">

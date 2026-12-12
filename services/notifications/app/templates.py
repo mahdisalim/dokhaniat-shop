@@ -239,6 +239,12 @@ DEFAULTS: dict[str, dict[str, dict]] = {
                   "html": "{button:admin_url:باز کردن در پنل}"},
         "sms": {"subject": "", "text": "{title}. {body}", "html": ""},
     },
+    "staff_vendor_application": {
+        "email": {"subject": "درخواست فروشگاه برای بررسی",
+                  "text": "درخواست فروشگاه تازه از {shop_name_vendor} برای بررسی ثبت شد.\n{admin_url}",
+                  "html": "<p>درخواست فروشگاه تازه از <b>{shop_name_vendor}</b> برای بررسی ثبت شد.</p>"
+                          "{button:admin_url:بررسی درخواست فروشگاه در پنل}"},
+    },
     "staff_withdrawal_request": {
         "email": {"subject": "درخواست برداشت برای بررسی", "text": "{admin_url}",
                   "html": "{button:admin_url:بررسی درخواست برداشت در پنل}"},
@@ -344,9 +350,14 @@ def _trusted_admin_url(url: str) -> bool:
     except ValueError:
         return False
     return (
-        candidate.scheme.lower() in {"http", "https"}
+        configured.scheme.lower() in {"http", "https"}
+        and bool(configured.netloc)
+        and configured.username is None
+        and configured.password is None
+        and candidate.scheme.lower() in {"http", "https"}
         and candidate.scheme.lower() == configured.scheme.lower()
         and candidate.netloc.casefold() == configured.netloc.casefold()
+        and bool(candidate.netloc)
         and candidate.username is None
         and candidate.password is None
     )
@@ -356,7 +367,18 @@ def _strip_private_urls(data: dict) -> dict:
     out = dict(data)
     for k, v in data.items():
         if (k.endswith("_url") or k == "site_url") and isinstance(v, str):
-            out[k] = v.strip() if k == "admin_url" and _trusted_admin_url(v) else public_url(v)
+            if k == "admin_url":
+                candidate = v.strip()
+                if _trusted_admin_url(candidate):
+                    out[k] = candidate
+                elif candidate.startswith("/") and not candidate.startswith("//") and "\\" not in candidate:
+                    configured = str(settings.admin_base_url or "").strip().rstrip("/")
+                    absolute = f"{configured}{candidate}"
+                    out[k] = absolute if _trusted_admin_url(absolute) else ""
+                else:
+                    out[k] = ""
+            else:
+                out[k] = public_url(v)
     return out
 
 

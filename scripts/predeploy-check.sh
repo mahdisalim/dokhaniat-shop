@@ -55,6 +55,12 @@ env_defined() {
   return 1
 }
 
+for key in SITE_CONTENT_PATH BRAND_NAME_FA BRAND_THEME BRAND_KEY ADMIN_BASE_URL; do
+  if ! env_defined "$key" || [[ -z "$(env_value "$key")" ]]; then
+    echo "هشدار: $key تنظیم نشده است؛ مقدار خنثی Compose ممکن است برند یا محتوای سایت را تغییر دهد"
+  fi
+done
+
 if ! env_defined COMPOSE_PROFILES; then
   echo "هشدار: بررسی volume کیف پول انجام نشد؛ COMPOSE_PROFILES تعریف نشده است"
 else

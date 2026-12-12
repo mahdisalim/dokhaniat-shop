@@ -3,7 +3,7 @@ import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { t, formatToman } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useConfirm } from '@/context/ConfirmContext';
