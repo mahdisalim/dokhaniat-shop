@@ -8,7 +8,7 @@ export default function Error({ reset }: { error: Error; reset: () => void }) {
       <EmptyArt kind="orders" />
       <div className="stack" style={{ gap: '0.35rem' }}>
         <h1 style={{ margin: 0, fontSize: '1.4rem' }}>مشکلی پیش آمد</h1>
-        <p className="muted" style={{ margin: 0 }}>بارگذاری این بخش انجام نشد. چند لحظه بعد دوباره تلاش کنید.</p>
+        <p className="muted" style={{ margin: 0 }}>بارگذاری انجام نشد؛ دوباره تلاش کنید.</p>
       </div>
       <div className="row" style={{ justifyContent: 'center' }}>
         <button type="button" className="btn" onClick={reset}>تلاش دوباره</button>

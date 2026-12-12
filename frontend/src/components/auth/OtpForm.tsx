@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 import { getGuestToken, setGuestToken } from '@/lib/guest';
 import { useToast } from '@/context/ToastContext';
+import { asciiDigits } from '@/lib/digits';
 
 export default function OtpForm({ onSuccess, phoneOk }: { onSuccess?: () => void; phoneOk: boolean }) {
   const toast = useToast();
@@ -32,7 +33,7 @@ export default function OtpForm({ onSuccess, phoneOk }: { onSuccess?: () => void
     setBusy(true);
     try {
       const r = await api<{ ok: boolean; resend_after_sec?: number; dev_code?: string }>('/auth/otp/request', {
-        method: 'POST', auth: false, body: JSON.stringify({ identifier, purpose: 'login' }),
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier), purpose: 'login' }),
       });
       setSent(true);
       setLeft(r.resend_after_sec ?? 60);
@@ -51,7 +52,7 @@ export default function OtpForm({ onSuccess, phoneOk }: { onSuccess?: () => void
     setBusy(true);
     try {
       const tokens = await api<TokenBundle>('/auth/otp/verify', {
-        method: 'POST', auth: false, body: JSON.stringify({ identifier, code, purpose: 'login' }),
+        method: 'POST', auth: false, body: JSON.stringify({ identifier: asciiDigits(identifier), code: asciiDigits(code), purpose: 'login' }),
       });
       saveAuth(tokens);
       await mergeGuest();

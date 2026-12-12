@@ -29,6 +29,7 @@ import { groupRows, specValue, type ArticleCard, type MiniProduct, type ProductC
 import WholesaleOffers from '@/components/shop/WholesaleOffers';
 import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
+import { productOffer, safeJsonLd } from '@/lib/safe-jsonld.mjs';
 
 type Product = {
   id: number; name_fa: string; description_fa: string; guide_fa?: string; specs_json: string;
@@ -226,21 +227,12 @@ export default function ProductClient({
     name: storefrontName(p.name_fa),
     sku: p.sku,
     image: img,
-    offers: isPriceOnRequest(p) || p.price_toman == null ? {
-      '@type': 'Offer',
-      priceCurrency: 'IRR',
-      availability: offerAvailability(p),
-    } : {
-      '@type': 'Offer',
-      price: p.price_toman,
-      priceCurrency: 'IRR',
-      availability: offerAvailability(p),
-    },
+    offers: productOffer(isPriceOnRequest(p) || p.price_toman == null ? null : p.price_toman, offerAvailability(p)),
   };
 
   return (
     <div className="stack">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }} />
       <nav className="breadcrumb" aria-label="مسیر صفحه">
         <ol>
           <li><Link href="/">خانه</Link></li>

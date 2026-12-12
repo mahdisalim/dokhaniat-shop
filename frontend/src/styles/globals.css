@@ -1268,8 +1268,23 @@ html[data-theme="dark"] .sticky-atc-bar,
 [data-theme="dark"] .toast.ok, [data-theme="dark"] .toast.danger { color: #140e07; }
 [data-theme="dark"] .badge:not(.ok):not(.danger):not(.accent):not(.muted):not(.trust):not(.discount):not(.stock) { color: var(--text); }
 
-.wholesale-mode { align-items: start; gap: var(--space-1); padding-block: var(--space-2); }
-.wholesale-mode .chip { min-height: 44px; }
+.wholesale-mode { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
+.wholesale-mode .buy-mode-switch { flex-wrap: nowrap; gap: var(--space-2); }
+.wholesale-mode .chip { min-height: 44px; background: transparent; color: var(--header-text); border-color: color-mix(in srgb, var(--header-text) 45%, transparent); }
+.wholesale-mode .chip.active { background: var(--color-gold, #c59949); color: var(--cta-text, #1a120c); border-color: var(--color-gold, #c59949); font-weight: 700; }
+.wholesale-mode .wholesale-hint { color: var(--header-text); }
+@media (max-width: 600px) {
+  .wholesale-mode { flex-wrap: nowrap; gap: var(--space-2); min-width: 0; }
+  .wholesale-mode .buy-mode-switch { flex: 0 0 auto; }
+  .wholesale-mode .wholesale-hint { flex: 1 1 auto; min-width: 0; font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wholesale-mode > .badge { display: none; }
+}
+
+.touch-target-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 4px; vertical-align: middle; }
+.confirm-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 55%); }
+.confirm-dialog { width: min(100%, 440px); max-height: min(85vh, 640px); overflow: auto; background: var(--bg-elevated); color: var(--text); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: var(--space-5); }
+.confirm-dialog .btn { min-height: 44px; }
+.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2, 8px); flex-wrap: wrap; margin-top: var(--space-4, 16px); }
 
 .auth-card h1, .account-main h1, .product-layout h1 { font-size: var(--type-title); }
 .wholesale-request-dialog h2 { font-size: var(--type-heading); }

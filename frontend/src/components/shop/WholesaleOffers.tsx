@@ -9,6 +9,7 @@ import { loginRequiredPath } from '@/lib/loginRequired';
 import { offerDeliveryText, type SellerDelivery } from '@/lib/delivery';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
+import { NumberInput } from '@/components/ui/NumericInput';
 import StickyAtcBar from '@/components/shop/StickyAtcBar';
 import SellerRating, { RatingVendor } from '@/components/shop/SellerRating';
 import PlatformStoreMark from '@/components/shop/PlatformStoreMark';
@@ -67,8 +68,8 @@ function OfferRow({ offer, productId, request, refresh, active, select }: { acti
     </small>}
     {offer.access === 'approved' && offer.in_stock && <form className="stack" ref={form} onFocus={select} onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <label className="row">تعداد {unit}
-        <input className="input" type="number" inputMode="numeric" min={offer.min_order_qty} step={1} required
-          max={offer.remaining ?? undefined} value={qty || ''} onChange={(event) => setQty(event.target.valueAsNumber || 0)} />
+        <NumberInput min={offer.min_order_qty} max={offer.remaining ?? undefined} required
+          value={qty || null} onValueChange={(value) => setQty(value ?? 0)} />
       </label>
       {offer.remaining && <small>فقط {offer.remaining.toLocaleString('fa-IR')} {unit} باقی مانده</small>}
       {next && <small>{(next.min_qty - qty).toLocaleString('fa-IR')} {unit} دیگر تا قیمت {formatToman(next.price_toman)} تومان</small>}
