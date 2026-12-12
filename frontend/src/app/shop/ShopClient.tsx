@@ -32,7 +32,7 @@ const SORTS = [
 export type ShopCat = Cat;
 export type ShopInitial = { cats: Cat[]; products: ProductCardData[] | null; key: string };
 
-type State = { cat: string; sub: string; q: string; sort: string; inStock: boolean; type: string; spec: Record<string, string[]> };
+type State = { cat: string; sub: string; q: string; sort: string; inStock: boolean; type: string; productIds: string; spec: Record<string, string[]> };
 type FacetOpt = { value: string; label_fa: string; count: number };
 type Facet = { key: string; label_fa: string; kind?: string; unit?: string; range?: { min: number | null; max: number | null } | null; options: FacetOpt[] };
 type Facets = { types: { key: string; label_fa: string; count: number }[]; facets: Facet[]; schema_scoped?: boolean };
@@ -189,6 +189,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     sort: sp.get('sort') || 'newest',
     inStock: sp.get('in_stock') === '1',
     type: sp.get('product_type') || '',
+    productIds: sp.get('product_ids') || '',
     spec: Object.fromEntries(Array.from(sp.entries()).filter(([k, v]) => k.startsWith('spec.') && v).map(([k, v]) => [k.slice(5), v.split(',')])),
   };
   const specQs = Object.entries(st.spec).filter(([, v]) => v.length).sort().map(([k, v]) => `${k}=${v.join(',')}`).join('&');
@@ -201,7 +202,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
       .catch((e) => setErr(String(e.message || e)));
   }, []);
 
-  const key = `${buyMode}|${st.cat}|${st.sub}|${st.q}|${st.sort}|${st.inStock}|${legacyCatId}|${st.type}|${specQs}`;
+  const key = `${buyMode}|${st.cat}|${st.sub}|${st.q}|${st.sort}|${st.inStock}|${legacyCatId}|${st.type}|${st.productIds}|${specQs}`;
   const facetKey = `${buyMode}|${st.cat}|${st.sub}|${st.q}|${st.type}`;
   useEffect(() => {
     const params = new URLSearchParams(buyMode === 'wholesale' ? { mode: buyMode } : {});
@@ -223,6 +224,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     if (st.sort !== 'newest') params.set('sort', st.sort);
     if (st.inStock) params.set('in_stock', 'true');
     if (st.type) params.set('product_type', st.type);
+    if (st.productIds) params.set('product_ids', st.productIds);
     for (const [k, v] of Object.entries(st.spec)) if (v.length) params.set(`spec.${k}`, v.join(','));
     const qs = params.toString() ? `?${params}` : '';
     let current = true;
@@ -253,6 +255,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     if (p.cat !== undefined && p.cat !== st.cat) { next.type = ''; next.spec = {}; }
     if (p.sub !== undefined && p.sub !== st.sub) { next.spec = {}; }
     if (next.type) q.set('product_type', next.type);
+    if (next.productIds) q.set('product_ids', next.productIds);
     for (const [k, v] of Object.entries(next.spec)) if (v.length) q.set(`spec.${k}`, v.join(','));
     router.replace(q.toString() ? `/shop?${q}` : '/shop', { scroll: false });
   }
@@ -270,7 +273,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
   const activeCat = cats.find((c) => c.slug === st.cat) || null;
   const activeSub = visibleSubs(activeCat?.subcategories).find((s) => s.slug === st.sub) || null;
   const specCount = Object.values(st.spec).reduce((n, v) => n + v.length, 0);
-  const filterCount = useMemo(() => (st.cat ? 1 : 0) + (st.sub ? 1 : 0) + (st.q.trim() ? 1 : 0) + (st.inStock ? 1 : 0) + (st.type ? st.type.split(',').length : 0) + specCount, [st.cat, st.sub, st.q, st.inStock, st.type, specCount]);
+  const filterCount = useMemo(() => (st.cat ? 1 : 0) + (st.sub ? 1 : 0) + (st.q.trim() ? 1 : 0) + (st.inStock ? 1 : 0) + (st.type ? st.type.split(',').length : 0) + (st.productIds ? 1 : 0) + specCount, [st.cat, st.sub, st.q, st.inStock, st.type, st.productIds, specCount]);
   const optLabel = (key: string, v: string) => facets?.facets.find((f) => f.key === key)?.options.find((o) => o.value === v)?.label_fa || v;
   const typeLabel = (k: string) => facets?.types.find((x) => x.key === k)?.label_fa || k;
   const title = activeSub ? storefrontName(activeSub.name_fa) : activeCat ? storefrontName(activeCat.name_fa) : t.shop.title;
@@ -315,6 +318,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
           {st.type && st.type.split(',').map((k) => (
             <button key={`t-${k}`} type="button" className="pill" onClick={() => update({ type: st.type.split(',').filter((x) => x !== k).join(','), spec: {} })} aria-label={`حذف فیلتر ${typeLabel(k)}`}>{typeLabel(k)} <span aria-hidden="true">✕</span></button>
           ))}
+          {st.productIds && <button type="button" className="pill" onClick={() => update({ productIds: '' })} aria-label="حذف فیلتر کالاهای پیشنهادی">کالاهای پیشنهادی <span aria-hidden="true">✕</span></button>}
           {Object.entries(st.spec).flatMap(([k, vs]) => vs.map((v) => (
             <button key={`s-${k}-${v}`} type="button" className="pill" onClick={() => update({ spec: { ...st.spec, [k]: vs.filter((x) => x !== v) } })} aria-label={`حذف فیلتر ${optLabel(k, v)}`}>{optLabel(k, v)} <span aria-hidden="true">✕</span></button>
           )))}

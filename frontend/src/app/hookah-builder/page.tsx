@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   description: 'ساخت و ذخیرهٔ ست قلیان با قطعات و پیشنهادهای واقعی فروشگاه.',
 };
 
-export default function HookahBuilderPage() {
-  return <HookahBuilderClient />;
+type Query = Record<string, string | string[] | undefined>;
+
+export default function HookahBuilderPage({ searchParams }: { searchParams?: Query }) {
+  const suggestedFlavor = Array.isArray(searchParams?.flavor) ? searchParams.flavor[0] : searchParams?.flavor;
+  const suggestedFlavorLabel = Array.isArray(searchParams?.flavor_label) ? searchParams.flavor_label[0] : searchParams?.flavor_label;
+  return <HookahBuilderClient suggestedFlavor={suggestedFlavor} suggestedFlavorLabel={suggestedFlavorLabel} />;
 }

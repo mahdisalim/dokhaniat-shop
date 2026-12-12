@@ -7,6 +7,7 @@ import { formatToman } from '@/lib/i18n';
 import { guestHeaders, setGuestToken } from '@/lib/guest';
 import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
+import HookahReadySetsBlock, { type HookahReadySet } from '@/components/shop/HookahReadySetsBlock';
 
 type Answer = string | string[];
 type Answers = Record<string, Answer>;
@@ -81,6 +82,21 @@ function selectType(answers: Answers, rankings: TypeRanking[], questionKey?: str
   return ranked?.test_type_key || null;
 }
 
+const specializedCategories: Record<string, { slug: string; label: string }> = {
+  pipe: { slug: 'pipe-tobacco', label: 'پیپ و توتون' },
+  vape: { slug: 'vape', label: 'ویپ و پاد' },
+  cigarette: { slug: 'cigarette', label: 'سیگار' },
+};
+
+function specializedShopHref(testKey: string, groups: RecommendationGroup[]): string {
+  const category = specializedCategories[testKey];
+  if (!category) return '/shop';
+  const productIds = [...new Set(groups.flatMap((group) => group.items.map((item) => item.id)))].slice(0, 200);
+  const query = new URLSearchParams({ category_slug: category.slug });
+  if (productIds.length) query.set('product_ids', productIds.join(','));
+  return `/shop?${query.toString()}`;
+}
+
 function TasteProductCard({ item }: { item: TasteProduct }) {
   return (
     <article className="taste-product">
@@ -123,6 +139,9 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [editingQuestionKey, setEditingQuestionKey] = useState<string | null>(null);
+  const [readySets, setReadySets] = useState<HookahReadySet[]>([]);
+  const [readySetsLoading, setReadySetsLoading] = useState(false);
+  const [readySetsError, setReadySetsError] = useState('');
 
   const questions = test?.questions || [];
   const question = questions[step];
@@ -164,6 +183,24 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
     load();
     return () => { cancelled = true; };
   }, [testKey]);
+
+  useEffect(() => {
+    if (testKey !== 'hookah' || !result || !FEATURES.hookahBuilder) {
+      setReadySets([]);
+      setReadySetsError('');
+      setReadySetsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setReadySets([]);
+    setReadySetsLoading(true);
+    setReadySetsError('');
+    api<HookahReadySet[]>('/hookah-builder/ready-sets', { auth: false })
+      .then((rows) => { if (!cancelled) setReadySets(Array.isArray(rows) ? rows : []); })
+      .catch((loadError) => { if (!cancelled) setReadySetsError(errorText(loadError)); })
+      .finally(() => { if (!cancelled) setReadySetsLoading(false); });
+    return () => { cancelled = true; };
+  }, [testKey, result?.id]);
 
   function chooseFor(row: TestQuestion, value: string) {
     if (row.answer_kind === 'single') {
@@ -237,6 +274,18 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
     const profileLines = Object.values(result.profile || {}).flat();
     const profileRows = [...new Map(profileLines.map((line) => [line.question_key, line])).values()];
     const typeAnswer = typeQuestionKey ? result.answers[typeQuestionKey] : undefined;
+    const flavorQuestion = questions.find((row) => row.dimension_key === 'flavor_family' || row.dimension_key === 'flavor_notes');
+    const flavorAnswer = flavorQuestion ? result.answers[flavorQuestion.key] : undefined;
+    const flavorValue = (Array.isArray(flavorAnswer) ? flavorAnswer : typeof flavorAnswer === 'string' ? [flavorAnswer] : [])
+      .find((value) => value !== 'unsure') || '';
+    const flavorLabel = flavorValue ? flavorQuestion?.options.find((option) => option.value === flavorValue)?.label_fa || flavorValue : '';
+    const builderQuery = new URLSearchParams();
+    if (flavorValue) builderQuery.set('flavor', flavorValue);
+    if (flavorLabel) builderQuery.set('flavor_label', flavorLabel);
+    const builderQueryString = builderQuery.toString();
+    const builderHref = `/hookah-builder${builderQueryString ? `?${builderQueryString}` : ''}`;
+    const recommendedProducts = (suggestions?.by_dimension || []).flatMap((group) => group.items);
+    const specializedCategory = specializedCategories[testKey];
     return <section className="taste-page">
       <header className="taste-heading">
         <p className="taste-eyebrow">{test.title_fa}</p>
@@ -290,6 +339,22 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
         <h2>پیشنهاد به تفکیک عامل</h2>
         <ProductGroups groups={suggestions?.by_dimension || []} />
       </section>
+
+      {testKey === 'hookah' && FEATURES.hookahBuilder && <section className="taste-panel taste-hookah-actions">
+        {readySetsLoading && <p role="status">در حال بررسی ست‌های آمادهٔ قلیان…</p>}
+        {readySetsError && <p className="taste-error" role="alert">ست‌های آماده دریافت نشدند؛ می‌توانید از ست‌ساز ادامه دهید.</p>}
+        {!readySetsLoading && !readySetsError && !readySets.length && <p className="taste-honest-note">ست آماده‌ای برای نمایش پیدا نشد؛ می‌توانید یک ست تازه بسازید.</p>}
+        {readySets.length > 0 && <HookahReadySetsBlock sets={readySets.slice(0, 3)} />}
+        <div className="taste-actions">
+          <Link className="btn" href={builderHref}>{flavorLabel ? `ساخت ست با طعم پیشنهادی ${flavorLabel}` : 'ساخت ست قلیان'}</Link>
+        </div>
+      </section>}
+
+      {specializedCategory && <section className="taste-panel taste-specialized-actions">
+        <h2>ادامهٔ پیشنهادها در دستهٔ {specializedCategory.label}</h2>
+        <p>{recommendedProducts.length ? 'فهرست دقیقاً به کالاهای پیشنهادی همین نتیجه محدود می‌شود.' : 'برای این پاسخ‌ها کالای پیشنهادیِ موجودی پیدا نشد؛ می‌توانید همهٔ کالاهای این دسته را ببینید.'}</p>
+        <Link className="btn secondary" href={specializedShopHref(testKey, suggestions?.by_dimension || [])}>{recommendedProducts.length ? 'دیدن کالاهای پیشنهادی' : `دیدن دستهٔ ${specializedCategory.label}`}</Link>
+      </section>}
 
       <section className="taste-panel">
         <h2>مناسب‌ترین نوع</h2>

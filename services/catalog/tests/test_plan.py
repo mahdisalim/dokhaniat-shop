@@ -141,6 +141,22 @@ def test_facets_filters_and_compare():
     assert "نوع محصول" in labels and "رنگ‌بندی" in labels
 
 
+def test_product_ids_filter_is_exact_and_fails_closed():
+    first = _mk("TT-RECOMMENDED-1", "relay-key", {})
+    second = _mk("TT-RECOMMENDED-2", "relay-key", {})
+    rows = client.get("/products", params={"product_ids": f"{first['id']},{second['id']}", "product_type": "relay-key"}).json()
+    rows = rows["items"] if isinstance(rows, dict) else rows
+    assert {row["id"] for row in rows} == {first["id"], second["id"]}
+
+    absent = client.get("/products", params={"product_ids": "not-an-id"}).json()
+    absent = absent["items"] if isinstance(absent, dict) else absent
+    assert absent == []
+
+    missing = client.get("/products", params={"product_ids": "999999999"}).json()
+    missing = missing["items"] if isinstance(missing, dict) else missing
+    assert missing == []
+
+
 def test_blog_sanitizer_reading_time_toc():
     blocks = clean_blocks([
         {"type": "heading", "level": 2, "text": "<b>سلام</b>"},
