@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { guestHeaders } from '@/lib/guest';
 import { FEATURES } from '@/lib/features';
 import { TASTE_RESULTS_CHANGED_EVENT } from '@/lib/taste';
+import { trackTasteBuilderEvent } from '@/lib/tasteBuilderEvents';
 import { TasteRecommendationsRail, TasteRetakeReminder, TasteResultDate, tasteTestHref, type TasteProfileResult } from '@/components/taste/TastePanels';
 
 type ProfileLine = { question_fa: string; label_fa: string };
@@ -54,6 +55,7 @@ export default function TasteProfileClient() {
     setError('');
     try {
       await api(`/taste/me/results/${encodeURIComponent(testKey)}`, { method: 'DELETE', headers: guestHeaders() });
+      trackTasteBuilderEvent({ event: 'delete', test_key: testKey });
       setResults((current) => current.filter((result) => result.test_key !== testKey));
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'حذف نتیجه انجام نشد.');
@@ -89,7 +91,7 @@ export default function TasteProfileClient() {
                   {profile.slice(0, 4).map((line, index) => <li key={`${line.question_fa}-${index}`}><strong>{line.question_fa}:</strong> {line.label_fa}</li>)}
                 </ul> : <p className="muted">خلاصه‌ای برای نمایش ثبت نشده است.</p>}
                 <div className="taste-actions">
-                  <Link className="btn sm" href={tasteTestHref(result.test_key)}>انجام دوباره</Link>
+                  <Link className="btn sm" href={tasteTestHref(result.test_key)} onClick={() => trackTasteBuilderEvent({ event: 'retake', test_key: result.test_key })}>انجام دوباره</Link>
                   <button className="btn sm secondary" type="button" disabled={busy === result.test_key} onClick={() => void deleteResult(result.test_key)}>
                     {busy === result.test_key ? 'در حال حذف…' : 'حذف نتیجه'}
                   </button>

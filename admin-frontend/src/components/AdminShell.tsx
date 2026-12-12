@@ -26,6 +26,7 @@ const NAV_GROUPS = [
     { href: '/alerts', label: 'کم‌موجودی' },
     { href: '/stock-alerts', label: 'خبرم کن' },
     { href: '/builder-rules', label: 'قوانین سازنده', enabled: FEATURES.smartPlanner },
+    { href: '/taste-builder', label: 'ست‌ساز و طعم‌شناسی', enabled: FEATURES.tasteBuilderAdmin },
   ] },
   { label: 'فروشندگان و مشتریان', links: [
     { href: '/vendors', label: 'فروشندگان' },

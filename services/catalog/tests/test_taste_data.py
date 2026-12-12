@@ -332,6 +332,38 @@ def test_taste_api_feature_gate_and_admin_guard(monkeypatch):
     assert public.json()["enabled"] is True
 
 
+def test_taste_builder_event_counters_are_aggregated_and_reject_personal_fields(monkeypatch):
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    monkeypatch.setattr(settings, "feature_hookah_builder", False)
+    event = {"event": "taste_start", "test_key": "general", "entry_key": "test_page"}
+    assert client.post("/taste-builder/events", json=event).status_code == 202
+    assert client.post("/taste-builder/events", json=event).status_code == 202
+    assert client.post("/taste-builder/events", json={**event, "email": "private@example.test"}).status_code == 422
+    assert client.post("/taste-builder/events", json={"event": "builder_start"}).status_code == 404
+
+    assert client.get("/admin/taste-builder/events").status_code == 401
+    report = client.get("/admin/taste-builder/events", headers=_headers())
+    assert report.status_code == 200, report.text
+    payload = report.json()
+    assert payload["summary"] == [{"event": "taste_start", "count": 2}]
+    assert payload["items"][0]["test_key"] == "general"
+    assert payload["items"][0]["entry_key"] == "test_page"
+    assert "private@example.test" not in report.text
+
+
+def test_admin_taste_preview_uses_scorer_without_persisting_customer_result():
+    _seed_taste_test_shells()
+    response = client.post("/admin/taste/preview/general", headers=_headers(), json={"answers": {}})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is False
+    assert response.json()["test_key"] == "general"
+    db = Session()
+    try:
+        assert db.query(TasteResult).count() == 0
+    finally:
+        db.close()
+
+
 def test_guest_results_replace_claim_newest_and_can_be_deleted(monkeypatch):
     _seed_taste_test_shells(enabled=("general",))
     monkeypatch.setattr(settings, "feature_taste_test", True)

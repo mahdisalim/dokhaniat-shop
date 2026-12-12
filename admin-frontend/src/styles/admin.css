@@ -451,4 +451,19 @@ label.row > input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .admin-main h2 { font-size: var(--type-heading); }
 .admin-main .input { font-size: var(--type-body); }
 .cms-order .btn { min-width: 44px; min-height: 44px; }
+.taste-admin-page { min-width: 0; }
+.taste-admin-nav { display: grid; gap: 1rem; }
+.taste-admin-nav > section { min-width: 0; }
+.taste-admin-list { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+.taste-admin-list > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.taste-admin-table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.taste-admin-table { width: 100%; border-collapse: collapse; }
+.taste-admin-table th, .taste-admin-table td { border-bottom: 1px solid var(--color-border); padding: .65rem; text-align: start; white-space: nowrap; }
+.taste-admin-output { max-width: 100%; overflow: auto; padding: 1rem; border-radius: var(--radius-md); background: var(--bg); }
+.taste-admin-error { color: var(--color-danger, #b42318); overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  .taste-admin-nav { gap: .75rem; }
+  .taste-admin-table { font-size: var(--type-small); }
+  .taste-admin-table th, .taste-admin-table td { padding: .5rem; }
+}
 @media (max-width: 600px) { .admin-main h1 { font-size: var(--type-heading); } }

@@ -300,6 +300,16 @@ def admin_delete_option(option_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
+@admin_router.post("/preview/{test_key}")
+def admin_preview_result(test_key: str, payload: ResultCreate, db: Session = Depends(get_db)):
+    """Evaluate draft answers through the production scorer without storing a customer result."""
+    test = db.query(TasteTest).filter(TasteTest.key == test_key).first()
+    if test is None:
+        raise HTTPException(status_code=404, detail="تست پیدا نشد")
+    answers, profile = _normalize_answers(db, test_key, dict(payload.answers))
+    return {"test_key": test_key, **_build_result_data(db, test_key, answers, profile), "saved": False}
+
+
 def _feature_enabled() -> None:
     if not settings.feature_taste_test:
         raise HTTPException(status_code=404, detail="Taste tests are disabled")
