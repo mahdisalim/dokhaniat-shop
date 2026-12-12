@@ -66,6 +66,29 @@ def _slot(db: Session, key: str) -> BuilderSlot:
     return row
 
 
+@router.get("/hookah-builder/slots")
+def public_slots(db: Session = Depends(get_db)):
+    _require_enabled()
+    rows = db.query(BuilderSlot).filter(
+        BuilderSlot.is_active.is_(True), BuilderSlot.kind == "product",
+    ).order_by(BuilderSlot.sort_order, BuilderSlot.id).all()
+    result = []
+    for row in rows:
+        try:
+            required_interfaces = json.loads(row.required_interface_keys_json or "[]")
+        except (TypeError, json.JSONDecodeError):
+            required_interfaces = []
+        result.append({
+            "key": row.key,
+            "label_fa": row.label_fa,
+            "product_type_key": row.product_type_key,
+            "is_optional": bool(row.is_optional),
+            "sort_order": int(row.sort_order or 0),
+            "required_interface_keys": required_interfaces if isinstance(required_interfaces, list) else [],
+        })
+    return result
+
+
 def _settings(db: Session) -> HookahBuilderSettings:
     row = db.get(HookahBuilderSettings, 1)
     if row is None:

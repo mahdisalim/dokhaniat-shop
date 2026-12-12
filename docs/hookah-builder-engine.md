@@ -4,6 +4,7 @@ The catalog service exposes the builder engine only when `FEATURE_HOOKAH_BUILDER
 
 ## Public endpoints
 
+- `GET /hookah-builder/slots` returns the active, admin-configured product slots in display order.
 - `POST /hookah-builder/candidates` accepts a slot, selected build items, specification filters, and `only_compatible`; it returns active products of that slot's configured type with retail offers and pair compatibility results.
 - `POST /hookah-builder/validate` checks selected slots, active products, retail offer availability, requested quantities, required-slot coverage, and pair compatibility. Unavailable selections include compatible in-stock substitutes when available.
 - `POST /hookah-builder/vendor-plan` accepts `mode=cheapest` or `mode=fewest_shipments`. The latter uses a deterministic greedy vendor-coverage heuristic, then prefers a lower subtotal and vendor id to break ties.
