@@ -13,12 +13,42 @@ CONTAINER_PREFIX=$(
     tail -n 1 | tr -d '[:space:]"' || true
 )
 CONTAINER_PREFIX=${CONTAINER_PREFIX:-mkt}
+PROJECT_NAME=$(
+  sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$SHOP/.env" 2>/dev/null |
+    tail -n 1 | tr -d '[:space:]"' || true
+)
+PROJECT_NAME=${PROJECT_NAME:-marketplace}
+COMPOSE_PROFILES=$(
+  printf '%s' "${COMPOSE_PROFILES:-$(sed -n 's/^COMPOSE_PROFILES=//p' "$SHOP/.env" 2>/dev/null | tail -n 1)}" |
+    tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'
+)
+VENDOR_ENV_FILE="${VENDOR_ENV_FILE:-$SHOP/.env.vendor}"
+VENDOR_PREFIX=$(
+  sed -n 's/^VENDOR_CONTAINER_PREFIX=//p' "$VENDOR_ENV_FILE" 2>/dev/null |
+    tail -n 1 | tr -d '[:space:]"' || true
+)
+VENDOR_PREFIX=${VENDOR_PREFIX:-vnd}
 STATE="$HERE/state"; mkdir -p "$STATE"
 DISK_MAX=${DISK_MAX:-85}          # % used on /
 MEM_MIN=${MEM_MIN:-10}            # % available RAM
 BACKUP_MAX_H=${BACKUP_MAX_H:-26}  # hours since last good daily backup
 ERR5XX_MAX=${ERR5XX_MAX:-20}      # gateway 5xx per 5 min
 EXPECT="$CONTAINER_PREFIX-gateway $CONTAINER_PREFIX-frontend $CONTAINER_PREFIX-admin-frontend $CONTAINER_PREFIX-auth $CONTAINER_PREFIX-catalog $CONTAINER_PREFIX-orders $CONTAINER_PREFIX-payments $CONTAINER_PREFIX-postgres $CONTAINER_PREFIX-redis $CONTAINER_PREFIX-orders-worker $CONTAINER_PREFIX-notifications $CONTAINER_PREFIX-notifications-worker"
+# Vendor is a separate Compose project. Presence of .env.vendor means that stack
+# is configured and all its long-running containers are expected to be healthy.
+VENDOR_REQUIRED=0
+if [[ -f "$VENDOR_ENV_FILE" ]]; then
+  EXPECT+=" $VENDOR_PREFIX-postgres $VENDOR_PREFIX-vendor $VENDOR_PREFIX-vendor-worker $VENDOR_PREFIX-vendor-panel $VENDOR_PREFIX-gateway"
+  VENDOR_REQUIRED=1
+fi
+# These services have no explicit container_name, so Compose uses project-service-1.
+CREATOR_REQUIRED=0
+case ",$COMPOSE_PROFILES," in
+  *,creators,*)
+    EXPECT+=" $PROJECT_NAME-creator-postgres-1 $PROJECT_NAME-creator-1 $PROJECT_NAME-creator-worker-1 $PROJECT_NAME-creator-panel-1"
+    CREATOR_REQUIRED=1
+    ;;
+esac
 # The Club Compose profile is optional. Read only its public feature flag from .env;
 # never source the deployment file into this monitoring process.
 CLUB_ENABLED=$(
@@ -74,6 +104,14 @@ fi
 if (( WALLET_REQUIRED )); then
   ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$CONTAINER_PREFIX-wallet-migrate" 2>/dev/null || echo "missing/0")
   [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("$CONTAINER_PREFIX-wallet-migrate:$ex")
+fi
+if (( VENDOR_REQUIRED )); then
+  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$VENDOR_PREFIX-vendor-migrate" 2>/dev/null || echo "missing/0")
+  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("$VENDOR_PREFIX-vendor-migrate:$ex")
+fi
+if (( CREATOR_REQUIRED )); then
+  ex=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' "$PROJECT_NAME-creator-migrate-1" 2>/dev/null || echo "missing/0")
+  [[ "$ex" == "exited/0" || "$ex" == "running/0" ]] || problems+=("$PROJECT_NAME-creator-migrate-1:$ex")
 fi
 
 disk=$(df -P / | awk 'NR==2{gsub("%","",$5); print $5}')

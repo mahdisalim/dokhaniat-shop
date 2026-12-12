@@ -4,23 +4,37 @@ set -euo pipefail
 umask 077
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="full"
-if [[ "${1:-}" == --wal-only ]]; then
-  MODE="wal-only"
+DRY_RUN=false
+OUT=""
+while (( $# )); do
+  case "$1" in
+    --wal-only) MODE="wal-only" ;;
+    --dry-run) DRY_RUN=true ;;
+    --*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) OUT="$1" ;;
+  esac
   shift
-fi
-OUT="${1:?usage: wallet-backup.sh [--wal-only] OUTPUT_DIRECTORY}"
+done
+OUT="${OUT:?usage: wallet-backup.sh [--wal-only] [--dry-run] OUTPUT_DIRECTORY}"
 mkdir -p "$OUT"
 
 ENV_FILE="${WALLET_ENV_FILE:-${BACKUP_ENV_FILE:-$ROOT_DIR/.env}}"
 envval() {
   local key="$1" value
-  value="${!key:-}"
-  if [[ -n "$value" ]]; then printf '%s' "$value"; return; fi
+  if [[ -v "$key" ]]; then printf '%s' "${!key}"; return; fi
   grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true
 }
 PREFIX="$(envval CONTAINER_PREFIX)"
 PREFIX="${PREFIX:-mkt}"
 CONTAINER="${PREFIX}-wallet-postgres"
+if [[ "$DRY_RUN" == true ]]; then
+  retention_enabled="$(envval WALLET_WAL_RETENTION_ENABLED)"
+  retention_enabled="${retention_enabled:-false}"
+  WALLET_WAL_RETENTION_ENABLED="$retention_enabled" \
+  WALLET_BACKUP_ROOT="${WALLET_BACKUP_ROOT:-${BACKUP_DIR:-$ROOT_DIR/backups}}" \
+    "$ROOT_DIR/scripts/wallet-wal-retention.sh" --dry-run "$CONTAINER" "$OUT"
+  exit 0
+fi
 PGUSER_="$(envval WALLET_POSTGRES_USER)"
 PGUSER_="${PGUSER_:-marketplace}"
 PGPASSWORD_="$(envval WALLET_POSTGRES_PASSWORD)"
@@ -95,3 +109,9 @@ wal_archived_through=$wal_file
 EOF
 chmod 600 "$OUT/wallet-backup-metadata.txt"
 echo "wallet logical, base, and WAL backups created in $OUT"
+
+retention_enabled="$(envval WALLET_WAL_RETENTION_ENABLED)"
+retention_enabled="${retention_enabled:-false}"
+WALLET_WAL_RETENTION_ENABLED="$retention_enabled" \
+WALLET_BACKUP_ROOT="${WALLET_BACKUP_ROOT:-${BACKUP_DIR:-$ROOT_DIR/backups}}" \
+  "$ROOT_DIR/scripts/wallet-wal-retention.sh" "$CONTAINER" "$OUT"

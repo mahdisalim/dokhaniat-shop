@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubSettings
 
@@ -30,9 +31,20 @@ def points_for(base_toman: int, rate_toman: int | None, points_per_unit: int | N
 def get_settings(db: Session) -> ClubSettings:
     row = db.get(ClubSettings, 1)
     if row is None:
-        row = ClubSettings(id=1, enabled=False, b2b_points_enabled=False)
-        db.add(row)
-        db.flush()
+        dialect = db.bind.dialect.name if db.bind is not None else ""
+        if dialect == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert
+            db.execute(insert(ClubSettings).values(id=1).on_conflict_do_nothing(index_elements=["id"]))
+        elif dialect == "sqlite":
+            try:
+                db.add(ClubSettings(id=1, enabled=False, b2b_points_enabled=False))
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+        else:
+            db.add(ClubSettings(id=1, enabled=False, b2b_points_enabled=False))
+            db.flush()
+        row = db.query(ClubSettings).filter_by(id=1).populate_existing().one()
     return row
 
 

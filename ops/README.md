@@ -1,9 +1,10 @@
 # Shop operations: backups and monitoring
 
 ## Daily backups (#15)
-- `scripts/backup.sh` dumps the 4 databases (`pg_dump | gzip`) and the media volume into
+- `scripts/backup.sh` dumps the core databases (`pg_dump | gzip`) and the shop media volume into
   `backups/daily/<Tehran timestamp>/` with a `SHA256SUMS` file. Folders are `700`, files `600`.
-- `.env` (secrets) is **never** copied into a backup any more.
+- Vendor and creator databases are included when their stack/profile is present. Vendor KYC media, creator media, and B2B order media volumes are included when they exist. Missing optional databases and volumes are reported as skipped.
+- `.env`, `.env.vendor`, and `VENDOR_DATA_KEY` are **never** copied into a backup.
 - On Fridays the daily folder is also hard-linked into `backups/weekly/`.
 - Retention: the newest 14 daily and 8 weekly folders. Pre-deploy dumps
   (`backups/before-*.sql.gz`) are separate and not pruned.
@@ -38,8 +39,8 @@ The backups still sit on the same disk as the shop. Simple options, in order of 
   - The shop and admin frontends over the real LAN path (proxy-nginx, then the gateway).
   - The 4 API `/health` endpoints.
   - Postgres TCP and a Redis ping (on `shop_net`).
-- Push monitor: `check-shop.sh` runs from cron every 5 minutes and checks:
-  - all 10 shop containers (9 + `shop-orders-worker`) are running and healthy, none has restarted since the last run,
+- Push monitor: schedule `check-shop.sh` with `*/5 8-23 * * *` Tehran time. It must not run between 00:00 and 08:00. It checks:
+  - core shop containers, configured vendor containers, and creator containers when the `creators` profile is enabled are running and healthy, none has restarted since the last run,
     and the 4 one-shot `shop-*-migrate` containers exited 0;
   - disk on `/` is at most 85 %, and at least 10 % of RAM is free;
   - the daily backup is under 26 h old;
@@ -52,6 +53,7 @@ The backups still sit on the same disk as the shop. Simple options, in order of 
   the push token (`push.env`, mode 600) and the status page.
 
 ## Containers and start-up (#28, #30)
+- Optional Compose services remain off by default. Set `COMPOSE_PROFILES` in `.env` to a comma-separated list such as `club,creators,wallet`; leave it blank for the existing default stack. Maintenance jobs, backups, and monitoring must not run between 00:00 and 08:00 Tehran.
 - All app containers run as non-root: the Python services as `app` (uid 1000, the same uid as the
   host deploy user, so `./secrets` stays writable), the Next.js frontends as `node`. The images ship only
   runtime dependencies (`requirements.txt`; pytest lives in `requirements-dev.txt`) and, for the

@@ -26,6 +26,7 @@ from app.public_stock import (
     to_public_products,
 )
 from app.security import require_admin, optional_auth, get_auth_payload
+from app.roles import is_super_admin
 from app.config import settings
 from app.media import save_upload
 from app.gallery import sync_product_gallery
@@ -62,7 +63,11 @@ def health():
     return {"status": "ok", "service": "catalog"}
 
 @app.get("/categories", response_model=list[CategoryOut])
-def list_categories(db: Session = Depends(get_db), active_only: bool = True):
+def list_categories(db: Session = Depends(get_db), active_only: bool = True,
+                    payload: dict | None = Depends(optional_auth)):
+    # Inactive catalog content is an administrative view; guests and other roles
+    # retain the public active-only behavior even if they pass active_only=false.
+    active_only = active_only or not bool(payload and is_super_admin(payload.get("role")))
     q = db.query(Category).options(joinedload(Category.subcategories)).order_by(Category.sort_order)
     cats = q.all()
     if active_only:
@@ -132,8 +137,10 @@ def list_products(
     mode: Channel = "retail",
     min_price: int | None = None,
     max_price: int | None = None,
+    payload: dict | None = Depends(optional_auth),
 ):
     """Products listing. Section filters include secondary subsection links (round 6)."""
+    active_only = active_only or not bool(payload and is_super_admin(payload.get("role")))
     if mode == "wholesale" and not wholesale_enabled():
         return []
     query = db.query(Product).filter(not_deleted(), visible_product(mode))

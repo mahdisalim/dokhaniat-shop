@@ -131,6 +131,52 @@ def test_category_product_crud():
     assert len(client.get("/categories").json()) >= 1
 
 
+def test_inactive_catalog_requires_super_admin_when_active_only_is_false():
+    from app.models import Category, Product, Subcategory
+
+    suffix = os.urandom(4).hex()
+    db = TestingSession()
+    try:
+        category = Category(slug=f"inactive-{suffix}", name_fa="دستهٔ غیرفعال", is_active=False)
+        db.add(category)
+        db.flush()
+        subcategory = Subcategory(category_id=category.id, slug=f"inactive-{suffix}",
+                                  name_fa="زیر دستهٔ غیرفعال", is_active=False)
+        db.add(subcategory)
+        db.flush()
+        product = Product(subcategory_id=subcategory.id, sku=f"INACTIVE-{suffix}",
+                          name_fa="کالای غیرفعال", price_toman=1000, stock=1, is_active=False)
+        db.add(product)
+        db.commit()
+        assert db.query(Category).filter(Category.slug == f"inactive-{suffix}").one().is_active is False
+    finally:
+        db.close()
+
+    # Other catalog test modules replace get_db on the shared FastAPI app.
+    # Pin this test to its own in-memory store so the API and setup use the same DB.
+    previous_db_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = override_db
+    try:
+        guest_categories = client.get("/categories", params={"active_only": "false"}).json()
+        assert all(item["slug"] != f"inactive-{suffix}" for item in guest_categories)
+        super_admin_token = jwt.encode({"sub": "1", "role": "super_admin", "type": "access"},
+                                       "test-secret", algorithm="HS256")
+        super_admin_headers = {"Authorization": f"Bearer {super_admin_token}"}
+        admin_categories = client.get("/categories", params={"active_only": "false"},
+                                      headers=super_admin_headers).json()
+        assert any(item["slug"] == f"inactive-{suffix}" for item in admin_categories), admin_categories
+
+        guest_products = client.get("/products", params={"active_only": "false"}).json()
+        assert all(item["sku"] != f"INACTIVE-{suffix}" for item in guest_products)
+        admin_products = client.get("/products", params={"active_only": "false"}, headers=super_admin_headers).json()
+        assert any(item["sku"] == f"INACTIVE-{suffix}" for item in admin_products)
+    finally:
+        if previous_db_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_db_override
+
+
 def test_admin_products_bulk_and_view():
     h = admin_headers()
     # use product from previous test or create

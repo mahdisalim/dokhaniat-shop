@@ -15,15 +15,32 @@ jobs:
           node-version: 24
       - name: Check shell syntax for deployment, monitoring, and wallet scripts
         run: |
-          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh scripts/backup.sh scripts/wallet-backup.sh scripts/restore-wallet-pitr.sh scripts/test-wallet-pitr-restore.sh scripts/migrate-ledger-to-wallet; do
+          for script in scripts/predeploy-check.sh ops/monitor/check-shop.sh scripts/backup.sh scripts/wallet-backup.sh scripts/wallet-wal-retention.sh scripts/test-ops-backup.sh scripts/restore-wallet-pitr.sh scripts/test-wallet-pitr-restore.sh scripts/migrate-ledger-to-wallet; do
             bash -n "$script"
           done
+          bash scripts/test-ops-backup.sh
       - name: Validate wallet Compose profile
         run: |
           cp .env.example .env
           sed -i 's/^OTP_PEPPER=.*/OTP_PEPPER=ci-otp-pepper/' .env
           sed -i 's/^INTERNAL_API_TOKEN=.*/INTERNAL_API_TOKEN=ci-internal-token/' .env
           docker compose --profile wallet config --quiet
+          docker compose --profile wallet config --format json > /tmp/compose-wallet.json
+          jq -e '.services["wallet-postgres"].command as $command | ($command | length) == 1 and ($command[0] | contains("docker-entrypoint.sh postgres") and contains("archive_mode=on"))' /tmp/compose-wallet.json
+      - name: Start wallet PostgreSQL and verify WAL archiving
+        run: |
+          docker compose --project-name wallet-compose-ci --profile wallet up -d wallet-postgres
+          for attempt in $(seq 1 60); do
+            if docker compose --project-name wallet-compose-ci --profile wallet exec -T wallet-postgres sh -ec 'pg_isready -U "$POSTGRES_USER" -d wallet && test "$(psql -U "$POSTGRES_USER" -d wallet -Atc "SHOW archive_mode")" = on'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --project-name wallet-compose-ci --profile wallet logs wallet-postgres
+          exit 1
+      - name: Stop disposable wallet PostgreSQL
+        if: always()
+        run: docker compose --project-name wallet-compose-ci --profile wallet down -v --remove-orphans || true
       - run: bash scripts/sync-design.sh --check
       - run: node --test tests/*.test.mjs
 
@@ -128,7 +145,7 @@ jobs:
         run: |
           python -m app.ensure_db
           alembic upgrade head
-          pytest -q tests/test_postgres_perk_concurrency.py tests/test_postgres_vendor_plan_concurrency.py tests/test_postgres_reward_stock.py
+          pytest -q tests/test_postgres_perk_concurrency.py tests/test_postgres_vendor_plan_concurrency.py tests/test_postgres_reward_stock.py tests/test_postgres_settings_concurrency.py
         working-directory: services/club
       - name: Prepare an orders dependency base
         run: |

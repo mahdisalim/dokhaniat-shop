@@ -136,14 +136,15 @@ services:
       POSTGRES_PASSWORD: ${WALLET_POSTGRES_PASSWORD:-CHANGE_ME_STRONG_PASSWORD}
       PGDATA: /var/lib/postgresql/data/pgdata
     entrypoint: ["/bin/sh", "-ec"]
-    command: >-
-      mkdir -p /var/lib/postgresql/wal-archive &&
-      chown postgres:postgres /var/lib/postgresql/wal-archive &&
-      exec /usr/local/bin/docker-entrypoint.sh postgres
-      -c wal_level=replica
-      -c archive_mode=on
-      -c archive_timeout=60s
-      -c "archive_command=if test -f /var/lib/postgresql/wal-archive/%f; then cmp -s %p /var/lib/postgresql/wal-archive/%f; else cp %p /var/lib/postgresql/wal-archive/%f; fi"
+    command:
+      - >-
+        mkdir -p /var/lib/postgresql/wal-archive &&
+        chown postgres:postgres /var/lib/postgresql/wal-archive &&
+        exec /usr/local/bin/docker-entrypoint.sh postgres
+        -c wal_level=replica
+        -c archive_mode=on
+        -c archive_timeout=60s
+        -c "archive_command=if test -f /var/lib/postgresql/wal-archive/%f; then cmp -s %p /var/lib/postgresql/wal-archive/%f; else cp %p /var/lib/postgresql/wal-archive/%f; fi"
     volumes:
       - wallet_pgdata:/var/lib/postgresql/data
       - wallet_wal_archive:/var/lib/postgresql/wal-archive

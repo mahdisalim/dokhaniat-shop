@@ -36,11 +36,19 @@
    docker compose --profile wallet exec wallet migrate-ledger-to-wallet --dry-run
    ```
 
+   اگر دستور کمکی در تصویر آفلاین در دسترس نبود، از شکل ماژولی آن استفاده کنید:
+
+   ```sh
+   docker compose --profile wallet exec wallet python -m app.migrate_legacy --dry-run
+   ```
+
    گزارش باید ردیف‌های opening balance، دسته‌ها و برداشت‌های قدیمی را نشان دهد. موارد `warnings` یا مغایرت‌ها را با دادهٔ واقعی بررسی کنید. سپس در پنجرهٔ نگهداری که عملیات قدیمی تسویه متوقف است، انتقال را اعمال کنید:
 
    ```sh
    docker compose --profile wallet exec wallet migrate-ledger-to-wallet --apply
    ```
+
+   شکل قابل استفاده در تصویر آفلاین برای اعمال نیز این است: `docker compose --profile wallet exec wallet python -m app.migrate_legacy --apply`.
 
    اجرای دوم باید صفر تراکنش آغازین تازه بسازد؛ درخواست‌ها و ردیف‌های دسته نیز با شناسهٔ منبع تکرارنشدنی‌اند.
 
