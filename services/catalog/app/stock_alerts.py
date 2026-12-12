@@ -7,14 +7,15 @@ Only accepted email notices are marked notified; skipped SMS alerts remain pendi
 """
 from __future__ import annotations
 
+import hashlib
 import logging
-import sys
+import os
 import re
+import sys
 import threading
 import time
-import os
-import hashlib
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -38,6 +39,7 @@ router = APIRouter()
 _EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 MAX_PENDING_PER_CONTACT = 20
+_stock_alert_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="catalog-stock-alert")
 
 
 def _norm_phone(raw: str) -> str | None:
@@ -235,12 +237,17 @@ def _send(alert: StockAlert | CategoryStockAlert, product: Product) -> bool:
     from app.internal_auth import internal_headers
     import httpx
 
+    sms_enabled = (
+        os.environ.get("NOTIF_SMS_NON_OTP_ENABLED", "false").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    if alert.channel == "sms" and not sms_enabled:
+        return False
     base = (settings.notifications_service_url or "").strip().rstrip("/")
     if not base:
         log.info("BACK_IN_STOCK devlog channel=%s to=%s product=%s sku=%s (notifications unavailable)",
                  alert.channel, _mask(alert.contact), product.id, product.sku)
         return False
-    sms_enabled = os.environ.get("NOTIF_SMS_NON_OTP_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     contact_hash = hashlib.sha256(alert.contact.encode("utf-8")).hexdigest()[:20]
     enabled_key = ":sms-enabled" if alert.channel == "sms" and sms_enabled else ":sms-disabled" if alert.channel == "sms" else ""
     key = f"back-in-stock:{getattr(alert, 'id', 0) or 'category'}:{product.id}:{contact_hash}{enabled_key}"
@@ -286,31 +293,68 @@ def notify_products(db: Session, product_ids) -> int:
 _PENDING_KEY = "stock_alert_products"
 
 
+def _process_pending_alerts(bind, product_ids: tuple[int, ...], check_categories: bool) -> None:
+    db = Session(bind=bind, autoflush=False)
+    db.info["stock_alert_notifier"] = True
+    try:
+        if check_categories:
+            notify_categories(db)
+        if product_ids and db.query(StockAlert.id).filter(
+            StockAlert.product_id.in_(product_ids), StockAlert.notified_at.is_(None)
+        ).first():
+            notify_products(db, product_ids)
+    except Exception:
+        log.exception("back-in-stock notify failed")
+        db.rollback()
+    finally:
+        db.close()
+
+
 def install() -> None:
     """Watch stock/reserved changes on any Session; notify after a successful commit."""
 
     @event.listens_for(Session, "before_flush")
     def _collect(session, _ctx, _inst):
         for obj in list(session.dirty) + list(session.new):
-            if isinstance(obj, (Product, Offer, Vendor, Category, Subcategory, ProductSubcategoryLink, CategoryStockAlert)):
+            if isinstance(obj, (Offer, Vendor, Category, Subcategory, ProductSubcategoryLink, CategoryStockAlert)):
                 session.info["check_category_stock"] = True
             if isinstance(obj, Product):
                 from sqlalchemy import inspect as sa_inspect
                 st = sa_inspect(obj)
-                changed = obj in session.new
-                for attr in ("stock", "reserved", "is_active"):
+                is_new = obj in session.new
+                changed = is_new
+                for attr in ("stock", "reserved", "is_active", "deleted_at"):
                     try:
                         if st.attrs[attr].history.has_changes():
                             changed = True
                     except KeyError:
                         pass
-                if changed and obj.id:
-                    session.info.setdefault(_PENDING_KEY, set()).add(obj.id)
+                if changed:
+                    def previous(name: str, default):
+                        if is_new:
+                            return default
+                        history = st.attrs[name].history
+                        return history.deleted[0] if history.deleted else getattr(obj, name, default)
+
+                    old_stock = int(previous("stock", 0) or 0)
+                    old_reserved = int(previous("reserved", 0) or 0)
+                    old_active = bool(previous("is_active", False))
+                    old_deleted = previous("deleted_at", None)
+                    was_available = old_active and old_deleted is None and old_stock - old_reserved > 0
+                    is_available = (
+                        bool(obj.is_active) and getattr(obj, "deleted_at", None) is None
+                        and _available(obj) > 0
+                    )
+                    if not was_available and is_available:
+                        if obj.id:
+                            session.info.setdefault(_PENDING_KEY, set()).add(obj.id)
+                        session.info["check_category_stock"] = True
 
     @event.listens_for(Session, "after_flush")
     def _collect_new_ids(session, _ctx):
         for obj in session.new:
-            if isinstance(obj, Product) and obj.id:
+            if (isinstance(obj, Product) and obj.id and bool(obj.is_active)
+                    and getattr(obj, "deleted_at", None) is None and _available(obj) > 0):
                 session.info.setdefault(_PENDING_KEY, set()).add(obj.id)
 
     @event.listens_for(Session, "after_commit")
@@ -320,19 +364,10 @@ def install() -> None:
         if (not ids and not categories) or session.info.get("stock_alert_notifier"):
             return
         bind = session.get_bind()
-        s2 = Session(bind=bind, autoflush=False)
-        s2.info["stock_alert_notifier"] = True
         try:
-            # Only bother if somebody is waiting for one of these products.
-            if categories:
-                notify_categories(s2)
-            if ids and s2.query(StockAlert.id).filter(StockAlert.product_id.in_(list(ids)), StockAlert.notified_at.is_(None)).first():
-                notify_products(s2, ids)
-        except Exception:
-            log.exception("back-in-stock notify failed")
-            s2.rollback()
-        finally:
-            s2.close()
+            _stock_alert_pool.submit(_process_pending_alerts, bind, tuple(sorted(ids or ())), bool(categories))
+        except RuntimeError:  # interpreter shutting down
+            log.warning("back-in-stock notifier is shutting down; alerts remain pending")
 
     @event.listens_for(Session, "after_rollback")
     def _after_rollback(session):

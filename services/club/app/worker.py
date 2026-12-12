@@ -142,6 +142,14 @@ def _previous_jalali_period(now: datetime | None = None) -> str:
     return f"{year:04d}-{month:02d}"
 
 
+def _jalali_date(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    local = value.astimezone(TEHRAN)
+    year, month, day = to_jalali(local.year, local.month, local.day)
+    return f"{year:04d}/{month:02d}/{day:02d}"
+
+
 def post_vendor_rebates(client: httpx.Client, db, enabled: bool) -> int:
     if not enabled:
         return 0
@@ -428,7 +436,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 expiry_notifications = [{
                     "event": "club_points_expiring",
                     "user_id": int(batch.user_id),
-                    "data": {"points": int(batch.points_left), "expires_at": batch.expires_at.isoformat()},
+                    "data": {"points": int(batch.points_left), "expires_at": _jalali_date(batch.expires_at)},
                     "idempotency_key": f"club:points-expiring:{int(batch.id)}",
                 } for batch in expiring]
             core.expire_due(db)

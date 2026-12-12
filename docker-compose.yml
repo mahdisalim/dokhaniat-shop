@@ -272,6 +272,8 @@ services:
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
       CLUB_SERVICE_URL: ${CLUB_SERVICE_URL:-}
       ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
+      NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+      NOTIF_SMS_NON_OTP_ENABLED: ${NOTIF_SMS_NON_OTP_ENABLED:-false}
       SITE_CONTENT_PATH: ${SITE_CONTENT_PATH:-/content/site.yaml}
       PRODUCT_SCHEMA_PATH: ${PRODUCT_SCHEMA_PATH:-}
       BUILDER_RULES_PATH: ${BUILDER_RULES_PATH:-}
@@ -937,9 +939,10 @@ volumes:
   creator_media:
   orders_b2b_media:
   wallet_pgdata:
-    name: ${WALLET_PGDATA_VOLUME:-marketplace_wallet_pgdata}
+    # Legacy volume names preserve Wallet data; set explicit names in .env for a new brand.
+    name: ${WALLET_PGDATA_VOLUME:-dokhaniat_wallet_pgdata}
   wallet_wal_archive:
-    name: ${WALLET_WAL_ARCHIVE_VOLUME:-marketplace_wallet_wal_archive}
+    name: ${WALLET_WAL_ARCHIVE_VOLUME:-dokhaniat_wallet_wal_archive}
   shop_pgdata:
     name: ${PGDATA_VOLUME:-marketplace_pgdata}
   shop_media:

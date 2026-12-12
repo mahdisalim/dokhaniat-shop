@@ -232,6 +232,40 @@ def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     assert client.delete("/internal/admin/templates/consult_received/email", headers=H).json()["customized"] is False
 
 
+def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
+    from app import templates
+    from app.messages import spec_for
+
+    cases = [
+        ("order_placed", {"order_id": 12, "tracking_code": "TR-12", "total": 1000,
+                           "order_url": "https://shop.example.com/orders/12"}, "order_url"),
+        ("quote_sent", {"quote_number": "Q-12", "version": 2, "consult_id": 9,
+                         "quote_url": "https://shop.example.com/quotes/9"}, "quote_url"),
+        ("ticket_replied", {"ticket_id": 7, "subject": "پرسش", "reply_excerpt": "پاسخ کوتاه",
+                             "status_fa": "باز", "customer_name": "مینا",
+                             "ticket_url": "https://shop.example.com/tickets/7"}, "ticket_url"),
+    ]
+    db = TestingSession()
+    try:
+        for event, details, link_field in cases:
+            data = {"shop_name": "فروشگاه آزمایشی", **details}
+            out = templates.render(db, event, "email", data)
+            assert out["text"].splitlines()[0] == spec_for(event, data).text.format(**data)
+            assert out["text"].splitlines()[1] == data[link_field]
+            assert f'href="{data[link_field]}"' in out["html"]
+
+        staff_data = {"shop_name": "فروشگاه آزمایشی", "consult_id": 4, "contact_name": "مینا",
+                      "phone": "09120000000", "email": "m@example.com", "project_type_fa": "مشاوره",
+                      "section": "فروش", "visit_date": "فردا", "details": "جزئیات درخواست",
+                      "note": "یادداشت", "admin_url": "https://shop.example.com/admin/consults/4"}
+        staff = templates.render(db, "staff_new_consult", "email", staff_data)
+        assert staff["text"].splitlines()[0] == spec_for("staff_new_consult", staff_data).text.format(**staff_data)
+        assert "جزئیات درخواست" in staff["text"]
+        assert "https://shop.example.com/admin/consults/4" in staff["html"]
+    finally:
+        db.close()
+
+
 def test_admin_test_send_and_status(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("SMS_PROVIDER", "devlog")
