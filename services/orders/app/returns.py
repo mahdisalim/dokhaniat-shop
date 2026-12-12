@@ -31,6 +31,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import EventOutbox, Order, OrderItem, OrderStatusHistory, ReturnHistory, ReturnItem, ReturnRequest, VendorOrder
 from app.security import get_auth_payload
+from app import notif_client
 
 DEFAULT_REASONS = {
     "damaged": {"label_fa": "آسیب‌دیده", "visible": True, "fault": "leg"},
@@ -253,6 +254,27 @@ def decide(db: Session, r: ReturnRequest, body: DecisionIn, who: str) -> ReturnR
         r.refund_status, r.refund_reference = "refunded", body.refund_reference.strip()
         _move(db, r, "refunded", actor, body.note)
     _emit(db, r)
+    db.flush()
+    history = (db.query(ReturnHistory).filter(ReturnHistory.return_id == r.id)
+               .order_by(ReturnHistory.id.desc()).first())
+    if history is not None and body.action in {"approve", "reject", "received", "refunded"}:
+        reason = (r.decision_note or body.note or "").strip()
+        status_fa = STATUS_FA.get(r.status, r.status)
+        if r.status == "rejected" and reason:
+            status_fa = f"{status_fa}؛ دلیل: {reason}"
+        data = {
+            "return_id": r.id,
+            "order_id": r.order_id,
+            "status_fa": status_fa,
+            "reason": reason,
+            "variant": "refunded" if r.status == "refunded" else "",
+        }
+        user_id = int(r.customer_id)
+        key = f"return:{r.id}:status:{history.id}"
+        notif_client.after_commit(db, lambda: notif_client.send(
+            "return_status", data=data, user_id=user_id, idempotency_key=key,
+            channels=["email", "sms"],
+        ))
     return r
 
 

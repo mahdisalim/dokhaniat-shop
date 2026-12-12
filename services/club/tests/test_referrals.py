@@ -276,8 +276,9 @@ def test_referral_code_rewards_use_stable_orders_sources_and_store_codes(db, mon
     monkeypatch.setattr(referral_engine.app_settings, "orders_service_url", "http://orders")
     monkeypatch.setattr(referral_engine.app_settings, "internal_api_token", "test-token")
     client = _FakeOrdersClient()
+    notifications = []
 
-    assert referral_engine.finalize_due(db, client, cfg, now=now) == 1
+    assert referral_engine.finalize_due(db, client, cfg, now=now, notifications=notifications) == 1
     db.commit()
     assert referral.status == "rewarded"
     assert referral.inviter_code_id == 1 and referral.inviter_reward_code == "CLUBCODE1"
@@ -285,5 +286,8 @@ def test_referral_code_rewards_use_stable_orders_sources_and_store_codes(db, mon
     assert {item["body"]["source_ref"] for item in client.payloads} == {
         f"club_referral:{referral.id}:inviter", f"club_referral:{referral.id}:invitee",
     }
+    assert {item["user_id"] for item in notifications} == {44, 99}
+    assert all(item["event"] == "club_reward_code" for item in notifications)
+    assert len({item["idempotency_key"] for item in notifications}) == 2
     assert referral_engine.finalize_due(db, client, cfg, now=now) == 0
     assert len(client.payloads) == 2

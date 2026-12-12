@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     orders_service_url: str = "http://orders:8000"
     catalog_service_url: str = ""
     payments_service_url: str = ""
+    notifications_service_url: str = "http://notifications:8000"
     worker_interval_sec: int = 60
     order_feed_lag_sec: int = 300
     feature_wallet: bool = False

@@ -152,7 +152,8 @@ def _credit_points(db: Session, club_settings: ClubSettings, referral: ClubRefer
 
 def _award_side(db: Session, client: httpx.Client, club_settings: ClubSettings,
                 campaign: ClubReferralCampaign, referral: ClubReferral,
-                side: str, user_id: int, now: datetime) -> None:
+                side: str, user_id: int, now: datetime,
+                notifications: list[dict] | None = None) -> None:
     kind = str(getattr(campaign, f"{side}_kind") or "none")
     if kind == "none":
         return
@@ -166,12 +167,20 @@ def _award_side(db: Session, client: httpx.Client, club_settings: ClubSettings,
         setattr(referral, f"{side}_code_id", code_id)
         setattr(referral, f"{side}_reward_code", code)
         setattr(referral, f"{side}_rewarded_at", now)
+        if notifications is not None:
+            notifications.append({
+                "event": "club_reward_code",
+                "user_id": int(user_id),
+                "data": {"reward_title": campaign.name_fa, "code": code},
+                "idempotency_key": f"club:referral:{int(referral.id)}:{side}:code",
+            })
         return
     raise RuntimeError(f"Unsupported referral reward kind: {kind}")
 
 
 def finalize_due(db: Session, client: httpx.Client, club_settings: ClubSettings,
-                 now: datetime | None = None, limit: int = 200) -> int:
+                 now: datetime | None = None, limit: int = 200,
+                 notifications: list[dict] | None = None) -> int:
     """Award pending referrals after the order return window, with retry-safe codes and points."""
     if not club_settings.enabled:
         return 0
@@ -220,7 +229,7 @@ def finalize_due(db: Session, client: httpx.Client, club_settings: ClubSettings,
             else:
                 try:
                     _award_side(db, client, club_settings, campaign, referral,
-                                "inviter", int(referral.inviter_user_id), now)
+                                "inviter", int(referral.inviter_user_id), now, notifications)
                 except Exception:
                     log.exception("inviter referral reward failed; referral %s will retry", referral.id)
                     continue
@@ -231,7 +240,7 @@ def finalize_due(db: Session, client: httpx.Client, club_settings: ClubSettings,
         if str(campaign.invitee_kind or "none") in {"points", "code"} and referral.invitee_rewarded_at is None:
             try:
                 _award_side(db, client, club_settings, campaign, referral,
-                            "invitee", int(referral.invitee_user_id), now)
+                            "invitee", int(referral.invitee_user_id), now, notifications)
             except Exception:
                 log.exception("invitee referral reward failed; referral %s will retry", referral.id)
                 continue

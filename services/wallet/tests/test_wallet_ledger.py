@@ -828,6 +828,9 @@ def test_legacy_payments_payout_adopts_reserved_balance_and_can_release(session)
 def test_payout_batch_maker_checker_csv_and_paid_result_are_audited(session, monkeypatch):
     _enable_withdrawals(monkeypatch)
     monkeypatch.setattr(settings, "maker_checker_enabled", True)
+    notices = []
+    monkeypatch.setattr(finance_api.notify_client, "withdrawal_status",
+                        lambda row, status=None, reason_fa=None: notices.append(status or row.status))
     monkeypatch.setattr(finance_api, "_iban_accounts", lambda holder, ids: {
         str(value): {"iban": "IR000000000000000000000000", "holder_name": "Test Holder"}
         for value in ids
@@ -904,6 +907,7 @@ def test_payout_batch_maker_checker_csv_and_paid_result_are_audited(session, mon
     assert balance(session, "vendor", holder_id, "available") == 350
     assert balance(session, "vendor", holder_id, "reserved") == 0
     assert reconcile_balances(session) == []
+    assert notices == ["approved", "batched", "paid", "approved", "batched", "failed"]
 
 
 def test_wallet_admin_withdrawal_queue_is_unavailable_when_all_wallet_flags_are_off(session, monkeypatch):

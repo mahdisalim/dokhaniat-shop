@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     shop_name_fa: str = "فروشگاه"
     worker_poll_sec: float = 2.0
     max_attempts: int = 6
+    # Non-OTP SMS remains off until the event-specific Verify Lookup templates exist.
+    notif_sms_non_otp_enabled: bool = False
 
 
 settings = Settings()

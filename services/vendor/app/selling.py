@@ -42,7 +42,7 @@ def panel_url(path: str = "/onboarding") -> str:
 
 
 def notify_vendor(p: VendorProfile, event: str, data: dict, key: str) -> None:
-    """In-app always; SMS to the store mobile; email only if enabled + verified + opted in (app.notify)."""
+    """In-app always; non-OTP SMS only when enabled; email only if enabled, verified and opted in."""
     from app import notify
     notify.dispatch(p, event, data, key)
 

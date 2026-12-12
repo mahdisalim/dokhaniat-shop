@@ -16,6 +16,7 @@ from app import contacts, providers, templates
 from app.config import settings
 from app.models import DeliveryAttempt, Message, StaffRecipient
 from app.providers import DeliveryError, OutMessage
+from app.providers.kavenegar import event_template
 
 log = logging.getLogger("marketplace.notifications")
 
@@ -154,8 +155,12 @@ def enqueue(
             continue
         enabled = templates.get_template(db, event, ch)["enabled"]
         provider_off = bool(enabled and sensitive and providers.provider_for(ch).name == "off")
-        status = "skipped" if not enabled or provider_off else "queued"
-        last_error = "template disabled" if not enabled else "provider off" if provider_off else ""
+        sms_disabled = ch == "sms" and not event.startswith("otp_") and not settings.notif_sms_non_otp_enabled
+        sms_template_missing = (ch == "sms" and not event.startswith("otp_")
+                                and settings.notif_sms_non_otp_enabled and event_template(event, data) is None)
+        status = "skipped" if not enabled or provider_off or sms_disabled or sms_template_missing else "queued"
+        last_error = ("non-otp sms disabled" if sms_disabled else "no sms template" if sms_template_missing
+                      else "template disabled" if not enabled else "provider off" if provider_off else "")
         m = Message(
             idempotency_key=key, event=event, channel=ch, audience=aud, recipient=rcpt,
             user_id=int(rcpt[5:]) if rcpt.startswith("user:") else None,
@@ -174,6 +179,8 @@ def enqueue(
             dup += 1
             continue
         created.append(m)
+        if status == "skipped" and ch == "sms" and not event.startswith("otp_"):
+            log.info("notification skipped id=%s event=%s channel=sms reason=%s", m.id, event, last_error)
     return created, dup
 
 
@@ -285,14 +292,21 @@ def deliver(db: Session, message_id: int) -> Message | None:
         data = json.loads(m.data_json or "{}")
     except ValueError:
         data = {}
+    if m.channel == "sms" and not m.event.startswith("otp_") and not settings.notif_sms_non_otp_enabled:
+        _finish(m, "skipped", "non-otp sms disabled")
+        db.commit()
+        log.info("notification skipped id=%s event=%s channel=sms reason=non-otp sms disabled", m.id, m.event)
+        return m
     data.setdefault("customer_name", "مشتری گرامی")
     t0 = time.monotonic()
     provider_name = ""
     try:
         to = _resolve(m, data)
         if not to:
-            _finish(m, "skipped", "no verified address for this channel")
+            reason = "no email address" if m.channel == "email" else "no verified address for this channel"
+            _finish(m, "skipped", reason)
             db.commit()
+            log.info("notification skipped id=%s event=%s channel=%s reason=%s", m.id, m.event, m.channel, reason)
             return m
         m.resolved_to = to[:255]
         r = templates.render(db, m.event, m.channel, data)
@@ -307,7 +321,7 @@ def deliver(db: Session, message_id: int) -> Message | None:
         res = prov.send(OutMessage(channel=m.channel, to=to, subject=r["subject"], text=r["text"],
                                    html=r["html"], event=m.event, otp_code=otp_code,
                                    sensitive_code=str(data.get("code") or "") if m.sensitive else "",
-                                   meta={"ttl_min": data.get("ttl_min")} if otp_code else {}))
+                                   meta={"ttl_min": data.get("ttl_min"), "data": data} if otp_code else {"data": data}))
         m.attempts += 1
         m.provider = res.provider
         m.provider_ref = res.ref or ""
@@ -315,7 +329,7 @@ def deliver(db: Session, message_id: int) -> Message | None:
                                error="provider off" if res.skipped else "",
                                duration_ms=int((time.monotonic() - t0) * 1000)))
         if res.skipped:
-            _finish(m, "skipped", "provider off")
+            _finish(m, "skipped", res.skip_reason or "provider off")
         else:
             m.sent_at = now()
             _finish(m, "sent")

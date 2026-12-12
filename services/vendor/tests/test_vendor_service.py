@@ -41,6 +41,7 @@ class FakeCore:
         self.notified = []
         self.logos = []
         self.pf = False
+        self.notify_status = "queued"
 
     def __call__(self, method, base, path, *, json=None, params=None, files=None):
         self.calls.append((method, path, json))
@@ -65,7 +66,7 @@ class FakeCore:
             return (200, {"id": 1}) if path.endswith("/1") else (404, {"detail": "no"})
         if path == "/internal/send":
             self.notified.append(json)
-            return 200, {"ok": True}
+            return 200, {"ok": True, "messages": [{"status": self.notify_status}]}
         if path.startswith("/internal/vendor-orders/") and path.endswith("/status"):
             return 200, {**SNAP, "status": json["status"], "tracking_code": json.get("tracking_code"), "version": 3}
         if path == "/internal/vendor-orders":
@@ -149,6 +150,11 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
 
 
 def test_onboarding_review_approve_and_licence_gate(monkeypatch):
+    from app.config import settings
+
+    # This integration test checks the notification delivery request. The
+    # production default remains disabled; enable it explicitly for the test.
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     u, admin = tok(31), tok(1, "super_admin")
@@ -378,15 +384,17 @@ def test_kyc_privacy_encryption_and_file_access(monkeypatch):
 
 def test_notification_email_prefs_and_inbox(monkeypatch):
     """Phone-first sellers: optional email (verified by code), per-type email prefs, in-app inbox.
-    With VENDOR_EMAIL_ENABLED off nothing is emailed and verification waits; SMS + in-app keep working."""
+    With VENDOR_EMAIL_ENABLED and non-OTP SMS off, email verification waits and notices stay in-app."""
     from app.config import settings
     fake = FakeCore()
     monkeypatch.setattr(core, "request", fake)
     monkeypatch.setattr(settings, "vendor_email_enabled", False)
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", False)
     u = tok(61)
     assert client.post("/applications", json={"shop_name_fa": "فروشگاه اعلان", "slug": "notify-shop"}, headers=u).status_code == 200
     s = client.get("/me/notification-settings", headers=u).json()
     assert s["email"] == "" and s["email_sending_available"] is False and s["email_message_fa"]
+    assert s["sms_non_otp_enabled"] is False and all(not g["sms"] for g in s["groups"])
     assert {g["key"] for g in s["groups"]} == {"new_order", "review", "licence", "returns", "fulfilment", "wallet_debt"}
     assert client.put("/me/notification-email", json={"email": "not-an-email"}, headers=u).status_code == 422
     r = client.put("/me/notification-email", json={"email": "Seller@Example.test"}, headers=u)
@@ -397,7 +405,7 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     assert client.put("/me/notification-settings/prefs", json={"email": {"bogus": True}}, headers=u).status_code == 422
     r = client.put("/me/notification-settings/prefs", json={"email": {"review": True, "licence": True}}, headers=u)
     assert {g["key"]: g["email"] for g in r.json()["groups"]} == {"new_order": False, "review": True, "licence": True, "returns": False, "fulfilment": False, "wallet_debt": False}
-    # submit-type notification while email is off: in-app row + no email target
+    # With non-OTP SMS and email off, submit-type notifications remain in-app only.
     from app import notify
     from app.models import VendorProfile
     db = Session()
@@ -409,13 +417,23 @@ def test_notification_email_prefs_and_inbox(monkeypatch):
     notify.dispatch(p, "vendor_onboarding_status", {"status_fa": "تکراری"}, key="t:1")  # deduped
     db.close()
     sent = [n for n in fake.notified if n["idempotency_key"] == "t:1"]
-    assert sent and all(t["channel"] == "sms" for n in sent for t in n["to"])
+    assert sent == []
     inbox = client.get("/me/notifications", headers=u).json()
     assert inbox["unread"] == 1 and inbox["items"][0]["title_fa"].startswith("وضعیت فروشگاه")
-    assert inbox["items"][0]["link"] == "/onboarding" and inbox["items"][0]["channels"] == ["in_app", "sms"]
+    assert inbox["items"][0]["link"] == "/onboarding" and inbox["items"][0]["channels"] == ["in_app"]
     # turn email on: code is sent by email only, verify, then opted-in groups also go by email
     monkeypatch.setattr(settings, "vendor_email_enabled", True)
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
+    assert client.get("/me/notification-settings", headers=u).json()["sms_non_otp_enabled"] is True
     monkeypatch.setattr(settings, "vendor_email_resend_sec", 0)
+    fake.notify_status = "skipped"
+    failed = client.post("/me/notification-email/resend", headers=u)
+    assert failed.status_code == 503 and failed.json()["detail"]["code"] == "email_unavailable"
+    from app.models import VendorProfile
+    with Session() as db:
+        profile = db.query(VendorProfile).filter_by(user_id=61).one()
+        assert profile.notify_email_code_hash == "" and profile.notify_email_code_expires_at is None
+    fake.notify_status = "queued"
     r = client.post("/me/notification-email/resend", headers=u)
     assert r.status_code == 200 and r.json()["code_sent"] is True
     mail = [n for n in fake.notified if n["event"] == "vendor_email_verify"][-1]
@@ -471,6 +489,10 @@ def test_wallet_debt_sweep_hides_products_and_reminds_at_tehran_hours(monkeypatc
     from app.config import settings
     from app.models import VendorNotification, VendorProfile
     from app.selling import sync_wallet_debt
+
+    # Exercise outbound notification routing while keeping the global default
+    # (non-OTP SMS disabled) unchanged for other tests and deployments.
+    monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
 
     db = Session()
     profile = VendorProfile(user_id=3426, slug="wallet-debt-reminder-test", shop_name_fa="فروشگاه بدهکار",

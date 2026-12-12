@@ -8,16 +8,62 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.internal_auth import internal_headers
 
 log = logging.getLogger("marketplace.auth.notify")
+_security_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="auth-security-notif")
+security_recorders = []
 
 
 def notifications_url() -> str:
     return (os.environ.get("NOTIFICATIONS_SERVICE_URL") or "").strip().rstrip("/")
+
+
+def send_security_alert(*, user_id: int, action_fa: str) -> bool:
+    """Best-effort async notice after a committed account-security change."""
+    enabled = (os.environ.get("SECURITY_ALERTS_ENABLED", "true") or "true").strip().lower()
+    if enabled not in {"1", "true", "yes", "on"}:
+        return False
+    payload = {
+        "event": "account_security",
+        "user_id": int(user_id),
+        "channels": ["email", "sms"],
+        "data": {"action_fa": action_fa, "time_hm": datetime.now(ZoneInfo("Asia/Tehran")).strftime("%H:%M")},
+        "idempotency_key": f"account-security:{int(user_id)}:{uuid.uuid4().hex}",
+    }
+    for recorder in list(security_recorders):
+        try:
+            recorder(payload)
+        except Exception:  # noqa: BLE001 - security notices never affect account operations
+            log.exception("security notification recorder failed")
+    if security_recorders:
+        return True
+    if not notifications_url():
+        return False
+    try:
+        _security_pool.submit(_post_security_alert, payload)
+        return True
+    except RuntimeError:  # interpreter shutting down
+        return False
+
+
+def _post_security_alert(payload: dict) -> None:
+    base = notifications_url()
+    if not base:
+        return
+    try:
+        r = httpx.post(f"{base}/internal/send", json=payload, headers=internal_headers(), timeout=2.0)
+        if r.status_code != 200:
+            log.warning("account security notification returned HTTP %s", r.status_code)
+    except httpx.HTTPError as e:
+        log.warning("account security notification unavailable: %s", type(e).__name__)
 
 
 def send_otp(*, channel: str, target: str, code: str, purpose: str, challenge_id: int | None, ttl_min: int) -> bool:

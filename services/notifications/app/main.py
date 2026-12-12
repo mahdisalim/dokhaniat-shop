@@ -7,7 +7,7 @@ import os as _os
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -168,6 +168,33 @@ def admin_retry(message_id: int, background: BackgroundTasks, db: Session = Depe
     db.commit()
     background.add_task(_deliver_now, [m.id])
     return _msg_out(m)
+
+
+class ExpireStaleIn(BaseModel):
+    older_than_hours: int = Field(default=24, ge=1, le=24 * 365)
+    statuses: list[str] = Field(default_factory=lambda: ["dead", "skipped", "failed"])
+    dry_run: bool = True
+
+
+@app.post("/internal/admin/messages/expire-stale")
+def admin_expire_stale(body: ExpireStaleIn, db: Session = Depends(get_db)):
+    allowed = {"dead", "skipped", "failed"}
+    statuses = list(dict.fromkeys(s for s in body.statuses if s in allowed))
+    if not statuses:
+        raise HTTPException(422, {"message_fa": "حداقل یک وضعیت معتبر انتخاب کنید", "code": "bad_statuses"})
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=body.older_than_hours)
+    query = (db.query(Message).filter(Message.status.in_(statuses), Message.created_at < cutoff)
+             .order_by(Message.id).limit(5000))
+    rows = query.all()
+    count = len(rows)
+    if body.dry_run:
+        return {"dry_run": True, "count": count, "older_than_hours": body.older_than_hours, "statuses": statuses}
+    for row in rows:
+        row.status = "expired"
+        row.last_error = "پاک‌سازی پس از فعال‌سازی ارسال"
+        row.locked_at = None
+    db.commit()
+    return {"dry_run": False, "count": len(rows), "older_than_hours": body.older_than_hours, "statuses": statuses}
 
 
 class TestIn(BaseModel):

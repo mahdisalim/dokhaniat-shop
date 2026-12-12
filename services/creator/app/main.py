@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import Article, Decision, Profile, ProductRequest, Video
+from app import notify_client
 from app.security import require_admin, require_roles
 
 app = FastAPI(title="Creator")
@@ -61,7 +62,8 @@ def club_call(method: str, path: str, request: Request, body: dict | None = None
 
 
 def view(row):
-    return {col.name: getattr(row, col.name) for col in row.__table__.columns}
+    return {col.name: getattr(row, col.name) for col in row.__table__.columns
+            if col.name != "idempotency_key"}
 
 
 def own(db, user, approved=False):
@@ -309,15 +311,26 @@ def decide(db, row, action, reason, actor, transitions):
     ):
         raise HTTPException(422, "ثبت دلیل الزامی است")
     row.status, row.review_note = targets[row.status], reason
-    db.add(
-        Decision(
+    decision = Decision(
             entity=row.__tablename__,
             entity_id=row.id,
             actor=int(actor["sub"]),
             action=action,
             reason=reason,
         )
-    )
+    db.add(decision)
+    return decision
+
+
+def _review_status_fa(status: str) -> str:
+    return {
+        "approved": "تأیید شد",
+        "published": "تأیید و منتشر شد",
+        "needs_changes": "نیاز به اصلاح دارد",
+        "rejected": "رد شد",
+        "suspended": "تعلیق شد",
+        "draft": "از انتشار خارج شد",
+    }.get(status, "وضعیت بررسی به‌روز شد")
 
 
 @app.post("/admin/creators/{profile_id}/{action}")
@@ -329,7 +342,7 @@ def review_profile(
     admin=Depends(require_admin),
 ):
     row = db.get(Profile, profile_id, with_for_update=True)
-    decide(
+    decision = decide(
         db,
         row,
         action,
@@ -364,6 +377,9 @@ def review_profile(
                 files={"file": ("avatar.webp", avatar, "image/webp")},
             )
     db.commit()
+    notify_client.review_status(user_id=int(row.user_id), item_fa="پروفایل تولیدکننده",
+                                status_fa=_review_status_fa(row.status), reason=body.reason,
+                                key=f"creator-review:{decision.id}")
     return view(row)
 
 
@@ -381,7 +397,7 @@ def review_article(
     profile = db.get(Profile, row.profile_id, with_for_update=True)
     if action == "approve" and profile.status != "approved":
         raise HTTPException(409)
-    decide(
+    decision = decide(
         db,
         row,
         action,
@@ -407,6 +423,9 @@ def review_article(
             },
         )
     db.commit()
+    notify_client.review_status(user_id=int(profile.user_id), item_fa=f"مقالهٔ «{row.title}»",
+                                status_fa=_review_status_fa(row.status), reason=body.reason,
+                                key=f"creator-review:{decision.id}")
     return view(row)
 
 

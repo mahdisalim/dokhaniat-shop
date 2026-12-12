@@ -579,6 +579,12 @@ def submit(payload: dict = Depends(get_auth_payload), p: VendorProfile = Depends
     selling.notify_vendor(p, "vendor_onboarding_status", {"status_fa": STATUS_FA["submitted"], "reason": "",
                                                           "panel_url": selling.panel_url("/onboarding")},
                           key=f"vendor_status:{p.id}:submitted:{p.review_round}")
+    from app.notify import notify_staff
+    notify_staff("staff_vendor_application", {
+        "shop_name_vendor": p.shop_name_fa,
+        "vendor_id": p.catalog_vendor_id or p.id,
+        "admin_url": "/vendors",
+    }, key=f"vendor-application:{p.id}:submitted:{p.review_round}")
     return onboarding_state(db, p)
 
 

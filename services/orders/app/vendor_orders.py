@@ -25,6 +25,7 @@ from app.config import settings
 from app.db import get_db
 from app.internal_auth import internal_headers
 from app.models import EventOutbox, Order, OrderItem, OrderStatusHistory, VendorOrder, VendorOrderHistory
+from app import notif_client
 
 log = logging.getLogger("orders.vendor_orders")
 
@@ -244,9 +245,13 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
     tracking = (body.tracking_code or "").strip() or None
     carrier = (body.carrier or "").strip()
     mode = vo.fulfillment_mode
+    tracking_changed = False
+    history = None
     if target == cur and (tracking or carrier) and cur in {"shipped", "accepted", "preparing"} and mode == "vendor_direct":
-        if tracking:
+        old_tracking = vo.tracking_code or ""
+        if tracking and tracking != old_tracking:
             vo.tracking_code = tracking  # tracking code edit only
+            tracking_changed = True
         if carrier:
             vo.carrier = carrier
     else:
@@ -281,15 +286,49 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
         vo.liability_leg = F.liability_after(mode, target, vo.liability_leg or "")
         if body.note:
             vo.status_note = body.note
-        db.add(VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=target, note=body.note or "",
-                                  actor=body.actor or "", liability_leg=vo.liability_leg))
+        history = VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=target, note=body.note or "",
+                                     actor=body.actor or "", liability_leg=vo.liability_leg)
+        db.add(history)
         db.add(OrderStatusHistory(
             order_id=vo.order_id, from_status="", to_status=order.status if order else "",
             note=f"زیرسفارش {vo.vendor_name_fa or vo.vendor_id}: {STATUS_FA.get(target, target)}",
             actor_name=body.actor or ("فروشنده" if actor_kind == "vendor" else "فروشگاه"),
         ))
     emit(db, vo)
+    if history is not None and target in {"accepted", "shipped", "ready_for_pickup", "delivered", "cancelled", "rejected"}:
+        db.flush()
+        _notify_customer_status(db, vo, history.id, target)
+    elif tracking_changed:
+        history = VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=cur,
+                                     note="کد رهگیری به‌روزرسانی شد", actor=body.actor or "",
+                                     liability_leg=vo.liability_leg)
+        db.add(history)
+        db.flush()
+        _notify_customer_status(db, vo, history.id, "tracking_updated")
     return vo
+
+
+def _notify_customer_status(db: Session, vo: VendorOrder, history_id: int, variant: str) -> None:
+    order = vo.order
+    if order is None or not order.user_id:
+        return
+    code = (vo.tracking_code or "").strip() or "-"
+    data = {
+        "order_id": order.id,
+        "suborder_id": vo.id,
+        "vendor_name": vo.vendor_name_fa or "",
+        "status_fa": "کد رهگیری به‌روزرسانی شد" if variant == "tracking_updated" else STATUS_FA.get(variant, variant),
+        "tracking_code": code,
+        "carrier": vo.carrier or "",
+        "order_url": notif_client.public_url(f"/account/orders/{order.id}"),
+        "variant": variant,
+    }
+    key = f"suborder:{vo.id}:tracking:{history_id}" if variant == "tracking_updated" else f"suborder:{vo.id}:status:{history_id}"
+    user_id = int(order.user_id)
+    notif_client.after_commit(db, lambda: notif_client.send(
+        "suborder_status", data=data, user_id=user_id, idempotency_key=key,
+        channels=["email", "sms"],
+    ))
 
 
 def _load(db: Session, vo_id: int) -> VendorOrder:
