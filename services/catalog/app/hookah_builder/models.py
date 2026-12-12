@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -124,3 +125,27 @@ class CompatOverride(Base):
     reason_fa: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HookahBuild(Base):
+    """A saved hookah set. User and guest ownership are scalar references across services."""
+    __tablename__ = "hookah_build"
+    __table_args__ = (
+        CheckConstraint("source IN ('user', 'admin', 'creator')", name="ck_hookah_build_source"),
+        CheckConstraint("status IN ('draft', 'pending', 'published')", name="ck_hookah_build_status"),
+        CheckConstraint("price_snapshot_toman >= 0", name="ck_hookah_build_price_snapshot"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    share_code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    guest_token: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="admin")
+    creator_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    title_fa: Mapped[str] = mapped_column(String(255), nullable=False)
+    slots_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    price_snapshot_toman: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

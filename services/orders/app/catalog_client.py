@@ -43,6 +43,21 @@ def fetch_products(ids: list[int]) -> dict[int, dict]:
     return out
 
 
+def fetch_hookah_ready_set(share_code: str) -> dict | None:
+    """Fetch one published set over the authenticated service-to-service channel."""
+    code = str(share_code or "").strip()
+    if not code or len(code) > 32:
+        return None
+    with _client() as client:
+        r = client.get(f"{settings.catalog_service_url}/internal/hookah-ready-sets/{code}")
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise HTTPException(502, "خطا در دریافت ست آمادهٔ قلیان")
+        data = r.json()
+    return data if isinstance(data, dict) else None
+
+
 def require_product(product_id: int) -> dict:
     p = fetch_product(product_id)
     if not p:
