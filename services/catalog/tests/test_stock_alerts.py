@@ -40,8 +40,10 @@ def _admin():
 
 def test_notify_me_flow_and_restock_notifies(monkeypatch):
     import httpx
+    from app import stock_alerts
     from app.config import settings
 
+    monkeypatch.setattr(stock_alerts._stock_alert_pool, "submit", lambda fn, *args: fn(*args))
     calls = []
     monkeypatch.setattr(settings, "notifications_service_url", "http://notifications:8000")
     monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "false")
@@ -87,7 +89,8 @@ def test_notify_me_flow_and_restock_notifies(monkeypatch):
     assert rows and sum(a.notified_at is not None for a in rows) == 1
     assert next(a for a in rows if a.channel == "email").notified_at is not None
     assert next(a for a in rows if a.channel == "sms").notified_at is None
-    assert {call[1] for call in calls} == {"email", "sms"}
+    # Disabled non-OTP SMS is filtered locally; it never reaches notifications.
+    assert {call[1] for call in calls} == {"email"}
     # When SMS is later enabled, the still-pending alert gets a fresh idempotency key.
     monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "true")
     from app.stock_alerts import notify_products
@@ -95,7 +98,7 @@ def test_notify_me_flow_and_restock_notifies(monkeypatch):
     db = TS()
     assert notify_products(db, [pid]) == 1
     sms_keys = [call[2] for call in calls if call[1] == "sms"]
-    assert len(sms_keys) == 2 and sms_keys[0] != sms_keys[1]
+    assert len(sms_keys) == 1
     db.close()
     db.close()
     # in stock now -> no new alert stored
@@ -106,9 +109,11 @@ def test_notify_me_flow_and_restock_notifies(monkeypatch):
 
 def test_empty_category_notifies_once_after_a_product_becomes_available(monkeypatch):
     from app.models import Category, CategoryStockAlert, Subcategory
+    from app import stock_alerts
     import httpx
     from app.config import settings
 
+    monkeypatch.setattr(stock_alerts._stock_alert_pool, "submit", lambda fn, *args: fn(*args))
     monkeypatch.setattr(settings, "notifications_service_url", "http://notifications:8000")
     calls = []
 
@@ -146,6 +151,52 @@ def test_empty_category_notifies_once_after_a_product_becomes_available(monkeypa
         notify_categories(db)
         assert db.query(CategoryStockAlert).filter_by(category_id=category_id).count() == 0
     sms_keys = [key for channel, key in calls if channel == "sms"]
-    assert len(sms_keys) == 2 and sms_keys[0] != sms_keys[1]
+    assert len(sms_keys) == 1
     assert c.post(path, json=body).json()["already_in_stock"]
+    app.dependency_overrides.pop(get_db, None)
+
+
+def test_stock_notifications_are_queued_after_commit_only_on_availability_transition(monkeypatch):
+    import httpx
+    from app import stock_alerts
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "notifications_service_url", "http://notifications:8000")
+    monkeypatch.setenv("NOTIF_SMS_NON_OTP_ENABLED", "false")
+    queued = []
+    calls = []
+    monkeypatch.setattr(stock_alerts._stock_alert_pool, "submit", lambda fn, *args: queued.append((fn, args)))
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"messages": [{"channel": "email", "status": "queued"}]}
+
+    def fake_post(url, *, json, **kwargs):
+        calls.append(json["to"][0]["channel"])
+        return Response()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    c = _client()
+    with TS.begin() as db:
+        product = Product(sku="ASYNC-1", name_fa="نمونه", price_toman=1000, stock=0, reserved=0, is_active=True)
+        db.add(product)
+        db.flush()
+        product_id = product.id
+    assert c.post(f"/products/{product_id}/notify-me", json={"email": "async@example.test"}).json()["ok"]
+
+    with TS() as db:
+        LocalDbInventory().set_on_hand(db, product_id, 3, reason="manual_adjust", note="restock")
+    assert len(queued) == 1 and calls == []
+    job, args = queued.pop()
+    job(*args)
+    assert calls == ["email"]
+    with TS() as db:
+        alert = db.query(StockAlert).filter_by(product_id=product_id).one()
+        assert alert.notified_at is not None
+
+    with TS() as db:
+        LocalDbInventory().set_on_hand(db, product_id, 5, reason="manual_adjust", note="increase")
+    assert queued == []
     app.dependency_overrides.pop(get_db, None)

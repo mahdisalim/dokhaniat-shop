@@ -269,3 +269,24 @@ def test_internal_user_contact():
     assert d["email"] == "contact-qa@example.com" and d["email_verified"] is True
     assert d["phone_verified"] is False and "password_hash" not in d
     assert client.get("/internal/users/999999/contact", headers=INTERNAL_HEADERS).status_code == 404
+
+
+def test_security_notice_uses_tehran_time_and_sms_channel(monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    recorded = []
+
+    class FixedDateTime:
+        @classmethod
+        def now(cls, tz=None):
+            assert isinstance(tz, ZoneInfo) and tz.key == "Asia/Tehran"
+            return datetime(2026, 12, 12, 13, 45, tzinfo=tz)
+
+    monkeypatch.setattr(notify_client, "datetime", FixedDateTime)
+    monkeypatch.setattr(notify_client, "security_recorders", [recorded.append])
+    monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "true")
+
+    assert notify_client.send_security_alert(user_id=8, action_fa="تغییر رمز") is True
+    assert recorded[0]["channels"] == ["email", "sms"]
+    assert recorded[0]["data"]["time_hm"] == "13:45"
