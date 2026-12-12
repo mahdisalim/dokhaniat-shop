@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     feature_wallet: bool = False
     feature_wallet_customer_topup: bool = False
+    topup_unlimited: bool = False
     feature_wallet_pay_orders: bool = False
     feature_wallet_mixed_pay: bool = False
     feature_wallet_vendor: bool = False

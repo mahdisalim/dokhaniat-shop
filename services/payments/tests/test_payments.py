@@ -72,7 +72,8 @@ class FakeClient:
         if "/internal/holders/vendor/" in str(url) and str(url).endswith("/deposits"):
             return FakeResp({"ok": True}, FakeClient.WALLET_DEPOSIT_STATUS)
         if "/internal/holders/customer/" in str(url) and str(url).endswith("/topup-policy"):
-            return FakeResp({"allowed": True}, FakeClient.WALLET_TOPUP_POLICY_STATUS)
+            return FakeResp({"allowed": True, "max_toman": None, "max_balance_toman": None},
+                            FakeClient.WALLET_TOPUP_POLICY_STATUS)
         if "/internal/holders/customer/" in str(url) and str(url).endswith("/topups"):
             return FakeResp({"ok": True, "max_balance_exceeded": False}, FakeClient.WALLET_TOPUP_STATUS)
         if "/order-holds/" in str(url) and str(url).endswith("/recover-capture"):
@@ -118,6 +119,10 @@ def test_fake_pay_flow():
 def test_internal_routes_need_token():
     assert client.get("/internal/anything").status_code == 403
     assert client.get("/internal/anything", headers={"X-Internal-Token": "wrong"}).status_code == 403
+
+
+def test_authorize_wallet_topup_accepts_unlimited_policy_with_null_caps():
+    main_mod._authorize_wallet_topup(7, 50_000_000_000)
 
 
 def test_docs_disabled():
