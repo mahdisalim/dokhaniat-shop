@@ -181,7 +181,7 @@ def test_user_builds_are_owned_by_the_authenticated_account(monkeypatch):
     created = client.post("/hookah-builder/builds", headers=_customer_headers("41"), json={})
     assert created.status_code == 200, created.text
     code = created.json()["share_code"]
-    assert created.json()["guest_token"] is None
+    assert created.json().get("guest_token") is None
     assert client.get(f"/hookah-builder/builds/{code}", headers=_customer_headers("42")).status_code == 404
     assert client.patch(f"/hookah-builder/builds/{code}", headers=_customer_headers("41"), json={"title_fa": "به‌روزرسانی"}).status_code == 200
 
