@@ -3,7 +3,7 @@
 # data. Option lists are generic vocabulary; brand / origin values come from the products themselves.
 # Activate with PRODUCT_SCHEMA_PATH=/app/content/verticals/tobacco/product-schema.yaml
 # Seeding is insert-missing only; admin «قالب مشخصات» owns the fields afterwards.
-groups: [برند و مبدأ, مشخصات اصلی, طعم و قدرت, باتری و شارژ, ابعاد و بسته‌بندی]
+groups: [برند و مبدأ, مشخصات اصلی, طعم و قدرت, باتری و شارژ, ابعاد و بسته‌بندی, ابعاد و اتصالات]
 types:
   # سیگار
   - { key: cigarette, label: سیگار, category: cigarette }
@@ -11,6 +11,16 @@ types:
   - { key: cigarillo, label: سیگاریلو, category: cigarette }
   # قلیان
   - { key: hookah, label: قلیان و قطعات, category: hookah }
+  - { key: hookah-stem, label: ساق قلیان, category: hookah }
+  - { key: hookah-base, label: بدنه و پایه قلیان, category: hookah }
+  - { key: hookah-bowl, label: سری قلیان, category: hookah }
+  - { key: hookah-grommet, label: واشر قلیان, category: hookah }
+  - { key: hookah-hmd, label: مدیریت حرارت قلیان, category: hookah }
+  - { key: hookah-hose, label: شلنگ قلیان, category: hookah }
+  - { key: hookah-mouthpiece, label: سری شلنگ قلیان, category: hookah }
+  - { key: hookah-tongs, label: انبر قلیان, category: hookah }
+  - { key: hookah-burner, label: سرشعله قلیان, category: hookah }
+  - { key: complete-hookah, label: قلیان کامل, category: hookah }
   - { key: hookah-tobacco, label: تنباکو و معسل قلیان, category: hookah }
   - { key: charcoal, label: ذغال قلیان, category: hookah }
   # ویپ و پاد
@@ -49,6 +59,12 @@ fields:
   - { types: [hookah], key: hookah_part, label: نوع, kind: enum, group: مشخصات اصلی, filterable: true, options: [قلیان کامل, سر قلیان, کوزه, شلنگ, مارپیچ و سری, لوازم و قطعات] }
   - { types: [hookah], key: height_cm, label: ارتفاع, kind: number, unit: سانتی‌متر, group: ابعاد و بسته‌بندی, filterable: true }
   - { types: [hookah], key: material, label: جنس, kind: enum, group: مشخصات اصلی, filterable: true, options: [استیل, برنج, آلومینیوم, شیشه, سفال, چوب, سیلیکون] }
+  - { types: [hookah-stem, hookah-base], key: base_joint, label: اتصال پایه, kind: enum, group: ابعاد و اتصالات, filterable: true, options: [] }
+  - { types: [hookah-stem, hookah-bowl], key: bowl_seat, label: نشیمن سری, kind: enum, group: ابعاد و اتصالات, filterable: true, options: [] }
+  - { types: [hookah-base, hookah-hose], key: hose_port, label: اتصال شلنگ, kind: enum, group: ابعاد و اتصالات, filterable: true, options: [] }
+  - { types: [hookah-hmd], key: hmd_seat, label: نشیمن مدیریت حرارت, kind: enum, group: ابعاد و اتصالات, filterable: true, options: [] }
+  - { types: [hookah-stem], key: downstem_depth, label: عمق لوله داخلی, kind: number, unit: mm, group: ابعاد و اتصالات, filterable: true }
+  - { types: [complete-hookah], key: included_slots, label: قطعات داخل ست, kind: multi, group: مشخصات اصلی, options: [] }
   - { types: [hookah-tobacco, pipe-tobacco, rolling-tobacco], key: net_weight_g, label: وزن خالص, kind: number, unit: گرم, group: ابعاد و بسته‌بندی, filterable: true }
   - { types: [charcoal], key: charcoal_kind, label: نوع ذغال, kind: enum, group: مشخصات اصلی, filterable: true, options: [ذغال نارگیل, ذغال فشرده, ذغال خودسوز] }
   - { types: [charcoal], key: weight_kg, label: وزن, kind: number, unit: کیلوگرم, group: ابعاد و بسته‌بندی }

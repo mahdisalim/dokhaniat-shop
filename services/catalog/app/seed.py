@@ -226,6 +226,10 @@ def main() -> None:
             db.commit()
             _maybe_seed_builder(db, force)
             _plan_seed(db)
+            from app.hookah_builder.seed import seed_hookah_builder
+            hookah_report = seed_hookah_builder(db)
+            db.commit()
+            print("hookah_builder_seed:", json.dumps(hookah_report, ensure_ascii=False))
             return
 
         # Fallback without YAML
@@ -258,6 +262,10 @@ def main() -> None:
         if not db.query(SiteContent).first():
             db.add(SiteContent(payload_json="{}"))
             db.commit()
+        from app.hookah_builder.seed import seed_hookah_builder
+        hookah_report = seed_hookah_builder(db)
+        db.commit()
+        print("hookah_builder_seed:", json.dumps(hookah_report, ensure_ascii=False))
     finally:
         db.close()
 
