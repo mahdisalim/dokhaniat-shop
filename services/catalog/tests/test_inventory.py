@@ -99,10 +99,7 @@ def test_insufficient_is_all_or_nothing():
     db.close()
 
 
-def test_adopt_legacy_keeps_available(monkeypatch):
-    from app import stock_alerts
-
-    monkeypatch.setattr(stock_alerts._stock_alert_pool, "submit", lambda *args, **kwargs: None)
+def test_adopt_legacy_keeps_available():
     pid = _product(stock=3, sku="INV-legacy")  # already decremented by old payment path
     db = TestingSession()
     inv.adopt_legacy_reserve(db, 404, [{"product_id": pid, "qty": 2}])
