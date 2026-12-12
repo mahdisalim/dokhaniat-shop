@@ -283,7 +283,7 @@ export default function QuoteBuilderPage() {
                           {ln.discount_kind !== 'none' && (
                             ln.discount_kind === 'amount'
                               ? <MoneyInput ariaLabel="مبلغ تخفیف ردیف به تومان" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />
-                              : <NumberInput ariaLabel="درصد تخفیف ردیف" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />}
+                              : <NumberInput ariaLabel="درصد تخفیف ردیف" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />
                           )}
                         </div>
                       ) : (ln.discount_kind === 'none' ? '—' : `${ln.discount_kind === 'percent' ? `${ln.discount_value}٪` : formatToman(ln.discount_value)}`)}
@@ -315,7 +315,7 @@ export default function QuoteBuilderPage() {
               {q.manual_discount_kind !== 'none' && (
                 q.manual_discount_kind === 'amount'
                   ? <MoneyInput ariaLabel="مبلغ تخفیف کل به تومان" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />
-                  : <NumberInput ariaLabel="درصد تخفیف کل" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />}
+                  : <NumberInput ariaLabel="درصد تخفیف کل" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />
               )}
               <input className="input" placeholder="دلیل تخفیف" disabled={!draft} value={q.manual_discount_reason}
                 onChange={(e) => scheduleSave({ ...q, manual_discount_reason: e.target.value })} />
