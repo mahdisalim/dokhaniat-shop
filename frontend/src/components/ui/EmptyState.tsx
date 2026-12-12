@@ -13,7 +13,7 @@ export default function EmptyState({
     <div className="empty-state card fade-up" role="status">
       <EmptyArt kind={art} />
       <div className="stack" style={{ gap: '0.35rem', maxWidth: '34rem' }}>
-        <Title style={{ margin: 0 }}>{title}</Title>
+        <Title style={{ margin: 0, ...(titleAs === 'h1' ? { fontSize: '1.5em' } : {}) }}>{title}</Title>
         <p className="muted" style={{ margin: 0 }}>{body}</p>
       </div>
       {(actionHref || secondaryHref) && (

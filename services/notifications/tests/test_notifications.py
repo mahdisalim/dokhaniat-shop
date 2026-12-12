@@ -232,10 +232,11 @@ def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
     assert client.delete("/internal/admin/templates/consult_received/email", headers=H).json()["customized"] is False
 
 
-def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
+def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons(monkeypatch):
     from app import templates
     from app.messages import spec_for
 
+    monkeypatch.setattr(templates.settings, "admin_base_url", "https://shop.example.com")
     cases = [
         ("order_placed", {"order_id": 12, "tracking_code": "TR-12", "total": 1000,
                            "order_url": "https://shop.example.com/orders/12"}, "order_url"),
