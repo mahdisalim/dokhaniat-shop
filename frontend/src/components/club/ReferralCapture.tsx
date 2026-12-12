@@ -6,14 +6,25 @@ import { ApiError, api } from '@/lib/api';
 import { useAuth } from '@/lib/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { FEATURES } from '@/lib/features';
+import { bk } from '@/lib/brand';
 
-const STORAGE_KEY = 'dokhaniat.club.referral';
+const STORAGE_KEY = bk('club_referral');
+const LEGACY_STORAGE_KEY = 'dokhaniat.club.referral';
 const LOCAL_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+let legacyReferralMigrated = false;
 
 type StoredReferral = { code: string; at: number };
 
 function readStoredReferral(): string | null {
   try {
+    if (!legacyReferralMigrated) {
+      legacyReferralMigrated = true;
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        if (!localStorage.getItem(STORAGE_KEY)) localStorage.setItem(STORAGE_KEY, legacy);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      }
+    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const saved = JSON.parse(raw) as Partial<StoredReferral>;

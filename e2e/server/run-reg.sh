@@ -3,7 +3,13 @@
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 export ADMIN_FILE=/tmp/qa-admin.json META_FILE=/tmp/qa-meta.json
-cd /srv/isense-shop
+SHOP_HOST="${SHOP_HOST:-shop.local}"
+ADMIN_HOST="${ADMIN_HOST:-admin.shop.local}"
+E2E_BASE_URL="${E2E_BASE_URL:-http://$SHOP_HOST}"
+SHOP_BASE="${SHOP_BASE:-$E2E_BASE_URL}"
+ADMIN_BASE="${ADMIN_BASE:-http://$ADMIN_HOST}"
+export E2E_BASE_URL SHOP_BASE ADMIN_BASE
+cd "$(dirname "$HERE")"
 docker compose cp "$HERE/api/mint_admin.py" auth:/tmp/mint_admin.py >/dev/null
 docker compose exec -T -e ADMIN_FILE=/tmp/qa-admin.json -e PYTHONPATH=/app auth python /tmp/mint_admin.py 2>/dev/null | grep mint-admin
 docker compose cp auth:/tmp/qa-admin.json "$ADMIN_FILE" >/dev/null
@@ -17,9 +23,9 @@ for VP in ${REG_VPS:-1280 390}; do
   for pat in "rl:otp_send:*" "rl:otp_send_day:*" "rl:register:*" "rl:login:*" "rl:otp_verify:*" "rl:ticket:*"; do
     docker exec shop-redis redis-cli --scan --pattern "$pat" | xargs -r docker exec -i shop-redis redis-cli del >/dev/null 2>&1 || true
   done
-  docker run --rm --network host --add-host=shop.isense.lan:127.0.0.1 --add-host=admin.shop.isense.lan:127.0.0.1 \
+  docker run --rm --network host --add-host="$SHOP_HOST:127.0.0.1" --add-host="$ADMIN_HOST:127.0.0.1" \
     -v "$HERE/playwright:/work:ro" -v "$ADMIN_FILE:$ADMIN_FILE:ro" -v /tmp/pw-cache:/cache -v /tmp/reg-out:/out \
-    -e ADMIN_FILE -e OUT_META=/out/reg-meta-$VP.json -e VIEWPORTS=$VP -e SHOP_BASE=http://shop.isense.lan -e ADMIN_BASE=http://admin.shop.isense.lan \
+    -e ADMIN_FILE -e OUT_META=/out/reg-meta-$VP.json -e VIEWPORTS=$VP -e E2E_BASE_URL -e SHOP_BASE -e ADMIN_BASE \
     mcr.microsoft.com/playwright:v1.48.0-jammy bash -lc \
     'mkdir -p /tmp/w && cd /tmp/w && cp /work/*.mjs . && ln -s /cache/node_modules node_modules && node regression.mjs' || RC=1
 done

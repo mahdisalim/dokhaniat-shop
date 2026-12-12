@@ -22,6 +22,7 @@ from app.models import Cart, CartItem, Order, OrderItem, Address, WishlistItem, 
 from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CartItemOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
 from app.security import get_auth_payload, require_admin
 from app.config import settings
+from app.branding import AFFILIATE_COOKIE_NAME, BRAND_NAME, ORDER_CODE_PREFIX
 from app.guest.api import router as guest_router
 from app.admin_ext import router as admin_ext_router, render_invoice_html
 from app.tickets import router as tickets_router
@@ -60,7 +61,7 @@ async def lifespan(_app: FastAPI):
     _sweep_stop.set()
 
 
-app = FastAPI(title=f"{_os.environ.get('BRAND_NAME', 'Marketplace')} Orders Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
+app = FastAPI(title=f"{BRAND_NAME} Orders Service", version="0.1.0", lifespan=lifespan, **docs_kwargs())
 install_internal_guard(app)
 from app import ratelimit as _rl
 _rl.install_ip_context(app)
@@ -483,7 +484,7 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
     DC.reject_disabled_pickup(body.vendor_modes)
     uid = _user_id(payload)
     from app import club_client
-    affiliate_code = club_client.resolve_affiliate(request.cookies.get("dkh_aff"), uid)
+    affiliate_code = club_client.resolve_affiliate(request.cookies.get(AFFILIATE_COOKIE_NAME), uid)
     if body.channel == "wholesale":
         WC.enabled()
         if body.quote_id:
@@ -976,7 +977,7 @@ def mark_paid(order_id: int, db: Session = Depends(get_db)):
     order.paid_at = datetime.now(timezone.utc)
     order.status = normalize(order.status)
     if not order.tracking_code:
-        order.tracking_code = f"IS-{order.id:06d}"
+        order.tracking_code = f"{ORDER_CODE_PREFIX}-{order.id:06d}"
     # #13: the admin bell rings only once the order is actually paid.
     notify_new_order(db, order)
     # Phase 1: vendors see the sub-order as paid (and may accept it); the vendor service notifies them.

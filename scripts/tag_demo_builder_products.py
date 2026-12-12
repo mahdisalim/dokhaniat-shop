@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enable builder tags + ensure demo coverage products (X7). Idempotent.
+"""Legacy builder tag and demo coverage helper (X7). Idempotent.
 
 Round 6: the same demo products and tags now live in content/site.yaml and are applied by
 `python -m app.seed` (FORCE_CONTENT_SEED=1). This script stays for old databases and places

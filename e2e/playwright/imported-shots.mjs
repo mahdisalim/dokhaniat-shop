@@ -3,7 +3,8 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SHOP = process.env.SHOP_BASE || 'http://shop.isense.lan';
+const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://shop.local';
+const SHOP = process.env.SHOP_BASE || E2E_BASE_URL;
 const OUT = process.env.SHOT_DIR || '/out';
 fs.mkdirSync(OUT, { recursive: true });
 

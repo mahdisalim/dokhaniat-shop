@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <g fill="none" stroke="#C59949" stroke-opacity=".09" stroke-width="1.2">
+    <path d="M10 50C10 30 25 16 45 16c0 20-15 34-35 34z"/><path d="M10 50 31 29"/>
+    <path d="M70 110c0-20 15-34 35-34 0 20-15 34-35 34z"/><path d="M70 110l21-21"/>
+    <circle cx="90" cy="30" r="2"/><circle cx="30" cy="90" r="2"/>
+  </g>
+</svg>

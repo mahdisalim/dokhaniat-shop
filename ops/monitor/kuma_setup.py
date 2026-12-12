@@ -1,15 +1,20 @@
-"""Idempotent Uptime Kuma setup for the shop monitor (#16).
+"""Idempotent Uptime Kuma setup for the marketplace monitor.
 
 Creates the admin user (password read from a file, never printed), the shop
 monitors, a push monitor for check-shop.sh, and a read-only status page that
-is the landing page of http://monitor.isense.lan. No notifications are added.
+is the landing page of MONITOR_DOMAIN. No notifications are added.
 """
 import os
 import sys
 
 from uptime_kuma_api import UptimeKumaApi, MonitorType
 
-URL = os.environ.get("KUMA_URL", "http://isense-monitor:3001")
+MONITOR_CONTAINER = os.environ.get("MONITOR_CONTAINER", "marketplace-monitor")
+MONITOR_DOMAIN = os.environ.get("MONITOR_DOMAIN", "monitor.shop.local")
+SHOP_DOMAIN = os.environ.get("SHOP_DOMAIN", "shop.local")
+ADMIN_DOMAIN = os.environ.get("ADMIN_DOMAIN", "admin.shop.local")
+BRAND_NAME_FA = (os.environ.get("BRAND_NAME_FA") or "فروشگاه").strip() or "فروشگاه"
+URL = os.environ.get("KUMA_URL", f"http://{MONITOR_CONTAINER}:3001")
 USER = os.environ.get("KUMA_USER", "admin")
 PASS_FILE = os.environ.get("KUMA_PASS_FILE", "/run/kpass")
 OUT = os.environ.get("KUMA_OUT", "/out/push.env")
@@ -21,12 +26,12 @@ if len(PW) < 16:
     sys.exit("password file too short")
 
 HTTP = [
-    ("فروشگاه — shop.isense.lan", "http://shop.isense.lan/"),
-    ("پنل مدیریت — admin.shop.isense.lan", "http://admin.shop.isense.lan/login"),
-    ("API auth /health", "http://shop.isense.lan/api/auth/health"),
-    ("API catalog /health", "http://shop.isense.lan/api/catalog/health"),
-    ("API orders /health", "http://shop.isense.lan/api/orders/health"),
-    ("API payments /health", "http://shop.isense.lan/api/payments/health"),
+    (f"فروشگاه {BRAND_NAME_FA}", f"http://{SHOP_DOMAIN}/"),
+    (f"پنل مدیریت {BRAND_NAME_FA}", f"http://{ADMIN_DOMAIN}/login"),
+    ("API auth /health", f"http://{SHOP_DOMAIN}/api/auth/health"),
+    ("API catalog /health", f"http://{SHOP_DOMAIN}/api/catalog/health"),
+    ("API orders /health", f"http://{SHOP_DOMAIN}/api/orders/health"),
+    ("API payments /health", f"http://{SHOP_DOMAIN}/api/payments/health"),
 ]
 PUSH_NAME = "سرور و کانتینرها (push هر ۵ دقیقه)"
 
@@ -62,10 +67,10 @@ try:
 
     slugs = [s["slug"] for s in api.get_status_pages()]
     if SLUG not in slugs:
-        api.add_status_page(SLUG, "وضعیت فروشگاه آی‌سنس")
+        api.add_status_page(SLUG, f"وضعیت فروشگاه {BRAND_NAME_FA}")
     api.save_status_page(
         SLUG,
-        title="وضعیت فروشگاه آی‌سنس",
+        title=f"وضعیت فروشگاه {BRAND_NAME_FA}",
         description="داشبورد فقط‌خواندنی؛ هشدار بیرونی ارسال نمی‌شود.",
         showPoweredBy=False,
         publicGroupList=[{"name": "فروشگاه", "weight": 1, "monitorList": [{"id": i} for i in ids]}],
@@ -75,7 +80,7 @@ try:
     settings["checkUpdate"] = False
     settings["serverTimezone"] = "Asia/Tehran"
     settings["trustProxy"] = True
-    settings["primaryBaseURL"] = "http://monitor.isense.lan"
+    settings["primaryBaseURL"] = f"http://{MONITOR_DOMAIN}"
     settings["searchEngineIndex"] = False
     settings.pop("password", None)
     api.set_settings(**{k: v for k, v in settings.items() if k in {

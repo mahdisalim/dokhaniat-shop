@@ -2,8 +2,9 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const SHOP = process.env.SHOP_BASE || 'http://shop.isense.lan';
-const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.isense.lan';
+const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://shop.local';
+const SHOP = process.env.SHOP_BASE || E2E_BASE_URL;
+const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.local';
 const ADMIN_FILE = process.env.ADMIN_FILE || '/tmp/qa-admin.json';
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const results = [];
@@ -65,12 +66,12 @@ if (want('admin') && fs.existsSync(ADMIN_FILE)) {
     let refreshed = 0;
     page.on('request', (rq) => { if (rq.url().includes('/api/auth/refresh')) refreshed++; });
     await page.goto(ADMIN + '/login', { waitUntil: 'domcontentloaded' });
-    await page.evaluate(([b]) => localStorage.setItem('isense_auth', JSON.stringify(b)),
+    await page.evaluate(([b]) => localStorage.setItem(`${document.documentElement.dataset.brandKey || 'mkt'}_auth`, JSON.stringify(b)),
       [{ access_token: expiredAccess, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name }]);
     await page.goto(ADMIN + '/orders', { waitUntil: 'networkidle' });
     await page.waitForTimeout(1200);
     const url = page.url();
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('isense_auth') || 'null'));
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem(`${document.documentElement.dataset.brandKey || 'mkt'}_auth`) || 'null'));
     const fresh = stored && stored.access_token && stored.access_token !== expiredAccess;
     rec('#14 admin: expired access token is refreshed silently', refreshed >= 1 && fresh && !url.includes('/login'), `refresh calls=${refreshed} url=${new URL(url).pathname}`);
     rec('#14 admin orders page has no JS errors', errors.length === 0, errors.join(' | '));
@@ -81,7 +82,7 @@ if (want('admin') && fs.existsSync(ADMIN_FILE)) {
     const deadAccess = fakeJwt({ sub: String(adm.user_id), role: 'admin', type: 'access', exp: Math.floor(Date.now() / 1000) + 3000 });
     const deadRefresh = fakeJwt({ sub: String(adm.user_id), role: 'admin', type: 'refresh', exp: Math.floor(Date.now() / 1000) + 3000 });
     await page.goto(ADMIN + '/login', { waitUntil: 'domcontentloaded' });
-    await page.evaluate(([b]) => localStorage.setItem('isense_auth', JSON.stringify(b)),
+    await page.evaluate(([b]) => localStorage.setItem(`${document.documentElement.dataset.brandKey || 'mkt'}_auth`, JSON.stringify(b)),
       [{ access_token: deadAccess, refresh_token: deadRefresh, role: 'admin', user_id: adm.user_id, full_name: 'x' }]);
     await page.goto(ADMIN + '/products', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await page.waitForURL(/\/login\?next=/, { timeout: 15000 }).catch(() => {});

@@ -65,7 +65,7 @@ def test_consultation_notifies_staff_and_customer(sent):
 
 
 def test_ticket_created_and_admin_reply(sent):
-    os.environ["ORDERS_MEDIA_ROOT"] = "/tmp/isense-ticket-media"
+    os.environ["ORDERS_MEDIA_ROOT"] = "/tmp/marketplace-ticket-media"
     h = auth()
     r = client.post("/tickets", data={"subject": "سؤال", "category": "technical", "message": "متن تیکت آزمایشی"}, headers=h)
     tid = r.json()["id"]

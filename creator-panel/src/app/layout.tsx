@@ -14,7 +14,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: `پنل تولیدکنندگان | ${BRAND.name}`,
   robots: { index: false, follow: false },
-  icons: { icon: '/images/logo-mark.svg' },
+  icons: { icon: BRAND.logo },
   description: 'پنل تولیدکنندگان: مدیریت پروفایل و محتوا',
 };
 
@@ -28,6 +28,7 @@ export default function RootLayout({
       lang="fa"
       dir="rtl"
       data-brand-theme={BRAND.theme}
+      data-brand-key={BRAND.key}
       suppressHydrationWarning
     >
       <head>

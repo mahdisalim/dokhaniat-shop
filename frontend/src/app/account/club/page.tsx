@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatJalali, formatToman } from '@/lib/i18n';
+import { BRAND } from '@/lib/brand';
 import { useToast } from '@/context/ToastContext';
 import { FEATURES } from '@/lib/features';
 
@@ -123,7 +124,7 @@ export default function AccountClubPage() {
     const shareUrl = new URL(referral.link_path, window.location.origin).toString();
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'دعوت به باشگاه دخانیات', url: shareUrl });
+        await navigator.share({ title: `دعوت به باشگاه ${BRAND.name}`, url: shareUrl });
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;

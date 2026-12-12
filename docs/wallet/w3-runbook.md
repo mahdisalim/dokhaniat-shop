@@ -18,6 +18,14 @@
 
 ## پیش‌نیاز استقرار
 
+پیش از فعال‌کردن پروفایل Wallet، `.env` همان VM را بررسی کنید. برای استقرار موجود، نام‌های زیر باید به volumeهای فعلی دادهٔ Wallet اشاره کنند؛ از تغییر نام آن‌ها خودداری کنید. برای نصب تازه، نام‌های دلخواه را صریح انتخاب و volumeها را پیش از استقرار بسازید. در هر دو حالت، `scripts/predeploy-check.sh` وجود هر دو volume را هنگام فعال‌بودن پروفایل `wallet` کنترل می‌کند:
+
+```dotenv
+COMPOSE_PROFILES=wallet
+WALLET_PGDATA_VOLUME=dokhaniat_wallet_pgdata
+WALLET_WAL_ARCHIVE_VOLUME=dokhaniat_wallet_wal_archive
+```
+
 1. پیش از هر migration از پایگاه Wallet و Creator پشتیبان بگیرید. برای Wallet از dump، base backup و WAL یک مجموعهٔ واحد استفاده کنید:
 
    ```sh

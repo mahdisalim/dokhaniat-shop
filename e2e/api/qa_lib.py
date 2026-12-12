@@ -6,9 +6,10 @@ import os
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("SHOP_URL", "http://127.0.0.1").rstrip("/")
-SHOP_HOST = os.environ.get("SHOP_HOST", "shop.isense.lan")
-ADMIN_HOST = os.environ.get("ADMIN_HOST", "admin.shop.isense.lan")
+BASE = os.environ.get("SHOP_URL") or os.environ.get("E2E_BASE_URL", "http://127.0.0.1")
+BASE = BASE.rstrip("/")
+SHOP_HOST = os.environ.get("SHOP_HOST", "shop.local")
+ADMIN_HOST = os.environ.get("ADMIN_HOST", "admin.shop.local")
 META = os.environ.get("META_FILE", "/tmp/qa-meta.json")
 
 RESULTS: list[tuple[str, bool, str]] = []

@@ -5,8 +5,9 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
-const SHOP = process.env.SHOP_BASE || 'http://shop.isense.lan';
-const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.isense.lan';
+const E2E_BASE_URL = process.env.E2E_BASE_URL || 'http://shop.local';
+const SHOP = process.env.SHOP_BASE || E2E_BASE_URL;
+const ADMIN = process.env.ADMIN_BASE || 'http://admin.shop.local';
 const ADMIN_FILE = process.env.ADMIN_FILE || '/tmp/qa-admin.json';
 const OUT_META = process.env.OUT_META || '/out/reg-meta.json';
 const CODE_URL = process.env.CODE_URL || 'http://127.0.0.1:9919/code';
@@ -50,7 +51,7 @@ async function noOverflow(page, w) {
   const r = await page.evaluate(() => { const m = document.querySelector('main'); const b = m ? m.getBoundingClientRect() : null; return { sw: document.documentElement.scrollWidth, l: b ? b.left : 0, r: b ? b.right : 0 }; });
   return r.sw <= w + 2 && r.l >= -2 && r.r <= w + 2 ? '' : `overflow sw=${r.sw} main=${Math.round(r.l)}..${Math.round(r.r)}`;
 }
-async function token(page) { return page.evaluate(() => { try { return JSON.parse(localStorage.getItem('isense_auth') || '{}').access_token || ''; } catch { return ''; } }); }
+async function token(page) { return page.evaluate(() => { try { const key = `${document.documentElement.dataset.brandKey || 'mkt'}_auth`; return JSON.parse(localStorage.getItem(key) || '{}').access_token || ''; } catch { return ''; } }); }
 async function fillCode(page, target) {
   const box = page.locator('#otp-code');
   await box.waitFor({ timeout: 10000 });
@@ -286,7 +287,7 @@ for (const [W, mobile] of VPS) {
   // ----- admin (as admin) -----
   ({ ctx, page, errors } = await open(W, mobile));
   await page.goto(ADMIN + '/login', { waitUntil: 'domcontentloaded' });
-  await page.evaluate((b) => localStorage.setItem('isense_auth', JSON.stringify(b)), { access_token: adm.access_token, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name });
+  await page.evaluate((b) => localStorage.setItem(`${document.documentElement.dataset.brandKey || 'mkt'}_auth`, JSON.stringify(b)), { access_token: adm.access_token, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name });
   bad = [];
   for (const p of ['/', '/orders', '/products', '/categories', '/quotes', '/consultations', '/tickets', '/reviews', '/users', '/settings', '/site', '/import', '/reports', '/audit', '/discount-codes', '/projects', '/payments', '/alerts', '/builder-rules', '/gateways', '/stock-alerts']) {
     const r = await page.goto(ADMIN + p, { waitUntil: 'domcontentloaded' }).catch(() => null); await settle(page, 300);
@@ -358,11 +359,11 @@ for (const [W, mobile] of VPS) {
     await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => {});
     await page.goto(SHOP + `/account/support/${ticketId}`, { waitUntil: 'domcontentloaded' }); await settle(page);
     const thread = await page.locator('main').innerText().catch(() => '');
-    rec(`customer sees the admin reply in حساب من ${V}`, thread.includes(`پاسخ ادمین QA ${TAG} ${W}`) && thread.includes('پشتیبانی آی‌سنس'), await noOverflow(page, W));
+    rec(`customer sees the admin reply in حساب من ${V}`, thread.includes(`پاسخ ادمین QA ${TAG} ${W}`) && thread.includes('پشتیبانی'), await noOverflow(page, W));
     await ctx.close();
     ({ ctx, page, errors } = await open(W, mobile));
     await page.goto(ADMIN + '/login', { waitUntil: 'domcontentloaded' });
-    await page.evaluate((b) => localStorage.setItem('isense_auth', JSON.stringify(b)), { access_token: adm.access_token, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name });
+    await page.evaluate((b) => localStorage.setItem(`${document.documentElement.dataset.brandKey || 'mkt'}_auth`, JSON.stringify(b)), { access_token: adm.access_token, refresh_token: adm.refresh_token, role: 'admin', user_id: adm.user_id, full_name: adm.full_name });
     await page.goto(ADMIN + `/tickets/${ticketId}`, { waitUntil: 'domcontentloaded' }); await settle(page);
     await page.getByRole('button', { name: 'بستن تیکت' }).click().catch(() => {});
     await sleep(1000);

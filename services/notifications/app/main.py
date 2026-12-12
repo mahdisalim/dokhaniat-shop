@@ -1,4 +1,4 @@
-"""I-sense notifications service. Internal only: every route except /health is
+"""Marketplace notifications service. Internal only: every route except /health is
 under /internal/ and needs X-Internal-Token (INTERNAL_API_TOKEN). The gateway has
 no /api/notifications location, so nothing here is reachable from outside."""
 from __future__ import annotations
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app import outbox, providers, templates
 from app.api_docs import docs_kwargs
+from app.config import settings
 from app.db import SessionLocal, get_db
 from app.internal_auth import install as install_internal_guard
 from app.models import Message, StaffRecipient, Template
@@ -206,10 +207,10 @@ class TestIn(BaseModel):
 
 def _sample_data(event: str, message: str) -> dict:
     sample = {
-        "code": "123456", "ttl_min": 5, "order_id": 1001, "total": "۱٬۲۵۰٬۰۰۰", "tracking_code": "IS-001001",
+        "code": "123456", "ttl_min": 5, "order_id": 1001, "total": "۱٬۲۵۰٬۰۰۰", "tracking_code": f"{settings.order_code_prefix}-001001",
         "status_fa": "ارسال‌شده", "note": "", "order_url": "", "customer_name": "مشتری آزمایشی",
         "consult_id": 501, "contact_name": "مشتری آزمایشی", "project_type_fa": "استعلام کالا", "consult_url": "",
-        "quote_number": "Q-0501-1", "version": 1, "quote_url": "", "ticket_id": 77, "subject": "پیام آزمایشی",
+        "quote_number": f"{settings.quote_code_prefix}-0501-1", "version": 1, "quote_url": "", "ticket_id": 77, "subject": "پیام آزمایشی",
         "reply_excerpt": "این یک پاسخ آزمایشی است.", "ticket_url": "", "phone": "09120000000",
         "email": "test@example.com", "section": "—", "visit_date": "—", "details": "متراژ: ۱۲۰ متر\nتعداد اتاق: ۳",
         "category_fa": "فنی", "excerpt": "متن آزمایشی", "admin_url": "", "title": "اعلان آزمایشی",

@@ -16,6 +16,60 @@ while [[ $# -gt 0 ]]; do
 done
 fail=0
 step() { printf '\n== %s\n' "$1"; }
+
+# Read only the small KEY=value subset used here; never source the deployment .env file.
+env_value() {
+  local key=$1 line name value
+  if [[ -v $key ]]; then
+    printf '%s' "${!key}"
+    return
+  fi
+  [[ -f "$ROOT/.env" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
+    name=${BASH_REMATCH[1]}
+    [[ "$name" == "$key" ]] || continue
+    value=${BASH_REMATCH[2]}
+    if [[ "$value" =~ ^(.*[^[:space:]])[[:space:]]+#.*$ ]]; then value=${BASH_REMATCH[1]}; fi
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    first=${value:0:1}; last=${value: -1}
+    if [[ "$first" == '"' && "$last" == '"' ]] || [[ "$first" == "'" && "$last" == "'" ]]; then
+      value=${value:1:${#value}-2}
+    fi
+    printf '%s' "$value"
+    return
+  done < "$ROOT/.env"
+}
+
+profiles=$(env_value COMPOSE_PROFILES)
+wallet_profile=0
+IFS=',' read -r -a profile_names <<< "$profiles"
+for profile in "${profile_names[@]}"; do
+  profile="${profile#"${profile%%[![:space:]]*}"}"
+  profile="${profile%"${profile##*[![:space:]]}"}"
+  [[ "$profile" == wallet ]] && wallet_profile=1
+done
+if [[ $wallet_profile == 1 ]]; then
+  step "wallet volume preflight"
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    echo "wallet profile is enabled, but Docker is unavailable; cannot verify Wallet data volumes"
+    fail=1
+  else
+    wallet_pgdata=$(env_value WALLET_PGDATA_VOLUME)
+    wallet_wal_archive=$(env_value WALLET_WAL_ARCHIVE_VOLUME)
+    wallet_pgdata=${wallet_pgdata:-dokhaniat_wallet_pgdata}
+    wallet_wal_archive=${wallet_wal_archive:-dokhaniat_wallet_wal_archive}
+    for volume in "$wallet_pgdata" "$wallet_wal_archive"; do
+      if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+        echo "wallet profile is enabled, but required Docker volume '$volume' does not exist; verify .env and create/restore it before deploy"
+        fail=1
+      fi
+    done
+  fi
+fi
+
 for s in auth catalog orders payments notifications club vendor creator; do
   step "pytest $s"
   ( cd "$ROOT/services/$s" && "$PY" -m pytest -q -p no:cacheprovider 2>&1 | tail -2 ) | tee /tmp/predeploy-$s.log

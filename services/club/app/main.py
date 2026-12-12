@@ -10,9 +10,10 @@ from app.affiliate import router as affiliate_router
 from app.missions import router as missions_router
 from app.points.rewards_api import router as rewards_router
 from app.referrals import router as referrals_router
+from app.branding import BRAND_NAME
 
 
-app = FastAPI(title="Dokhaniat Club", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title=f"{BRAND_NAME} Club", docs_url=None, redoc_url=None, openapi_url=None)
 install_internal_guard(app)
 app.include_router(points_router)
 app.include_router(subscriptions_router)

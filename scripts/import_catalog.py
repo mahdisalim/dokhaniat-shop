@@ -3,7 +3,7 @@
 
 Usage:
   python scripts/import_catalog.py --csv content/templates/catalog-import.csv [--dry-run]
-  python scripts/import_catalog.py --csv content/my.csv --images content/images --api http://shop.isense.lan/api --token $ADMIN_JWT
+  python scripts/import_catalog.py --csv content/my.csv --images content/images --api http://shop.local/api --token $ADMIN_JWT
   python scripts/import_catalog.py --clear-demo --api ... --token ...
 """
 from __future__ import annotations
@@ -27,8 +27,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", type=Path)
     ap.add_argument("--images", type=Path, help="folder of images named by sku.ext")
-    ap.add_argument("--api", default=os.environ.get("ISENSE_API", "http://shop.isense.lan/api"))
-    ap.add_argument("--token", default=os.environ.get("ISENSE_ADMIN_TOKEN", ""))
+    shop_domain = (os.environ.get("SHOP_DOMAIN") or "shop.local").strip().rstrip("/")
+    default_api = f"http://{shop_domain}/api"
+    ap.add_argument("--api", default=os.environ.get("MARKETPLACE_API") or os.environ.get("ISENSE_API") or default_api)
+    ap.add_argument("--token", default=os.environ.get("MARKETPLACE_ADMIN_TOKEN") or os.environ.get("ISENSE_ADMIN_TOKEN", ""))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--clear-demo", action="store_true")
     args = ap.parse_args()
@@ -42,7 +44,7 @@ def main():
         return 2
     raw = args.csv.read_bytes()
     # multipart-ish: send as file via manual boundary
-    boundary = "----isenseboundary"
+    boundary = "----marketplaceboundary"
     body = (
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{args.csv.name}\"\r\n"
         f"Content-Type: text/csv\r\n\r\n"

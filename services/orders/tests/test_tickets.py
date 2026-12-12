@@ -9,7 +9,7 @@ def admin_auth():
 
 
 def test_customer_creates_ticket_admin_replies_customer_sees():
-    os.environ["ORDERS_MEDIA_ROOT"] = "/tmp/isense-ticket-media"
+    os.environ["ORDERS_MEDIA_ROOT"] = "/tmp/marketplace-ticket-media"
     h = auth()
     r = client.get("/tickets/categories", headers=h)
     assert r.status_code == 200

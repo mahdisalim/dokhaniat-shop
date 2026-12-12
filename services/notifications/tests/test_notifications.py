@@ -34,6 +34,16 @@ H = INTERNAL_HEADERS
 
 
 @pytest.fixture(autouse=True)
+def allow_reserved_test_email_domain(monkeypatch):
+    original = outbox.is_public_email
+    monkeypatch.setattr(
+        outbox,
+        "is_public_email",
+        lambda address: original(address) or (address or "").lower().endswith("@marketplace.test"),
+    )
+
+
+@pytest.fixture(autouse=True)
 def clean():
     db = TestingSession()
     for t in reversed(Base.metadata.sorted_tables):
@@ -52,14 +62,14 @@ def test_internal_only():
 def test_otp_email_devlog_delivered_and_redacted(monkeypatch, capsys):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     r = client.post("/internal/send", headers=H, json={
-        "event": "otp_signup", "to": [{"channel": "email", "address": "QA@Isense.ir"}],
+        "event": "otp_signup", "to": [{"channel": "email", "address": "QA@marketplace.test"}],
         "data": {"code": "654321", "ttl_min": 5}, "idempotency_key": "otp:1", "priority": 1,
         "expires_in_sec": 300, "sensitive": True,
     })
     assert r.status_code == 200, r.text
     mid = r.json()["messages"][0]["id"]
     out = capsys.readouterr().out
-    assert "[MAIL:DevLog] to=qa@isense.ir" in out and "••••••" in out
+    assert "[MAIL:DevLog] to=qa@marketplace.test" in out and "••••••" in out
     assert "654321" not in out
     d = client.get(f"/internal/admin/messages/{mid}", headers=H).json()
     assert d["status"] == "sent" and d["provider"] == "devlog" and d["attempts"] == 1
@@ -69,7 +79,7 @@ def test_otp_email_devlog_delivered_and_redacted(monkeypatch, capsys):
     db.close()
     # same idempotency key -> no second message
     r2 = client.post("/internal/send", headers=H, json={
-        "event": "otp_signup", "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "event": "otp_signup", "to": [{"channel": "email", "address": "qa@marketplace.test"}],
         "data": {"code": "654321"}, "idempotency_key": "otp:1", "priority": 1, "sensitive": True,
     })
     assert r2.json()["deduplicated"] == 1 and r2.json()["messages"] == []
@@ -81,7 +91,7 @@ def test_sensitive_enqueue_skips_when_provider_is_off_and_redacts(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     payload = {
         "event": "otp_signup",
-        "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "to": [{"channel": "email", "address": "qa@marketplace.test"}],
         "data": {"code": "638417", "ttl_min": 5},
         "sensitive": True,
     }
@@ -95,7 +105,7 @@ def test_sensitive_enqueue_skips_when_provider_is_off_and_redacts(monkeypatch):
 
     # The provider-off shortcut applies only to sensitive messages.
     ordinary = client.post("/internal/send", headers=H, json={
-        "event": "order_placed", "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "event": "order_placed", "to": [{"channel": "email", "address": "qa@marketplace.test"}],
         "data": {"order_id": 17, "tracking_code": "IS-000017"},
     })
     assert ordinary.status_code == 200
@@ -114,7 +124,7 @@ def test_devlog_masks_sensitive_codes_for_non_otp_events(monkeypatch, capsys, ev
     assert configured.status_code == 200, configured.text
     payload = {
         "event": event,
-        "to": [{"channel": "email", "address": "qa@isense.ir"}],
+        "to": [{"channel": "email", "address": "qa@marketplace.test"}],
         "data": {"code": code, "ttl_min": 5, "reward_title": "جایزه"},
         "priority": 1,
         "sensitive": True,
@@ -183,8 +193,8 @@ def test_retry_backoff_then_dead(monkeypatch):
 def test_user_resolution_and_staff_fanout(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setattr(contacts, "user_contact", lambda uid: {"email": "c@x.io", "phone": "", "full_name": "علی", "is_active": True})
-    client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "Sales@Isense.ir", "events": ["staff_new_order"]})
-    client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "tickets@isense.ir", "events": ["staff_new_ticket"]})
+    client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "Sales@marketplace.test", "events": ["staff_new_order"]})
+    client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "tickets@marketplace.test", "events": ["staff_new_ticket"]})
     r = client.post("/internal/send", headers=H, json={"event": "order_placed", "user_id": 7,
                     "data": {"order_id": 12, "total": "100", "tracking_code": "IS-000012"}, "idempotency_key": "order:12:placed"})
     ids = {m["channel"]: m["id"] for m in r.json()["messages"]}
@@ -198,7 +208,7 @@ def test_user_resolution_and_staff_fanout(monkeypatch):
     r = client.post("/internal/send", headers=H, json={"event": "staff_new_order", "staff": True,
                     "extra_staff_phones": ["09121112233", "bad"], "data": {"order_id": 12}})
     rec = sorted((m["channel"], m["recipient"]) for m in r.json()["messages"])
-    assert rec == [("email", "sales@isense.ir"), ("sms", "+989121112233")]
+    assert rec == [("email", "sales@marketplace.test"), ("sms", "+989121112233")]
 
 
 def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
@@ -304,13 +314,13 @@ def test_kavenegar_lookup_and_send(monkeypatch):
             return R()
 
     monkeypatch.setenv("KAVENEGAR_API_KEY", "secretkey")
-    monkeypatch.setenv("KAVENEGAR_OTP_TEMPLATE", "isense-otp")
+    monkeypatch.setenv("KAVENEGAR_OTP_TEMPLATE", "marketplace-otp")
     monkeypatch.delenv("KAVENEGAR_EVENT_TEMPLATES_JSON", raising=False)
     p = KavenegarProvider(client=C())
     res = p.send(OutMessage(channel="sms", to="+989121234567", text="کد: 1", otp_code="111222"))
     assert res.ref == "99"
     assert calls[0][1]["token"].isascii() and calls[0][1]["token"].isdigit()
-    assert calls[0][0].endswith("verify/lookup.json") and calls[0][1] == {"receptor": "09121234567", "token": "111222", "template": "isense-otp"}
+    assert calls[0][0].endswith("verify/lookup.json") and calls[0][1] == {"receptor": "09121234567", "token": "111222", "template": "marketplace-otp"}
     p.send(OutMessage(channel="sms", to="+989121234567", text="متن آزاد نادیده گرفته می‌شود",
                       event="wallet_topup", meta={"data": {"amount": "2 500"}}))
     assert calls[1][0].endswith("verify/lookup.json")
@@ -444,7 +454,7 @@ def test_non_otp_sms_requires_flag_and_uses_only_verify_lookup(monkeypatch):
     monkeypatch.setattr(settings, "notif_sms_non_otp_enabled", True)
     r = client.post("/internal/send", headers=H, json={
         "event": "wallet_topup", "to": [
-            {"channel": "email", "address": "qa@isense.ir"},
+            {"channel": "email", "address": "qa@marketplace.test"},
             {"channel": "sms", "address": "09121234567"},
         ], "data": {"amount": "25000"}, "idempotency_key": "wallet:qa:25k",
     })
@@ -553,45 +563,45 @@ def test_shared_catalog_drives_email_text_and_kavenegar_templates():
     db = TestingSession()
     cases = [
         ("order_placed", None, "order-placed", {"token": "order_id", "token2": "tracking_code"},
-         "دخانیات: سفارش 51 ثبت شد. کد پیگیری: TR-51"),
+         "فروشگاه: سفارش 51 ثبت شد. کد پیگیری: TR-51"),
         ("suborder_status", "shipped", "order-shipped", {"token": "order_id", "token2": "tracking_code"},
-         "دخانیات: سفارش 51 ارسال شد. کد رهگیری مرسوله: TR-51"),
+         "فروشگاه: سفارش 51 ارسال شد. کد رهگیری مرسوله: TR-51"),
         ("suborder_status", "tracking_updated", "order-tracking-updated", {"token": "order_id", "token2": "tracking_code"},
-         "دخانیات: کد رهگیری مرسوله سفارش 51 اصلاح شد: TR-51"),
+         "فروشگاه: کد رهگیری مرسوله سفارش 51 اصلاح شد: TR-51"),
         ("suborder_status", "ready_for_pickup", "order-ready-pickup", {"token": "order_id", "token2": "tracking_code"},
-         "دخانیات: سفارش 51 آماده تحویل حضوری است. کد پیگیری: TR-51"),
+         "فروشگاه: سفارش 51 آماده تحویل حضوری است. کد پیگیری: TR-51"),
         ("suborder_status", "cancelled", "order-cancelled", {"token": "order_id"},
-         "دخانیات: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
+         "فروشگاه: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
         ("suborder_status", "rejected", "order-cancelled", {"token": "order_id"},
-         "دخانیات: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
+         "فروشگاه: سفارش 51 لغو شد. جزئیات در حساب کاربری شماست."),
         ("return_status", None, "return-status", {"token": "return_id", "token10": "status_fa"},
-         "دخانیات: درخواست مرجوعی 8 به وضعیت تأیید شد رسید."),
+         "فروشگاه: درخواست مرجوعی 8 به وضعیت تأیید شد رسید."),
         ("return_status", "refunded", "return-refunded", {"token": "return_id"},
-         "دخانیات: مبلغ مرجوعی 8 بازپرداخت شد."),
+         "فروشگاه: مبلغ مرجوعی 8 بازپرداخت شد."),
         ("wallet_topup", None, "wallet-topup", {"token": "amount"},
-         "دخانیات: کیف پول شما با مبلغ 25000 تومان شارژ شد."),
+         "فروشگاه: کیف پول شما با مبلغ 25000 تومان شارژ شد."),
         ("ticket_replied", None, "ticket-replied", {"token": "ticket_id"},
-         "دخانیات: پشتیبانی به تیکت 9 پاسخ داد."),
+         "فروشگاه: پشتیبانی به تیکت 9 پاسخ داد."),
         ("back_in_stock", None, "back-in-stock", {"token": "sku", "token10": "product_name"},
-         "دخانیات: محصول تست دوباره موجود شد. کد کالا: SKU-9"),
+         "فروشگاه: محصول تست دوباره موجود شد. کد کالا: SKU-9"),
         ("vendor_new_suborder", None, "vendor-new-order", {"token": "suborder_id", "token2": "subtotal"},
-         "دخانیات: سفارش جدید 6 برای فروشگاه شما ثبت شد. مبلغ: 900 تومان"),
+         "فروشگاه: سفارش جدید 6 برای فروشگاه شما ثبت شد. مبلغ: 900 تومان"),
         ("vendor_onboarding_status", None, "vendor-review-status", {"token": "vendor_id", "token10": "status_fa"},
-         "دخانیات: وضعیت فروشگاه شما: در انتظار بررسی (کد 4)"),
+         "فروشگاه: وضعیت فروشگاه شما: در انتظار بررسی (کد 4)"),
         ("vendor_license_expired", None, "vendor-license-expired", {"token": "expires_at", "token10": "license_fa"},
-         "دخانیات: مجوز فروشگاه شما در تاریخ 1405/01/01 منقضی شد و فروش متوقف است."),
+         "فروشگاه: مجوز فروشگاه شما در تاریخ 1405/01/01 منقضی شد و فروش متوقف است."),
         ("withdrawal_status", "paid", "withdrawal-paid", {"token": "amount_toman"},
-         "دخانیات: برداشت 1000 تومان به حساب شما واریز شد."),
+         "فروشگاه: برداشت 1000 تومان به حساب شما واریز شد."),
         ("withdrawal_status", "rejected", "withdrawal-rejected", {"token": "amount_toman"},
-         "دخانیات: درخواست برداشت 1000 تومان رد شد. جزئیات در پنل شماست."),
+         "فروشگاه: درخواست برداشت 1000 تومان رد شد. جزئیات در پنل شماست."),
         ("account_security", None, "account-security", {"token": "time_hm", "token10": "action_fa"},
-         "دخانیات: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."),
+         "فروشگاه: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."),
     ]
     values = {"order_id": "51", "tracking_code": "TR-51", "return_id": "8", "status_fa": "تأیید شد",
               "amount": "25000", "ticket_id": "9", "product_name": "محصول تست", "sku": "SKU-9",
               "suborder_id": "6", "subtotal": "900", "vendor_id": "4", "expires_at": "1405/01/01",
               "license_fa": "مجوز", "amount_toman": "1000", "time_hm": "22:40", "action_fa": "تغییر رمز",
-              "shop_name": "دخانیات", "variant": ""}
+              "shop_name": "فروشگاه", "variant": ""}
     for event, variant, template, tokens, expected_text in cases:
         data = dict(values)
         if variant:
@@ -604,7 +614,7 @@ def test_shared_catalog_drives_email_text_and_kavenegar_templates():
         assert rendered["text"] == expected_text
         assert "lang=\"fa\" dir=\"rtl\"" in rendered["html"]
     security = templates.render(db, "account_security", "email", values)
-    assert security["text"] == "دخانیات: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."
+    assert security["text"] == "فروشگاه: تغییر رمز در حساب شما ساعت 22:40 انجام شد. اگر شما نبودید فوراً با پشتیبانی تماس بگیرید."
     assert messages.sms_mapping("account_security", values) == {
         "template": "account-security", "tokens": {"token": "time_hm", "token10": "action_fa"},
     }

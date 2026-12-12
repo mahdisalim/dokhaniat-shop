@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   title: { default: `${t.brand} | ${t.tagline}`, template: `%s | ${t.brand}` },
   description: t.tagline,
   applicationName: t.brand,
-  icons: { icon: BRAND.logo, apple: '/images/logo.png?v=2' },
+  icons: { icon: BRAND.logo, apple: BRAND.logo },
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
@@ -40,16 +40,16 @@ export const metadata: Metadata = {
     title: t.brand,
     description: t.tagline,
     url: '/',
-    images: [{ url: '/images/logo.png?v=2', alt: t.brand }],
+    images: [{ url: BRAND.logo, alt: t.brand }],
   },
-  twitter: { card: 'summary', title: t.brand, description: t.tagline, images: ['/images/logo.png?v=2'] },
+  twitter: { card: 'summary', title: t.brand, description: t.tagline, images: [BRAND.logo] },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const siteData = await fetchSite<{ site?: Partial<HeaderSite> & FooterSite }>();
   const initialSite = siteData?.site ? normalizeHeaderSite(siteData.site) : null;
   return (
-    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme}>
+    <html lang="fa" dir="rtl" data-brand-theme={BRAND.theme} data-brand-key={BRAND.key}>
       <head>
         <OrganizationJsonLd site={siteData?.site || null} baseUrl={BASE_URL} />
         <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
