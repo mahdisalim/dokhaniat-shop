@@ -234,6 +234,10 @@ def main() -> None:
             taste_report = seed_taste_data(db)
             db.commit()
             print("taste_seed:", json.dumps(taste_report, ensure_ascii=False))
+            from app.taste.seed import seed_taste_tests
+            taste_test_report = seed_taste_tests(db)
+            db.commit()
+            print("taste_test_seed:", json.dumps(taste_test_report, ensure_ascii=False))
             return
 
         # Fallback without YAML
@@ -274,6 +278,10 @@ def main() -> None:
         taste_report = seed_taste_data(db)
         db.commit()
         print("taste_seed:", json.dumps(taste_report, ensure_ascii=False))
+        from app.taste.seed import seed_taste_tests
+        taste_test_report = seed_taste_tests(db)
+        db.commit()
+        print("taste_test_seed:", json.dumps(taste_test_report, ensure_ascii=False))
     finally:
         db.close()
 
