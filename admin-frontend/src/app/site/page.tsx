@@ -152,27 +152,27 @@ export default function SitePage() {
                 onChange={(items) => setContactList('addresses', items)}
               />
               <div><label className="label">واتساپ</label>
-                <input className="input" dir="ltr" value={contact.whatsapp || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), contact: { ...(p.site?.contact || {}), whatsapp: e.target.value } }; })} /></div>
+                <input className="input" aria-label="شماره یا پیوند واتساپ" dir="ltr" value={contact.whatsapp || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), contact: { ...(p.site?.contact || {}), whatsapp: e.target.value } }; })} /></div>
               <div><label className="label">ساعات پاسخگویی</label>
-                <input className="input" value={contact.hours || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), contact: { ...(p.site?.contact || {}), hours: e.target.value } }; })} /></div>
+                <input className="input" aria-label="ساعات پاسخ‌گویی" value={contact.hours || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), contact: { ...(p.site?.contact || {}), hours: e.target.value } }; })} /></div>
             </div>
           </section>
 
           <section className="card stack">
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>سئو و صفحهٔ اول</h2>
             <label className="label">عنوان سئو</label>
-            <input className="input" value={seo.title || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), seo: { ...(p.site?.seo || {}), title: e.target.value } }; })} />
+            <input className="input" aria-label="عنوان سئو" value={seo.title || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), seo: { ...(p.site?.seo || {}), title: e.target.value } }; })} />
             <label className="label">توضیح سئو</label>
-            <textarea className="input" rows={2} value={seo.description || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), seo: { ...(p.site?.seo || {}), description: e.target.value } }; })} />
+            <textarea className="input" aria-label="توضیح سئو" rows={2} value={seo.description || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), seo: { ...(p.site?.seo || {}), description: e.target.value } }; })} />
             <label className="label">عنوان قهرمان</label>
-            <input className="input" value={hero.title || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), title: e.target.value } }; })} />
+            <input className="input" aria-label="عنوان بنر اصلی" value={hero.title || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), title: e.target.value } }; })} />
             <label className="label">متن قهرمان</label>
-            <textarea className="input" rows={3} value={hero.body || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), body: e.target.value } }; })} />
+            <textarea className="input" aria-label="متن بنر اصلی" rows={3} value={hero.body || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), body: e.target.value } }; })} />
             <div className="cms-grid">
               <div><label className="label">متن دکمه</label>
-                <input className="input" value={hero.cta_label || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), cta_label: e.target.value } }; })} /></div>
+                <input className="input" aria-label="متن دکمهٔ بنر اصلی" value={hero.cta_label || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), cta_label: e.target.value } }; })} /></div>
               <div><label className="label">لینک دکمه</label>
-                <input className="input" dir="ltr" value={hero.cta_href || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), cta_href: e.target.value } }; })} /></div>
+                <input className="input" aria-label="پیوند دکمهٔ بنر اصلی" dir="ltr" value={hero.cta_href || ''} onChange={(e) => patch((p) => { p.home = { ...(p.home || {}), hero: { ...(p.home?.hero || {}), cta_href: e.target.value } }; })} /></div>
             </div>
           </section>
 
@@ -194,9 +194,9 @@ export default function SitePage() {
           <section className="card stack">
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>سوالات متداول</h2>
             <label className="label">عنوان صفحه</label>
-            <input className="input" value={faq.title || ''} onChange={(e) => patch((p) => { p.faq = { ...(p.faq || {}), title: e.target.value, groups: p.faq?.groups || [] }; })} />
+            <input className="input" aria-label="عنوان صفحهٔ پرسش‌های متداول" value={faq.title || ''} onChange={(e) => patch((p) => { p.faq = { ...(p.faq || {}), title: e.target.value, groups: p.faq?.groups || [] }; })} />
             <label className="label">مقدمه</label>
-            <textarea className="input" rows={2} value={faq.intro || ''} onChange={(e) => patch((p) => { p.faq = { ...(p.faq || {}), intro: e.target.value, groups: p.faq?.groups || [] }; })} />
+            <textarea className="input" aria-label="مقدمهٔ پرسش‌های متداول" rows={2} value={faq.intro || ''} onChange={(e) => patch((p) => { p.faq = { ...(p.faq || {}), intro: e.target.value, groups: p.faq?.groups || [] }; })} />
             {(faq.groups || []).map((g, gi) => (
               <div key={g.id || gi} className="card stack" style={{ background: 'var(--color-bg, #fcfaf8)' }}>
                 <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
@@ -229,7 +229,7 @@ export default function SitePage() {
           <section className="card stack">
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>پاورقی</h2>
             <label className="label">متن کپی‌رایت</label>
-            <input className="input" value={site.footer?.copyright || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), footer: { ...(p.site?.footer || {}), copyright: e.target.value } }; })} />
+            <input className="input" aria-label="متن کپی‌رایت پاورقی" value={site.footer?.copyright || ''} onChange={(e) => patch((p) => { p.site = { ...(p.site || {}), footer: { ...(p.site?.footer || {}), copyright: e.target.value } }; })} />
           </section>
         </>
       )}

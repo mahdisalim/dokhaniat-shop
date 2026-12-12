@@ -707,21 +707,21 @@ export default function ProductForm({ mode, productId }: { mode: "create" | "edi
             <div className="stack" style={{ marginTop: 12 }}>
               <label className="cms-check"><input type="checkbox" checked={!!p.builder_enabled} onChange={(e) => setField("builder_enabled", e.target.checked)} /> شرکت در موتور سازنده</label>
               <label className="label">needs JSON</label>
-              <input className="input" dir="ltr" value={String(p.builder_needs_json || "[]")} onChange={(e) => setField("builder_needs_json", e.target.value)} />
+              <input className="input" aria-label="نیازهای موتور سازنده به صورت JSON" dir="ltr" value={String(p.builder_needs_json || "[]")} onChange={(e) => setField("builder_needs_json", e.target.value)} />
               <label className="label">rooms JSON</label>
-              <input className="input" dir="ltr" value={String(p.builder_rooms_json || "[]")} onChange={(e) => setField("builder_rooms_json", e.target.value)} />
+              <input className="input" aria-label="اتاق‌های پشتیبانی‌شده در JSON" dir="ltr" value={String(p.builder_rooms_json || "[]")} onChange={(e) => setField("builder_rooms_json", e.target.value)} />
               <label className="label">qty rule</label>
-              <input className="input" dir="ltr" value={String(p.builder_qty_rule || "per_room")} onChange={(e) => setField("builder_qty_rule", e.target.value)} />
+              <input className="input" aria-label="قاعدهٔ محاسبهٔ تعداد" dir="ltr" value={String(p.builder_qty_rule || "per_room")} onChange={(e) => setField("builder_qty_rule", e.target.value)} />
               <label className="label">prereq SKUs JSON</label>
-              <input className="input" dir="ltr" value={String(p.builder_prereq_skus_json || "[]")} onChange={(e) => setField("builder_prereq_skus_json", e.target.value)} />
+              <input className="input" aria-label="شناسه‌های پیش‌نیاز کالا به صورت JSON" dir="ltr" value={String(p.builder_prereq_skus_json || "[]")} onChange={(e) => setField("builder_prereq_skus_json", e.target.value)} />
               <label className="label">tier</label>
-              <select className="input" value={String(p.builder_tier || "standard")} onChange={(e) => setField("builder_tier", e.target.value)}>
+              <select className="input" aria-label="سطح محصول در موتور سازنده" value={String(p.builder_tier || "standard")} onChange={(e) => setField("builder_tier", e.target.value)}>
                 <option value="economy">اقتصادی</option>
                 <option value="standard">استاندارد</option>
                 <option value="pro">حرفه‌ای</option>
               </select>
               <label className="label">why template</label>
-              <input className="input" value={String(p.builder_why_template_fa || "")} onChange={(e) => setField("builder_why_template_fa", e.target.value)} />
+              <input className="input" aria-label="الگوی دلیل پیشنهاد" value={String(p.builder_why_template_fa || "")} onChange={(e) => setField("builder_why_template_fa", e.target.value)} />
               <label className="cms-check"><input type="checkbox" checked={!!p.builder_supports_wired} onChange={(e) => setField("builder_supports_wired", e.target.checked)} /> سیمی</label>
               <label className="cms-check"><input type="checkbox" checked={!!p.builder_supports_wireless} onChange={(e) => setField("builder_supports_wireless", e.target.checked)} /> بی‌سیم</label>
             </div>

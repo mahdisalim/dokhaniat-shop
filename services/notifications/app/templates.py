@@ -241,9 +241,8 @@ DEFAULTS: dict[str, dict[str, dict]] = {
     },
     "staff_vendor_application": {
         "email": {"subject": "درخواست فروشگاه برای بررسی",
-                  "text": "درخواست فروشگاه تازه از {shop_name_vendor} برای بررسی ثبت شد.\n{admin_url}",
-                  "html": "<p>درخواست فروشگاه تازه از <b>{shop_name_vendor}</b> برای بررسی ثبت شد.</p>"
-                          "{button:admin_url:بررسی درخواست فروشگاه در پنل}"},
+                  "text": "{admin_url}",
+                  "html": "{button:admin_url:بررسی درخواست فروشگاه در پنل}"},
     },
     "staff_withdrawal_request": {
         "email": {"subject": "درخواست برداشت برای بررسی", "text": "{admin_url}",

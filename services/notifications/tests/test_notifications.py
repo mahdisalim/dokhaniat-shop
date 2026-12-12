@@ -321,7 +321,12 @@ def test_staff_vendor_application_keeps_only_safe_admin_action_link(monkeypatch)
         safe = templates.render(db, "staff_vendor_application", "email", {
             "shop_name_vendor": "فروشگاه آزمایشی", "vendor_id": 3, "admin_url": "/vendors/3",
         })
+        canonical_sentence = "درخواست فروشگاه تازه از فروشگاه آزمایشی برای بررسی ثبت شد."
+        assert safe["text"].count(canonical_sentence) == 1
+        assert safe["text"].endswith(f"{admin_base_url}/vendors/3")
+        assert safe["html"].count("درخواست فروشگاه تازه از ") == 1
         assert f'href="{admin_base_url}/vendors/3"' in safe["html"]
+        assert "بررسی درخواست فروشگاه در پنل" in safe["html"]
 
         for unsafe_url in ("//evil.example", "javascript:alert(1)"):
             unsafe = templates.render(db, "staff_vendor_application", "email", {
