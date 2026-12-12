@@ -18,3 +18,9 @@ or `PUBLIC_BASE_URL`/`ADMIN_BASE_URL`.
 
 Run: `./entrypoint.sh migrate` (alembic + seed super admin) then `./entrypoint.sh serve`.
 Tests: `pip install -r requirements-dev.txt && pytest -q`.
+
+## Compose, feature gates, and operations
+
+Compose service `auth` listens on the internal container port `8000`; it is not published directly to the host. `auth-migrate` runs Alembic and the initial admin seed before the API starts. The service uses its own logical database (`AUTH_DATABASE_URL`) in the shared core Postgres service and Redis for rate limits and refresh-token deny-list state.
+
+`FEATURE_CREATORS` is off by default. `OTP_DEV_ECHO` is also off by default; enable it only for QA with explicit test identifiers in `OTP_DEV_ECHO_ALLOWLIST`, and keep it off for real users and production. Full environment names and Compose defaults are in the root `.env.example` and `docker-compose.yml`. Back up the database before applying migrations; see [ops/README.md](../../ops/README.md). The login and OTP endpoints are documented here for service callers, but changes to those flows belong in this service only when explicitly scoped.

@@ -109,17 +109,20 @@ step "shell syntax"
 for f in "$ROOT"/scripts/*.sh "$ROOT"/ops/monitor/*.sh "$ROOT"/e2e/server/*.sh; do bash -n "$f" || { echo "syntax: $f"; fail=1; }; done
 if docker info >/dev/null 2>&1; then
   step "nginx -t (gateway)"
-  # Render the templates exactly like the gateway container does, then test.
-  docker run --rm -v "$ROOT/gateway/templates:/etc/nginx/templates:ro" -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
-    -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e ADMIN_DOMAIN_ALIASES= \
-    -e CREATOR_DOMAIN=creator.local -e FEATURE_CREATORS=false -e GATEWAY_RESOLVER=127.0.0.11 \
-    -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
-    -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
-    -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
-    -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
-    -e UPSTREAM_VENDOR=http://vendor:8000 \
-    -e UPSTREAM_CLUB=http://club:8000 \
-    nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q' || fail=1
+  # Render the templates exactly like the gateway container does. Wallet is an
+  # optional Compose-profile service (wallet:8000), so validate both gate states.
+  for feature_wallet in false true; do
+    docker run --rm -v "$ROOT/gateway/templates:/etc/nginx/templates:ro" -e NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx \
+      -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e ADMIN_DOMAIN_ALIASES= \
+      -e CREATOR_DOMAIN=creator.local -e FEATURE_CREATORS=false -e GATEWAY_RESOLVER=127.0.0.11 \
+      -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
+      -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
+      -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
+      -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
+      -e UPSTREAM_VENDOR=http://vendor:8000 -e UPSTREAM_CLUB=http://club:8000 \
+      -e FEATURE_WALLET="$feature_wallet" -e UPSTREAM_WALLET=http://wallet:8000 \
+      nginx:1.28.3-alpine sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t -q' || fail=1
+  done
 fi
 echo
 if [[ $fail == 0 ]]; then echo "PREDEPLOY OK"; else echo "PREDEPLOY FAILED"; fi

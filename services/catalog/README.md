@@ -27,3 +27,9 @@ stock), `GET /vendor/me` (vendor), `GET/POST /admin/vendors`, `PATCH /admin/vend
 Config: `DATABASE_URL`, `JWT_*`, `AUTH_SERVICE_URL`, `INTERNAL_API_TOKEN`, `MEDIA_ROOT`,
 `BRAND_NAME_FA`, `BRAND_TAGLINE_FA`, `PLATFORM_VENDOR_*`, `SITE_CONTENT_PATH`, `PRODUCT_SCHEMA_PATH`.
 Run: `./entrypoint.sh migrate` then `serve`. Tests: `pytest -q`.
+
+## Compose, migrations, and operational notes
+
+Compose service `catalog` listens on internal port `8000` and uses the `catalog` logical database on the core `postgres` service. `catalog-migrate` runs Alembic and the insert-missing content/schema seed before the API starts. There is no host-published catalog port; public requests go through `gateway`, while internal service requests use `CATALOG_SERVICE_URL`.
+
+Compose feature gates include `FEATURE_CREATORS=false` and `FEATURE_WHOLESALE=false`. The root `.env.example` and `docker-compose.yml` are the source of truth for the remaining environment names and defaults, including `SITE_CONTENT_PATH`, `PRODUCT_SCHEMA_PATH`, `BUILDER_RULES_PATH`, `ARTICLES_PATH`, media paths, and service URLs. Never treat `Product.price_toman` as the marketplace buy-box price; use the sellable offer summary. Back up the catalog database before migrations; see [ops/README.md](../../ops/README.md).

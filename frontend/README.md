@@ -1,10 +1,24 @@
 # frontend (storefront)
 
-Next.js 14 storefront, Persian RTL. Branding is config, baked at build time from
-`NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_TAGLINE`, `NEXT_PUBLIC_BRAND_THEME`,
-`NEXT_PUBLIC_BRAND_KEY`, `NEXT_PUBLIC_SHOP_URL`, `NEXT_PUBLIC_BRAND_LOGO` (see `src/lib/brand.ts`;
-compose maps them from `BRAND_*` in `.env`). Theme: `src/styles/themes/tobacco-lounge.css`
-(default), applied via `<html data-brand-theme>`.
+Next.js 14 storefront with Persian RTL pages and server-side catalog reads. Brand configuration is baked into the build through `NEXT_PUBLIC_BRAND_*` variables in `src/lib/brand.ts`; `src/styles/themes/tobacco-lounge.css` is the Tobacco Lounge theme.
 
-Dev: `npm ci && npm run dev`. Check: `npx tsc --noEmit && npm run build`.
-Server-side catalog fetches use `CATALOG_INTERNAL_URL` (config, any host).
+## Compose, dependencies, and port
+
+The Compose service is `frontend` in the default stack. It listens on container port `3000`; the `gateway` maps it for `SHOP_DOMAIN`. It depends on `auth`, `catalog`, `orders`, and `payments`; optional features can use `club`, `wallet`, or vendor routes when their profiles are enabled.
+
+## Configuration and migrations
+
+`docker-compose.yml` maps `NEXT_PUBLIC_API_BASE`, brand fields, shop URL, and feature gates from `.env.example`. `FEATURE_WHOLESALE`, `FEATURE_WALLET`, `FEATURE_CLUB`, `FEATURE_SMART_PLANNER`, `FEATURE_PROJECTS`, and `FEATURE_CONSULT_FAB` default off; `FEATURE_CONSULT` defaults on. `CATALOG_INTERNAL_URL` is used for server-side catalog fetches. The frontend has no database or migrations; backend services own schema changes.
+
+## Run and verify
+
+```bash
+npm ci
+npm run dev
+npx tsc --noEmit
+npm run build
+```
+
+## Deployment and important paths
+
+Build the `frontend` Compose service with the feature flags set before the build. Run `scripts/predeploy-check.sh` before deployment and back up databases before migrations; see [ops/README.md](../ops/README.md). Main pages are under `src/app/`; reusable shop, home, and section components are under `src/components/`.

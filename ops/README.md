@@ -65,3 +65,9 @@ The backups still sit on the same disk as the shop. Simple options, in order of 
 - The quote-hold sweep (releases holds of expired/rejected/cancelled quotes) runs in
   `orders-worker` every 60 s (`QUOTE_SWEEP_INTERVAL_SEC`), with a heartbeat healthcheck.
   The orders API has `QUOTE_SWEEP_IN_API=0`, so scaling the API never sweeps twice.
+
+## Pre-deploy gate
+
+Run `scripts/predeploy-check.sh` from the repository root before each deployment. It checks the Python service tests, frontend type/build checks, and shell syntax; when Docker is available it renders the main gateway templates and runs `nginx -t` with both `FEATURE_WALLET=false` and `FEATURE_WALLET=true`. The Wallet upstream is the Compose service `wallet` on internal port `8000`. If Docker is unavailable, the gateway check is skipped and CI's gateway check is the available validation; record that limitation in the PR or deployment note.
+
+Before a migration or image rollout, run the documented backup procedure. When the Wallet profile is enabled, include the volumes named by `WALLET_PGDATA_VOLUME` and `WALLET_WAL_ARCHIVE_VOLUME`; restore and recovery procedures are in `docs/wallet/`.
