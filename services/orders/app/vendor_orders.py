@@ -299,16 +299,11 @@ def change_status(db: Session, vo: VendorOrder, body: VendorStatusIn, actor_kind
         db.flush()
         _notify_customer_status(db, vo, history.id, target)
     elif tracking_changed:
-        history = VendorOrderHistory(vendor_order_id=vo.id, from_status=cur, to_status=cur,
-                                     note="کد رهگیری به‌روزرسانی شد", actor=body.actor or "",
-                                     liability_leg=vo.liability_leg)
-        db.add(history)
-        db.flush()
-        _notify_customer_status(db, vo, history.id, "tracking_updated")
+        _notify_customer_status(db, vo, uuid.uuid4().hex, "tracking_updated")
     return vo
 
 
-def _notify_customer_status(db: Session, vo: VendorOrder, history_id: int, variant: str) -> None:
+def _notify_customer_status(db: Session, vo: VendorOrder, event_token: int | str, variant: str) -> None:
     order = vo.order
     if order is None or not order.user_id:
         return
@@ -323,7 +318,7 @@ def _notify_customer_status(db: Session, vo: VendorOrder, history_id: int, varia
         "order_url": notif_client.public_url(f"/account/orders/{order.id}"),
         "variant": variant,
     }
-    key = f"suborder:{vo.id}:tracking:{history_id}" if variant == "tracking_updated" else f"suborder:{vo.id}:status:{history_id}"
+    key = f"suborder:{vo.id}:tracking:{event_token}" if variant == "tracking_updated" else f"suborder:{vo.id}:status:{event_token}"
     user_id = int(order.user_id)
     notif_client.after_commit(db, lambda: notif_client.send(
         "suborder_status", data=data, user_id=user_id, idempotency_key=key,

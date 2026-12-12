@@ -266,6 +266,50 @@ def test_builtin_email_uses_shared_first_line_and_keeps_action_buttons():
         db.close()
 
 
+def test_staff_default_emails_do_not_repeat_legacy_titles_and_keep_action_links(monkeypatch):
+    from app import templates
+    from app.messages import spec_for
+
+    monkeypatch.setattr(templates.settings, "admin_base_url", "http://admin.shop.dokhaniat.lan")
+    url = "http://admin.shop.dokhaniat.lan/wallet"
+    cases = [
+        ("staff_new_order", {"order_id": 5, "total": "12,000", "customer_name": "مینا", "admin_url": url},
+         "سفارش جدید #5", "در انتظار پذیرش"),
+        ("staff_new_consult", {"consult_id": 4, "contact_name": "مینا", "phone": "09120000000",
+                                "email": "m@example.com", "project_type_fa": "مشاوره", "section": "فروش",
+                                "visit_date": "فردا", "details": "جزئیات درخواست", "note": "یادداشت",
+                                "admin_url": url}, "درخواست جدید #4", "جزئیات درخواست"),
+        ("staff_new_ticket", {"ticket_id": 7, "subject": "پرسش", "category_fa": "فنی",
+                               "excerpt": "پاسخ کوتاه", "customer_name": "مینا", "admin_url": url},
+         "تیکت جدید #7", "پاسخ کوتاه"),
+    ]
+    db = TestingSession()
+    try:
+        for event, data, legacy_heading, detail in cases:
+            out = templates.render(db, event, "email", data)
+            canonical = spec_for(event, data).text.format(**data)
+            assert out["text"].splitlines()[0] == canonical
+            assert legacy_heading not in "\n".join(out["text"].splitlines()[1:])
+            assert detail in out["text"]
+            assert detail in out["html"]
+            assert f'href="{url}"' in out["html"]
+
+        alert = templates.render(db, "staff_alert", "email",
+                                 {"title": "اعلان مشترک", "body": "متن جزئیات", "admin_url": url})
+        assert alert["text"].count("اعلان مشترک") == 1
+        assert alert["html"].count("متن جزئیات") == 1
+        assert f'href="{url}"' in alert["html"]
+
+        withdrawal = templates.render(db, "staff_withdrawal_request", "email", {
+            "amount_toman": 12500, "holder_type_fa": "فروشنده", "holder_id": "vendor-9",
+            "withdrawal_id": 71, "admin_url": url,
+        })
+        assert f'href="{url}"' in withdrawal["html"]
+        assert "بررسی درخواست برداشت در پنل" in withdrawal["html"]
+    finally:
+        db.close()
+
+
 def test_admin_test_send_and_status(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
     monkeypatch.setenv("SMS_PROVIDER", "devlog")

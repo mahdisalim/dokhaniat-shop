@@ -43,30 +43,46 @@ env_value() {
   done < "$ROOT/.env"
 }
 
-profiles=$(env_value COMPOSE_PROFILES)
-wallet_profile=0
-IFS=',' read -r -a profile_names <<< "$profiles"
-for profile in "${profile_names[@]}"; do
-  profile="${profile#"${profile%%[![:space:]]*}"}"
-  profile="${profile%"${profile##*[![:space:]]}"}"
-  [[ "$profile" == wallet ]] && wallet_profile=1
-done
-if [[ $wallet_profile == 1 ]]; then
-  step "wallet volume preflight"
-  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-    echo "wallet profile is enabled, but Docker is unavailable; cannot verify Wallet data volumes"
-    fail=1
-  else
-    wallet_pgdata=$(env_value WALLET_PGDATA_VOLUME)
-    wallet_wal_archive=$(env_value WALLET_WAL_ARCHIVE_VOLUME)
-    wallet_pgdata=${wallet_pgdata:-dokhaniat_wallet_pgdata}
-    wallet_wal_archive=${wallet_wal_archive:-dokhaniat_wallet_wal_archive}
-    for volume in "$wallet_pgdata" "$wallet_wal_archive"; do
-      if ! docker volume inspect "$volume" >/dev/null 2>&1; then
-        echo "wallet profile is enabled, but required Docker volume '$volume' does not exist; verify .env and create/restore it before deploy"
-        fail=1
-      fi
-    done
+env_defined() {
+  local key=$1 line
+  [[ -v $key ]] && return 0
+  [[ -f "$ROOT/.env" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$key" ]] && return 0
+  done < "$ROOT/.env"
+  return 1
+}
+
+if ! env_defined COMPOSE_PROFILES; then
+  echo "هشدار: بررسی volume کیف پول انجام نشد؛ COMPOSE_PROFILES تعریف نشده است"
+else
+  profiles=$(env_value COMPOSE_PROFILES)
+  wallet_profile=0
+  IFS=',' read -r -a profile_names <<< "$profiles"
+  for profile in "${profile_names[@]}"; do
+    profile="${profile#"${profile%%[![:space:]]*}"}"
+    profile="${profile%"${profile##*[![:space:]]}"}"
+    [[ "$profile" == wallet ]] && wallet_profile=1
+  done
+  if [[ $wallet_profile == 1 ]]; then
+    step "wallet volume preflight"
+    if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+      echo "wallet profile is enabled, but Docker is unavailable; cannot verify Wallet data volumes"
+      fail=1
+    else
+      wallet_pgdata=$(env_value WALLET_PGDATA_VOLUME)
+      wallet_wal_archive=$(env_value WALLET_WAL_ARCHIVE_VOLUME)
+      wallet_pgdata=${wallet_pgdata:-dokhaniat_wallet_pgdata}
+      wallet_wal_archive=${wallet_wal_archive:-dokhaniat_wallet_wal_archive}
+      for volume in "$wallet_pgdata" "$wallet_wal_archive"; do
+        if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+          echo "wallet profile is enabled, but required Docker volume '$volume' does not exist; verify .env and create/restore it before deploy"
+          fail=1
+        fi
+      done
+    fi
   fi
 fi
 
