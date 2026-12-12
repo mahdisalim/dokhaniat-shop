@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
+import { MoneyInput } from '@/components/ui/NumericInput';
 
 type Method = { code: string; label_fa: string; fee_toman: number; free_over_toman: number | null; note_fa: string; active: boolean };
 type Seller = { company_name: string; national_id: string; economic_code: string; registration_no: string; address: string; postal_code: string };
@@ -99,9 +100,9 @@ export default function CommerceSettings() {
               <label className="stack" style={{ gap: 2 }}><span className="label">نام روش</span>
                 <input className="input" value={m.label_fa} placeholder="مثلاً پست پیشتاز" onChange={(e) => setMethod(i, { label_fa: e.target.value })} /></label>
               <label className="stack" style={{ gap: 2 }}><span className="label">هزینه (تومان)</span>
-                <input className="input" type="number" min={0} dir="ltr" value={m.fee_toman} onChange={(e) => setMethod(i, { fee_toman: Number(e.target.value) })} /></label>
+                <MoneyInput ariaLabel={`هزینهٔ ارسال روش ${m.label_fa} به تومان`} min={0} dir="ltr" value={m.fee_toman} onChange={(value) => setMethod(i, { fee_toman: value ?? 0 })} /></label>
               <label className="stack" style={{ gap: 2 }}><span className="label">رایگان از مبلغ (اختیاری)</span>
-                <input className="input" type="number" min={0} dir="ltr" value={m.free_over_toman ?? ''} onChange={(e) => setMethod(i, { free_over_toman: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+                <MoneyInput ariaLabel={`حداقل مبلغ ارسال رایگان روش ${m.label_fa} به تومان`} min={0} dir="ltr" value={m.free_over_toman} onChange={(value) => setMethod(i, { free_over_toman: value })} /></label>
               <label className="stack" style={{ gap: 2, gridColumn: '1 / -1' }}><span className="label">توضیح برای مشتری (اختیاری)</span>
                 <input className="input" value={m.note_fa} onChange={(e) => setMethod(i, { note_fa: e.target.value })} /></label>
               <div className="row" style={{ gap: 8, alignItems: 'center', gridColumn: '1 / -1' }}>
@@ -179,19 +180,18 @@ export default function CommerceSettings() {
           </p>
           <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <label className="stack" style={{ gap: 2 }}><span className="label">ارسال از انبار فروشگاه (تومان)</span>
-              <input className="input" type="number" min={0} step={1000} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_warehouse_toman ?? 0}
-                onChange={(e) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_warehouse_toman: Number(e.target.value) } })} /></label>
+              <MoneyInput ariaLabel="کارمزد ارسال از انبار فروشگاه به تومان" min={0} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_warehouse_toman ?? 0}
+                onChange={(value) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_warehouse_toman: value ?? 0 } })} /></label>
             <label className="stack" style={{ gap: 2 }}><span className="label">ارسال یکجا توسط فروشگاه (تومان)</span>
-              <input className="input" type="number" min={0} step={1000} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_fulfilment_toman ?? 0}
-                onChange={(e) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_fulfilment_toman: Number(e.target.value) } })} /></label>
+              <MoneyInput ariaLabel="کارمزد ارسال یکجا توسط فروشگاه به تومان" min={0} dir="ltr" style={{ maxWidth: 180 }} value={s.platform_fees?.platform_fulfilment_toman ?? 0}
+                onChange={(value) => setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES), platform_fulfilment_toman: value ?? 0 } })} /></label>
           </div>
           {process.env.NEXT_PUBLIC_FEATURE_WHOLESALE === 'true' && <fieldset className="stack">
             <legend>کارمزد فروش عمده</legend>
             <p className="muted">اگر مبلغ را خالی بگذارید، کارمزد خرده اعمال می‌شود.</p>
             {WHOLESALE_FEES.map(([key, label]) => <label className="stack" key={key}>{label} (تومان)
-              <input className="input" type="number" step={1} min={0} value={s.platform_fees?.wholesale?.[key] ?? ''}
-                onChange={(event) => {
-                  const value = event.target.value === '' ? null : Number(event.target.value);
+              <MoneyInput ariaLabel={`${label} به تومان`} min={0} value={s.platform_fees?.wholesale?.[key] ?? null}
+                onChange={(value) => {
                   setS({ ...s, platform_fees: { ...(s.platform_fees || NO_FEES),
                     wholesale: { ...s.platform_fees?.wholesale, [key]: value } } });
                 }} />

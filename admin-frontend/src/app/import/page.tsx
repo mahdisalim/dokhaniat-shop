@@ -39,13 +39,13 @@ export default function ImportPage() {
         <h2 style={{ margin: 0, fontSize: 18 }}>وارد کردن CSV / Excel</h2>
         <p className="muted">قالب را دانلود کنید، پر کنید، پیش‌نمایش بگیرید، سپس اعمال کنید. Upsert با SKU.</p>
         <a className="btn secondary" href="/templates/catalog-import.csv" download>دانلود قالب CSV</a>
-        <input type="file" accept=".csv,text/csv" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
+        <input type="file" aria-label="انتخاب فایل CSV کالاها" accept=".csv,text/csv" onChange={(e) => setImportFile(e.target.files?.[0] || null)} />
         <div className="row">
           <button type="button" className="btn secondary" onClick={() => runImport(true)}>پیش‌نمایش / Dry-run</button>
           <button type="button" className="btn" onClick={() => runImport(false)}>اعمال</button>
         </div>
         <h3 style={{ marginBottom: 0 }}>آپلود ZIP تصاویر (نام = SKU)</h3>
-        <input type="file" accept=".zip" onChange={(e) => e.target.files?.[0] && uploadImages(e.target.files[0])} />
+        <input type="file" aria-label="انتخاب فایل ZIP تصاویر کالاها" accept=".zip" onChange={(e) => e.target.files?.[0] && uploadImages(e.target.files[0])} />
         {importResult != null && (
           <pre style={{ overflow: 'auto', maxHeight: 280, fontSize: 12, background: 'var(--surface-2,#faf6f3)', padding: 12, borderRadius: 8 }} dir="ltr">
             {JSON.stringify(importResult, null, 2)}

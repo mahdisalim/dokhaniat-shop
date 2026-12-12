@@ -1,3 +1,5 @@
+import { normalizeDigits } from './digits';
+
 const div = (a: number, b: number) => Math.floor(a / b);
 
 export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
@@ -34,8 +36,7 @@ export function gregorianToJalali(gy: number, gm: number, gd: number): [number, 
 }
 
 export function jalaliDateToIso(value: string): string {
-  const normalized = value.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
-    .replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).trim();
+  const normalized = normalizeDigits(value).trim();
   const match = normalized.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
   if (!match) throw new Error('تاریخ شمسی را به شکل سال/ماه/روز وارد کنید.');
   const [jy, jm, jd] = match.slice(1).map(Number);

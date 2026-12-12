@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useToast } from '@/context/ToastContext';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 type Price = { id: number | null; duration_months: number; price_toman: number; discount_type: string; discount_value: number; active: boolean };
 type Perk = { type: string; params: Record<string, unknown>; sort_order: number };
@@ -60,9 +61,11 @@ export default function VendorProgramAdmin() {
       <label className="row"><input type="checkbox" checked={p.is_active} onChange={async (e) => { await api(`${base}/vendor-plan-levels/${p.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: e.target.checked }) }); await load(); }} /> فعال</label></div>)}
     </section>
     {selected && <section className="card stack"><h2>قیمت و مزایا</h2>{prices.map((p, index) => <div className="row" key={p.duration_months} style={{ flexWrap: 'wrap' }}>
-      <strong>{p.duration_months} ماه</strong><label className="label">قیمت پایه<input className="input" type="number" min="0" value={p.price_toman} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, price_toman: Number(e.target.value) } : x))} /></label>
+      <strong>{p.duration_months} ماه</strong><label className="label">قیمت پایه<MoneyInput ariaLabel={`قیمت پایه ${p.duration_months} ماهه`} min={0} value={p.price_toman} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, price_toman: value ?? 0 } : x))} /></label>
       <label className="label">نوع تخفیف<select className="input" value={p.discount_type} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_type: e.target.value } : x))}><option value="none">بدون تخفیف</option><option value="percent">درصد</option><option value="fixed">مبلغ ثابت</option></select></label>
-      <label className="label">مقدار تخفیف<input className="input" type="number" min="0" value={p.discount_value} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: Number(e.target.value) } : x))} /></label>
+      <label className="label">مقدار تخفیف{p.discount_type === 'fixed'
+        ? <MoneyInput ariaLabel={`تخفیف ثابت ${p.duration_months} ماهه به تومان`} min={0} value={p.discount_value} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: value ?? 0 } : x))} />
+        : <NumberInput ariaLabel={`درصد تخفیف ${p.duration_months} ماهه`} min={0} value={p.discount_value} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: value ?? 0 } : x))} />}</label>
       <label className="row"><input type="checkbox" checked={p.active} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, active: e.target.checked } : x))} />قابل خرید</label>
     </div>)}
       <label className="label">مزایا به شکل JSON<textarea className="input" rows={6} dir="ltr" value={perksText} onChange={(e) => setPerksText(e.target.value)} /></label>

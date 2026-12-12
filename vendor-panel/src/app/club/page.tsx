@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { api, toman, vapi } from '@/lib/api';
+import { useVendor } from '@/components/useVendor';
+import { NumberInput } from '@/components/ui/NumericInput';
 
 type Price = { id: number; duration_months: number; base_price_toman: number; final_price_toman: number; discount_type: string; discount_value: number };
 type Plan = { id: number; code: string; title_fa: string; description_fa: string; prices: Price[]; perks: { type: string; params: Record<string, unknown> }[] };
@@ -10,6 +12,7 @@ type Member = { enabled: boolean; member_prices_enabled: boolean; member_free_sh
 type Gateway = { code: string; name_fa: string };
 
 export default function VendorClubPage() {
+  const { loading: vendorLoading, profile, error: vendorError } = useVendor({ needApproved: true });
   const [plans, setPlans] = useState<Plan[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [member, setMember] = useState<Member>({ enabled: false, member_prices_enabled: false, member_free_shipping: false, wholesale_extra_pct: 0, terms_version: '', joined_at: null, left_at: null });
@@ -49,6 +52,7 @@ export default function VendorClubPage() {
     } catch (e: any) { setMessage(e.message || `خرید ${plan.title_fa} انجام نشد`); setBusy(false); }
   }
 
+  if (vendorLoading || !profile) return <main className="container stack" role="status">{vendorError || 'در حال بررسی دسترسی…'}</main>;
   return <main className="container stack" style={{ paddingBlock: 28 }}>
     <h1>باشگاه فروشندگان</h1>
     {message && <p role="status" className="card">{message}</p>}
@@ -60,7 +64,7 @@ export default function VendorClubPage() {
     <section className="card stack"><h2>عضویت در قیمت اعضا</h2>
       <label className="row"><input type="checkbox" checked={member.member_prices_enabled} onChange={(e) => setMember({ ...member, member_prices_enabled: e.target.checked })} /> قیمت اعضا را برای کالاها فعال می‌کنم</label>
       <label className="row"><input type="checkbox" checked={member.member_free_shipping} onChange={(e) => setMember({ ...member, member_free_shipping: e.target.checked })} /> ارسال رایگان اعضا را می‌پذیرم</label>
-      <label className="label">تخفیف اضافه برای خریدار عمده (درصد)<input className="input" type="number" min="0" max="100" value={member.wholesale_extra_pct} onChange={(e) => setMember({ ...member, wholesale_extra_pct: Number(e.target.value) })} /></label>
+      <label className="label">تخفیف اضافه برای خریدار عمده (درصد)<NumberInput ariaLabel="درصد تخفیف اضافه برای خریدار عمده" min={0} max={100} value={member.wholesale_extra_pct} onChange={(value) => setMember({ ...member, wholesale_extra_pct: value ?? 0 })} /></label>
       <label className="row"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /> قوانین مشارکت را می‌پذیرم؛ تخفیف را فروشنده تأمین می‌کند و کارمزد بر مبنای قیمت اعضا محاسبه می‌شود.</label>
       <button className="btn" disabled={busy || (accepted && !member.member_prices_enabled && !member.member_free_shipping && member.wholesale_extra_pct === 0)} onClick={() => void saveProgram()}>{accepted ? 'ذخیره و پیوستن' : 'توقف عضویت'}</button>
     </section>

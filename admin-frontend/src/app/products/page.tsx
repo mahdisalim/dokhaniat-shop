@@ -6,6 +6,8 @@ import { api } from '@/lib/api';
 import { t, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import { useConfirm } from '@/context/ConfirmContext';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 
 type Product = {
   id: number; name_fa: string; sku: string; price_toman: number; price_on_request?: boolean; stock: number;
@@ -17,6 +19,7 @@ type ListOut = { items: Product[]; total: number; page: number; pages: number };
 export default function ProductsPage() {
   const { ready } = useRequireAdmin();
   const toast = useToast();
+  const confirm = useConfirm();
   const [data, setData] = useState<ListOut>({ items: [], total: 0, page: 1, pages: 1 });
   const [q, setQ] = useState('');
   const [active, setActive] = useState<string>('');
@@ -47,7 +50,9 @@ export default function ProductsPage() {
   useEffect(() => { if (ready) refresh(1).then(() => setPage(1)).catch((e) => toast.push(String(e.message || e), 'danger')); }, [ready, sort, order, active, trash]); // eslint-disable-line
 
   async function saveInline(id: number) {
-    const note = window.prompt('دلیل تغییر موجودی انبار (الزامی در صورت تغییر موجودی):') || '';
+    const noteResult = await confirm({ title: 'ذخیرهٔ تغییر کالا', message: 'در صورت تغییر موجودی انبار، ثبت دلیل الزامی است.', reason: 'optional', reasonLabel: 'دلیل تغییر موجودی انبار' });
+    if (noteResult === false) return;
+    const note = typeof noteResult === 'string' ? noteResult : '';
     const current = data.items.find((x) => x.id === id);
     const prevOnHand = current?.on_hand ?? current?.stock;
     if (prevOnHand !== editStock[id] && !note.trim()) {
@@ -114,7 +119,7 @@ export default function ProductsPage() {
       </div>
 
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <input className="input" placeholder="جستجو نام / SKU" value={q} onChange={(e) => setQ(e.target.value)}
+        <input className="input" aria-label="جستجوی کالاها" placeholder="جستجو نام / SKU" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { setPage(1); refresh(1); } }} style={{ minWidth: 180 }} />
         <select className="input" aria-label="وضعیت کالا" value={active} onChange={(e) => setActive(e.target.value)} disabled={trash}>
           <option value="">همه وضعیت‌ها</option>
@@ -140,7 +145,7 @@ export default function ProductsPage() {
         <strong>عملیات گروهی ({selected.length})</strong>
         <button type="button" className="btn sm secondary" onClick={() => bulk('activate')}>فعال</button>
         <button type="button" className="btn sm secondary" onClick={() => bulk('deactivate')}>غیرفعال</button>
-        <input className="input" type="number" value={pct} onChange={(e) => setPct(Number(e.target.value))} style={{ width: 90 }} title="درصد" />
+        <NumberInput ariaLabel="درصد افزایش یا کاهش قیمت" value={pct} onChange={(value) => setPct(value ?? 0)} style={{ width: 90 }} title="درصد" />
         <button type="button" className="btn sm secondary" onClick={() => bulk('price_percent', { percent: pct })}>اعمال ٪ قیمت</button>
         {trash ? (
           <button type="button" className="btn sm secondary" onClick={() => bulk('restore')}>بازگردانی</button>
@@ -167,8 +172,8 @@ export default function ProductsPage() {
                 <td><input type="checkbox" aria-label={`انتخاب ${p.name_fa}`} checked={selected.includes(p.id)} onChange={() => setSelected((s) => s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id])} /></td>
                 <td>{p.sku}</td>
                 <td><Link href={`/products/${p.id}`}>{p.name_fa}</Link>{!p.is_active && <div className="muted">غیرفعال</div>}</td>
-                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <input className="input" type="number" aria-label={`قیمت ${p.name_fa}`} value={editPrice[p.id] ?? 0} onChange={(e) => setEditPrice({ ...editPrice, [p.id]: Number(e.target.value) })} />}</td>
-                <td><input className="input" type="number" value={editStock[p.id] ?? 0} onChange={(e) => setEditStock({ ...editStock, [p.id]: Number(e.target.value) })} aria-label="موجودی انبار" /></td>
+                <td>{p.price_on_request ? <span>تماس بگیرید</span> : <MoneyInput className="input" ariaLabel="قیمت کالا به تومان" min={0} value={editPrice[p.id] ?? 0} onChange={(value) => setEditPrice({ ...editPrice, [p.id]: value ?? 0 })} />}</td>
+                <td><NumberInput ariaLabel={`موجودی انبار کالای ${p.name_fa}`} min={0} value={editStock[p.id] ?? 0} onChange={(value) => setEditStock({ ...editStock, [p.id]: value ?? 0 })} /></td>
                 <td>{p.reserved ?? 0}</td>
                 <td>{p.stock}</td>
                 <td>{p.view_count ?? 0}</td>

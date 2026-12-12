@@ -71,7 +71,7 @@ function Inner() {
     <div className="stack fade-up">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <h1 style={{ margin: 0 }}>پیش‌فاکتورها</h1>
-        <input className="input" style={{ width: 220 }} placeholder="جستجوی شماره پیش‌فاکتور…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="input" style={{ width: 220 }} aria-label="جستجوی پیش‌فاکتورها" placeholder="جستجوی شماره پیش‌فاکتور…" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         {STATUS_CHIPS.map(([s, label]) => (

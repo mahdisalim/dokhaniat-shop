@@ -1,5 +1,6 @@
 'use client';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
+import JalaliDateInput from '@/components/admin/JalaliDateInput';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -322,8 +323,8 @@ export default function AdminVendorDetail() {
           {pending.kind === 'fix' && (
             <>
               <div><label className="label" htmlFor="fx-n">شمارهٔ مجوز</label><input id="fx-n" className="input" dir="ltr" value={fix.number} onChange={(e) => setFix({ ...fix, number: e.target.value })} /></div>
-              <div><label className="label" htmlFor="fx-e">تاریخ انقضا (میلادی، YYYY-MM-DD)</label><input id="fx-e" className="input" dir="ltr" type="date" value={fix.expires_at} onChange={(e) => setFix({ ...fix, expires_at: e.target.value })} />
-                <small className="muted">معادل شمسی: {jalaliDate(fix.expires_at)}</small></div>
+              <JalaliDateInput label="تاریخ انقضا" value={fix.expires_at} onChange={(expires_at) => setFix({ ...fix, expires_at })} />
+              <small className="muted">مقدار ارسالی به سرویس به قالب ISO میلادی می‌ماند.</small>
             </>
           )}
         </ActionDialog>

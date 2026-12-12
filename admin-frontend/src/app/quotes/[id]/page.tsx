@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 import { formatJalali, formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
@@ -230,7 +231,7 @@ export default function QuoteBuilderPage() {
           {draft && (
             <div className="card stack">
               <label className="label" htmlFor="pq">افزودن از کاتالوگ</label>
-              <input id="pq" className="input" value={qsearch} onChange={(e) => searchProducts(e.target.value)} placeholder="جستجوی محصول…" />
+              <input id="pq" className="input" aria-label="جستجوی محصول برای پیش‌فاکتور" value={qsearch} onChange={(e) => searchProducts(e.target.value)} placeholder="جستجوی محصول…" />
               {!!hits.length && (
                 <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                   {hits.slice(0, 8).map((p) => (
@@ -256,7 +257,7 @@ export default function QuoteBuilderPage() {
                         <input className="input" aria-label="شرح خدمت" value={ln.name_fa} onChange={(e) => updateLine(i, { name_fa: e.target.value })} />
                       ) : <>{ln.name_fa}{ln.kind === 'service' ? ' (خدمات)' : ''}</>}
                     </td>
-                    <td>{draft ? <input className="input" type="number" min={1} style={{ width: 72 }} aria-label="تعداد" value={ln.qty} onChange={(e) => updateLine(i, { qty: Number(e.target.value) || 1 })} /> : ln.qty}</td>
+                    <td>{draft ? <NumberInput ariaLabel="تعداد ردیف پیش‌فاکتور" min={1} style={{ width: 72 }} value={ln.qty} onChange={(value) => updateLine(i, { qty: value ?? 1 })} /> : ln.qty}</td>
                     <td>
                       {ln.kind === 'service' || !ln.product_id ? '—' : (
                         ln.available_stock == null ? '…' : (
@@ -268,7 +269,7 @@ export default function QuoteBuilderPage() {
                     </td>
                     <td>
                       {draft && ln.kind === 'service' ? (
-                        <input className="input" type="number" min={0} style={{ width: 110 }} aria-label="قیمت واحد" value={ln.unit_price_toman} onChange={(e) => updateLine(i, { unit_price_toman: Number(e.target.value) || 0 })} />
+                        <MoneyInput ariaLabel="قیمت واحد خدمت به تومان" min={0} style={{ width: 110 }} value={ln.unit_price_toman} onChange={(value) => updateLine(i, { unit_price_toman: value ?? 0 })} />
                       ) : formatToman(ln.unit_price_toman)}
                     </td>
                     <td>
@@ -280,7 +281,9 @@ export default function QuoteBuilderPage() {
                             <option value="amount">مبلغ</option>
                           </select>
                           {ln.discount_kind !== 'none' && (
-                            <input className="input" type="number" min={0} style={{ width: 80 }} aria-label="مقدار تخفیف ردیف" value={ln.discount_value} onChange={(e) => updateLine(i, { discount_value: Number(e.target.value) || 0 })} />
+                            {ln.discount_kind === 'amount'
+                              ? <MoneyInput ariaLabel="مبلغ تخفیف ردیف به تومان" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />
+                              : <NumberInput ariaLabel="درصد تخفیف ردیف" min={0} style={{ width: 80 }} value={ln.discount_value} onChange={(value) => updateLine(i, { discount_value: value ?? 0 })} />}
                           )}
                         </div>
                       ) : (ln.discount_kind === 'none' ? '—' : `${ln.discount_kind === 'percent' ? `${ln.discount_value}٪` : formatToman(ln.discount_value)}`)}
@@ -310,8 +313,9 @@ export default function QuoteBuilderPage() {
                 <option value="amount">مبلغ</option>
               </select>
               {q.manual_discount_kind !== 'none' && (
-                <input className="input" type="number" min={0} disabled={!draft} style={{ width: 120 }}
-                  aria-label="مقدار تخفیف کل" value={q.manual_discount_value} onChange={(e) => scheduleSave({ ...q, manual_discount_value: Number(e.target.value) || 0 })} />
+                {q.manual_discount_kind === 'amount'
+                  ? <MoneyInput ariaLabel="مبلغ تخفیف کل به تومان" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />
+                  : <NumberInput ariaLabel="درصد تخفیف کل" min={0} disabled={!draft} style={{ width: 120 }} value={q.manual_discount_value} onChange={(value) => scheduleSave({ ...q, manual_discount_value: value ?? 0 })} />}
               )}
               <input className="input" placeholder="دلیل تخفیف" disabled={!draft} value={q.manual_discount_reason}
                 onChange={(e) => scheduleSave({ ...q, manual_discount_reason: e.target.value })} />

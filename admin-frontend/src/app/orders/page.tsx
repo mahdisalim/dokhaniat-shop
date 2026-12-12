@@ -1,5 +1,6 @@
 'use client';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
+import JalaliDateInput from '@/components/admin/JalaliDateInput';
 import { BRAND } from '@/lib/brand';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, authFetch } from '@/lib/api';
@@ -154,7 +155,7 @@ function OrdersPage() {
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0 }}>{t.admin.orders}</h1>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <input className="input" style={{ width: 220 }} placeholder="جستجوی شماره، پیگیری، آدرس…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" style={{ width: 220 }} aria-label="جستجوی سفارش‌ها" placeholder="جستجوی شماره، پیگیری، آدرس…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="input" style={{ width: 'auto' }} value={status} onChange={(e) => setStatusFilter(e.target.value)} aria-label="فیلتر وضعیت">
             <option value="">همه وضعیت‌ها</option>
             {ORDER_STATUSES.map((s) => <option key={s} value={s}>{statusFa(ORDER_STATUS_FA, s)}</option>)}
@@ -166,17 +167,14 @@ function OrdersPage() {
 
       <div className="row list-filters" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="stack" style={{ gap: 2 }}>
-          <span className="label">از تاریخ</span>
+          <span className="label">کانال فروش</span>
           <select className="input" style={{ width: 'auto' }} value={channel} aria-label="کانال فروش"
             onChange={(event) => setChannel(event.target.value)}>
             <option value="">همهٔ کانال‌ها</option><option value="retail">خرده</option><option value="wholesale">عمده</option>
           </select>
-          <input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="از تاریخ" />
         </label>
-        <label className="stack" style={{ gap: 2 }}>
-          <span className="label">تا تاریخ</span>
-          <input type="date" className="input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="تا تاریخ" />
-        </label>
+        <JalaliDateInput label="از تاریخ" value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} />
+        <JalaliDateInput label="تا تاریخ" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
         {(dateFrom || dateTo) && <button type="button" className="btn sm ghost" onClick={() => { setDateFrom(''); setDateTo(''); }}>پاک کردن تاریخ</button>}
         <span className="muted" style={{ marginInlineStart: 'auto' }}>
           {total != null ? `${orders.length.toLocaleString('fa-IR')} از ${total.toLocaleString('fa-IR')} سفارش` : ''}

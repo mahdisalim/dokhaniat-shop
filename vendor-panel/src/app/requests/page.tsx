@@ -5,6 +5,7 @@ import { useVendor } from '@/components/useVendor';
 import Msg from '@/components/Msg';
 import { Empty, Loading } from '@/components/States';
 import { COMMISSION_NOTE, pct, useRates } from '@/lib/commission';
+import { MoneyInput } from '@/components/ui/NumericInput';
 
 type Req = { id: number; name_fa: string; brand: string; category_hint: string; status: string; admin_note: string; catalog_product_id: number | null; suggested_price_toman: number | null; created_at: string };
 const ST: Record<string, string> = { pending: 'در انتظار بررسی', approved: 'تأیید شد', rejected: 'رد شد' };
@@ -79,7 +80,7 @@ export default function RequestsPage() {
         ) : (
           <div><label className="label" htmlFor="rc">دسته پیشنهادی</label><input id="rc" className="input" value={f.category_hint} onChange={set('category_hint')} /></div>
         )}
-        <div><label className="label" htmlFor="rp">قیمت پیشنهادی (تومان)</label><input id="rp" className="input" type="number" inputMode="numeric" min={1} value={f.suggested_price_toman} onChange={set('suggested_price_toman')} /></div>
+        <div><label className="label" htmlFor="rp">قیمت پیشنهادی (تومان)</label><MoneyInput id="rp" ariaLabel="قیمت پیشنهادی کالا به تومان" min={1} value={f.suggested_price_toman ? Number(f.suggested_price_toman) : null} onChange={(value) => setF({ ...f, suggested_price_toman: value === null ? '' : String(value) })} /></div>
         <div className="full"><label className="label" htmlFor="ru">لینک مرجع</label><input id="ru" className="input" dir="ltr" value={f.reference_url} onChange={set('reference_url')} /></div>
         <div className="full"><label className="label" htmlFor="rd">توضیحات</label><textarea id="rd" className="input" rows={3} value={f.description_fa} onChange={set('description_fa')} /></div>
         <div className="full"><button className="btn">ارسال درخواست</button></div>

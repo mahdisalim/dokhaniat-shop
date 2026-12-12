@@ -3,6 +3,8 @@
 import { api } from '@/lib/api';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { useToast } from '@/context/ToastContext';
+import { useConfirm } from '@/context/ConfirmContext';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 import { useEffect, useState } from 'react';
 
 type Settings = { enabled: boolean; club_title_fa: string; earn_every_toman: number | null; earn_points: number | null; points_cap_per_order: number | null; return_window_days: number | null; expiry_days: number | null; expiry_notice_enabled: boolean; expiry_notice_days: number | null; terms_text_fa: string; wholesale_tiers_enabled: boolean; wholesale_window_days: number; payment_grace_seconds: number };
@@ -15,6 +17,7 @@ type WholesaleTier = { id: number; name_fa: string; min_spend_toman: number; dis
 const base = '/club/admin/club';
 
 export default function ClubAdminPage() {
+  const confirm = useConfirm();
   const { ready } = useRequireAdmin();
   const toast = useToast();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -100,13 +103,13 @@ export default function ClubAdminPage() {
       <label className="row"><input type="checkbox" checked={settings.enabled} onChange={(e) => setSettings({ ...settings, enabled: e.target.checked })} /> فعال‌سازی باشگاه</label>
       <label className="label">عنوان باشگاه<input className="input" value={settings.club_title_fa || ''} onChange={(e) => setSettings({ ...settings, club_title_fa: e.target.value })} /></label>
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label className="label">هر چند تومان<input className="input" type="number" min="1" value={settings.earn_every_toman ?? ''} onChange={(e) => setSettings({ ...settings, earn_every_toman: Number(e.target.value) || null })} /></label>
-        <label className="label">امتیاز هر بازه<input className="input" type="number" min="1" value={settings.earn_points ?? ''} onChange={(e) => setSettings({ ...settings, earn_points: Number(e.target.value) || null })} /></label>
-        <label className="label">سقف امتیاز سفارش<input className="input" type="number" min="0" value={settings.points_cap_per_order ?? ''} onChange={(e) => setSettings({ ...settings, points_cap_per_order: Number(e.target.value) || null })} /></label>
-        <label className="label">مهلت مرجوعی (روز)<input className="input" type="number" min="0" value={settings.return_window_days ?? ''} onChange={(e) => setSettings({ ...settings, return_window_days: Number(e.target.value) || null })} /></label>
-        <label className="label">انقضای امتیاز (روز)<input className="input" type="number" min="1" value={settings.expiry_days ?? ''} onChange={(e) => setSettings({ ...settings, expiry_days: Number(e.target.value) || null })} /></label>
-      <label className="label">مهلت تأیید پرداخت از درگاه (ثانیه، صفر یعنی بدون مهلت اضافه)<input className="input" type="number" min="0" value={settings.payment_grace_seconds ?? 0} onChange={(e) => setSettings({ ...settings, payment_grace_seconds: Number(e.target.value) || 0 })} /></label>
-        <label className="label">یادآوری پیش از انقضا (روز)<input className="input" type="number" min="1" value={settings.expiry_notice_days ?? ''} onChange={(e) => setSettings({ ...settings, expiry_notice_days: Number(e.target.value) || null })} /></label>
+        <label className="label">هر چند تومان<MoneyInput ariaLabel="مبلغ خرید به ازای هر بازهٔ امتیاز، تومان" min={1} value={settings.earn_every_toman} onChange={(value) => setSettings({ ...settings, earn_every_toman: value })} /></label>
+        <label className="label">امتیاز هر بازه<NumberInput ariaLabel="امتیاز هر بازه" min={1} value={settings.earn_points} onChange={(value) => setSettings({ ...settings, earn_points: value })} /></label>
+        <label className="label">سقف امتیاز سفارش<NumberInput ariaLabel="سقف امتیاز هر سفارش" min={0} value={settings.points_cap_per_order} onChange={(value) => setSettings({ ...settings, points_cap_per_order: value })} /></label>
+        <label className="label">مهلت مرجوعی (روز)<NumberInput ariaLabel="مهلت مرجوعی به روز" min={0} value={settings.return_window_days} onChange={(value) => setSettings({ ...settings, return_window_days: value })} /></label>
+        <label className="label">انقضای امتیاز (روز)<NumberInput ariaLabel="انقضای امتیاز به روز" min={1} value={settings.expiry_days} onChange={(value) => setSettings({ ...settings, expiry_days: value })} /></label>
+      <label className="label">مهلت تأیید پرداخت از درگاه (ثانیه، صفر یعنی بدون مهلت اضافه)<NumberInput ariaLabel="مهلت تأیید پرداخت از درگاه به ثانیه" min={0} value={settings.payment_grace_seconds} onChange={(value) => setSettings({ ...settings, payment_grace_seconds: value ?? 0 })} /></label>
+        <label className="label">یادآوری پیش از انقضا (روز)<NumberInput ariaLabel="یادآوری پیش از انقضا به روز" min={1} value={settings.expiry_notice_days} onChange={(value) => setSettings({ ...settings, expiry_notice_days: value })} /></label>
       </div>
       <label className="row"><input type="checkbox" checked={settings.expiry_notice_enabled} onChange={(e) => setSettings({ ...settings, expiry_notice_enabled: e.target.checked })} /> ارسال یادآوری انقضا</label>
       <label className="label">شرایط استفاده<textarea className="input" rows={4} value={settings.terms_text_fa || ''} onChange={(e) => setSettings({ ...settings, terms_text_fa: e.target.value })} /></label>
@@ -115,22 +118,22 @@ export default function ClubAdminPage() {
     <section className="card stack"><h2>امتیاز خرید عمده</h2>
       <label className="row"><input type="checkbox" checked={b2b.enabled} onChange={(e) => setB2B({ ...b2b, enabled: e.target.checked })} /> فعال‌سازی امتیاز عمده</label>
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label className="label">تومان برای هر امتیاز<input className="input" type="number" min="1" value={b2b.toman_per_point ?? ''} onChange={(e) => setB2B({ ...b2b, toman_per_point: Number(e.target.value) || null })} /></label>
-        <label className="label">سقف هر سفارش<input className="input" type="number" min="0" value={b2b.cap_per_order ?? ''} onChange={(e) => setB2B({ ...b2b, cap_per_order: Number(e.target.value) || null })} /></label>
+        <label className="label">تومان برای هر امتیاز<MoneyInput ariaLabel="مبلغ تومان به ازای هر امتیاز عمده" min={1} value={b2b.toman_per_point} onChange={(value) => setB2B({ ...b2b, toman_per_point: value })} /></label>
+        <label className="label">سقف هر سفارش<NumberInput ariaLabel="سقف امتیاز عمده برای هر سفارش" min={0} value={b2b.cap_per_order} onChange={(value) => setB2B({ ...b2b, cap_per_order: value })} /></label>
       </div>
       <label className="row"><input type="checkbox" checked={b2b.quote_earn} onChange={(e) => setB2B({ ...b2b, quote_earn: e.target.checked })} /> امتیاز برای پیش‌فاکتور</label>
       <button className="btn" disabled={busy} onClick={() => save('b2b-points-settings', { enabled: b2b.enabled, toman_per_point: b2b.toman_per_point, cap_per_order: b2b.cap_per_order, quote_earn: b2b.quote_earn })}>ذخیره تنظیمات عمده</button>
     </section>
     <section className="card stack"><h2>سطح‌های خرید عمده</h2>
       <label className="row"><input type="checkbox" checked={settings.wholesale_tiers_enabled} onChange={(e) => setSettings({ ...settings, wholesale_tiers_enabled: e.target.checked })} /> فعال‌سازی سطح و تخفیف خرید عمده</label>
-      <label className="label">بازهٔ محاسبهٔ خرید (روز، صفر یعنی خاموش)<input className="input" type="number" min="0" max="3650" value={settings.wholesale_window_days} onChange={(e) => setSettings({ ...settings, wholesale_window_days: Number(e.target.value) || 0 })} /></label>
+      <label className="label">بازهٔ محاسبهٔ خرید (روز، صفر یعنی خاموش)<NumberInput ariaLabel="بازهٔ محاسبهٔ خرید عمده به روز" min={0} max={3650} value={settings.wholesale_window_days} onChange={(value) => setSettings({ ...settings, wholesale_window_days: value ?? 0 })} /></label>
       <p className="muted">مبنای سطح فقط خرید عمدهٔ تحویل‌شده و خالص از مرجوعی‌ها در بازهٔ بالا است. سطح‌های جدید ابتدا غیرفعال‌اند.</p>
       <button className="btn secondary" disabled={busy} onClick={() => save('settings', settings)}>ذخیره تنظیمات سطح عمده</button>
       <form className="row" style={{ flexWrap: 'wrap' }} onSubmit={addWholesaleTier}>
         <label className="label">نام<input className="input" required value={wholesaleTier.name_fa} onChange={(e) => setWholesaleTier({ ...wholesaleTier, name_fa: e.target.value })} /></label>
-        <label className="label">حداقل خرید (تومان)<input className="input" type="number" min="0" value={wholesaleTier.min_spend_toman} onChange={(e) => setWholesaleTier({ ...wholesaleTier, min_spend_toman: Number(e.target.value) })} /></label>
-        <label className="label">تخفیف درصدی<input className="input" type="number" min="0" max="100" value={wholesaleTier.discount_percent} onChange={(e) => setWholesaleTier({ ...wholesaleTier, discount_percent: Number(e.target.value) })} /></label>
-        <label className="label">سقف تخفیف (تومان)<input className="input" type="number" min="0" value={wholesaleTier.discount_cap_toman} onChange={(e) => setWholesaleTier({ ...wholesaleTier, discount_cap_toman: e.target.value })} /></label>
+        <label className="label">حداقل خرید (تومان)<MoneyInput ariaLabel="حداقل خرید عمده به تومان" min={0} value={wholesaleTier.min_spend_toman} onChange={(value) => setWholesaleTier({ ...wholesaleTier, min_spend_toman: value ?? 0 })} /></label>
+        <label className="label">تخفیف درصدی<NumberInput ariaLabel="درصد تخفیف خرید عمده" min={0} max={100} value={wholesaleTier.discount_percent} onChange={(value) => setWholesaleTier({ ...wholesaleTier, discount_percent: value ?? 0 })} /></label>
+        <label className="label">سقف تخفیف (تومان)<MoneyInput ariaLabel="سقف تخفیف خرید عمده به تومان" min={0} value={wholesaleTier.discount_cap_toman ? Number(wholesaleTier.discount_cap_toman) : null} onChange={(value) => setWholesaleTier({ ...wholesaleTier, discount_cap_toman: value === null ? '' : String(value) })} /></label>
         <button className="btn" disabled={busy}>افزودن سطح</button>
       </form>
       {wholesaleTiers.map((row) => <div className="row" key={row.id} style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -143,15 +146,17 @@ export default function ClubAdminPage() {
       <form className="row" onSubmit={addPlan} style={{ flexWrap: 'wrap' }}>
         <label className="label">شناسه انگلیسی<input className="input" dir="ltr" pattern="[a-z0-9_-]+" minLength={2} maxLength={48} required value={planForm.code} onChange={(e) => setPlanForm({ ...planForm, code: e.target.value })} /></label>
         <label className="label">عنوان<input className="input" required value={planForm.title_fa} onChange={(e) => setPlanForm({ ...planForm, title_fa: e.target.value })} /></label>
-        <label className="label">دوره آزمایشی (روز)<input className="input" type="number" min="0" value={planForm.trial_days} onChange={(e) => setPlanForm({ ...planForm, trial_days: Number(e.target.value) })} /></label>
+        <label className="label">دوره آزمایشی (روز)<NumberInput ariaLabel="دورهٔ آزمایشی به روز" min={0} value={planForm.trial_days} onChange={(value) => setPlanForm({ ...planForm, trial_days: value ?? 0 })} /></label>
         <button className="btn" disabled={busy}>ساخت سطح</button>
       </form>
       <label className="label">انتخاب سطح<select className="input" value={selectedPlan} onChange={(e) => setSelectedPlan(e.target.value)}>{plans.map((p) => <option key={p.id} value={p.id}>{p.title_fa} ({p.code})</option>)}</select></label>
       {prices.map((p, index) => <div className="row" key={p.duration_months} style={{ flexWrap: 'wrap' }}>
         <strong>{p.duration_months} ماه</strong>
-        <label className="label">قیمت پایه (تومان)<input className="input" type="number" min="0" value={p.price_toman} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, price_toman: Number(e.target.value) } : x))} /></label>
+        <label className="label">قیمت پایه (تومان)<MoneyInput ariaLabel={`قیمت پایه ${p.duration_months} ماهه`} min={0} value={p.price_toman} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, price_toman: value ?? 0 } : x))} /></label>
         <label className="label">نوع تخفیف<select className="input" value={p.discount_type} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_type: e.target.value, discount_value: e.target.value === 'none' ? 0 : x.discount_value } : x))}><option value="none">بدون تخفیف</option><option value="percent">درصد</option><option value="fixed">مبلغ ثابت</option></select></label>
-        <label className="label">مقدار تخفیف<input className="input" type="number" min="0" value={p.discount_value} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: Number(e.target.value) } : x))} /></label>
+        <label className="label">مقدار تخفیف{p.discount_type === 'fixed'
+          ? <MoneyInput ariaLabel={`تخفیف ثابت ${p.duration_months} ماهه به تومان`} min={0} value={p.discount_value} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: value ?? 0 } : x))} />
+          : <NumberInput ariaLabel={`درصد تخفیف ${p.duration_months} ماهه`} min={0} max={100} value={p.discount_value} onChange={(value) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_value: value ?? 0 } : x))} />}</label>
         <label className="label">شروع تخفیف<input className="input" type="datetime-local" value={p.discount_starts_at?.slice(0, 16) || ''} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_starts_at: e.target.value || null } : x))} /></label>
         <label className="label">پایان تخفیف<input className="input" type="datetime-local" value={p.discount_ends_at?.slice(0, 16) || ''} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, discount_ends_at: e.target.value || null } : x))} /></label>
         <label className="row"><input type="checkbox" checked={p.active} onChange={(e) => setPrices(prices.map((x, i) => i === index ? { ...x, active: e.target.checked } : x))} />فعال</label>
@@ -161,21 +166,21 @@ export default function ClubAdminPage() {
     <section className="card stack"><h2>مدیریت اشتراک مشتریان</h2>
       <form className="row" onSubmit={searchSubscriptions}><label className="label">جستجو با شناسه مشتری<input className="input" inputMode="numeric" value={subscriptionQuery} onChange={(e) => setSubscriptionQuery(e.target.value)} /></label><button className="btn secondary">جستجو</button></form>
       <form className="row" onSubmit={grantSubscription} style={{ flexWrap: 'wrap' }}>
-        <label className="label">شناسه مشتری<input className="input" required type="number" min="1" value={grant.user_id} onChange={(e) => setGrant({ ...grant, user_id: e.target.value })} /></label>
+        <label className="label">شناسه مشتری<NumberInput ariaLabel="شناسهٔ مشتری برای اشتراک دستی" required min={1} value={grant.user_id ? Number(grant.user_id) : null} onChange={(value) => setGrant({ ...grant, user_id: value === null ? '' : String(value) })} /></label>
         <label className="label">سطح اشتراک<select className="input" required value={grant.plan_id} onChange={(e) => setGrant({ ...grant, plan_id: e.target.value })}><option value="">انتخاب کنید</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.title_fa}</option>)}</select></label>
-        <label className="label">روز<input className="input" type="number" min="1" max="3650" value={grant.days} onChange={(e) => setGrant({ ...grant, days: Number(e.target.value) })} /></label>
+        <label className="label">روز<NumberInput ariaLabel="مدت اشتراک دستی به روز" min={1} max={3650} value={grant.days} onChange={(value) => setGrant({ ...grant, days: value ?? 1 })} /></label>
         <label className="label">دلیل<input className="input" required minLength={3} maxLength={255} value={grant.reason} onChange={(e) => setGrant({ ...grant, reason: e.target.value })} /></label>
         <button className="btn" disabled={busy}>اعطای دستی</button>
       </form>
-      <div className="stack">{subscriptions.map((s) => <div key={s.id} className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><span>اشتراک #{s.id} · مشتری {s.user_id} · سطح {s.level_id} · {s.status} · تا {new Date(s.ends_at).toLocaleDateString('fa-IR')}</span>{s.status !== 'revoked' && <button className="btn sm danger" onClick={async () => { const reason = window.prompt('دلیل لغو اشتراک'); if (!reason || reason.trim().length < 3) return; await api(`${base}/subscriptions/${s.id}/revoke`, { method: 'POST', body: JSON.stringify({ reason, refund: false }) }); setSubscriptions(await api<Subscription[]>(`${base}/subscriptions?limit=100`)); }}>لغو</button>}</div>)}</div>
+      <div className="stack">{subscriptions.map((s) => <div key={s.id} className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><span>اشتراک #{s.id} · مشتری {s.user_id} · سطح {s.level_id} · {s.status} · تا {new Date(s.ends_at).toLocaleDateString('fa-IR')}</span>{s.status !== 'revoked' && <button className="btn sm danger" onClick={async () => { const reason = await confirm({ title: 'لغو اشتراک', reason: 'required', reasonLabel: 'دلیل لغو اشتراک', danger: true, confirmLabel: 'لغو اشتراک' }); if (typeof reason !== 'string' || reason.trim().length < 3) return; await api(`${base}/subscriptions/${s.id}/revoke`, { method: 'POST', body: JSON.stringify({ reason, refund: false }) }); setSubscriptions(await api<Subscription[]>(`${base}/subscriptions?limit=100`)); }}>لغو</button>}</div>)}</div>
     </section>
     <section className="card stack"><h2>تعریف مأموریت</h2>
       <form className="stack" onSubmit={addMission}>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <label className="label">نوع<select className="input" value={mission.type} onChange={(e) => setMission({ ...mission, type: e.target.value })}><option value="first_order">اولین سفارش</option><option value="orders_in_month">تعداد سفارش در ماه</option><option value="verified_review">نظر تأییدشده</option><option value="buy_product">خرید کالا</option><option value="subscription_purchase">خرید اشتراک</option></select></label>
-          <label className="label">امتیاز<input className="input" type="number" min="0" value={mission.points} onChange={(e) => setMission({ ...mission, points: Number(e.target.value) })} /></label>
-          <label className="label">مهلت دریافت (روز)<input className="input" type="number" min="0" value={mission.claim_days} onChange={(e) => setMission({ ...mission, claim_days: Number(e.target.value) })} /></label>
-          <label className="label">سقف سالانه<input className="input" type="number" min="0" value={mission.yearly_cap} onChange={(e) => setMission({ ...mission, yearly_cap: e.target.value })} /></label>
+          <label className="label">امتیاز<NumberInput ariaLabel="امتیاز مأموریت" min={0} value={mission.points} onChange={(value) => setMission({ ...mission, points: value ?? 0 })} /></label>
+          <label className="label">مهلت دریافت (روز)<NumberInput ariaLabel="مهلت دریافت مأموریت به روز" min={0} value={mission.claim_days} onChange={(value) => setMission({ ...mission, claim_days: value ?? 0 })} /></label>
+          <label className="label">سقف سالانه<NumberInput ariaLabel="سقف سالانهٔ مأموریت" min={0} value={mission.yearly_cap ? Number(mission.yearly_cap) : null} onChange={(value) => setMission({ ...mission, yearly_cap: value === null ? '' : String(value) })} /></label>
         </div>
         <label className="label">پارامترها (JSON)<input className="input" dir="ltr" value={mission.params} onChange={(e) => setMission({ ...mission, params: e.target.value })} /></label>
         <button className="btn" type="submit" disabled={busy}>ساخت مأموریت</button>

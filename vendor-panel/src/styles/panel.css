@@ -7,6 +7,14 @@
 .vp-nav a.active, .vp-nav a:hover { background: rgba(255,255,255,.08); opacity: 1; color: var(--color-gold, var(--cta)); }
 .vp-main { padding-block: var(--space-6) var(--space-12); }
 .vp-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.vp-status-filters { min-width: 0; overflow-x: auto; flex-wrap: nowrap; padding-block-end: var(--space-2); scroll-snap-type: x proximity; }
+.vp-status-filters .chip { flex: 0 0 auto; scroll-snap-align: start; white-space: nowrap; }
+.vp-status-filters .chip.active { scroll-margin-inline-start: var(--space-2); }
+@media (max-width: 599px) {
+  .vp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .vp-stat { padding: var(--space-3); }
+  .vp-stat b { font-size: 1.6rem; }
+}
 .vp-stat { text-align: center; }
 .vp-stat b { display: block; font-size: 1.8rem; color: var(--primary); }
 .vp-auth { max-width: 460px; margin: var(--space-8) auto; }
@@ -49,6 +57,8 @@
 /* ---- dialog ---- */
 .vp-dialog { border: 0; border-radius: var(--radius-md, 12px); padding: var(--space-6); width: min(92vw, 440px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .vp-dialog::backdrop { background: rgba(26,18,12,.55); }
+.vp-confirm-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: var(--space-4); background: rgba(26,18,12,.55); }
+.vp-confirm-card { width: min(92vw, 440px); padding: var(--space-6); border-radius: var(--radius-md, 12px); background: var(--bg-elevated); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 
 /* ---- responsive tables: rows become cards on phones ---- */
 @media (max-width: 720px) {

@@ -4,6 +4,7 @@ import CreatorVideoPreview from '@/components/admin/CreatorVideoPreview';
 import { api, ensureAccessToken } from '@/lib/api';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 import { formatJalali } from '@/lib/i18n';
+import { NumberInput } from '@/components/ui/NumericInput';
 type Item = {
   id: number;
   display_name?: string;
@@ -204,13 +205,8 @@ export default function Creators() {
               {kind === 'product-requests' && (
                 <label>
                   شناسهٔ کالای مرجع
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    value={product}
-                    onChange={(e) => setProduct(e.target.value)}
-                  />
+                  <NumberInput ariaLabel="شناسهٔ کالای مرجع درخواست تولیدکننده" min={1} value={product ? Number(product) : null}
+                    onChange={(value) => setProduct(value === null ? '' : String(value))} />
                 </label>
               )}
               <label>

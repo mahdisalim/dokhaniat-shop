@@ -660,6 +660,8 @@ body { overflow-x: clip; text-size-adjust: 100%; }
 .addr-card.active { border-color: var(--brand, #a67730); box-shadow: 0 0 0 2px rgba(166, 119, 48,.2); }
 .input.invalid { border-color: var(--color-danger, #c0392b); }
 .field-error { color: var(--color-danger, #c0392b); font-size: 12px; margin-top: 4px; }
+.numeric-input { display: grid; gap: var(--space-1, 4px); width: 100%; min-width: 0; }
+.numeric-input > input { width: 100%; }
 
 /* Dark mode polish */
 html[data-theme="dark"] {

@@ -49,7 +49,7 @@ export default function PaymentsPage() {
         <a className="muted" href="/payments/reconciliation">تطبیق روزانه ←</a>
       </div>
       <div className="card row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <input className="input" style={{ width: 220 }} placeholder="جستجوی سفارش، مرجع، درگاه…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" style={{ width: 220 }} aria-label="جستجوی پرداخت‌ها" placeholder="جستجوی سفارش، مرجع، درگاه…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" style={{ width: 'auto' }} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="وضعیت پرداخت">
           <option value="">همه وضعیت‌ها</option>
           {['initiated', 'redirected', 'pending', 'paid', 'paid_needs_refund', 'amount_mismatch', 'verified', 'failed', 'refunded', 'cancelled', ...statuses].filter((v, i, a) => a.indexOf(v) === i).map((s) => (

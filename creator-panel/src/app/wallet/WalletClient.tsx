@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { creatorApi } from '@/lib/creator';
+import { MoneyInput, NumberInput } from '@/components/ui/NumericInput';
 import PlatformOffersPanel from './PlatformOffersPanel';
 
 type WalletEntry = { id: number; txn_id: number; kind: string; kind_fa: string; amount_toman: number; bucket: string; note_fa: string; created_at: string | null };
@@ -172,8 +173,8 @@ export default function WalletPage() {
       <h2 id="wallet-statement-title">صورت‌حساب ماهانهٔ کیف پول</h2>
       <p className="muted">گزارش گردش و مانده‌ها بر اساس ماه شمسی.</p>
       <div className="row wrap">
-        <label className="stack">سال شمسی<input className="input" type="number" min="1300" max="1600" value={statementYear} onChange={(event) => setStatementYear(event.target.value)} /></label>
-        <label className="stack">ماه<input className="input" type="number" min="1" max="12" value={statementMonth} onChange={(event) => setStatementMonth(event.target.value)} /></label>
+        <label className="stack">سال شمسی<NumberInput ariaLabel="سال شمسی صورت‌حساب" min={1300} max={1600} value={statementYear ? Number(statementYear) : null} onChange={(value) => setStatementYear(value === null ? '' : String(value))} /></label>
+        <label className="stack">ماه<NumberInput ariaLabel="ماه صورت‌حساب" min={1} max={12} value={statementMonth ? Number(statementMonth) : null} onChange={(value) => setStatementMonth(value === null ? '' : String(value))} /></label>
         <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('csv')}>دریافت CSV</button>
         <button type="button" className="btn secondary" disabled={statementBusy} onClick={() => void downloadStatement('html')}>دریافت HTML</button>
       </div>
@@ -220,8 +221,8 @@ export default function WalletPage() {
       <p className="muted">فقط موجودی قابل برداشت استفاده می‌شود. هدیه و مبالغ در انتظار قطعی‌شدن قابل برداشت نیستند.</p>
       {wallet.withdrawal_rules?.min_toman ? <p>حداقل درخواست: {money(wallet.withdrawal_rules.min_toman)}</p> : null}
       <label className="stack">مبلغ به تومان
-        <input className="input" type="number" min="1" step="1" inputMode="numeric" value={amount}
-          onChange={(event) => setAmount(event.target.value)} disabled={busy || !wallet.payout_account?.iban_masked} required />
+        <MoneyInput ariaLabel="مبلغ برداشت به تومان" min={1} value={amount ? Number(amount) : null}
+          onChange={(value) => setAmount(value === null ? '' : String(value))} disabled={busy || !wallet.payout_account?.iban_masked} required />
       </label>
       <button className="btn" disabled={busy || !wallet.payout_account?.iban_masked}>{busy ? 'در حال ثبت…' : 'ثبت درخواست برداشت'}</button>
     </form>}
