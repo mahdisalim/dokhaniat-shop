@@ -3,7 +3,7 @@
 #   backups/daily/<stamp>/*.sql.gz, optional wallet-base.tar.gz / wallet-wal.tar.gz,
 #   media.tar.gz, SHA256SUMS
 #   Weekly copy on Fridays (hard links) in backups/weekly/<stamp>.
-#   Retention: 14 daily, 8 weekly. Secrets (.env) are NEVER copied.
+#   No automatic deletion; secrets (.env) are NEVER copied.
 #   On success touches backups/LAST_OK (read by the monitor check).
 set -euo pipefail
 umask 077
@@ -17,8 +17,6 @@ envval() {
 }
 fileval() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 BASE="${BACKUP_DIR:-$ROOT_DIR/backups}"
-KEEP_DAILY="${KEEP_DAILY:-14}"
-KEEP_WEEKLY="${KEEP_WEEKLY:-8}"
 CONTAINER_PREFIX_="$(envval CONTAINER_PREFIX)"
 CONTAINER_PREFIX_="${CONTAINER_PREFIX_:-mkt}"
 POSTGRES_CONTAINER="${CONTAINER_PREFIX_}-postgres"
@@ -43,7 +41,8 @@ WALLET_WAL_RETENTION_ENABLED="${WALLET_WAL_RETENTION_ENABLED:-false}"
 BACKUP_HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:16-alpine}"
 STAMP=$(TZ=Asia/Tehran date +%Y%m%d-%H%M%S)
 OUT="$BASE/daily/$STAMP"
-mkdir -p "$OUT" "$BASE/weekly"
+mkdir -p "$BASE/daily" "$BASE/weekly"
+mkdir "$OUT" || { echo "backup destination already exists or is inaccessible: $OUT" >&2; exit 1; }
 chmod 700 "$BASE" "$BASE/daily" "$BASE/weekly" "$OUT"
 
 echo "[$(date -u +%FT%TZ)] backup -> $OUT"
@@ -84,8 +83,14 @@ backup_volume() {
     echo "$label volume $volume is absent; skipped"
     return 0
   fi
-  docker run --rm -v "$volume:/source:ro" -v "$OUT:/backup" --entrypoint sh "$BACKUP_HELPER_IMAGE" \
-    -ec "tar czf '/backup/$archive' -C /source ."
+  # Root inside the helper can read regular Docker volumes regardless of their
+  # container owner; the host shell creates the archive as the calling user.
+  # A root-squashed or otherwise unreadable volume fails the backup explicitly.
+  if ! docker run --rm --user 0:0 -v "$volume:/source:ro" --entrypoint tar "$BACKUP_HELPER_IMAGE" \
+      czf - -C /source . > "$OUT/$archive"; then
+    echo "cannot read $label volume $volume; check volume permissions and free space" >&2
+    return 1
+  fi
   chmod 600 "$OUT/$archive"
   echo "$label volume backed up from $volume"
 }
@@ -127,19 +132,7 @@ if [[ "$(TZ=Asia/Tehran date +%u)" == "5" ]]; then
   cp -al "$OUT" "$BASE/weekly/$STAMP"
 fi
 
-prune() {  # keep newest N entries of a dir (stamps sort lexically = chronologically)
-  local dir="$1" keep="$2" i
-  local -a entries=()
-  shopt -s nullglob
-  entries=("$dir"/*/)
-  shopt -u nullglob
-  (( ${#entries[@]} > keep )) || return 0
-  mapfile -t entries < <(printf '%s\n' "${entries[@]}" | sort -r)
-  for (( i = keep; i < ${#entries[@]}; i++ )); do rm -rf -- "${entries[$i]}"; done
-}
-prune "$BASE/daily" "$KEEP_DAILY"
-prune "$BASE/weekly" "$KEEP_WEEKLY"
-
+# Retention is intentionally manual: a backup must never remove earlier backups.
 touch "$BASE/LAST_OK"
 du -sh "$OUT" | awk '{print "size " $1}'
 echo "[$(date -u +%FT%TZ)] backup ok"

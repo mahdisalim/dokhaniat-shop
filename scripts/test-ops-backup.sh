@@ -38,15 +38,9 @@ case "$operation" in
     fi
     ;;
   run)
-    backup_mount=""
-    for arg in "$@"; do
-      case "$arg" in *:/backup) backup_mount="${arg%:/backup}" ;; esac
-    done
-    command="${@: -1}"
-    archive="$(sed -nE "s/.*\/backup\/([^']+)'.*/\1/p" <<<"$command")"
-    if [[ -n "$backup_mount" && -n "$archive" ]]; then
-      printf 'fake volume archive\n' > "$backup_mount/$archive"
-    fi
+    # Simulate both a streamed volume and an unreadable volume.
+    [[ "${FAKE_VOLUME_FAILURE:-false}" != true ]] || { echo "permission denied" >&2; exit 1; }
+    printf 'fake volume archive\n'
     ;;
 esac
 FAKE_DOCKER
@@ -94,6 +88,17 @@ FAKE_VENDOR_RUNNING=false BACKUP_ENV_FILE="$TMP_DIR/.env" VENDOR_ENV_FILE="$TMP_
 grep -q "vendor database container vendorx-postgres is absent or stopped; skipped" "$TMP_DIR/backup-missing.log"
 grep -q "creators Compose profile is off; creator database skipped" "$TMP_DIR/backup-missing.log"
 grep -q "orders-b2b-media volume testproject_orders_b2b_media is absent; skipped" "$TMP_DIR/backup-missing.log"
+
+# A helper read failure must not mark success or alter an earlier backup.
+prior_dir="$TMP_DIR/backups-denied/daily/20000101-000000"
+mkdir -p "$prior_dir"
+printf 'preserve me\n' > "$prior_dir/sentinel"
+if FAKE_VOLUME_FAILURE=true BACKUP_DIR="$TMP_DIR/backups-denied" "$ROOT_DIR/scripts/backup.sh" >"$TMP_DIR/denied.log" 2>&1; then
+  echo "unreadable volume unexpectedly succeeded" >&2; exit 1
+fi
+grep -q 'cannot read vendor-media volume' "$TMP_DIR/denied.log"
+[[ "$(cat "$prior_dir/sentinel")" == 'preserve me' ]]
+[[ ! -e "$TMP_DIR/backups-denied/LAST_OK" ]]
 
 make_base_backup() {
   local directory="$1" started="$2" wal="$3"
