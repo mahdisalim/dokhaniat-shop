@@ -23,7 +23,7 @@ from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CartItemOut, Checkou
 from app.security import get_auth_payload, require_admin
 from app.config import settings
 from app.branding import AFFILIATE_COOKIE_NAME, BRAND_NAME, ORDER_CODE_PREFIX
-from app.guest.api import router as guest_router
+from app.guest.api import MAX_LINES, router as guest_router
 from app.admin_ext import router as admin_ext_router, render_invoice_html
 from app.tickets import router as tickets_router
 from app.lifecycle import assert_transition, normalize, is_paid, actions as lifecycle_actions
@@ -228,12 +228,12 @@ def add_hookah_ready_set_to_cart(
     slots = ready_set.get("slots") if isinstance(ready_set, dict) else None
     if not isinstance(slots, list) or not slots:
         raise HTTPException(status_code=409, detail="ست قلم قابل افزودن ندارد")
-    if len(slots) > 20:
+    if len(slots) > MAX_LINES:
         raise HTTPException(status_code=409, detail="تعداد اقلام ست بیش از حد مجاز است")
 
     results = []
     cart = None
-    for item in slots[:20]:
+    for item in slots[:MAX_LINES]:
         if not isinstance(item, dict):
             results.append({"slot": "", "ok": False, "detail": "قلم نامعتبر است"})
             continue
