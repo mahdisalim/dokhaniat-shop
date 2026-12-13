@@ -23,7 +23,8 @@ stock), `GET /vendor/me` (vendor), `GET/POST /admin/vendors`, `PATCH /admin/vend
   The public `/site` response uses saved `site_content` with defaults; editing the seed file does not automatically replace an existing saved payload. Preserve and review administrator changes before updating individual fields.
 * `PRODUCT_SCHEMA_PATH` → product types + typed attribute fields for the vertical
   (e.g. `/app/content/verticals/tobacco/product-schema.yaml`). Vertical attributes are data,
-  never core columns. Seeding is insert-missing only.
+  never core columns. The product-type/field seed inserts missing definitions and can fill an
+  existing type's missing category binding. This is separate from site/category content seeding.
 
 Config: `DATABASE_URL`, `JWT_*`, `AUTH_SERVICE_URL`, `INTERNAL_API_TOKEN`, `MEDIA_ROOT`,
 `BRAND_NAME_FA`, `BRAND_TAGLINE_FA`, `PLATFORM_VENDOR_*`, `SITE_CONTENT_PATH`, `PRODUCT_SCHEMA_PATH`.
@@ -31,7 +32,7 @@ Run: `./entrypoint.sh migrate` then `serve`. Tests: `pytest -q`.
 
 ## Compose, migrations, and operational notes
 
-Compose service `catalog` listens on internal port `8000` and uses the `catalog` logical database on the core `postgres` service. `catalog-migrate` runs Alembic and the insert-missing content/schema seed before the API starts. There is no host-published catalog port; public requests go through `gateway`, while internal service requests use `CATALOG_SERVICE_URL`.
+Compose service `catalog` listens on internal port `8000` and uses the `catalog` logical database on the core `postgres` service. `catalog-migrate` runs Alembic and content/schema seeds before the API starts. Normal site seeding can normalize an existing payload; `FORCE_CONTENT_SEED=1` can replace saved site content and prune category structures. Review `app/seed.py`, back up data and test on an isolated copy before running it. There is no host-published catalog port; public requests go through `gateway`, while internal service requests use `CATALOG_SERVICE_URL`.
 
 Compose feature gates include `FEATURE_CREATORS=false` and `FEATURE_WHOLESALE=false`. The root `.env.example` and `docker-compose.yml` are the source of truth for the remaining environment names and defaults, including `SITE_CONTENT_PATH`, `PRODUCT_SCHEMA_PATH`, `BUILDER_RULES_PATH`, `ARTICLES_PATH`, media paths, and service URLs. Never treat `Product.price_toman` as the marketplace buy-box price; use the sellable offer summary. Back up the catalog database before migrations; see [ops/README.md](../../ops/README.md).
 
