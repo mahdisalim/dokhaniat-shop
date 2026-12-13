@@ -221,7 +221,7 @@ export default function Login() {
       )}
       {msg && <p role="status" className="creator-auth-message">{msg}</p>}
       {!recover && (step === 'phone' || step === 'password') && msg === 'این ایمیل یا شماره قبلاً ثبت شده است' && (
-        <p className="creator-auth-note">اگر قبلاً با این شماره حساب مشتری ساخته‌اید، اتصال آن به پنل تولیدکنندگان فعلاً در دسترس نیست. اگر حساب تولیدکننده دارید، به صفحهٔ ورود برگردید.</p>
+        <p className="creator-auth-note">در حال حاضر ثبت‌نام تولیدکننده با شماره‌ای که پیش‌تر در بخش دیگری ثبت شده ممکن نیست. اگر حساب تولیدکننده دارید، به صفحهٔ ورود برگردید.</p>
       )}
       <button className="btn" disabled={busy || (!recover && step === 'password' && (!acceptTerms || !termsVersion))}>
         {recover ? recoverySent ? 'تغییر رمز' : 'ارسال کد بازیابی' : actions[step]}
