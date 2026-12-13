@@ -361,3 +361,27 @@ html[data-theme="dark"] .taste-selected-badge { color: #1a120c; background: var(
   .hb-step-actions { justify-content: stretch; }
   .hb-step-actions .btn { flex: 1 1 auto; }
 }
+
+/* Taste-test and hookah-builder placements (phase 07-J). */
+.taste-tools { padding: clamp(18px, 3vw, 28px); border-color: color-mix(in srgb, var(--accent, #b45309) 24%, var(--border, #edeae6)); }
+.taste-tools-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.taste-category-banner, .product-fitment-cta { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border: 1px solid var(--border, #edeae6); border-radius: 16px; background: var(--surface, #fff); }
+.taste-category-banner > div, .product-fitment-cta > div { min-width: 0; }
+.taste-category-banner p, .product-fitment-cta p { margin: 4px 0 0; color: var(--muted, #6b5f55); }
+.product-fitment { margin-block: 18px; }
+.fitment-candidates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fitment-candidate { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; }
+.fitment-candidate-link { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; text-decoration: none; }
+.fitment-candidate-link img { flex: 0 0 56px; width: 56px; height: 56px; object-fit: cover; border-radius: 10px; }
+.cart-fit-warnings { display: grid; gap: 18px; border-color: color-mix(in srgb, var(--color-danger, #b91c1c) 28%, var(--border, #edeae6)); }
+.cart-fit-warnings h2 { margin: 0; font-size: var(--text-base, 1rem); }
+.cart-fit-warnings ul { margin: 0; padding-inline-start: 1.4rem; }
+.mega-ctas { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .taste-category-banner, .product-fitment-cta { align-items: stretch; flex-direction: column; }
+  .taste-category-banner .btn, .product-fitment-cta .btn { width: 100%; }
+  .fitment-candidates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .fitment-candidates { grid-template-columns: minmax(0, 1fr); }
+}

@@ -6,11 +6,13 @@ import Breadcrumb from '@/components/sections/Breadcrumb';
 import { SectionHero, InfoColumns, ProductsBlock, ProjectsBlock, ConsultBand, KitsBlock, type KitData } from '@/components/sections/SectionBlocks';
 import SectionIcon from '@/components/sections/SectionIcon';
 import BuilderClient from '@/app/builder/BuilderClient';
-import { fetchBuilderMeta, fetchJson, fetchSubsection } from '@/lib/server-catalog';
+import { fetchBuilderMeta, fetchJson, fetchSite, fetchSubsection } from '@/lib/server-catalog';
 import { FEATURES } from '@/lib/features';
 import { consultCopy, consultHref, sectionImage, type Subsection } from '@/lib/sections';
 import { storefrontName } from '@/lib/display';
 import '@/styles/sections.css';
+import TasteCategoryBanner from '@/components/taste/TasteCategoryBanner';
+import type { TastePlacements } from '@/lib/tastePlacements';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +31,7 @@ export default async function SubsectionPage({ params }: { params: { slug: strin
   const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
   const raw = await fetchSubsection<Subsection>(params.slug, params.sub, channel);
   if (!raw) notFound();
+  const site = FEATURES.tasteTest ? await fetchSite<{ site?: { taste_placements?: TastePlacements } }>() : null;
   // package builder is a feature-flagged legacy tool
   const s = { ...raw, show_builder: FEATURES.smartPlanner && raw.show_builder };
   const [meta, kits] = await Promise.all([
@@ -52,6 +55,7 @@ export default async function SubsectionPage({ params }: { params: { slug: strin
           { label: storefrontName(s.name_fa) },
         ]}
       />
+      <TasteCategoryBanner categorySlug={s.section.slug} placements={site?.site?.taste_placements} />
 
       <nav className="sibling-nav" aria-label={`زیربخش‌های ${storefrontName(s.section.name_fa)}`}>
         <ul>

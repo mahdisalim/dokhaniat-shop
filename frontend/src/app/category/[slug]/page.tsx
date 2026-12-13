@@ -8,11 +8,13 @@ import Link from 'next/link';
 import Breadcrumb from '@/components/sections/Breadcrumb';
 import { SectionHero, InfoColumns, SubsectionGrid, ProductsBlock, ProjectsBlock, ConsultBand } from '@/components/sections/SectionBlocks';
 import SectionIcon from '@/components/sections/SectionIcon';
-import { fetchJson, fetchSection } from '@/lib/server-catalog';
+import { fetchJson, fetchSection, fetchSite } from '@/lib/server-catalog';
 import { BUILDER_HREF, consultCopy, consultHref, sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { storefrontName } from '@/lib/display';
 import { FEATURES } from '@/lib/features';
 import '@/styles/sections.css';
+import TasteCategoryBanner from '@/components/taste/TasteCategoryBanner';
+import type { TastePlacements } from '@/lib/tastePlacements';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +28,7 @@ export default async function SectionPage({ params }: { params: { slug: string }
   const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
   const s = await fetchSection<Section>(params.slug, channel);
   if (!s) notFound();
+  const site = FEATURES.tasteTest ? await fetchSite<{ site?: { taste_placements?: TastePlacements } }>() : null;
   const subs = visibleSubs(s.subcategories);
   const builderSub = FEATURES.smartPlanner ? subs.find((x) => x.show_builder) : undefined;
   const copy = consultCopy(s.consult_type);
@@ -43,6 +46,7 @@ export default async function SectionPage({ params }: { params: { slug: string }
   return (
     <div className="stack sec-page">
       <Breadcrumb items={[FEATURES.projects ? { label: 'محصولات و راهکارها', href: '/solutions' } : { label: 'فروشگاه', href: '/shop' }, { label: storefrontName(s.name_fa) }]} />
+      <TasteCategoryBanner categorySlug={s.slug} placements={site?.site?.taste_placements} />
       <SectionHero
         eyebrow={`${BRAND.name}`}
         icon={s.icon}

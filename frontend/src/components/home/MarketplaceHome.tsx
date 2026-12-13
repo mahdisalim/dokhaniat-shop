@@ -9,6 +9,7 @@ import { sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { t } from '@/lib/i18n';
 import { FEATURES } from '@/lib/features';
 import TasteHomePersonalized from '@/components/taste/TasteHomePersonalized';
+import { placementOn, type TastePlacements } from '@/lib/tastePlacements';
 
 /** Every block reads its copy from the content pack (site.yaml → /catalog/site); empty blocks are hidden.
  *  Trust / Enamad badges live in the footer (site.trust_badges), so they are not repeated here. */
@@ -16,6 +17,7 @@ type Item = { title: string; body?: string; icon?: string };
 type HomeCfg = {
   hero?: { badge?: string; title?: string; body?: string; cta_label?: string; cta_href?: string; cta2_label?: string; cta2_href?: string; image?: string };
   category_showcase?: { title?: string; body?: string; images?: Record<string, string> };
+  taste_tools?: { title?: string; body?: string; taste_label?: string; builder_label?: string };
   brands?: { title?: string; items?: { name: string; logo?: string; href?: string }[] };
   products?: { new_title?: string; new_body?: string; best_title?: string; best_body?: string; empty?: string };
   why_us?: { title?: string; items?: Item[] };
@@ -23,7 +25,7 @@ type HomeCfg = {
   age_notice?: { title?: string; body?: string };
   empty_image?: string;
 };
-type SiteCfg = { site?: { name?: string; trust_badges?: Item[] }; home?: HomeCfg };
+type SiteCfg = { site?: { name?: string; trust_badges?: Item[]; taste_placements?: TastePlacements }; home?: HomeCfg };
 
 function ProductRail({ id, title, body, items, empty, emptyImage }: {
   id: string; title?: string; body?: string; items: ProductCardData[]; empty?: string; emptyImage?: string;
@@ -70,6 +72,7 @@ export default async function MarketplaceHome() {
   const bestItems = Array.isArray(popular) ? popular.slice(0, 6) : [];
   const articles = Array.isArray(articlesRaw) ? articlesRaw.slice(0, 3) : [];
   const showcase = home.category_showcase || {};
+  const tasteTools = home.taste_tools || {};
   const brands = (home.brands?.items || []).filter((b) => b && b.name);
   const why = (home.why_us?.items || []).filter((x) => x && x.title);
   const guides = home.guides;
@@ -139,6 +142,26 @@ export default async function MarketplaceHome() {
                 </article>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {(FEATURES.tasteTest && placementOn(cfg?.site?.taste_placements, 'home_taste_test') ||
+        FEATURES.hookahBuilder && placementOn(cfg?.site?.taste_placements, 'home_hookah_builder')) && (
+        <section className="mk-section taste-tools" aria-labelledby="mk-taste-tools">
+          <div className="mk-head">
+            <div>
+              <h2 id="mk-taste-tools" className="mk-title">{tasteTools.title || 'برای انتخاب بهتر راهنمایی بگیرید'}</h2>
+              {tasteTools.body && <p className="mk-sub">{tasteTools.body}</p>}
+            </div>
+          </div>
+          <div className="taste-tools-actions">
+            {FEATURES.tasteTest && placementOn(cfg?.site?.taste_placements, 'home_taste_test') && (
+              <Link className="btn" href="/taste-test">{tasteTools.taste_label || 'شروع تست طعم‌شناسی'}</Link>
+            )}
+            {FEATURES.hookahBuilder && placementOn(cfg?.site?.taste_placements, 'home_hookah_builder') && (
+              <Link className="btn secondary" href="/hookah-builder">{tasteTools.builder_label || 'ساخت ست قلیان'}</Link>
+            )}
           </div>
         </section>
       )}

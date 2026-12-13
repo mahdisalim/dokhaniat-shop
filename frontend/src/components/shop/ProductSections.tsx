@@ -39,9 +39,10 @@ export function RequiresBlock({ items }: { items: MiniProduct[] }) {
 
 /** Admin-managed product page sections; each one is hidden when empty (no gaps, no placeholders). */
 export default function ProductSections({
-  content, requires = [], articles = [], showConsult = true, videoSlot,
-}: { content?: ProductContent | null; requires?: MiniProduct[]; articles?: ArticleCard[]; showConsult?: boolean; videoSlot?:React.ReactNode }) {
+  content, requires = [], articles = [], showConsult = true, videoSlot, isFullHookah = false, showHookahBoxContents = false,
+}: { content?: ProductContent | null; requires?: MiniProduct[]; articles?: ArticleCard[]; showConsult?: boolean; videoSlot?:React.ReactNode; isFullHookah?: boolean; showHookahBoxContents?: boolean }) {
   const c = content || {};
+  const showBox = !isFullHookah || showHookahBoxContents;
   return (
     <>
       {c.overview && <Section title="نمای کلی"><p style={{ margin: 0, whiteSpace: 'pre-line' }}>{c.overview}</p></Section>}
@@ -49,7 +50,7 @@ export default function ProductSections({
       {!!c.use_cases?.length && <Section title="کاربردها"><Bullets items={c.use_cases} /></Section>}
       <RequiresBlock items={requires} />
       {c.compatibility && <Section title="سازگاری"><p style={{ margin: 0, whiteSpace: 'pre-line' }}>{c.compatibility}</p></Section>}
-      {!!c.in_box?.length && <Section title="اقلام داخل جعبه"><Bullets items={c.in_box} /></Section>}
+      {showBox && !!c.in_box?.length && <Section title={isFullHookah ? 'محتویات جعبه' : 'اقلام داخل جعبه'}><Bullets items={c.in_box} /></Section>}
       {!!c.downloads?.length && (
         <Section title="دانلودها">
           <ul className="product-section-list">

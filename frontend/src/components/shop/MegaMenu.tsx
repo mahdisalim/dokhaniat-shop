@@ -9,6 +9,7 @@ import SectionIcon from '@/components/sections/SectionIcon';
 import { BUILDER_HREF, consultCopy, consultHref } from '@/lib/sections';
 import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
+import { tasteNavLinks, type TastePlacements } from '@/lib/tastePlacements';
 
 type Featured = { id: number; name_fa: string; price_toman: number; price_on_request?: boolean; image_path?: string | null };
 type Sub = { id: number; name_fa: string; slug: string; tagline_fa?: string; icon?: string; show_builder?: boolean; is_default?: boolean };
@@ -23,6 +24,7 @@ export default function MegaMenu() {
   const [active, setActive] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [placements, setPlacements] = useState<TastePlacements>();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -33,9 +35,13 @@ export default function MegaMenu() {
     (async () => {
       setLoading(true);
       try {
-        const r = await api<Cat[]>('/catalog/mega-menu', { auth: false });
+        const [r, site] = await Promise.all([
+          api<Cat[]>('/catalog/mega-menu', { auth: false }),
+          api<{ site?: { taste_placements?: TastePlacements } }>('/catalog/site', { auth: false }).catch(() => null),
+        ]);
         if (!cancelled) {
           setCats(r || []);
+          setPlacements(site?.site?.taste_placements);
           setLoaded(true);
           if (r?.length) setActive((prev) => prev ?? r[0].id);
         }
@@ -74,6 +80,7 @@ export default function MegaMenu() {
   }
 
   const subs = (current?.subcategories || []).filter((s) => !s.is_default);
+  const tasteLinks = current ? tasteNavLinks(current.slug, placements, FEATURES.tasteTest, FEATURES.hookahBuilder) : [];
   const copy = consultCopy(current?.consult_type || 'general');
 
   return (
@@ -171,6 +178,9 @@ export default function MegaMenu() {
                         ))}
                       </div>
                       <div className="mega-ctas">
+                        {tasteLinks.map((item) => (
+                          <Link key={item.href} href={item.href} className="btn sm secondary" onClick={close}>{item.label}</Link>
+                        ))}
                         {FEATURES.smartPlanner && subs.some((s) => s.show_builder) && (
                           <Link href={BUILDER_HREF} className="btn sm" onClick={close}>خانهٔ هوشمند من</Link>
                         )}
