@@ -229,13 +229,13 @@ def test_phase2b_delivery_modes_terms_and_quote(monkeypatch):
     assert put({"delivery": {"in_person_pickup": {"map_url": "http://x"}}}).json()["detail"]["code"] == "bad_map_url"
     assert put({"delivery": {"vendor_direct": {"eta_days_min": 3, "eta_days_max": 1}}}).json()["detail"]["code"] == "bad_eta"
     r = put({"fulfillment_modes": ["vendor_direct", "in_person_pickup", "platform_fulfilment"],
-             "delivery": {"vendor_direct": {"description_fa": "پیک شهری", "terms_fa": "تحویل ۹ تا ۱۸", "rate_toman": 40000,
+             "delivery": {"vendor_direct": {"description_fa": "پیک شهری", "terms_fa": "تحویل حضوری نداریم", "rate_toman": 40000,
                                             "free_over_toman": 1000000, "eta_days_min": 1, "eta_days_max": 2, "coverage_cities": ["تهران", "كرج"]},
                           "in_person_pickup": {"address": "تهران، خیابان آزمایشی", "hours_fa": "شنبه تا پنجشنبه ۱۰–۱۸"}}})
     assert r.status_code == 200, r.text
     pub = c.get("/vendors/dlv-a").json()  # vendor is active by default on upsert
     assert pub["name_fa"] == "فروشگاه حضوری الف" and pub["slug"] == "dlv-a"
-    assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل ۹ تا ۱۸" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
+    assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل حضوری نداریم" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
     assert pub["delivery"]["platform_fulfilment"]["label_fa"]
     assert "in_person_pickup" not in pub["fulfillment_modes"] and "in_person_pickup" not in pub["delivery"]
     assert "in_person_pickup" not in c.get("/vendors/dlv-a/products").json()["vendor"]["fulfillment_modes"]
