@@ -12,7 +12,7 @@ type EventPayload = {
 
 /** Send only validated event names and stable configuration keys; never answers, products, or identity. */
 export function trackTasteBuilderEvent(payload: EventPayload): void {
-  void api('/taste-builder/events', {
+  void api('/catalog/taste-builder/events', {
     method: 'POST', auth: false, body: JSON.stringify(payload),
   }).catch(() => undefined);
 }

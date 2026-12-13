@@ -509,7 +509,7 @@ def _spec_matches(specs: dict, key: str, code: str, kind: str) -> bool:
 
 
 def pair_status(db: Session, product_a_id: int, product_b_id: int) -> dict:
-    """Resolve product-specific override, then a configured slot rule, else unknown."""
+    """Resolve explicit overrides/rules, treating unrelated slot pairs as N/A."""
     product_a = db.get(Product, product_a_id)
     product_b = db.get(Product, product_b_id)
     if product_a is None or product_b is None:
@@ -543,7 +543,7 @@ def pair_status(db: Session, product_a_id: int, product_b_id: int) -> dict:
         BuilderSlot.is_active.is_(True),
     ).first()
     if slot_a is None or slot_b is None or slot_a.id == slot_b.id:
-        return {"status": "unknown", "reason_fa": "برای نوع این محصول اسلات تطبیق تعریف نشده", "source": "unknown"}
+        return {"status": "not_applicable", "reason_fa": "برای این جفت اسلات رابط یا قانون مشترکی تعریف نشده", "source": "not_applicable"}
 
     rules = db.query(SlotRule).filter(
         SlotRule.is_active.is_(True),
@@ -552,6 +552,16 @@ def pair_status(db: Session, product_a_id: int, product_b_id: int) -> dict:
             (SlotRule.slot_a_id == slot_b.id) & (SlotRule.slot_b_id == slot_a.id),
         ),
     ).order_by(SlotRule.id).all()
+    shared_keys = set(_json_list(slot_a.required_interface_keys_json)) & set(_json_list(slot_b.required_interface_keys_json))
+    specs_a = _specs(product_a)
+    specs_b = _specs(product_b)
+    active_interface_keys = {
+        key for (key,) in db.query(FitInterface.key).filter(FitInterface.is_active.is_(True)).all()
+    }
+    product_shared_keys = set(specs_a) & set(specs_b)
+    has_shared_interface = bool((shared_keys | product_shared_keys) & active_interface_keys)
+    if not rules and not has_shared_interface:
+        return {"status": "not_applicable", "reason_fa": "برای این جفت اسلات رابط یا قانون مشترکی تعریف نشده", "source": "not_applicable"}
     values = {
         row.id: row for row in db.query(FitInterfaceValue).filter(
             FitInterfaceValue.is_active.is_(True)
@@ -560,8 +570,6 @@ def pair_status(db: Session, product_a_id: int, product_b_id: int) -> dict:
     interfaces = {
         row.id: row for row in db.query(FitInterface).filter(FitInterface.is_active.is_(True)).all()
     }
-    specs_a = _specs(product_a)
-    specs_b = _specs(product_b)
     for rule in rules:
         value_a = values.get(rule.value_a_id)
         value_b = values.get(rule.value_b_id)

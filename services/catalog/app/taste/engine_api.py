@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.marketplace import offer_summary
-from app.models import Product
+from app.models import Product, ProductType, ProductTypeField
 from app.security import optional_auth, require_admin
 from app.taste.models import (
     TasteDimension, TasteOption, TasteProductTag, TasteQuestion, TasteResult,
@@ -323,14 +323,13 @@ def _public_test(db: Session, test_key: str) -> TasteTest:
     return test
 
 
-@public_router.get("/tests/{test_key}")
-def public_get_test(
-    test_key: str, db: Session = Depends(get_db), auth: dict | None = Depends(optional_auth),
-    x_guest_token: str | None = Header(default=None, alias="X-Guest-Token"),
-):
-    test = _public_test(db, test_key)
-    user_id, guest_token = _owner(auth, _guest_token(x_guest_token))
+def _public_test_payload(
+    db: Session, test: TasteTest, user_id: int | None, guest_token: str | None,
+    supplied_answers: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    test_key = test.key
     prefill = _prefill_answers(db, test_key, user_id, guest_token)
+    branch_answers = {**prefill, **(supplied_answers or {})}
     questions = db.query(TasteQuestion).filter(
         TasteQuestion.test_key == test_key, TasteQuestion.is_active.is_(True)
     ).order_by(TasteQuestion.sort_order, TasteQuestion.id).all()
@@ -338,10 +337,31 @@ def public_get_test(
     out["questions"] = [
         _question_out(db, question, include_inactive_options=False)
         for question in questions
-        if not (question.skip_if_answered and question.dimension_key in prefill)
+        if _question_visible(db, question, branch_answers)
     ]
     out["prefill_answers"] = prefill
     return out
+
+
+@public_router.get("/tests/{test_key}")
+def public_get_test(
+    test_key: str, db: Session = Depends(get_db), auth: dict | None = Depends(optional_auth),
+    x_guest_token: str | None = Header(default=None, alias="X-Guest-Token"),
+):
+    test = _public_test(db, test_key)
+    user_id, guest_token = _owner(auth, _guest_token(x_guest_token))
+    return _public_test_payload(db, test, user_id, guest_token)
+
+
+@public_router.post("/tests/{test_key}/questions")
+def public_test_questions(
+    test_key: str, payload: ResultCreate, db: Session = Depends(get_db),
+    auth: dict | None = Depends(optional_auth),
+    x_guest_token: str | None = Header(default=None, alias="X-Guest-Token"),
+):
+    test = _public_test(db, test_key)
+    user_id, guest_token = _owner(auth, _guest_token(x_guest_token))
+    return _public_test_payload(db, test, user_id, guest_token, payload.answers)
 
 
 def _user_id(auth: dict | None) -> int | None:
@@ -409,6 +429,34 @@ def _prefill_answers(
     return prefill
 
 
+def _supports_strength(db: Session, test_type_key: str) -> bool:
+    product_types = {row.product_type_key for row in db.query(TasteTypeRule).filter(
+        TasteTypeRule.test_type_key == test_type_key,
+        TasteTypeRule.rule_kind == "product_mapping",
+        TasteTypeRule.is_active.is_(True),
+        TasteTypeRule.product_type_key.is_not(None),
+    )}
+    if not product_types and db.query(ProductType.key).filter(ProductType.key == test_type_key).first():
+        product_types.add(test_type_key)
+    if not product_types:
+        return False
+    return db.query(ProductTypeField.id).filter(
+        ProductTypeField.type_key.in_(product_types), ProductTypeField.key == "strength",
+    ).first() is not None
+
+
+def _question_visible(db: Session, question: TasteQuestion, answers: dict[str, Any]) -> bool:
+    branch = _json_value(question.branch_json, {})
+    if not isinstance(branch, dict) or not branch:
+        return True
+    if branch.get("when_type_has_strength") is True:
+        selected_type = answers.get("type")
+        if not isinstance(selected_type, str) or selected_type == "unsure":
+            return False
+        return _supports_strength(db, selected_type)
+    return True
+
+
 def _normalize_answers(db: Session, test_key: str, answers: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     questions = db.query(TasteQuestion).filter(
         TasteQuestion.test_key == test_key, TasteQuestion.is_active.is_(True)
@@ -420,6 +468,8 @@ def _normalize_answers(db: Session, test_key: str, answers: dict[str, Any]) -> t
     profile: dict[str, list[dict[str, Any]]] = {}
     for question_key, raw_value in answers.items():
         question = by_key[question_key]
+        if not _question_visible(db, question, answers):
+            raise HTTPException(status_code=422, detail={"code": "question_not_applicable", "question": question_key})
         values = raw_value if isinstance(raw_value, list) else [raw_value]
         if question.answer_kind == "single" and len(values) != 1:
             raise HTTPException(status_code=422, detail={"code": "single_answer_required", "question": question_key})
@@ -563,7 +613,54 @@ def _product_tags(db: Session, products: list[Product]) -> dict[int, dict[str, d
     return tags
 
 
-def _recommendations(db: Session, test_key: str, effects: list[dict[str, Any]]) -> dict[str, Any]:
+def _budget_ranges(db: Session) -> list[dict[str, Any]]:
+    row = db.query(TasteSetting).filter(
+        TasteSetting.key == "budget_ranges", TasteSetting.is_active.is_(True)
+    ).first()
+    raw = _json_value(row.value_json, []) if row else []
+    if isinstance(raw, dict):
+        raw = raw.get("ranges", [])
+    if not isinstance(raw, list):
+        return []
+    result = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+            continue
+        minimum, maximum = item.get("min_toman", 0), item.get("max_toman")
+        if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:
+            continue
+        if maximum is not None and (isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < minimum):
+            continue
+        result.append({
+            "key": item["key"], "label_fa": str(item.get("label_fa") or item["key"]),
+            "min_toman": minimum, "max_toman": maximum,
+        })
+    return result
+
+
+def _selected_budget_range(db: Session, answers: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(answers, dict):
+        return None
+    budget_questions = db.query(TasteQuestion).filter(
+        TasteQuestion.dimension_key == "budget", TasteQuestion.is_active.is_(True)
+    ).all()
+    selected = None
+    for question in budget_questions:
+        if question.key not in answers:
+            continue
+        value = answers[question.key]
+        values = value if isinstance(value, list) else [value]
+        selected = next((item for item in values if isinstance(item, str) and item != "unsure"), None)
+        if selected:
+            break
+    if selected is None:
+        return None
+    return next((row for row in _budget_ranges(db) if row["key"] == selected), None)
+
+
+def _recommendations(
+    db: Session, test_key: str, effects: list[dict[str, Any]], answers: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     product_mappings = db.query(TasteTypeRule).filter(
         TasteTypeRule.is_active.is_(True), TasteTypeRule.rule_kind == "product_mapping"
     ).all()
@@ -582,6 +679,7 @@ def _recommendations(db: Session, test_key: str, effects: list[dict[str, Any]]) 
         limit = 0
     if limit <= 0 or not mapped_types or not grouped:
         return {"configured": bool(limit > 0 and mapped_types), "by_dimension": []}
+    budget = _selected_budget_range(db, answers)
     products = db.query(Product).filter(
         Product.product_type.in_(mapped_types), Product.is_active.is_(True),
         Product.deleted_at.is_(None), Product.is_demo.is_(False),
@@ -605,6 +703,11 @@ def _recommendations(db: Session, test_key: str, effects: list[dict[str, Any]]) 
             summary = summaries.get(product.id, {})
             price = summary.get("price_toman")
             price = int(price) if price and price > 0 and not product.price_on_request else None
+            if budget is not None and (
+                price is None or price < budget["min_toman"]
+                or (budget["max_toman"] is not None and price > budget["max_toman"])
+            ):
+                continue
             reasons = _unique([
                 row["reason_fa"] for row in dimension_effects
                 if row["tag_key"] in matched_hard.union(matched_soft)
@@ -626,14 +729,14 @@ def _build_result_data(db: Session, test_key: str, answers: dict[str, Any], prof
     effects = _effects_for_answers(db, test_key, answers)
     # Prefix keys so questions shared by different tests remain distinct when ranking types.
     rank_answers = {f"{test_key}:{key}": value for key, value in answers.items()}
-    recommendations = _recommendations(db, test_key, effects)
+    recommendations = _recommendations(db, test_key, effects, answers)
     if test_key == "general":
         target_keys = sorted({row.test_type_key for row in db.query(TasteTypeRule).filter(
             TasteTypeRule.is_active.is_(True), TasteTypeRule.rule_kind == "product_mapping"
         )})
         recommendations["by_type"] = [{
             "test_type_key": target,
-            "by_dimension": _recommendations(db, target, effects)["by_dimension"],
+            "by_dimension": _recommendations(db, target, effects, answers)["by_dimension"],
         } for target in target_keys]
     return {
         "profile": profile,
@@ -668,7 +771,7 @@ def create_result(
         TasteQuestion.test_key == test_key, TasteQuestion.is_active.is_(True),
         TasteQuestion.skip_if_answered.is_(True),
     ):
-        if question.key not in answers_input and question.dimension_key in prefill:
+        if question.key not in answers_input and question.dimension_key in prefill and _question_visible(db, question, answers_input):
             answers_input[question.key] = prefill[question.dimension_key]
     answers, profile = _normalize_answers(db, test_key, answers_input)
     calculated = _build_result_data(db, test_key, answers, profile)
@@ -800,7 +903,9 @@ def my_recommendations(
     return {"tests": [{
         "test_key": row.test_key,
         "profile": _json_value(row.profile_json, {}),
-        "recommendations": _json_value(row.recs_snapshot_json, {}),
+        "recommendations": _build_result_data(
+            db, row.test_key, _json_value(row.answers_json, {}), _json_value(row.profile_json, {})
+        )["recommendations"],
         "created_at": row.created_at.isoformat() if row.created_at else None,
     } for row in rows]}
 
@@ -811,8 +916,9 @@ def public_settings(db: Session = Depends(get_db)):
     rows = {row.key: row for row in db.query(TasteSetting).filter(TasteSetting.is_active.is_(True))}
     retake = _json_value(rows["retake_after_days"].value_json, None) if "retake_after_days" in rows else None
     limit = _json_value(rows["recommendation_limit"].value_json, None) if "recommendation_limit" in rows else None
+    budget_ranges = _budget_ranges(db)
     if isinstance(retake, bool) or not isinstance(retake, int) or retake <= 0:
         retake = None
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
         limit = None
-    return {"retake_after_days": retake, "recommendation_limit": limit}
+    return {"retake_after_days": retake, "recommendation_limit": limit, "budget_ranges": budget_ranges}

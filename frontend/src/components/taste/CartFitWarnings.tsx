@@ -41,7 +41,7 @@ export default function CartFitWarnings({ items, placements }: { items: CartLine
       }
       if (!compatibilityEnabled) return;
       try {
-        const slots = await api<Slot[]>('/hookah-builder/slots', { auth: false });
+        const slots = await api<Slot[]>('/catalog/hookah-builder/slots', { auth: false });
         const slotByType = new Map((slots || []).filter((slot) => slot.kind === 'product' && slot.product_type_key)
           .map((slot) => [slot.product_type_key!, slot.key] as const));
         const productById = new Map(known.map((product) => [product.id, product] as const));
@@ -52,7 +52,7 @@ export default function CartFitWarnings({ items, placements }: { items: CartLine
         });
         const uniqueSlots = [...new Set(checkItems.map((item) => item.slot))];
         if (uniqueSlots.length < 2) return;
-        const result = await api<{ errors?: Issue[]; warnings?: Issue[] }>('/hookah-builder/cart-check', {
+        const result = await api<{ errors?: Issue[]; warnings?: Issue[] }>('/catalog/hookah-builder/cart-check', {
           method: 'POST', auth: false, body: JSON.stringify({ items: checkItems }),
         });
         const issues = [...(result.errors || []), ...(result.warnings || [])]

@@ -29,8 +29,8 @@ export default function TasteProfileClient() {
     if (!FEATURES.tasteTest) { setLoading(false); return; }
     try {
       const [saved, settings] = await Promise.all([
-        api<TasteResult[]>('/taste/me/results', { headers: guestHeaders() }),
-        api<TasteSettings>('/taste/settings', { auth: false }).catch(() => ({ retake_after_days: null })),
+        api<TasteResult[]>('/catalog/taste/me/results', { headers: guestHeaders() }),
+        api<TasteSettings>('/catalog/taste/settings', { auth: false }).catch(() => ({ retake_after_days: null })),
       ]);
       setResults(Array.isArray(saved) ? saved : []);
       setDays(settings.retake_after_days);
@@ -54,7 +54,7 @@ export default function TasteProfileClient() {
     setBusy(testKey);
     setError('');
     try {
-      await api(`/taste/me/results/${encodeURIComponent(testKey)}`, { method: 'DELETE', headers: guestHeaders() });
+      await api(`/catalog/taste/me/results/${encodeURIComponent(testKey)}`, { method: 'DELETE', headers: guestHeaders() });
       trackTasteBuilderEvent({ event: 'delete', test_key: testKey });
       setResults((current) => current.filter((result) => result.test_key !== testKey));
     } catch (deleteError) {

@@ -73,7 +73,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
           if (hasGuestTasteToken) {
             tasteClaimedRef.current = true;
             try {
-              await api('/taste/results/claim', { method: 'POST', headers: guestHeaders(), body: '{}' });
+              await api('/catalog/taste/results/claim', { method: 'POST', headers: guestHeaders(), body: '{}' });
               window.dispatchEvent(new Event(TASTE_RESULTS_CHANGED_EVENT));
             } catch {
               tasteClaimedRef.current = false;

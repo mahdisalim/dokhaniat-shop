@@ -112,7 +112,7 @@ def flavor_candidates(payload: CandidateRequest, db: Session = Depends(get_db)):
 def _settings(db: Session) -> HookahBuilderSettings:
     row = db.get(HookahBuilderSettings, 1)
     if row is None:
-        return HookahBuilderSettings(id=1, unknown_policy="block", min_slot_coverage_for_publish=100)
+        return HookahBuilderSettings(id=1, unknown_policy="allow_with_warning", min_slot_coverage_for_publish=100)
     return row
 
 
@@ -195,7 +195,7 @@ def _compatibility(db: Session, product_id: int, selected: list[BuildItem]) -> d
         result = pair_status(db, item.product_id, product_id)
         statuses.append(result["status"])
         pairs.append({"product_id": item.product_id, **result})
-    priority = {"compatible": 0, "needs_adapter": 1, "unknown": 2, "incompatible": 3}
+    priority = {"not_applicable": -1, "compatible": 0, "needs_adapter": 1, "unknown": 2, "incompatible": 3}
     status = max(statuses, key=lambda value: priority.get(value, 2)) if statuses else "compatible"
     return {"status": status, "pairs": pairs}
 
@@ -226,7 +226,7 @@ def _candidate_products(
         if available_only and not any(row["in_stock"] for row in offers):
             continue
         compatibility = _compatibility(db, product.id, selected)
-        if only_compatible and compatibility["status"] != "compatible":
+        if only_compatible and compatibility["status"] == "incompatible":
             continue
         out.append({
             "id": int(product.id),
@@ -329,13 +329,10 @@ def _validate(db: Session, items: list[BuildItem]) -> dict[str, Any]:
             pair = {"slot_a": item_a.slot, "product_a_id": product_a.id, "slot_b": item_b.slot, "product_b_id": product_b.id, **result}
             compatibilities.append(pair)
             if result["status"] == "incompatible":
-                errors.append({"code": "incompatible_products", **pair})
+                warnings.append({"code": "incompatible_products", **pair})
             elif result["status"] == "unknown":
                 issue = {"code": "compatibility_unknown", **pair}
-                if policy.unknown_policy == "block":
-                    errors.append(issue)
-                else:
-                    warnings.append(issue)
+                warnings.append(issue)
             elif result["status"] == "needs_adapter":
                 warnings.append({"code": "adapter_required", **pair})
 
@@ -438,7 +435,7 @@ def admin_get_settings(db: Session = Depends(get_db)):
 def admin_patch_settings(payload: SettingsPatch, db: Session = Depends(get_db)):
     row = db.get(HookahBuilderSettings, 1)
     if row is None:
-        row = HookahBuilderSettings(id=1, unknown_policy="block", min_slot_coverage_for_publish=100)
+        row = HookahBuilderSettings(id=1, unknown_policy="allow_with_warning", min_slot_coverage_for_publish=100)
         db.add(row)
     for key, value in payload.model_dump(exclude_unset=True).items():
         if value is not None:
