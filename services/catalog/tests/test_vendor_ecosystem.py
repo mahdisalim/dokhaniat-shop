@@ -219,7 +219,7 @@ def test_phase2b_delivery_modes_terms_and_quote(monkeypatch):
     c = _c()
     pid = _product(c, sku="DLV-1")
     # legacy names are mapped; platform_warehouse is the platform's own; fulfilment needs the platform's OK
-    r = c.post("/internal/vendors", json={"slug": "dlv-a", "name_fa": "تحویل الف", "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
+    r = c.post("/internal/vendors", json={"slug": "dlv-a", "name_fa": "فروشگاه حضوری الف", "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
     assert r.status_code == 200 and r.json()["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
     vid = r.json()["id"]
     put = lambda body: c.put(f"/internal/vendors/{vid}/delivery", json=body, headers=H)
@@ -234,6 +234,7 @@ def test_phase2b_delivery_modes_terms_and_quote(monkeypatch):
                           "in_person_pickup": {"address": "تهران، خیابان آزمایشی", "hours_fa": "شنبه تا پنجشنبه ۱۰–۱۸"}}})
     assert r.status_code == 200, r.text
     pub = c.get("/vendors/dlv-a").json()  # vendor is active by default on upsert
+    assert pub["name_fa"] == "فروشگاه حضوری الف" and pub["slug"] == "dlv-a"
     assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل ۹ تا ۱۸" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
     assert pub["delivery"]["platform_fulfilment"]["label_fa"]
     assert "in_person_pickup" not in pub["fulfillment_modes"] and "in_person_pickup" not in pub["delivery"]

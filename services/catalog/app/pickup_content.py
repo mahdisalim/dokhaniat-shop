@@ -5,7 +5,7 @@ payload when editing, otherwise a later save could destroy their changes.
 """
 from __future__ import annotations
 
-import re
+from copy import deepcopy
 
 import httpx
 
@@ -39,22 +39,37 @@ _EXACT = {
     "سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون؛ قیمت فروشنده‌ها را روی هر کالا مقایسه کنید و با ارسال یا تحویل حضوری بخرید.": "سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون؛ قیمت فروشنده‌ها را روی هر کالا مقایسه کنید و با روش‌های ارسال موجود بخرید.",
     "بازارچهٔ آنلاین دخانیات: سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون و لوازم جانبی از چند فروشنده؛ مقایسهٔ قیمت فروشنده‌ها روی هر کالا، ارسال یا تحویل حضوری. فروش فقط به افراد بالای ۱۸ سال.": "بازارچهٔ آنلاین دخانیات: سیگار و سیگار برگ، قلیان و تنباکو، پاد و ویپ، پیپ و توتون و لوازم جانبی از چند فروشنده؛ مقایسهٔ قیمت فروشنده‌ها روی هر کالا و روش‌های ارسال موجود. فروش فقط به افراد بالای ۱۸ سال.",
 }
-_PICKUP = re.compile(r"حضوری|تحویل\s+(?:از|در)\s+(?:محل|فروشگاه)|دریافت\s+(?:از|در)\s+(?:محل|فروشگاه)")
-_FALLBACK = "روش‌های قابل انتخاب هنگام ثبت سفارش نمایش داده می‌شوند."
-
-
 def public_copy(value, available: bool):
-    """Project JSON without mutating it; unknown pickup wording is hidden.
+    """Project known delivery copy in site content, never arbitrary strings.
 
-    Free-form wording still requires editorial review: no keyword matcher can
-    reliably detect every possible implicit promise in arbitrary prose.
+    Other CMS edits require an editorial review; they are not silently changed.
     """
-    if available:
+    if available or not isinstance(value, dict):
         return value
-    if isinstance(value, str):
-        return _EXACT.get(value, _FALLBACK if _PICKUP.search(value) else value)
-    if isinstance(value, dict):
-        return {key: public_copy(item, False) for key, item in value.items()}
-    if isinstance(value, list):
-        return [public_copy(item, False) for item in value if not (isinstance(item, str) and item in _EXACT and _EXACT[item] == "")]
-    return value
+    result = deepcopy(value)
+
+    def replace_field(parent, key):
+        if isinstance(parent, dict) and isinstance(parent.get(key), str):
+            parent[key] = _EXACT.get(parent[key], parent[key])
+
+    site = result.get("site") if isinstance(result.get("site"), dict) else {}
+    replace_field(site.get("seo"), "description")
+    home = result.get("home") if isinstance(result.get("home"), dict) else {}
+    replace_field(home.get("hero"), "body")
+    why = home.get("why_us") if isinstance(home.get("why_us"), dict) else {}
+    for item in why.get("items", []) if isinstance(why.get("items"), list) else []:
+        replace_field(item, "title")
+        replace_field(item, "body")
+    vendor_page = site.get("vendor_page") if isinstance(site.get("vendor_page"), dict) else {}
+    for item in vendor_page.get("benefits", []) if isinstance(vendor_page.get("benefits"), list) else []:
+        replace_field(item, "body")
+    for page in site.get("pages", []) if isinstance(site.get("pages"), list) else []:
+        if isinstance(page, dict) and page.get("slug") == "shipping" and isinstance(page.get("body"), list):
+            page["body"] = [_EXACT.get(p, p) if isinstance(p, str) else p for p in page["body"]
+                            if not (isinstance(p, str) and p in _EXACT and _EXACT[p] == "")]
+    faq = result.get("faq") if isinstance(result.get("faq"), dict) else {}
+    for group in faq.get("groups", []) if isinstance(faq.get("groups"), list) else []:
+        if isinstance(group, dict) and group.get("id") == "shipping":
+            for item in group.get("items", []) if isinstance(group.get("items"), list) else []:
+                replace_field(item, "a")
+    return result

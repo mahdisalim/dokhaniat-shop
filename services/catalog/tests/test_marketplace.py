@@ -39,16 +39,22 @@ def _client():
 def test_site_projection_keeps_saved_admin_copy(monkeypatch):
     from app import pickup_content
     client = _client()
-    payload = {"site": {"name": "آزمون", "about_short": "تحویل حضوری ممکن است", "tagline": "ویرایش ادمین"}}
+    original = "ارسال از انبار بازارچه، ارسال توسط فروشنده یا تحویل از فروشگاه."
+    payload = {"site": {"name": "فروشگاه حضوری", "tagline": "ویرایش ادمین"},
+               "home": {"why_us": {"items": [{"body": original}]}}}
     assert client.put("/admin/site", json={"payload": payload}, headers=tok("super_admin")).status_code == 200
     monkeypatch.setattr(pickup_content, "pickup_available", lambda: False)
-    assert "حضوری" not in client.get("/site").json()["site"]["about_short"]
+    assert client.get("/site").json()["home"]["why_us"]["items"][0]["body"] != original
+    assert client.get("/site").json()["site"]["name"] == "فروشگاه حضوری"
     assert client.get("/site").json()["site"]["tagline"] == "ویرایش ادمین"
     assert client.get("/admin/site").status_code in (401, 403)
     saved = client.get("/admin/site", headers=tok("super_admin")).json()
-    assert saved["site"]["about_short"] == "تحویل حضوری ممکن است"
+    assert saved["home"]["why_us"]["items"][0]["body"] == original
     monkeypatch.setattr(pickup_content, "pickup_available", lambda: True)
-    assert client.get("/site").json()["site"]["about_short"] == "تحویل حضوری ممکن است"
+    assert client.get("/site").json()["home"]["why_us"]["items"][0]["body"] == original
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: False)
+    assert client.get("/site").json()["home"]["why_us"]["items"][0]["body"] != original
+    assert client.get("/admin/site", headers=tok("super_admin")).json() == saved
 
 
 def test_platform_vendor_and_auto_offer():

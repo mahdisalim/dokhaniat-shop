@@ -258,11 +258,9 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
             "created_at": v.created_at.isoformat() if v.created_at else None,
         })
     if not private and not pickup_active:
-        from app.pickup_content import public_copy
         d["fulfillment_modes"] = [m for m in d["fulfillment_modes"] if m != "in_person_pickup"]
         d["pickup_address"] = ""
         d["delivery"] = {key: value for key, value in d["delivery"].items() if key != "in_person_pickup"}
-        d = public_copy(d, False)
     return d
 
 
