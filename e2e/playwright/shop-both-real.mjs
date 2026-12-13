@@ -49,7 +49,9 @@ try {
     const token = fixture.authorization.replace(/^Bearer /, '');
     await context.addInitScript(value => {
       localStorage.setItem('mkt_auth', JSON.stringify({ access_token: value, refresh_token: '', role: 'customer', user_id: 1, full_name: 'آزمایش' }));
-      localStorage.setItem('buy_mode', 'retail');
+      // Seed the initial mode once. This script runs on every navigation, so
+      // overwriting it would reset a wholesale selection before the next page.
+      if (localStorage.getItem('buy_mode') == null) localStorage.setItem('buy_mode', 'retail');
     }, token);
     const page = await context.newPage();
     await page.goto(`${shop}/shop?mode=retail`, { waitUntil: 'domcontentloaded' });
