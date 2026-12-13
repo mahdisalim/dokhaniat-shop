@@ -30,9 +30,3 @@ export type Onboarding = {
   can_submit: boolean; can_sell: boolean; selling_blocked_reason: string; selling_blocked_fa: string;
   limits: { doc_max_mb: number; logo_max_mb: number };
 };
-
-export const IR_CITIES = [
-  'تهران', 'مشهد', 'اصفهان', 'کرج', 'شیراز', 'تبریز', 'قم', 'اهواز', 'کرمانشاه', 'ارومیه', 'رشت', 'زاهدان', 'همدان', 'کرمان', 'یزد',
-  'اردبیل', 'بندرعباس', 'اراک', 'زنجان', 'سنندج', 'قزوین', 'خرم‌آباد', 'گرگان', 'ساری', 'بجنورد', 'بوشهر', 'بیرجند', 'ایلام',
-  'شهرکرد', 'سمنان', 'یاسوج',
-];
