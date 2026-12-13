@@ -1,0 +1,237 @@
+name: PR 76 isolated combined runtime
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  combined-runtime:
+    if: github.event.pull_request.number == 76
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout PR 76 source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Compose all six PR heads with current main in this runner only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          for pr in 71 72 73 74 75 76; do
+            git fetch origin "refs/pull/${pr}/head:refs/remotes/pull/${pr}/head"
+          done
+          git checkout --detach origin/main
+          for pr in 71 72 73 74 75 76; do
+            echo "Merging PR #${pr} into a temporary local ref"
+            git merge --no-ff --no-edit "refs/remotes/pull/${pr}/head"
+          done
+          echo "Temporary combined SHA: $(git rev-parse HEAD)"
+          git status --short
+
+      - name: Set up Node 24 and Python 3.12
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install, audit and build the upgraded frontend on Node 24
+        shell: bash
+        env:
+          NEXT_PUBLIC_FEATURE_WHOLESALE: 'true'
+        run: |
+          set -euo pipefail
+          cd frontend
+          npm ci --no-audit
+          npm audit
+          npx tsc --noEmit
+          npm run build
+
+      - name: Prepare disposable browser and service environments
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/phase2c-venvs" "$RUNNER_TEMP/shop-playwright"
+          for service in auth catalog orders vendor payments notifications; do
+            python -m venv "$RUNNER_TEMP/phase2c-venvs/$service"
+            "$RUNNER_TEMP/phase2c-venvs/$service/bin/pip" install -q -r "services/$service/requirements-dev.txt"
+          done
+          npm install --prefix "$RUNNER_TEMP/shop-playwright" playwright@1.48.0 lighthouse@12.8.2
+          "$RUNNER_TEMP/shop-playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Test real retail and wholesale services plus browser and Lighthouse
+        shell: bash
+        env:
+          PHASE2C_VENVS: ${{ runner.temp }}/phase2c-venvs
+          SHOP_PLAYWRIGHT_DIR: ${{ runner.temp }}/shop-playwright
+        run: |
+          set -euo pipefail
+          "$PHASE2C_VENVS/auth/bin/python" e2e/api/shop_both_modes_smoke.py
+
+      - name: Create unique disposable Compose environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          db_pass="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+          otp_pepper="$(openssl rand -hex 32)"
+          internal_token="$(openssl rand -hex 32)"
+          admin_pass="$(openssl rand -hex 24)"
+          printf '::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n' \
+            "$db_pass" "$jwt_secret" "$otp_pepper" "$internal_token" "$admin_pass"
+          env_file="$RUNNER_TEMP/pr76-compose.env"
+          cat > "$env_file" <<EOF
+          COMPOSE_PROJECT_NAME=pr76-${suffix}
+          IMAGE_PREFIX=pr76
+          IMAGE_TAG=${suffix}
+          CONTAINER_PREFIX=pr76-${suffix}
+          INTERNAL_NETWORK=pr76-internal-${suffix}
+          PROXY_NETWORK=pr76-proxy-${suffix}
+          PGDATA_VOLUME=pr76-pg-${suffix}
+          MEDIA_VOLUME=pr76-media-${suffix}
+          WALLET_PGDATA_VOLUME=pr76-wallet-pg-${suffix}
+          WALLET_WAL_ARCHIVE_VOLUME=pr76-wallet-wal-${suffix}
+          GATEWAY_BIND=127.0.0.1:18090
+          SHOP_DOMAIN=127.0.0.1
+          ADMIN_DOMAIN=admin.127.0.0.1
+          PUBLIC_BASE_URL=http://127.0.0.1:18090
+          ADMIN_BASE_URL=http://admin.127.0.0.1:18090
+          CORS_ORIGINS=http://127.0.0.1:18090
+          BRAND_NAME=PR76-QA
+          BRAND_NAME_FA=PR76-QA
+          BRAND_KEY=mkt
+          BRAND_THEME=tobacco-lounge
+          FEATURE_WHOLESALE=true
+          FEATURE_CREATORS=false
+          FEATURE_WALLET=false
+          VENDOR_PICKUP_ENABLED=false
+          SITE_CONTENT_PATH=/content/verticals/tobacco/site.yaml
+          PRODUCT_SCHEMA_PATH=/app/content/verticals/tobacco/product-schema.yaml
+          ARTICLES_PATH=/app/content/verticals/tobacco/articles.yaml
+          POSTGRES_USER=marketplace
+          POSTGRES_PASSWORD=${db_pass}
+          AUTH_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/auth
+          CATALOG_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/catalog
+          ORDERS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/orders
+          PAYMENTS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/payments
+          NOTIFICATIONS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/notifications
+          REDIS_URL=redis://redis:6379/0
+          AUTH_SERVICE_URL=http://auth:8000
+          CATALOG_SERVICE_URL=http://catalog:8000
+          ORDERS_SERVICE_URL=http://orders:8000
+          PAYMENTS_SERVICE_URL=http://payments:8000
+          NOTIFICATIONS_SERVICE_URL=http://notifications:8000
+          JWT_SECRET=${jwt_secret}
+          JWT_ALGORITHM=HS256
+          JWT_ACCESS_TTL_MINUTES=60
+          JWT_REFRESH_TTL_DAYS=14
+          OTP_PEPPER=${otp_pepper}
+          INTERNAL_API_TOKEN=${internal_token}
+          ADMIN_EMAIL=qa-admin@example.invalid
+          ADMIN_PASSWORD=${admin_pass}
+          PAYMENT_GATEWAY=fake
+          FAKE_GATEWAY_AUTO_APPROVE=true
+          RECON_AUTO=false
+          AGE_CONFIRM_DEFAULT=false
+          SMS_PROVIDER=devlog
+          AUTH_MAIL_PROVIDER=devlog
+          NOTIF_SMS_PROVIDER=devlog
+          NOTIF_MAIL_PROVIDER=devlog
+          OTP_DEV_ECHO=1
+          OTP_DEV_ECHO_ALLOWLIST=0912123*,+98912123*,*@example.com
+          PHONE_SIGNUP_MODE=on
+          VENDOR_PHONE_SIGNUP_MODE=on
+          EOF
+          chmod 600 "$env_file"
+          printf 'COMPOSE_ENV_FILE=%s\nCOMPOSE_SUFFIX=%s\nPROXY_NETWORK_NAME=pr76-proxy-%s\n' \
+            "$env_file" "$suffix" "$suffix" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/pr76-compose.override.yml" <<'EOF'
+          services:
+            auth:
+              environment:
+                OTP_RESEND_COOLDOWN_SEC: "0"
+          EOF
+          echo "COMPOSE_OVERRIDE_FILE=$RUNNER_TEMP/pr76-compose.override.yml" >> "$GITHUB_ENV"
+          docker network create "pr76-proxy-${suffix}"
+
+      - name: Build and start the real Node 24 frontend, services and Nginx gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml -f "$COMPOSE_OVERRIDE_FILE" up --build -d gateway
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18090/health >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 120 ]; then
+              docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml -f "$COMPOSE_OVERRIDE_FILE" ps
+              docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml -f "$COMPOSE_OVERRIDE_FILE" logs --no-color --tail=80
+              exit 1
+            fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:18090/api/auth/health >/dev/null
+          curl -fsS http://127.0.0.1:18090/api/catalog/health >/dev/null
+          docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml -f "$COMPOSE_OVERRIDE_FILE" exec -T frontend node --version | tee "$RUNNER_TEMP/frontend-node-version.txt"
+          grep -Eq '^v24\.' "$RUNNER_TEMP/frontend-node-version.txt"
+
+      - name: Seed a synthetic product in the disposable catalog and test signup, OTP, session and checkout via gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          compose=(docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml -f "$COMPOSE_OVERRIDE_FILE")
+          catalog_id="$("${compose[@]}" ps -q catalog)"
+          docker cp scripts/qa_temp_product.py "$catalog_id:/tmp/qa_temp_product.py"
+          product_json="$("${compose[@]}" exec -T catalog env QA_SKU="QA-PR76-${COMPOSE_SUFFIX}" python /tmp/qa_temp_product.py create)"
+          product_id="$(python -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$product_json")"
+          echo "SIGNUP_CHECKOUT_PRODUCT_ID=$product_id" >> "$GITHUB_ENV"
+          echo "SIGNUP_CHECKOUT_PRODUCT_SLUG=qa-smoke-buy" >> "$GITHUB_ENV"
+          chromium_path="$(NODE_PATH="$RUNNER_TEMP/shop-playwright/node_modules" node -e "process.stdout.write(require('playwright-core').chromium.executablePath())")"
+          echo "CHROMIUM_PATH=$chromium_path" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/pr76-screenshots"
+          cp e2e/playwright/verified-customer-signup.mjs "$RUNNER_TEMP/shop-playwright/verified-customer-signup.mjs"
+          for width in 390 1280; do
+            AUTH_VIA_GATEWAY=1 \
+            SHOP_ORIGIN=http://127.0.0.1:18090 \
+            BRAND_KEY=mkt \
+            SIGNUP_VIEWPORT="$width" \
+            SIGNUP_CHECKOUT_PRODUCT_ID="$product_id" \
+            SIGNUP_CHECKOUT_PRODUCT_SLUG=qa-smoke-buy \
+            SIGNUP_SCREENSHOT_DIR="$RUNNER_TEMP/pr76-screenshots/$width" \
+            NODE_PATH="$RUNNER_TEMP/shop-playwright/node_modules" \
+              node "$RUNNER_TEMP/shop-playwright/verified-customer-signup.mjs"
+          done
+
+      - name: Upload Lighthouse and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr76-isolated-runtime-evidence
+          path: |
+            ${{ runner.temp }}/shop-lighthouse/*.json
+            ${{ runner.temp }}/pr76-screenshots/**/*.png
+            ${{ runner.temp }}/frontend-node-version.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove only this run's containers, networks and volumes
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [ -f "$RUNNER_TEMP/pr76-compose.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/pr76-compose.env" -f docker-compose.yml -f "$RUNNER_TEMP/pr76-compose.override.yml" down --volumes --remove-orphans
+          fi
+          docker network rm "${PROXY_NETWORK_NAME:-unused}" >/dev/null 2>&1

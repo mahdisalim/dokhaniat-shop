@@ -1,19 +1,27 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { randomInt, randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 
 // Run against a disposable dev auth database with OTP echo allowlisted for QA and no resend cooldown.
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const shop = process.env.SHOP_ORIGIN || 'http://127.0.0.1:3100';
-const auth = process.env.AUTH_ORIGIN || 'http://127.0.0.1:3110';
-const phone = process.env.SIGNUP_TEST_PHONE || `091212300${String(randomInt(100)).padStart(2, '0')}`;
+const auth = process.env.AUTH_ORIGIN || (process.env.AUTH_VIA_GATEWAY === '1'
+  ? new URL('/api/auth', shop).toString().replace(/\/$/, '')
+  : 'http://127.0.0.1:3110');
+const width = Number(process.env.SIGNUP_VIEWPORT || 390);
+const mobile = width < 600;
+const phone = process.env.SIGNUP_TEST_PHONE || `0912123${String(randomInt(10000)).padStart(4, '0')}`;
 const email = `qa.signup.${randomUUID()}@example.com`;
 const password = randomUUID();
+const screenshotDir = process.env.SIGNUP_SCREENSHOT_DIR;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const context = await browser.newContext({
-  viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  viewport: { width, height: mobile ? 844 : 900 }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile,
 });
 const page = await context.newPage();
+const activate = (locator) => mobile ? locator.tap() : locator.click();
 
 if (process.env.AUTH_VIA_GATEWAY !== '1') await context.route(`${shop}/api/auth/**`, async (route) => {
   const requestUrl = new URL(route.request().url());
@@ -24,7 +32,7 @@ if (process.env.AUTH_VIA_GATEWAY !== '1') await context.route(`${shop}/api/auth/
 async function submit(path, locator) {
   const [response] = await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === `/api/auth${path}`),
-    locator.tap(),
+    activate(locator),
   ]);
   assert.equal(response.status(), 200, path);
   return response.json();
@@ -36,6 +44,7 @@ async function signUp(identifier, input) {
   const issued = await submit('/register/verified/request', page.getByRole('button', { name: 'دریافت کد' }));
   assert.match(issued.dev_code ?? '', /^\d{6}$/, 'Configure dev OTP echo for the test identifiers');
   await page.locator('#otp-code').waitFor();
+  await page.locator('#otp-code').fill(issued.dev_code);
   assert.equal(await page.locator('input[type=password]').count(), 0);
   const proof = await submit('/register/verified/verify', page.getByRole('button', { name: 'تأیید کد' }));
   assert.ok(proof.ticket);
@@ -56,7 +65,9 @@ try {
   await page.waitForURL('**/account/profile');
   await page.getByRole('button', { name: /افزودن ایمیل/ }).click();
   await page.locator('#add-id').fill(email);
-  await submit('/account/identifiers/request', page.locator('form:has(#add-id) button[type=submit]'));
+      const emailCode = await submit('/account/identifiers/request', page.locator('form:has(#add-id) button[type=submit]'));
+  assert.match(emailCode.dev_code ?? '', /^\d{6}$/, 'Configure dev OTP echo for the test identifiers');
+  await page.locator('form:has(input[autocomplete="one-time-code"]) input[autocomplete="one-time-code"]').fill(emailCode.dev_code);
   const added = await submit('/account/identifiers/verify', page.locator('form:has(input[autocomplete="one-time-code"]) button[type=submit]'));
   assert.equal(added.id, account.user_id);
   assert.equal(added.email_verified, true);
@@ -78,6 +89,7 @@ try {
         await page.locator('#otp-identifier').fill(identifier);
         const issued = await submit('/otp/request', page.getByRole('button', { name: 'دریافت کد' }));
         assert.match(issued.dev_code ?? '', /^\d{6}$/, 'Configure dev OTP echo for the test identifiers');
+        await page.locator('#otp-code').fill(issued.dev_code);
         tokens = await submit('/otp/verify', page.locator('form:has(#otp-code) button[type=submit]'));
       }
       assert.equal(tokens.user_id, account.user_id);
@@ -86,6 +98,16 @@ try {
         assert.equal(page.url(), shop + target, 'Inline email login must preserve the page and query');
       } else {
         await page.waitForURL('**/account');
+      }
+      const authKey = (process.env.BRAND_KEY || 'mkt') + '_auth';
+      const persisted = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), authKey);
+      assert.equal(persisted?.user_id, account.user_id, 'browser session must belong to the verified customer');
+      assert.ok(persisted?.access_token, 'browser session token must be present');
+      if (!inline) {
+        await page.reload();
+        await page.waitForURL('**/account');
+        const afterReload = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), authKey);
+        assert.equal(afterReload?.user_id, account.user_id, 'customer session survives page reload');
       }
       console.log(`PASS ${label} + ${method}`);
     }
@@ -112,10 +134,29 @@ try {
     const bundle = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), authKey);
     assert.equal(bundle.user_id, account.user_id);
     const headers = { Authorization: 'Bearer ' + bundle.access_token };
-    const cart = await context.request.post(shop + '/api/orders/cart/items', {
-      headers, data: { product_id: retailProduct, qty: 1 },
-    });
-    assert.ok(cart.ok(), 'retail cart ' + cart.status());
+    const slug = process.env.SIGNUP_CHECKOUT_PRODUCT_SLUG;
+    if (slug) {
+      await page.goto(`${shop}/product/${encodeURIComponent(slug)}`);
+      const [added] = await Promise.all([
+        page.waitForResponse((response) => response.url().includes('/orders/cart/items') && response.request().method() === 'POST'),
+        activate(page.locator('button.btn.lg').first()),
+      ]);
+      assert.equal(added.status(), 200, 'UI add-to-cart ' + added.status());
+      await page.locator('.mini-cart.open').waitFor();
+    } else {
+      const cart = await context.request.post(shop + '/api/orders/cart/items', {
+        headers, data: { product_id: retailProduct, qty: 1 },
+      });
+      assert.ok(cart.ok(), 'retail cart ' + cart.status());
+    }
+    const persistedCart = await context.request.get(shop + '/api/orders/cart', { headers });
+    assert.ok(persistedCart.ok(), 'read retail cart ' + persistedCart.status());
+    assert.ok((await persistedCart.json()).items.some((item) => item.product_id === retailProduct), 'retail product persisted in the customer cart');
+    if (screenshotDir) {
+      await mkdir(screenshotDir, { recursive: true });
+      await page.goto(shop + '/cart?channel=retail');
+      await page.screenshot({ path: path.join(screenshotDir, `retail-cart-${width}.png`), fullPage: true });
+    }
     const address = await context.request.post(shop + '/api/orders/addresses', {
       headers, data: { full_name: 'مشتری آزمون', phone, city: 'تهران', line1: 'نشانی آزمایشی خرید', postal_code: '1234567890', is_default: true },
     });
@@ -123,22 +164,22 @@ try {
     await page.goto(shop + '/checkout');
     await page.getByText('مشتری آزمون', { exact: false }).first().waitFor();
     await Promise.all([page.waitForResponse(r => r.url().includes('/orders/checkout/delivery-options') && r.ok()),
-      page.getByRole('button', { name: 'ادامه' }).tap()]);
-    await page.getByRole('button', { name: 'ادامه' }).tap();
+      activate(page.getByRole('button', { name: 'ادامه' }))]);
+    await activate(page.getByRole('button', { name: 'ادامه' }));
     const age = page.locator('input[type=checkbox]');
     if (await age.count()) await age.first().check();
     const orderResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/orders/checkout');
-    await page.getByRole('button', { name: 'پرداخت', exact: true }).tap();
+    await activate(page.getByRole('button', { name: 'پرداخت', exact: true }));
     const order = await orderResponse;
     assert.ok(order.ok(), 'checkout ' + order.status());
     const orderId = (await order.json()).id;
     await page.waitForURL('**/payment?order_id=' + orderId);
     await page.locator('#gw').selectOption('fake');
-    await page.locator('button.btn.lg.block').tap();
+    await activate(page.locator('button.btn.lg.block'));
     await page.waitForURL(url => url.origin === new URL(shop).origin && url.searchParams.has('paid'));
     const paid = await context.request.get(shop + '/api/orders/orders/' + orderId, { headers });
     assert.ok(paid.ok() && (await paid.json()).paid_at);
-    console.log('PASS same verified customer completed retail checkout and fake payment');
+    console.log(`PASS ${width}px same verified customer added retail product and completed fake checkout`);
   }
 
   await page.evaluate(() => localStorage.clear());
