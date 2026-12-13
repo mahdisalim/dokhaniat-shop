@@ -20,6 +20,7 @@ export const config = { matcher: [
   '/downloads/:path*', '/consult/:path*', '/club/:path*', '/account/club/:path*',
   '/hookah-builder/:path*',
   '/taste-test/:path*',
+  '/guide/hookah/:path*',
   '/account/wallet/:path*',
   '/account/wholesale/:path*', '/account/business/:path*',
 ] };

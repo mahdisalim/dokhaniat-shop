@@ -44,6 +44,8 @@ export default async function ShopPage({ searchParams }: { searchParams: SP }) {
   if (inStock) params.set('in_stock', 'true');
   const type = one(searchParams.product_type);
   if (type) params.set('product_type', type);
+  const productIds = one(searchParams.product_ids);
+  if (productIds) params.set('product_ids', productIds);
   const spec = Object.entries(searchParams)
     .filter(([k, v]) => k.startsWith('spec.') && one(v as any))
     .map(([k, v]) => [k.slice(5), one(v as any)] as const)
@@ -52,6 +54,6 @@ export default async function ShopPage({ searchParams }: { searchParams: SP }) {
   const specQs = spec.map(([k, v]) => `${k}=${v}`).join('&');
   const qs = params.toString() ? `?${params}` : '';
   const products = await fetchJson<ProductCardData[]>(`/products${qs}`);
-  const key = `${cat}|${sub}|${q}|${sort}|${inStock}|${legacyCatId}|${type}|${specQs}`;
+  const key = `${cat}|${sub}|${q}|${sort}|${inStock}|${legacyCatId}|${type}|${productIds}|${specQs}`;
   return <ShopClient initial={{ cats, products, key }} />;
 }

@@ -144,6 +144,7 @@ def list_products(
     in_stock: bool = False,
     sort: str = "newest",
     product_type: str | None = None,
+    product_ids: str | None = None,
     gangs: str | None = None,
     mode: Channel = "retail",
     min_price: int | None = None,
@@ -171,6 +172,16 @@ def list_products(
     if q:
         like = f"%{q.strip()}%"
         query = query.filter((Product.name_fa.ilike(like)) | (Product.sku.ilike(like)) | (Product.description_fa.ilike(like)))
+    if product_ids is not None:
+        # A supplied recommendation filter must fail closed if malformed or empty.
+        raw_ids = [part.strip() for part in product_ids.split(",") if part.strip()]
+        try:
+            wanted_ids = [int(value) for value in raw_ids[:200]]
+        except ValueError:
+            wanted_ids = []
+        if not wanted_ids or any(value <= 0 for value in wanted_ids):
+            wanted_ids = []
+        query = query.filter(Product.id.in_(wanted_ids or [-1]))
     if in_stock:
         from app.marketplace import sellable_in_stock_clause
         query = query.filter(sellable_in_stock_clause(mode))

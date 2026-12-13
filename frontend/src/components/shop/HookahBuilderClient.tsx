@@ -52,7 +52,7 @@ function sortedOffers(candidate: Candidate): Offer[] {
   });
 }
 
-export default function HookahBuilderClient({ code }: { code?: string }) {
+export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFlavorLabel }: { code?: string; suggestedFlavor?: string; suggestedFlavorLabel?: string }) {
   const router = useRouter();
   const [phase, setPhase] = useState<'start' | 'ready' | 'editing'>(code ? 'editing' : 'start');
   const [stages, setStages] = useState<Stage[]>([]);
@@ -77,6 +77,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
   const [shipments, setShipments] = useState<number | null>(null);
   const lastSavedRef = useRef('');
   const hydratedRef = useRef(false);
+  const flavorPrefillAppliedRef = useRef(false);
 
   const productStages = useMemo(() => stages.filter((stage) => stage.kind === 'product'), [stages]);
   const tobaccoStage = useMemo(() => stages.find((stage) => stage.kind === 'flavor_suggest'), [stages]);
@@ -91,8 +92,13 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
   const payloadJson = useMemo(() => JSON.stringify({ title, slots: selectedItems }), [title, selectedItems]);
 
   useEffect(() => {
+    if (currentStage?.kind === 'flavor_suggest' && suggestedFlavor && !flavorPrefillAppliedRef.current) {
+      setSearch(suggestedFlavor);
+      flavorPrefillAppliedRef.current = true;
+      return;
+    }
     setSearch('');
-  }, [currentStage?.key]);
+  }, [currentStage?.key, suggestedFlavor]);
 
   async function ensureGuestCart(): Promise<string | null> {
     if (await ensureAccessToken()) return getGuestToken();
@@ -134,6 +140,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
           }
           setSelected(next);
           setDetails(nextDetails);
+          if (suggestedFlavor) setStep(stageList.filter((stage) => stage.kind === 'product').length);
           lastSavedRef.current = JSON.stringify({ title: saved.title_fa || 'ست قلیان من', slots: Object.values(next) });
           hydratedRef.current = true;
           setPhase('editing');
@@ -146,9 +153,9 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     }
     load();
     return () => { cancelled = true; };
-  }, [code]);
+  }, [code, suggestedFlavor]);
 
-  async function startBuild(mode: 'scratch' | 'complete' | 'parts') {
+  async function startBuild(mode: 'scratch' | 'complete' | 'parts', flavor?: string, flavorLabel?: string) {
     setBusy(true);
     setError('');
     try {
@@ -167,7 +174,11 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
         body: JSON.stringify({ title_fa: buildTitle, slots }),
       });
       if (created.guest_token) setGuestToken(created.guest_token);
-      router.push('/hookah-builder/b/' + encodeURIComponent(created.share_code));
+      const query = new URLSearchParams();
+      if (flavor) query.set('flavor', flavor);
+      if (flavorLabel) query.set('flavor_label', flavorLabel);
+      const suffix = query.toString();
+      router.push('/hookah-builder/b/' + encodeURIComponent(created.share_code) + (suffix ? `?${suffix}` : ''));
     } catch (startError) {
       setError(messageOf(startError));
     } finally {
@@ -451,6 +462,11 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
           <p className="hb-eyebrow">ست‌ساز قلیان</p><h1>ست قلیان مناسب خودتان را بسازید</h1>
           <p>قطعات از پیشنهادهای واقعی فروشگاه انتخاب می‌شوند؛ قیمت و موجودی بر پایهٔ فروش خرده‌فروشی است.</p>
         </header>
+        {suggestedFlavor && <section className="hb-flavor-prefill card" aria-label="طعم پیشنهادی آزمون">
+          <strong>طعم پیشنهادی آزمون: {suggestedFlavorLabel || suggestedFlavor}</strong>
+          <p>در مرحلهٔ تنباکو، گزینه‌های نزدیک به این طعم در اولویت نمایش قرار می‌گیرند.</p>
+          <button type="button" className="btn" disabled={busy} onClick={() => startBuild('scratch', suggestedFlavor, suggestedFlavorLabel)}>شروع ست‌ساز با این طعم</button>
+        </section>}
         <section className="hb-start-grid" aria-label="روش شروع">
           <button type="button" className="hb-start-card" disabled={busy} onClick={() => startBuild('scratch')}><strong>از صفر شروع می‌کنم</strong><span>قطعات را مرحله‌به‌مرحله انتخاب کنید.</span></button>
           <button type="button" className="hb-start-card" disabled={busy} onClick={() => startBuild('complete')}><strong>قلیان کامل دارم</strong><span>قطعاتی را که دارید علامت بزنید و بقیه را پیدا کنید.</span></button>

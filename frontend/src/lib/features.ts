@@ -27,6 +27,7 @@ export const GATED_ROUTES: [string, boolean][] = [
   ['/account/wallet', FEATURES.wallet],
   ['/hookah-builder', FEATURES.hookahBuilder],
   ['/taste-test', FEATURES.tasteTest],
+  ['/guide/hookah', FEATURES.tasteTest],
   ['/club', FEATURES.club],
   ['/account/business', FEATURES.wholesale],
   ['/account/wholesale', FEATURES.wholesale],
