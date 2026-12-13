@@ -33,6 +33,7 @@ from app.gallery import sync_product_gallery
 from app.product_query import live_product, not_deleted
 from app.product_write import clean_product_payload, assert_product_unique, apply_typed_specs
 from app.builder.api import router as builder_router
+from app.hookah_builder.api import router as hookah_builder_router
 from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
 import logging
@@ -45,6 +46,7 @@ app.add_middleware(CORSMiddleware, **cors_kwargs())
 from app.plan import router as plan_router, enrich_public_product, apply_spec_filters, spec_filters_from_query
 app.include_router(plan_router)
 app.include_router(builder_router)
+app.include_router(hookah_builder_router)
 app.include_router(admin_ext_router)
 app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts

@@ -33,3 +33,9 @@ Run: `./entrypoint.sh migrate` then `serve`. Tests: `pytest -q`.
 Compose service `catalog` listens on internal port `8000` and uses the `catalog` logical database on the core `postgres` service. `catalog-migrate` runs Alembic and the insert-missing content/schema seed before the API starts. There is no host-published catalog port; public requests go through `gateway`, while internal service requests use `CATALOG_SERVICE_URL`.
 
 Compose feature gates include `FEATURE_CREATORS=false` and `FEATURE_WHOLESALE=false`. The root `.env.example` and `docker-compose.yml` are the source of truth for the remaining environment names and defaults, including `SITE_CONTENT_PATH`, `PRODUCT_SCHEMA_PATH`, `BUILDER_RULES_PATH`, `ARTICLES_PATH`, media paths, and service URLs. Never treat `Product.price_toman` as the marketplace buy-box price; use the sellable offer summary. Back up the catalog database before migrations; see [ops/README.md](../../ops/README.md).
+
+## Hookah fit data (PR 07-A)
+
+`app/hookah_builder/` is separate from the smart-building package-builder under `app/builder/`. The tobacco product schema adds component types and fit fields; enum option lists start empty and the numeric depth field uses `mm`. The seed adds only interface and slot definitions. It does not create products, measurements, allowed values, compatibility rules, or product overrides.
+
+All management routes require a super-admin access token and live under `/admin/hookah-builder/`: `interfaces`, `values`, `slots`, `rules`, `overrides`, `coverage`, and `pair-test`. The coverage report lists active products by slot and the missing interface fields. Pair resolution checks a product-pair override first, then an exact slot rule, and otherwise returns `unknown`. A `needs_adapter` result must come from an admin-managed rule or override; no adapter assumptions are seeded.
