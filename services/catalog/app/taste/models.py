@@ -128,3 +128,92 @@ class TasteSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class TasteTest(Base):
+    __tablename__ = "taste_tests"
+    __table_args__ = (UniqueConstraint("key", name="uq_taste_tests_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), nullable=False)
+    title_fa: Mapped[str] = mapped_column(String(160), nullable=False)
+    description_fa: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TasteQuestion(Base):
+    __tablename__ = "taste_questions"
+    __table_args__ = (
+        UniqueConstraint("test_key", "key", name="uq_taste_question_test_key"),
+        CheckConstraint("answer_kind IN ('single', 'multiple')", name="ck_taste_question_answer_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    test_key: Mapped[str] = mapped_column(
+        String(32), ForeignKey("taste_tests.key", ondelete="CASCADE"), nullable=False, index=True
+    )
+    key: Mapped[str] = mapped_column(String(48), nullable=False)
+    dimension_key: Mapped[str] = mapped_column(
+        String(48), ForeignKey("taste_dimensions.key", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    label_fa: Mapped[str] = mapped_column(String(255), nullable=False)
+    answer_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="single")
+    skip_if_answered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    allow_unsure: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    help_fa: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    branch_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TasteOption(Base):
+    __tablename__ = "taste_options"
+    __table_args__ = (UniqueConstraint("question_id", "value", name="uq_taste_option_question_value"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("taste_questions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    value: Mapped[str] = mapped_column(String(128), nullable=False)
+    label_fa: Mapped[str] = mapped_column(String(160), nullable=False)
+    effects_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TasteResult(Base):
+    __tablename__ = "taste_results"
+    __table_args__ = (
+        CheckConstraint(
+            "(user_id IS NOT NULL AND guest_token IS NULL) OR (user_id IS NULL AND guest_token IS NOT NULL)",
+            name="ck_taste_result_owner",
+        ),
+        Index(
+            "uq_taste_result_active_user_test", "user_id", "test_key", unique=True,
+            sqlite_where=text("is_active = 1"), postgresql_where=text("is_active = true"),
+        ),
+        Index(
+            "uq_taste_result_active_guest_test", "guest_token", "test_key", unique=True,
+            sqlite_where=text("is_active = 1"), postgresql_where=text("is_active = true"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    guest_token: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    test_key: Mapped[str] = mapped_column(
+        String(32), ForeignKey("taste_tests.key", ondelete="CASCADE"), nullable=False, index=True
+    )
+    answers_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    profile_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    recs_snapshot_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

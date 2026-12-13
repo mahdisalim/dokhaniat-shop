@@ -1,0 +1,270 @@
+version: 1
+tests:
+  - key: general
+    title_fa: تست طعم‌شناسی
+    description_fa: پیش‌نویس تست عمومی؛ پیش از انتشار پرسش‌ها و گزینه‌ها را بازبینی کنید.
+    enabled: false
+    sort_order: 10
+    questions:
+      - key: type
+        dimension_key: type
+        label_fa: بیشتر به کدام نوع علاقه دارید؟
+        sort_order: 10
+        options:
+          - {value: hookah, label_fa: قلیان}
+          - {value: pipe, label_fa: پیپ}
+          - {value: vape, label_fa: ویپ}
+          - {value: cigarette, label_fa: سیگار}
+      - key: session
+        dimension_key: session
+        label_fa: معمولاً هر نوبت چقدر زمان دارید؟
+        skip_if_answered: true
+        sort_order: 20
+        options:
+          - {value: short, label_fa: کوتاه}
+          - {value: medium, label_fa: متوسط}
+          - {value: long, label_fa: طولانی}
+      - key: social
+        dimension_key: social
+        label_fa: بیشتر تنها استفاده می‌کنید یا جمعی؟
+        skip_if_answered: true
+        sort_order: 30
+        options:
+          - {value: alone, label_fa: تنها}
+          - {value: group, label_fa: جمعی}
+      - key: intensity
+        dimension_key: intensity
+        label_fa: شدت را چطور ترجیح می‌دهید؟
+        skip_if_answered: true
+        sort_order: 40
+        options:
+          - {value: low, label_fa: کم}
+          - {value: medium, label_fa: متوسط}
+          - {value: high, label_fa: زیاد}
+      - key: convenience
+        dimension_key: convenience
+        label_fa: برای آماده‌سازی چقدر زمان می‌گذارید؟
+        skip_if_answered: true
+        sort_order: 50
+        options:
+          - {value: ready, label_fa: آماده و بی‌دردسر}
+          - {value: prepare, label_fa: حاضر به آماده‌سازی هستم}
+      - key: ritual
+        dimension_key: ritual
+        label_fa: آیا آیین و آماده‌سازی برایتان مهم است؟
+        skip_if_answered: true
+        sort_order: 60
+        options:
+          - {value: important, label_fa: مهم است}
+          - {value: not_important, label_fa: نه}
+      - key: flavor_family
+        dimension_key: flavor_family
+        answer_kind: multiple
+        label_fa: کدام خانواده‌های طعم را می‌پسندید؟
+        skip_if_answered: true
+        help_fa: گزینه‌های طعم باید بر پایهٔ واژگان واقعی فروشگاه تکمیل شوند.
+        sort_order: 70
+        options: []
+      - key: flavor_notes
+        dimension_key: flavor_notes
+        answer_kind: multiple
+        label_fa: چه نت‌های طعمی را ترجیح می‌دهید؟
+        help_fa: گزینه‌ها را مدیر از واژگان واقعی محصولات تکمیل می‌کند.
+        sort_order: 80
+        options: []
+      - key: strength
+        dimension_key: strength
+        label_fa: قدرت دلخواه شما چیست؟
+        skip_if_answered: true
+        branch_json: {when_type_has_strength: true}
+        sort_order: 90
+        options: []
+      - key: budget
+        dimension_key: budget
+        label_fa: چه محدودهٔ بودجه‌ای مدنظر دارید؟
+        skip_if_answered: true
+        help_fa: پله‌های بودجه باید در تنظیمات مدیر تعریف شوند.
+        sort_order: 100
+        options: []
+  - key: hookah
+    title_fa: راهنمای انتخاب قلیان
+    description_fa: پیش‌نویس پرسش‌های انتخاب قلیان؛ پیش از انتشار بازبینی شود.
+    enabled: false
+    sort_order: 20
+    questions:
+      - key: purchase_path
+        dimension_key: type
+        label_fa: اولین قلیان را می‌خرید یا می‌خواهید قلیان فعلی را ارتقا دهید؟
+        sort_order: 10
+        options:
+          - {value: first, label_fa: اولین بار}
+          - {value: upgrade, label_fa: ارتقا؛ قلیان دارم}
+      - key: occasion
+        dimension_key: session
+        label_fa: بیشتر کجا از قلیان استفاده می‌کنید؟
+        sort_order: 20
+        options:
+          - {value: home, label_fa: خانه}
+          - {value: travel, label_fa: سفر}
+          - {value: gathering, label_fa: مهمانی یا کافه}
+      - key: social
+        dimension_key: social
+        label_fa: بیشتر تنها هستید یا با دیگران؟
+        skip_if_answered: true
+        sort_order: 30
+        options:
+          - {value: alone, label_fa: تنها}
+          - {value: group, label_fa: جمعی}
+      - key: maintenance
+        dimension_key: convenience
+        label_fa: نگه‌داری آسان چقدر برایتان مهم است؟
+        sort_order: 40
+        options:
+          - {value: easy, label_fa: خیلی مهم است}
+          - {value: flexible, label_fa: ترجیحی است}
+      - key: appearance
+        dimension_key: format
+        label_fa: چه سبک ظاهری را ترجیح می‌دهید؟
+        sort_order: 50
+        options: []
+      - key: budget
+        dimension_key: budget
+        label_fa: چه محدودهٔ بودجه‌ای مدنظر دارید؟
+        skip_if_answered: true
+        sort_order: 60
+        options: []
+      - key: flavor_family
+        dimension_key: flavor_family
+        answer_kind: multiple
+        label_fa: کدام خانواده‌های طعم را می‌پسندید؟
+        skip_if_answered: true
+        help_fa: گزینه‌های طعم باید بر پایهٔ واژگان واقعی فروشگاه تکمیل شوند.
+        sort_order: 70
+        options: []
+      - key: strength
+        dimension_key: strength
+        label_fa: قدرت دلخواه شما چیست؟
+        skip_if_answered: true
+        sort_order: 80
+        options: []
+  - key: pipe
+    title_fa: راهنمای انتخاب پیپ
+    description_fa: پیش‌نویس پرسش‌های انتخاب پیپ؛ پیش از انتشار بازبینی شود.
+    enabled: false
+    sort_order: 30
+    questions:
+      - key: format
+        dimension_key: format
+        label_fa: چه شکل یا جنسی را ترجیح می‌دهید؟
+        sort_order: 10
+        options: []
+      - key: flavor_style
+        dimension_key: flavor_family
+        label_fa: توتون ساده را ترجیح می‌دهید یا معطر؟
+        sort_order: 20
+        options:
+          - {value: plain, label_fa: ساده}
+          - {value: aromatic, label_fa: معطر}
+      - key: session
+        dimension_key: session
+        label_fa: معمولاً هر نوبت چقدر زمان دارید؟
+        skip_if_answered: true
+        sort_order: 30
+        options:
+          - {value: short, label_fa: کوتاه}
+          - {value: medium, label_fa: متوسط}
+          - {value: long, label_fa: طولانی}
+      - key: ritual
+        dimension_key: ritual
+        label_fa: آیا آیین و آماده‌سازی برایتان مهم است؟
+        skip_if_answered: true
+        sort_order: 40
+        options:
+          - {value: important, label_fa: مهم است}
+          - {value: not_important, label_fa: نه}
+      - key: budget
+        dimension_key: budget
+        label_fa: چه محدودهٔ بودجه‌ای مدنظر دارید؟
+        skip_if_answered: true
+        sort_order: 50
+        options: []
+  - key: vape
+    title_fa: راهنمای انتخاب ویپ
+    description_fa: پیش‌نویس پرسش‌های انتخاب ویپ؛ پیش از انتشار بازبینی شود.
+    enabled: false
+    sort_order: 40
+    questions:
+      - key: format
+        dimension_key: format
+        label_fa: یک‌بارمصرف را ترجیح می‌دهید یا قابل شارژ؟
+        sort_order: 10
+        options:
+          - {value: disposable, label_fa: یک‌بارمصرف}
+          - {value: rechargeable, label_fa: قابل شارژ}
+      - key: intensity
+        dimension_key: intensity
+        label_fa: شدت دلخواه شما چیست؟
+        skip_if_answered: true
+        sort_order: 20
+        options:
+          - {value: low, label_fa: کم}
+          - {value: medium, label_fa: متوسط}
+          - {value: high, label_fa: زیاد}
+      - key: flavor_family
+        dimension_key: flavor_family
+        answer_kind: multiple
+        label_fa: کدام خانواده‌های طعم را می‌پسندید؟
+        skip_if_answered: true
+        help_fa: گزینه‌های طعم باید بر پایهٔ واژگان واقعی فروشگاه تکمیل شوند.
+        sort_order: 30
+        options: []
+      - key: convenience
+        dimension_key: convenience
+        label_fa: چه مقدار آماده‌سازی برایتان مناسب است؟
+        skip_if_answered: true
+        sort_order: 40
+        options:
+          - {value: ready, label_fa: آماده و بی‌دردسر}
+          - {value: prepare, label_fa: حاضر به آماده‌سازی هستم}
+      - key: budget
+        dimension_key: budget
+        label_fa: چه محدودهٔ بودجه‌ای مدنظر دارید؟
+        skip_if_answered: true
+        sort_order: 50
+        options: []
+  - key: cigarette
+    title_fa: راهنمای انتخاب سیگار
+    description_fa: پیش‌نویس پرسش‌های انتخاب سیگار؛ پیش از انتشار بازبینی شود.
+    enabled: false
+    sort_order: 50
+    questions:
+      - key: format
+        dimension_key: format
+        label_fa: کدام فرمت را ترجیح می‌دهید؟
+        sort_order: 10
+        options: []
+      - key: strength
+        dimension_key: strength
+        label_fa: قدرت دلخواه شما چیست؟
+        skip_if_answered: true
+        sort_order: 20
+        options: []
+      - key: capsule
+        dimension_key: flavor_notes
+        label_fa: آیا کپسول را ترجیح می‌دهید؟
+        sort_order: 30
+        options:
+          - {value: yes, label_fa: بله}
+          - {value: no, label_fa: خیر}
+      - key: flavor_family
+        dimension_key: flavor_family
+        label_fa: آیا طعم خاصی را ترجیح می‌دهید؟
+        skip_if_answered: true
+        sort_order: 40
+        options: []
+      - key: budget
+        dimension_key: budget
+        label_fa: چه محدودهٔ بودجه‌ای مدنظر دارید؟
+        skip_if_answered: true
+        sort_order: 50
+        options: []

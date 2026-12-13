@@ -37,6 +37,7 @@ from app.hookah_builder.api import router as hookah_builder_router
 from app.hookah_builder.sets_api import router as hookah_sets_router
 from app.hookah_builder.engine_api import router as hookah_engine_router
 from app.taste.api import router as taste_router
+from app.taste.engine_api import admin_router as taste_engine_admin_router, public_router as taste_engine_public_router
 from app.admin.api import router as admin_ext_router
 from app.sections import router as sections_router, product_ids_in_subs, sub_ids_of_category
 import logging
@@ -53,6 +54,8 @@ app.include_router(hookah_builder_router)
 app.include_router(hookah_sets_router)
 app.include_router(hookah_engine_router)
 app.include_router(taste_router)
+app.include_router(taste_engine_admin_router)
+app.include_router(taste_engine_public_router)
 app.include_router(admin_ext_router)
 app.include_router(sections_router)
 from app.stock_alerts import router as stock_alerts_router, install as install_stock_alerts

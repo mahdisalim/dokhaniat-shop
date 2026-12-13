@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import Product, ProductType, ProductTypeField
 from app.security import require_admin
-from app.taste.models import TasteDimension, TasteProductTag, TasteSetting, TasteTagMap, TasteTypeRule
+from app.taste.models import (
+    TasteDimension, TasteOption, TasteProductTag, TasteQuestion, TasteSetting, TasteTagMap, TasteTypeRule,
+)
 
 
 router = APIRouter(
@@ -225,6 +227,10 @@ def delete_dimension(row_id: int, db: Session = Depends(get_db)):
     row = _get(db, TasteDimension, row_id, "بُعد طعم")
     for model in (TasteTagMap, TasteProductTag, TasteTypeRule):
         db.query(model).filter(model.dimension_key == row.key).delete(synchronize_session=False)
+    question_ids = [item.id for item in db.query(TasteQuestion.id).filter(TasteQuestion.dimension_key == row.key)]
+    if question_ids:
+        db.query(TasteOption).filter(TasteOption.question_id.in_(question_ids)).delete(synchronize_session=False)
+        db.query(TasteQuestion).filter(TasteQuestion.id.in_(question_ids)).delete(synchronize_session=False)
     db.delete(row)
     _commit(db)
     return {"deleted": True}
