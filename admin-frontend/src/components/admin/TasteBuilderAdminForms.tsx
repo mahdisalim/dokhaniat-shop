@@ -132,7 +132,11 @@ async function loadSources(): Promise<Sources> {
     try { return [key, await api<any>(endpoint)] as const; } catch { return [key, []] as const; }
   }));
   const result = Object.fromEntries(entries) as Sources;
-  if (!Array.isArray(result.products)) result.products = result.products?.items || [];
+  const productPayload: unknown = result.products;
+  if (!Array.isArray(productPayload)) {
+    const items = (productPayload as { items?: unknown } | null)?.items;
+    result.products = Array.isArray(items) ? items as Row[] : [];
+  }
   return result;
 }
 
