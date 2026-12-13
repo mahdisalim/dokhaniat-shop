@@ -161,7 +161,14 @@ jobs:
           services:
             auth:
               environment:
+                # Disposable CI only: both viewport runs share one runner IP.
                 OTP_RESEND_COOLDOWN_SEC: "0"
+                RL_LOGIN_IP: "100000/60"
+                RL_REGISTER_IP: "100000/60"
+                RL_OTP_SEND_IP: "100000/60"
+                RL_OTP_VERIFY_IP: "100000/60"
+                RL_OTP_SEND_DAY_IP: "100000/60"
+                RL_OTP_SEND_DAY_GLOBAL: "100000/60"
           EOF
           echo "COMPOSE_OVERRIDE_FILE=$RUNNER_TEMP/pr76-compose.override.yml" >> "$GITHUB_ENV"
           docker network create "pr76-proxy-${suffix}"
