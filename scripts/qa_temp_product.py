@@ -66,7 +66,7 @@ def main() -> int:
         if cmd == "create":
             # Refuse before touching vendor, inventory, or product data.
             if db.query(Product).filter(Product.sku == SKU).first() is not None:
-                return _emit_error("sku_exists", "sku": SKU)
+                return _emit_error("sku_exists", sku=SKU)
 
             platform_vendor = db.get(Vendor, settings.platform_vendor_id)
             if platform_vendor is None:
