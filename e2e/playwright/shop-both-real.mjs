@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -110,8 +111,11 @@ try {
       '--only-categories=performance,accessibility,best-practices,seo',
       '--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage', '--quiet'];
     if (profile === 'desktop') args.push('--preset=desktop');
-    execFileSync(process.execPath, args, { stdio: 'inherit', timeout: 180000,
+    // Keep the event loop free: the local reverse proxy above must serve
+    // Lighthouse requests while the child process runs.
+    const audit = await promisify(execFile)(process.execPath, args, { timeout: 180000,
       env: { ...process.env, CHROME_PATH: chromium.executablePath() } });
+    if (audit.stderr) console.log(audit.stderr);
     const result = JSON.parse(await readFile(report, 'utf8'));
     if (result.runtimeError) throw new Error(`Lighthouse ${profile}: ${result.runtimeError.message}`);
     console.log(`LIGHTHOUSE ${profile}`, JSON.stringify(Object.fromEntries(
