@@ -41,6 +41,9 @@ def test_empty_postgres_upgrade_seed_and_035_downgrade_upgrade_cycle():
     if os.environ.get("CI_DISPOSABLE_DATABASE") != "1":
         pytest.fail("Refusing to reset a PostgreSQL schema without the disposable-database guard")
 
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        pytest.fail("Refusing to reset PostgreSQL outside GitHub Actions")
+
     database_url = os.environ.get("DATABASE_URL", "")
     url = make_url(database_url)
     if url.drivername != "postgresql+psycopg" or url.host not in {"localhost", "127.0.0.1"} or url.database != "migration_test":
