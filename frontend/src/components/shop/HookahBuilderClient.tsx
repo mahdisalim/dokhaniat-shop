@@ -210,7 +210,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
     setBusy(true);
     setError('');
     try {
-      const product = await api<{ id: number; product_type?: string }>('/products/' + productId, { auth: false });
+      const product = await api<{ id: number; product_type?: string }>('/catalog/products/' + productId, { auth: false });
       const slot = stages.find((stage) => stage.kind === 'product' && stage.product_type_key && stage.product_type_key === product.product_type);
       if (!slot) throw new Error('این کالا در جایگاه فعالی از ست‌ساز قرار نمی‌گیرد.');
       const result = await api<{ candidates?: Candidate[] }>('/catalog/hookah-builder/candidates', {
