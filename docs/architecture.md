@@ -1,8 +1,9 @@
 # Marketplace architecture (dokhaniat)
 
-> Source of truth for the multi-vendor marketplace. Every phase must move toward the end state
-> described here. The code is **vertical-agnostic** (`marketplace / vendor / offer`); "dokhaniat"
-> (tobacco) is only a configuration + theme + content pack.
+> This document contains the architectural vision and historical phase plans. It does not assert
+> that every planned phase is implemented or deployed. For an inventory based on the current code,
+> see [operations-current.md](operations-current.md) and verify behavior against the relevant service.
+> The marketplace is designed to be vertical-agnostic; "dokhaniat" is one configuration and theme.
 
 ## 1. Vision
 
