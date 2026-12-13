@@ -288,10 +288,17 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
         "in_person_pickup": {k: v for k, v in pk.model_dump().items() if k != "address"},
         "platform_fulfilment": body.platform_fulfilment.model_dump(),
     }
-    p.delivery_modes_json = json.dumps(modes)
+    # A disabled pickup mode is omitted from the editable public view. Preserve
+    # the seller's old data when they save an unrelated delivery method.
+    keep_pickup = not settings.vendor_pickup_enabled and "in_person_pickup" in _modes(p)
+    stored_modes = modes + (["in_person_pickup"] if keep_pickup else [])
+    if keep_pickup:
+        terms["in_person_pickup"] = _terms(p).get("in_person_pickup") or {}
+    p.delivery_modes_json = json.dumps(stored_modes)
     p.delivery_terms_json = json.dumps(terms, ensure_ascii=False)
     p.coverage_cities_json = json.dumps(cities, ensure_ascii=False)
-    p.pickup_address = pk.address.strip() if "in_person_pickup" in modes else ""
+    if not keep_pickup:
+        p.pickup_address = pk.address.strip() if "in_person_pickup" in modes else ""
     selling.audit(db, p.id, "delivery_saved", actor=payload, diff={"modes": modes})
     if p.status == "approved" and p.catalog_vendor_id:
         core.catalog("PUT", f"/internal/vendors/{p.catalog_vendor_id}/delivery",
@@ -426,3 +433,4 @@ def resync_returns(p: VendorProfile = Depends(require_approved), db: Session = D
             n += 1
     db.commit()
     return {"synced": n}
+

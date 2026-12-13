@@ -245,6 +245,8 @@ def me(p: VendorProfile = Depends(require_profile)):
 def _catalog_sync(p: VendorProfile, status: str) -> int:
     from app.delivery_api import catalog_delivery, pf_allowed
     modes = _modes(p.delivery_modes_json)
+    if not settings.vendor_pickup_enabled:
+        modes = [m for m in modes if m != "in_person_pickup"]
     if "platform_fulfilment" in modes and not pf_allowed(p):
         modes = [m for m in modes if m != "platform_fulfilment"]  # the platform has not enabled it (yet)
     body = {
@@ -794,3 +796,4 @@ app.include_router(rating_router)
 from app.club_api import router as club_router  # noqa: E402
 
 app.include_router(club_router)
+
