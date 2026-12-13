@@ -499,9 +499,13 @@ body { overflow-x: clip; text-size-adjust: 100%; }
   background: var(--bg-elevated);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   padding: var(--space-5);
-  padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
   max-height: min(78vh, 640px);
+  max-height: min(78dvh, 640px);
+  box-sizing: border-box;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   box-shadow: var(--shadow-lg);
   animation: sheet-up var(--dur) var(--ease);
 }
