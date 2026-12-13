@@ -9,6 +9,8 @@ HOST_HEADER="${SMOKE_HOST:-${SHOP_DOMAIN:-shop.local}}"
 ADMIN_HOST="${SMOKE_ADMIN_HOST:-${ADMIN_DOMAIN:-admin.shop.local}}"
 CURL=(curl -fsS -H "Host: $HOST_HEADER")
 ACURL=(curl -fsS -H "Host: $ADMIN_HOST")
+QA_SKU="${QA_SKU:-QA-SMOKE-$(python3 -c 'import secrets; print(secrets.token_hex(8))')}"
+QA_CLEANUP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 # curl that does not fail on 4xx (for negative assertions)
 CURLS=(curl -sS -H "Host: $HOST_HEADER")
 
@@ -16,7 +18,11 @@ qa_catalog() {
   # $1 = create|cleanup — run scripts/qa_temp_product.py inside shop-catalog
   local cmd="${1:?}"
   docker cp "$ROOT/scripts/qa_temp_product.py" shop-catalog:/tmp/qa_temp_product.py >/dev/null
-  docker exec -w /app -e PYTHONPATH=/app -e QA_SKU="${QA_SKU:-QA-SMOKE-BUY}"     shop-catalog python /tmp/qa_temp_product.py "$cmd"
+  docker exec -w /app \
+    -e PYTHONPATH=/app \
+    -e QA_SKU="$QA_SKU" \
+    -e QA_CLEANUP_TOKEN="$QA_CLEANUP_TOKEN" \
+    shop-catalog python /tmp/qa_temp_product.py "$cmd"
 }
 
 QA_EMAIL=""
@@ -28,10 +34,12 @@ cleanup_qa() {
   CLEANED=1
   if [[ -n "${QA_EMAIL:-}" || -n "${QA_ORDER_ID:-}" || -n "${QA_GUEST_TOKEN:-}" ]]; then
     QA_EMAIL="${QA_EMAIL:-}" QA_ORDER_ID="${QA_ORDER_ID:-}" QA_GUEST_TOKEN="${QA_GUEST_TOKEN:-}" \
-      QA_SKU="${QA_SKU:-QA-SMOKE-BUY}" \
+      QA_SKU="$QA_SKU" QA_CLEANUP_TOKEN="$QA_CLEANUP_TOKEN" \
       python3 "$ROOT/scripts/qa_smoke_cleanup.py" --apply || true
   fi
-  qa_catalog cleanup >/dev/null 2>&1 || true
+  if [[ -n "${QA_CLEANUP_TOKEN:-}" ]]; then
+    qa_catalog cleanup >/dev/null 2>&1 || true
+  fi
   docker exec shop-catalog rm -f /tmp/qa_temp_product.py >/dev/null 2>&1 || true
 }
 trap cleanup_qa EXIT
