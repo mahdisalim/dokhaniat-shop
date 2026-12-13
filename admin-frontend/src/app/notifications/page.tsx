@@ -376,6 +376,15 @@ export default function NotificationsPage() {
 
       {tab === 'recipients' && (
         <section className="card stack">
+          {noActiveStaffEmailRecipient && (
+            <section
+              className="card"
+              role="alert"
+              style={{ borderColor: 'var(--color-danger)', background: 'var(--color-danger-soft)', color: 'var(--color-danger)' }}
+            >
+              هیچ گیرندهٔ ایمیلیِ فعالی برای کارکنان تعریف نشده؛ ایمیل‌های کارکنان ارسال نمی‌شود.
+            </section>
+          )}
           <p className="muted" style={{ margin: 0 }}>
             اعلان‌های تیم (سفارش جدید، درخواست مشاوره، تیکت جدید و …) برای این گیرندگان فرستاده می‌شود. شماره‌های «تلفن تیم فروش» در صفحه تنظیمات هم پیامک دریافت می‌کنند.
           </p>
