@@ -7,6 +7,8 @@ establish what is installed, enabled, backed up or recoverable in any specific e
 
 - Root and service READMEs: delivery modes, optional services, logical databases, the fake payment
   adapter, Club activation and synchronous checkout calls.
+- Vendor notification copy in the root README and historical architecture now distinguishes the
+  in-app inbox from non-OTP SMS, which depends on its flag, provider and approved template.
 - Content and operations: saved site content versus seed, risks of forced seed, manually managed
   retention, destructive restore scope and separately managed optional-service backups.
 - `MIGRATION.md` is a planning checklist, not a verified cutover procedure. Historical architecture

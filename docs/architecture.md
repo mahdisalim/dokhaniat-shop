@@ -904,7 +904,9 @@ pickup points UI, province/city master list, legal texts (⚖ needs legal review
   `vendor_email_verify` template. `VENDOR_EMAIL_ENABLED` (default **false**) gates every vendor email;
   while off the email can be saved, verification answers `503 email_unavailable` and the panel says so.
 - **Preferences:** per group `new_order`, `review`, `licence` (`notify_prefs_json`) choose whether that
-  type also goes by email; in-app + SMS (store mobile) are always on.
+  type also goes by email. In-app entries are stored; non-OTP SMS additionally requires
+  `NOTIF_SMS_NON_OTP_ENABLED`, a phone number and a working provider and approved template. An
+  in-app entry or an enabled flag alone does not establish successful SMS delivery.
 - **In-app inbox:** every vendor notification is stored in `vendor_notifications` (deduped by the
   notification key) — `GET /me/notifications`, `POST /me/notifications/read`; header bell with unread
   count; `/notifications` and `/settings` pages in the vendor panel. Migration `003_vendor_notifications`
