@@ -657,3 +657,90 @@ def test_type_ranking_breaks_score_ties_by_stock_then_admin_order():
         assert [row["test_type_key"] for row in rankings[:2]] == ["hookah", "pipe"]
     finally:
         db.close()
+
+
+
+def test_budget_option_storage_requires_active_ranges_and_keeps_legacy_rows_editable():
+    _seed_taste_test_shells(enabled=("general",))
+    headers = _headers()
+    db = Session()
+    try:
+        question = db.query(TasteQuestion).filter_by(test_key="general", key="budget").one()
+        question_id = question.id
+        ranges = [
+            {"key": "under_100k", "label_fa": "تا صد هزار", "min_toman": 0, "max_toman": 100_000},
+            {"key": "under_200k", "label_fa": "تا دویست هزار", "min_toman": 0, "max_toman": 200_000},
+        ]
+        db.add(TasteSetting(
+            key="budget_ranges", value_json=json.dumps(ranges, ensure_ascii=False), is_active=True,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    valid = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert valid.status_code == 200, valid.text
+
+    # The raw JSON payload used by the advanced editor is validated by the same API.
+    advanced_valid = {"value": "under_200k", "label_fa": "تا دویست هزار", "effects": []}
+    accepted = client.post(
+        f"/admin/taste/questions/{question_id}/options",
+        headers={**headers, "Content-Type": "application/json"},
+        content=json.dumps(advanced_valid, ensure_ascii=False),
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    advanced_invalid = {"value": "arbitrary_budget", "label_fa": "دلخواه", "effects": []}
+    rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options",
+        headers={**headers, "Content-Type": "application/json"},
+        content=json.dumps(advanced_invalid, ensure_ascii=False),
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "budget_range_not_configured"
+
+    db = Session()
+    try:
+        setting = db.get(TasteSetting, "budget_ranges")
+        setting.is_active = False
+        legacy = TasteOption(
+            question_id=question_id, value="legacy_removed_range",
+            label_fa="گزینهٔ قدیمی", effects_json="[]", is_active=True,
+        )
+        db.add(legacy)
+        db.commit()
+        legacy_id = legacy.id
+    finally:
+        db.close()
+
+    inactive_rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert inactive_rejected.status_code == 422
+    assert inactive_rejected.json()["detail"]["code"] == "budget_ranges_unavailable"
+
+    # Existing rows remain manageable while the range setting is disabled.
+    legacy_edit = client.patch(
+        f"/admin/taste/options/{legacy_id}", headers=headers,
+        json={"label_fa": "گزینهٔ قدیمیِ ویرایش‌شده"},
+    )
+    assert legacy_edit.status_code == 200, legacy_edit.text
+    assert legacy_edit.json()["value"] == "legacy_removed_range"
+    assert legacy_edit.json()["label_fa"] == "گزینهٔ قدیمیِ ویرایش‌شده"
+
+    db = Session()
+    try:
+        db.delete(db.get(TasteSetting, "budget_ranges"))
+        db.commit()
+    finally:
+        db.close()
+    missing_rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert missing_rejected.status_code == 422
+    assert missing_rejected.json()["detail"]["code"] == "budget_ranges_unavailable"
