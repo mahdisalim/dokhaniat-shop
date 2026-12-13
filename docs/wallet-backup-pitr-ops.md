@@ -25,7 +25,7 @@ Pair the new WAL snapshot with its retained physical base. Do not mix backups fr
 
 ## Restore in isolation
 
-Select an absolute, new empty directory on persistent storage with enough room for both extracted archives and the recovered data. Never choose a live database directory. The script starts a temporary network-isolated PostgreSQL 16 container, promotes only after reaching the requested target, and stops it before returning.
+Select an absolute, new empty directory on persistent storage with enough room for both extracted archives and the recovered data. Never choose a live database directory or a location within a live Compose volume; independently verify the resolved path, parent directories and mount mapping. The script checks the final target is empty but cannot prove isolation from production. It starts a temporary network-isolated PostgreSQL 16 container, promotes only after reaching the requested target, and stops it before returning.
 
 ```bash
 scripts/restore-wallet-pitr.sh /path/to/wallet-base.tar.gz /path/to/wallet-wal.tar.gz 2026-12-13T10:26:30Z /path/to/new-empty-restore

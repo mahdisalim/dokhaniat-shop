@@ -25,7 +25,11 @@ docker compose --profile wallet up -d wallet wallet-worker
 
 ## Point-in-time restore
 
-Restore into a new, empty absolute directory. This script never mounts a production volume and refuses a non-empty target. Its temporary PostgreSQL container uses `--network none`.
+Restore into a new, empty absolute directory outside every live database and Compose volume. The
+script mounts the directory supplied by the operator and refuses a non-empty final target; it does
+not establish that the chosen path or its parent directories are isolated from production. Verify
+the resolved location and mount mapping before running it. Its temporary PostgreSQL container uses
+`--network none`.
 
 ```sh
 scripts/restore-wallet-pitr.sh \
