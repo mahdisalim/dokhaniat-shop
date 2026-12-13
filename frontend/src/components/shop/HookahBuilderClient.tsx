@@ -14,7 +14,7 @@ type Offer = { id: number; vendor_id: number; vendor_name_fa: string; price_toma
 type Candidate = {
   id: number; name_fa: string; slug?: string | null; product_type?: string; image_path?: string | null;
   specs?: Record<string, unknown>; offers: Offer[];
-  compatibility?: { status: 'compatible' | 'needs_adapter' | 'unknown' | 'incompatible'; pairs: { status?: string; reason_fa?: string }[] };
+  compatibility?: { status: 'compatible' | 'needs_adapter' | 'unknown' | 'incompatible' | 'not_applicable'; pairs: { status?: string; reason_fa?: string }[] };
   saved_price_toman?: number | null; saved_in_stock?: boolean;
 };
 type BuildItem = { slot: string; product_id?: number | null; offer_id?: number | null; qty?: number; owned?: boolean };
@@ -35,7 +35,7 @@ function messageOf(error: unknown): string {
 }
 
 function candidateReason(candidate: Candidate): string {
-  const pair = candidate.compatibility?.pairs?.find((row) => row.status && row.status !== 'compatible');
+  const pair = candidate.compatibility?.pairs?.find((row) => row.status && !['compatible', 'not_applicable'].includes(row.status));
   if (pair?.reason_fa) return pair.reason_fa;
   const labels: Record<string, string> = {
     needs_adapter: 'برای اتصال به رابط تبدیل نیاز است.',
@@ -108,8 +108,8 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     async function load() {
       try {
         const [stageRows, saved] = await Promise.all([
-          api<Stage[]>('/hookah-builder/slots', { auth: false }),
-          code ? api<UserBuild>('/hookah-builder/builds/' + encodeURIComponent(code), { headers: guestHeaders() }) : Promise.resolve(null),
+          api<Stage[]>('/catalog/hookah-builder/slots', { auth: false }),
+          code ? api<UserBuild>('/catalog/hookah-builder/builds/' + encodeURIComponent(code), { headers: guestHeaders() }) : Promise.resolve(null),
         ]);
         if (cancelled) return;
         const stageList = Array.isArray(stageRows) ? stageRows : [];
@@ -155,13 +155,13 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
       const guestToken = await ensureGuestCart();
       const startStages = mode === 'scratch' || stages.length
         ? stages
-        : await api<Stage[]>('/hookah-builder/slots', { auth: false });
+        : await api<Stage[]>('/catalog/hookah-builder/slots', { auth: false });
       if (mode !== 'scratch' && !stages.length) setStages(startStages);
       const buildTitle = mode === 'complete' ? 'قلیان کامل من' : mode === 'parts' ? 'تکمیل قلیان من' : 'ست قلیان من';
       const slots = mode === 'scratch' ? [] : startStages
         .filter((stage) => stage.kind === 'product')
         .map((stage) => ({ slot: stage.key, owned: true }));
-      const created = await api<UserBuild>('/hookah-builder/builds', {
+      const created = await api<UserBuild>('/catalog/hookah-builder/builds', {
         method: 'POST',
         headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
         body: JSON.stringify({ title_fa: buildTitle, slots }),
@@ -180,7 +180,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     setLoadingSets(true);
     setError('');
     try {
-      const result = await api<ReadySet[]>('/hookah-builder/ready-sets', { auth: false });
+      const result = await api<ReadySet[]>('/catalog/hookah-builder/ready-sets', { auth: false });
       setReadySets(Array.isArray(result) ? result : []);
     } catch (loadError) {
       setError(messageOf(loadError));
@@ -195,7 +195,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     setError('');
     try {
       const guestToken = await ensureGuestCart();
-      const forked = await api<UserBuild>('/hookah-builder/builds/' + encodeURIComponent(shareCode) + '/fork', {
+      const forked = await api<UserBuild>('/catalog/hookah-builder/builds/' + encodeURIComponent(shareCode) + '/fork', {
         method: 'POST',
         headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
         body: '{}',
@@ -218,8 +218,8 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
       setCandidates([]);
       try {
         const endpoint = currentStage.kind === 'flavor_suggest'
-          ? '/hookah-builder/flavor-candidates'
-          : '/hookah-builder/candidates';
+          ? '/catalog/hookah-builder/flavor-candidates'
+          : '/catalog/hookah-builder/candidates';
         const result = await api<{ candidates?: Candidate[] }>(endpoint, {
           method: 'POST', auth: false,
           body: JSON.stringify({
@@ -251,7 +251,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     const timer = window.setTimeout(async () => {
       setSaving('saving');
       try {
-        const saved = await api<UserBuild>('/hookah-builder/builds/' + encodeURIComponent(code), {
+        const saved = await api<UserBuild>('/catalog/hookah-builder/builds/' + encodeURIComponent(code), {
           method: 'PATCH', headers: guestHeaders(), body: payloadJson,
         });
         lastSavedRef.current = payloadJson;
@@ -274,7 +274,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
       return;
     }
     let cancelled = false;
-    api<{ shipment_count?: number; vendors?: { vendor_id?: number }[] }>('/hookah-builder/vendor-plan', {
+    api<{ shipment_count?: number; vendors?: { vendor_id?: number }[] }>('/catalog/hookah-builder/vendor-plan', {
       method: 'POST', auth: false, body: JSON.stringify({ items: normalItems, mode: 'fewest_shipments' }),
     }).then((result) => {
       if (cancelled) return;
@@ -299,6 +299,12 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
       return (candidate.name_fa + ' ' + specs).toLocaleLowerCase().includes(query);
     });
   }, [candidates, search, currentStage?.kind]);
+
+  const emptyCandidatesMessage = search.trim()
+    ? 'موردی با این جست‌وجو پیدا نشد.'
+    : compatibleOnly && currentStage?.kind === 'product'
+      ? 'با فیلتر سازگاری فعلی قطعه‌ای نیست. فیلتر را خاموش کنید تا همهٔ کالاها را ببینید.'
+      : 'برای این مرحله کالای فعالی در فهرست ثبت نشده است.';
 
   const summary = useMemo(() => {
     let total = 0;
@@ -353,12 +359,12 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
     setBusy(true);
     setError('');
     try {
-      const saved = await api<UserBuild>('/hookah-builder/builds/' + encodeURIComponent(code), {
+      const saved = await api<UserBuild>('/catalog/hookah-builder/builds/' + encodeURIComponent(code), {
         method: 'PATCH', headers: guestHeaders(), body: payloadJson,
       });
       lastSavedRef.current = payloadJson;
       setBuild(saved);
-      const updated = await api<UserBuild>('/hookah-builder/builds/' + encodeURIComponent(code) + '/share', {
+      const updated = await api<UserBuild>('/catalog/hookah-builder/builds/' + encodeURIComponent(code) + '/share', {
         method: 'PATCH', headers: guestHeaders(), body: JSON.stringify({ is_public: !saved.is_public }),
       });
       setBuild(updated);
@@ -522,7 +528,7 @@ export default function HookahBuilderClient({ code }: { code?: string }) {
             {owned && <p className="hb-owned-note">این قطعه به سبد خرید افزوده نمی‌شود و در پیوند ذخیره‌شده به‌عنوان قطعهٔ موجود نشان داده می‌شود.</p>}
             {candidateError && <p className="hb-error" role="alert">{candidateError}</p>}
             {loadingCandidates && !owned && <p role="status">در حال دریافت پیشنهادها…</p>}
-            {!owned && !loadingCandidates && !candidateError && !visibleCandidates.length && <p className="hb-empty">موردی با این جست‌وجو پیدا نشد.</p>}
+            {!owned && !loadingCandidates && !candidateError && !visibleCandidates.length && <p className="hb-empty">{emptyCandidatesMessage}</p>}
             {!owned && <div className="hb-candidates">{visibleCandidates.map((candidate) => {
               const offers = sortedOffers(candidate);
               const stockOffers = offers.filter((offer) => offer.in_stock);
