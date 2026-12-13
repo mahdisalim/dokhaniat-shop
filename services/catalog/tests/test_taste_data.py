@@ -651,7 +651,7 @@ def test_type_ranking_breaks_score_ties_by_stock_then_admin_order():
         rankings = _type_rankings(db, {"general:type": "hookah"})
         assert [row["test_type_key"] for row in rankings[:2]] == ["pipe", "hookah"]
 
-        db.query(Offer).join(Product).filter(Product.sku == "RANK-PIPE-2").one().stock = 0
+        db.query(Offer).join(Product).filter(Product.sku == "RANK-PIPE-2", Offer.vendor_id == 777).one().stock = 0
         db.commit()
         rankings = _type_rankings(db, {"general:type": "hookah"})
         assert [row["test_type_key"] for row in rankings[:2]] == ["hookah", "pipe"]
