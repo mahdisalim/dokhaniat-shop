@@ -31,8 +31,12 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix frontend
-          npm install --prefix "$RUNNER_TEMP/shop-playwright" playwright@1.48.0
+          npm install --prefix "$RUNNER_TEMP/shop-playwright" playwright@1.48.0 lighthouse@12.8.2
           "$RUNNER_TEMP/shop-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build storefront for browser and Lighthouse checks
+        env:
+          NEXT_PUBLIC_FEATURE_WHOLESALE: 'true'
+        run: npm run build --prefix frontend
       - name: Exercise real services using a disposable database
         env:
           PHASE2C_VENVS: ${{ runner.temp }}/phase2c-venvs
@@ -40,3 +44,11 @@ jobs:
         run: |
           set -euo pipefail
           "$PHASE2C_VENVS/auth/bin/python" e2e/api/shop_both_modes_smoke.py
+      - name: Save Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-shop-lighthouse
+          path: ${{ runner.temp }}/shop-lighthouse/*.json
+          if-no-files-found: warn
+          retention-days: 7

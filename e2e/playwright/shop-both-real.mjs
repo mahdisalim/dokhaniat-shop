@@ -1,9 +1,9 @@
 // Runs only against loopback services and synthetic data created by shop_both_modes_smoke.py.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -11,7 +11,7 @@ const fixture = JSON.parse(await readFile(process.env.SHOP_E2E_FIXTURE, 'utf8'))
 for (const origin of Object.values(fixture.origins)) assert.equal(new URL(origin).hostname, '127.0.0.1');
 const { chromium } = createRequire(path.join(process.env.SHOP_PLAYWRIGHT_DIR, 'package.json'))('playwright');
 const frontPort = 3178;
-const front = spawn('node', ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', String(frontPort)], {
+const front = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(frontPort)], {
   cwd: path.join(process.cwd(), 'frontend'), stdio: 'inherit',
   env: { ...process.env, CATALOG_INTERNAL_URL: fixture.origins.catalog, NEXT_PUBLIC_FEATURE_WHOLESALE: 'true' },
 });
@@ -98,6 +98,24 @@ try {
     assert.equal((await retail.json()).total_toman, 2000);
     console.log(`PASS real services: ${width}px shop filters, product and separate carts`);
     await context.close();
+  }
+  // Measure the production build against synthetic loopback services. The
+  // unauthenticated reports contain no fixture token or live customer data.
+  const reportDir = path.join(process.env.RUNNER_TEMP, 'shop-lighthouse');
+  await mkdir(reportDir, { recursive: true });
+  const cli = path.join(process.env.SHOP_PLAYWRIGHT_DIR, 'node_modules/lighthouse/cli/index.js');
+  for (const profile of ['mobile', 'desktop']) {
+    const report = path.join(reportDir, `${profile}.json`);
+    const args = [cli, `${shop}/shop?mode=retail`, '--output=json', `--output-path=${report}`,
+      '--only-categories=performance,accessibility,best-practices,seo',
+      '--chrome-flags=--headless --no-sandbox --disable-dev-shm-usage', '--quiet'];
+    if (profile === 'desktop') args.push('--preset=desktop');
+    execFileSync(process.execPath, args, { stdio: 'inherit', timeout: 180000,
+      env: { ...process.env, CHROME_PATH: chromium.executablePath() } });
+    const result = JSON.parse(await readFile(report, 'utf8'));
+    if (result.runtimeError) throw new Error(`Lighthouse ${profile}: ${result.runtimeError.message}`);
+    console.log(`LIGHTHOUSE ${profile}`, JSON.stringify(Object.fromEntries(
+      Object.entries(result.categories).map(([name, value]) => [name, value.score]))));
   }
 } finally {
   if (browser) await browser.close();
