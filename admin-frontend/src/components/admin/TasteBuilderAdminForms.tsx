@@ -379,6 +379,7 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
   const [tests, setTests] = useState<Row[]>([]);
   const [sources, setSources] = useState<Sources>({ interfaces: [], values: [], slots: [], dimensions: [], tests: [], productTypes: [], products: [], tagMaps: [] });
   const [budgetRanges, setBudgetRanges] = useState<Choice[]>([]);
+  const [budgetRangesReady, setBudgetRangesReady] = useState(false);
   const [testKey, setTestKey] = useState('');
   const [detail, setDetail] = useState<Row | null>(null);
   const [questionId, setQuestionId] = useState('');
@@ -394,14 +395,21 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
   useEffect(() => {
     if (kind !== 'options') return;
     let active = true;
+    setBudgetRanges([]);
+    setBudgetRangesReady(false);
     api<Row[]>('/catalog/admin/taste/settings').then((rows) => {
       const setting = (Array.isArray(rows) ? rows : []).find((row) => row.key === 'budget_ranges');
-      const value = setting?.value;
+      const value = setting?.is_active === true ? setting.value : null;
       const ranges = Array.isArray(value) ? value : Array.isArray(value?.ranges) ? value.ranges : [];
-      const choices = ranges.filter((range: Row) => range.key != null && String(range.key) !== '')
+      const choices = ranges.filter((range: Row) => range.key != null && String(range.key).trim() !== '')
         .map((range: Row) => ({ value: String(range.key), label: String(range.label_fa || range.key) }));
-      if (active) setBudgetRanges(choices);
-    }).catch(() => { if (active) setBudgetRanges([]); });
+      if (active) {
+        setBudgetRanges(choices);
+        setBudgetRangesReady(choices.length > 0);
+      }
+    }).catch(() => {
+      if (active) { setBudgetRanges([]); setBudgetRangesReady(false); }
+    });
     return () => { active = false; };
   }, [kind]);
   useEffect(() => {
@@ -472,7 +480,7 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
     <div className="taste-admin-list">{records.map((row) => <button type="button" key={row.id} className={`btn sm secondary ${recordId === row.id ? 'active' : ''}`} onClick={() => select(row)}>
       {row.label_fa || row.key || row.value} · {row.id}
     </button>)}{!records.length && <p className="muted">داده‌ای برای نمایش نیست.</p>}</div>
-    {kind === 'options' && question?.dimension_key === 'budget' && budgetRanges.length === 0 && <p className="muted">ابتدا کلیدهای بازهٔ بودجه را در تنظیمات تعریف کنید.</p>}
+    {kind === 'options' && question?.dimension_key === 'budget' && !budgetRangesReady && <p className="muted">تنظیم فعال «بازه‌های بودجه» پیدا نشد یا بازهٔ معتبری ندارد؛ ابتدا آن را در تنظیمات تعریف و فعال کنید.</p>}
     {form && Object.keys(form).length > 0 && <QuestionOptionForm kind={kind} row={form} setRow={setFormRow} sources={sources} question={question} budgetRanges={budgetRanges} />}
     {kind === 'questions' && <details className="cms-sub" onToggle={(event) => {
       if ((event.currentTarget as HTMLDetailsElement).open && !advanced) setRaw(JSON.stringify(form, null, 2));
@@ -483,7 +491,7 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
       setAdvanced((event.currentTarget as HTMLDetailsElement).open);
     }}><summary>حالت پیشرفته: JSON خام</summary><textarea className="input" dir="ltr" rows={10} value={raw} onChange={(event) => setRaw(event.target.value)} /></details>}
     <div className="row" style={{ flexWrap: 'wrap' }}>
-      <button type="button" className="btn sm" disabled={busy || !testKey || (kind === 'options' && !question)} onClick={() => void save()}>{busy ? 'در حال ذخیره…' : recordId ? 'ذخیرهٔ تغییر' : 'ایجاد'}</button>
+      <button type="button" className="btn sm" disabled={busy || !testKey || (kind === 'options' && !question) || (kind === 'options' && question?.dimension_key === 'budget' && recordId === null && !budgetRangesReady)} onClick={() => void save()}>{busy ? 'در حال ذخیره…' : recordId ? 'ذخیرهٔ تغییر' : 'ایجاد'}</button>
       {recordId !== null && <button type="button" className="btn secondary sm" disabled={busy} onClick={() => void remove()}>حذف</button>}
       <button type="button" className="btn secondary sm" onClick={startNew}>رکورد جدید</button>
       <button type="button" className="btn secondary sm" disabled={busy || !testKey} onClick={() => void loadDetail()}>تازه‌سازی</button>
