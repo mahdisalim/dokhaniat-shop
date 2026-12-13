@@ -655,4 +655,3 @@ def test_type_ranking_breaks_score_ties_by_stock_then_admin_order():
         assert [row["test_type_key"] for row in rankings[:2]] == ["hookah", "pipe"]
     finally:
         db.close()
-

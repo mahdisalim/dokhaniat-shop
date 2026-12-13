@@ -106,7 +106,6 @@ jobs:
         if: matrix.service != 'catalog' || github.event.pull_request.number != 64
         run: pytest -q
 
-
   frontend-builds:
     runs-on: ubuntu-latest
     steps:
