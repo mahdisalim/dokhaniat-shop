@@ -28,13 +28,16 @@ def upgrade() -> None:
     mouthpiece = connection.execute(sa.text(
         "SELECT id FROM builder_slots WHERE key = 'mouthpiece'"
     )).first()
+    has_existing_slots = connection.execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM builder_slots)"
+    )).scalar_one()
     connection.execute(sa.text(
         f"INSERT INTO {STATE_TABLE} (id, bowl_id, bowl_previous, mouthpiece_created) "
         "VALUES (1, :bowl_id, :bowl_previous, :mouthpiece_created)"
     ), {
         "bowl_id": bowl.id if bowl else None,
         "bowl_previous": bowl.required_interface_keys_json if bowl else None,
-        "mouthpiece_created": mouthpiece is None,
+        "mouthpiece_created": mouthpiece is None and bool(has_existing_slots),
     })
 
     if bowl:
@@ -50,15 +53,12 @@ def upgrade() -> None:
                 "UPDATE builder_slots SET required_interface_keys_json = :required WHERE id = :id"
             ), {"required": json.dumps(required, ensure_ascii=False), "id": bowl.id})
 
-    if not mouthpiece:
-        next_order = connection.execute(sa.text(
-            "SELECT COALESCE(MAX(sort_order), 0) + 10 FROM builder_slots"
-        )).scalar_one()
+    if not mouthpiece and has_existing_slots:
         connection.execute(sa.text(
             "INSERT INTO builder_slots "
             "(key, label_fa, product_type_key, kind, is_optional, required_interface_keys_json, is_active, sort_order) "
             "VALUES ('mouthpiece', 'سَری دهنی', 'hookah-mouthpiece', 'product', :is_optional, '[]', :is_active, :sort_order)"
-        ), {"is_optional": True, "is_active": True, "sort_order": next_order})
+        ), {"is_optional": True, "is_active": True, "sort_order": 40})
 
 
 def downgrade() -> None:
