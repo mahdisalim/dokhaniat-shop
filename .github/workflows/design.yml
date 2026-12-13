@@ -283,12 +283,30 @@ jobs:
           DATABASE_URL: postgresql+psycopg://wallet_app:ci-wallet-runtime@localhost:5432/migration_test
           RUN_POSTGRES_WALLET_TESTS: '1'
         run: pytest -q
+      - name: Verify fresh catalog migration and seed on disposable PostgreSQL
+        if: matrix.service == 'catalog'
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+          JWT_SECRET: ci-migration-placeholder
+          RUN_POSTGRES_CATALOG_TESTS: '1'
+          CI_DISPOSABLE_DATABASE: '1'
+        run: pytest -q -s tests/test_postgres_hookah_builder_migrations.py
       - name: Upgrade and downgrade other service migrations on PostgreSQL
         if: matrix.service != 'wallet'
         env:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
           JWT_SECRET: ci-migration-placeholder
         run: alembic upgrade head && alembic downgrade base
+
+  diff-whitespace:
+    name: Diff whitespace check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check 07 diff whitespace
+        run: git diff --check b4c8b07..HEAD
 
   vendor-gateway-config:
     runs-on: ubuntu-latest
