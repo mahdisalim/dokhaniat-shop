@@ -161,7 +161,8 @@ jobs:
           # two complete browser journeys from the same runner IP do not collide.
           template_dir="$RUNNER_TEMP/pr76-nginx-templates"
           mkdir -p "$template_dir"
-          cp gateway/templates/nginx.conf.template "$template_dir/nginx.conf.template"
+          cp -R gateway/templates/. "$template_dir/"
+          test -f "$template_dir/snippets/security-headers.conf.template"
           sed -i \
             -e 's#zone=auth_rl:10m rate=30r/m#zone=auth_rl:10m rate=600r/m#' \
             -e 's#limit_req zone=auth_rl burst=20 nodelay#limit_req zone=auth_rl burst=200 nodelay#' \
