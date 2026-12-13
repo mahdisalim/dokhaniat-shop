@@ -45,13 +45,13 @@ export default function ProductTastePlacements({ product, placements }: {
     } else setSubstitutes([]);
     if (useBuilder) {
       setLoading(true);
-      jobs.push(api<BuilderSlot[]>('/hookah-builder/slots', { auth: false })
+      jobs.push(api<BuilderSlot[]>('/catalog/hookah-builder/slots', { auth: false })
         .then(async (slots) => {
           const slot = (slots || []).find((row) => row.kind === 'product' && row.product_type_key === product.product_type);
           if (!slot) return;
           if (!cancelled) setBuilderType(true);
           if (FEATURES.hookahBuilder && placementOn(placements, 'product_compatible')) {
-            const result = await api<{ slots?: { candidates?: FitCandidate[] }[] }>(`/hookah-builder/compatible-with/${product.id}`, { auth: false });
+            const result = await api<{ slots?: { candidates?: FitCandidate[] }[] }>(`/catalog/hookah-builder/compatible-with/${product.id}`, { auth: false });
             const rows = (result.slots || []).flatMap((entry) => entry.candidates || [])
               .filter((candidate) => ['compatible', 'needs_adapter'].includes(candidate.compatibility?.status || '') && !!bestOffer(candidate));
             if (!cancelled) setCompatible(rows.slice(0, 6));

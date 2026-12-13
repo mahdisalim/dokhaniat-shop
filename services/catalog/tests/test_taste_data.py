@@ -374,7 +374,7 @@ def test_guest_results_replace_claim_newest_and_can_be_deleted(monkeypatch):
     assert client.get("/taste/me/results", headers=account_headers).json() == []
 
 
-def test_shared_answer_prefill_hides_duplicate_and_is_used_by_result(monkeypatch):
+def test_shared_answer_prefill_stays_visible_and_is_used_by_result(monkeypatch):
     _seed_taste_test_shells()
     monkeypatch.setattr(settings, "feature_taste_test", True)
     guest_headers = {"X-Guest-Token": "a4a70435-27d7-416e-9b04-7c4fc30677ab"}
@@ -386,7 +386,7 @@ def test_shared_answer_prefill_hides_duplicate_and_is_used_by_result(monkeypatch
     assert specialized.status_code == 200, specialized.text
     data = specialized.json()
     assert data["prefill_answers"]["social"] == "group"
-    assert all(question["key"] != "social" for question in data["questions"])
+    assert any(question["key"] == "social" for question in data["questions"])
 
     result = client.post("/taste/tests/hookah/result", headers=guest_headers, json={
         "answers": {"purchase_path": "first", "occasion": "home"},
@@ -394,6 +394,43 @@ def test_shared_answer_prefill_hides_duplicate_and_is_used_by_result(monkeypatch
     assert result.status_code == 200, result.text
     assert result.json()["answers"]["social"] == "group"
     assert result.json()["profile"]["social"][0]["label_fa"] == "جمعی"
+
+
+def test_branch_json_filters_strength_by_selected_type_on_api(monkeypatch):
+    _seed_taste_test_shells(enabled=("general",))
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    db = Session()
+    try:
+        db.add(ProductType(key="hookah-tobacco", label_fa="تنباکوی قلیان", is_active=True, sort_order=1))
+        db.add(ProductTypeField(
+            type_key="hookah-tobacco", key="strength", label_fa="قدرت", kind="enum",
+            options_json='["light","medium","strong"]', group_fa="طعم", filterable=True,
+        ))
+        db.add(TasteTypeRule(
+            test_type_key="hookah", rule_kind="product_mapping", product_type_key="hookah-tobacco",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    baseline = client.get("/taste/tests/general")
+    hookah = client.post("/taste/tests/general/questions", json={"answers": {"type": "hookah"}})
+    pipe = client.post("/taste/tests/general/questions", json={"answers": {"type": "pipe"}})
+    unsure = client.post("/taste/tests/general/questions", json={"answers": {"type": "unsure"}})
+    assert baseline.status_code == hookah.status_code == pipe.status_code == unsure.status_code == 200
+    def question_keys(response):
+        return {row["key"] for row in response.json()["questions"]}
+
+    assert "strength" not in question_keys(baseline)
+    assert "strength" in question_keys(hookah)
+    assert "strength" not in question_keys(pipe)
+    assert "strength" not in question_keys(unsure)
+
+    invalid = client.post("/taste/tests/general/result", json={
+        "answers": {"type": "pipe", "strength": "medium"},
+    })
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["code"] == "question_not_applicable"
 
 
 def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_products(monkeypatch):
@@ -419,9 +456,16 @@ def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_product
             TasteTypeRule(test_type_key="hookah", rule_kind="answer_score", dimension_key="type", option_value="hookah", score=2),
             TasteTypeRule(test_type_key="general", rule_kind="product_mapping", product_type_key="hookah-tobacco"),
             TasteSetting(key="recommendation_limit", value_json="2", is_active=True),
+            TasteSetting(key="budget_ranges", value_json=json.dumps([
+                {"key": "under_100k", "label_fa": "تا صد هزار تومان", "min_toman": 0, "max_toman": 100000},
+            ], ensure_ascii=False), is_active=True),
             Vendor(id=1, slug="taste-platform", name_fa="فروشگاه اصلی", kind="platform", status="active"),
             Vendor(id=2, slug="taste-retailer", name_fa="فروشندهٔ تست", kind="third_party", status="active"),
         ])
+        budget_question = db.query(TasteQuestion).filter_by(test_key="general", key="budget").one()
+        db.add(TasteOption(
+            question_id=budget_question.id, value="under_100k", label_fa="تا صد هزار تومان", is_active=True,
+        ))
         db.flush()
         candidates = [
             Product(sku="TASTE-EXPENSIVE", slug="taste-expensive", name_fa="محصول گران‌تر", product_type="hookah-tobacco", specs_json="{}", is_active=True),
@@ -461,3 +505,35 @@ def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_product
     items = by_dimension[0]["items"]
     assert [item["slug"] for item in items] == ["taste-cheap", "taste-expensive"]
     assert items[0]["reasons"] == ["طعم میوه‌ای", "حس تازه"]
+
+    guest_headers = {"X-Guest-Token": result["guest_token"]}
+    budgeted = client.post("/taste/tests/general/result", headers=guest_headers, json={
+        "answers": {"type": "hookah", "flavor": "bright", "budget": "under_100k"},
+    })
+    assert budgeted.status_code == 200, budgeted.text
+    budget_items = budgeted.json()["recommendations"]["recommendations"]["by_dimension"][0]["items"]
+    assert [item["slug"] for item in budget_items] == ["taste-cheap"]
+    assert client.get("/taste/settings").json()["budget_ranges"] == [{
+        "key": "under_100k", "label_fa": "تا صد هزار تومان", "min_toman": 0, "max_toman": 100000,
+    }]
+
+    live = client.get("/taste/me/recommendations", headers=guest_headers)
+    assert [item["slug"] for item in live.json()["tests"][0]["recommendations"]["by_dimension"][0]["items"]] == ["taste-cheap"]
+    db = Session()
+    cheap_offer = db.query(Offer).join(Product).filter(Product.slug == "taste-cheap", Offer.vendor_id == 2).one()
+    expensive_offer = db.query(Offer).join(Product).filter(Product.slug == "taste-expensive", Offer.vendor_id == 2).one()
+    cheap_offer.price_toman = 140000
+    expensive_offer.price_toman = 80000
+    db.commit()
+    db.close()
+
+    refreshed = client.get("/taste/me/recommendations", headers=guest_headers)
+    refreshed_items = refreshed.json()["tests"][0]["recommendations"]["by_dimension"][0]["items"]
+    assert [(item["slug"], item["price_toman"]) for item in refreshed_items] == [("taste-expensive", 80000)]
+
+    db = Session()
+    db.query(Offer).join(Product).filter(Product.slug == "taste-expensive", Offer.vendor_id == 2).one().stock = 0
+    db.commit()
+    db.close()
+    out_of_stock = client.get("/taste/me/recommendations", headers=guest_headers)
+    assert out_of_stock.json()["tests"][0]["recommendations"]["by_dimension"][0]["items"] == []

@@ -160,6 +160,6 @@ class HookahBuilderSettings(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    unknown_policy: Mapped[str] = mapped_column(String(24), nullable=False, default="block", server_default="block")
+    unknown_policy: Mapped[str] = mapped_column(String(24), nullable=False, default="allow_with_warning", server_default="allow_with_warning")
     min_slot_coverage_for_publish: Mapped[int] = mapped_column(Integer, nullable=False, default=100, server_default="100")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -5,6 +5,8 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { guestHeaders } from '@/lib/guest';
+import { recommendedProductIds, sortByTasteOrder } from '@/lib/tasteSort.mjs';
 import { t } from '@/lib/i18n';
 import ProductCard, { ProductCardData } from '@/components/ui/ProductCard';
 import { ProductCardSkeleton } from '@/components/ui/Skeleton';
@@ -27,6 +29,7 @@ const SORTS = [
   { v: 'price_desc', l: 'گران‌ترین' },
   { v: 'rating', l: 'بیشترین امتیاز' },
   { v: 'popular', l: 'پربازدیدترین' },
+  { v: 'taste', l: 'مناسب شما' },
 ];
 
 export type ShopCat = Cat;
@@ -36,6 +39,13 @@ type State = { cat: string; sub: string; q: string; sort: string; inStock: boole
 type FacetOpt = { value: string; label_fa: string; count: number };
 type Facet = { key: string; label_fa: string; kind?: string; unit?: string; range?: { min: number | null; max: number | null } | null; options: FacetOpt[] };
 type Facets = { types: { key: string; label_fa: string; count: number }[]; facets: Facet[]; schema_scoped?: boolean };
+type TasteDimension = { items?: { id: number }[] };
+type TasteRecommendation = {
+  recommendations?: {
+    by_dimension?: TasteDimension[];
+    by_type?: { by_dimension?: TasteDimension[] }[];
+  };
+};
 
 function toggle(list: string[], v: string): string[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
@@ -108,8 +118,8 @@ function RangeFacet({ f, cur, onChange }: { f: Facet; cur: string[]; onChange: (
 }
 
 function Filters({
-  cats, st, update, onClose, count, facets,
-}: { cats: Cat[]; st: State; update: (p: Partial<State>) => void; onClose?: () => void; count: number; facets: Facets | null }) {
+  cats, st, update, onClose, count, facets, tasteSortAvailable,
+}: { cats: Cat[]; st: State; update: (p: Partial<State>) => void; onClose?: () => void; count: number; facets: Facets | null; tasteSortAvailable: boolean }) {
   const subs = visibleSubs(cats.find((c) => c.slug === st.cat)?.subcategories);
   const [qLocal, setQLocal] = useState(st.q);
   useEffect(() => { setQLocal(st.q); }, [st.q]);
@@ -154,7 +164,7 @@ function Filters({
       <div>
         <label className="label" htmlFor={`shop-sort-${idp}`}>مرتب‌سازی</label>
         <select id={`shop-sort-${idp}`} className="input" value={st.sort} onChange={(e) => update({ sort: e.target.value })}>
-          {SORTS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+          {SORTS.filter((s) => s.v !== 'taste' || tasteSortAvailable).map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
         </select>
       </div>
       <label className="check-row">
@@ -180,13 +190,35 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
 
   const buyMode = useBuyMode();
   const [wholesaleOnlyCount, setWholesaleOnlyCount] = useState(0);
+  const [tasteSortAvailable, setTasteSortAvailable] = useState(false);
+  const [tasteOrder, setTasteOrder] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (!FEATURES.tasteTest || buyMode !== 'retail') {
+      setTasteSortAvailable(false);
+      setTasteOrder([]);
+      return;
+    }
+    let current = true;
+    api<{ tests?: TasteRecommendation[] }>('/catalog/taste/me/recommendations', { headers: guestHeaders() })
+      .then(({ tests }) => {
+        if (!current) return;
+        const activeTests = Array.isArray(tests) ? tests : [];
+        setTasteSortAvailable(activeTests.length > 0);
+        setTasteOrder(recommendedProductIds(activeTests));
+      })
+      .catch(() => {
+        if (current) { setTasteSortAvailable(false); setTasteOrder([]); }
+      });
+    return () => { current = false; };
+  }, [buyMode]);
 
   const legacyCatId = sp.get('category') ? Number(sp.get('category')) : null;
   const st: State = {
     cat: sp.get('category_slug') || (legacyCatId ? (cats.find((c) => c.id === legacyCatId)?.slug || '') : ''),
     sub: sp.get('sub') || '',
     q: sp.get('q') || '',
-    sort: sp.get('sort') || 'newest',
+    sort: sp.get('sort') === 'taste' && !tasteSortAvailable ? 'newest' : (sp.get('sort') || 'newest'),
     inStock: sp.get('in_stock') === '1',
     type: sp.get('product_type') || '',
     productIds: sp.get('product_ids') || '',
@@ -221,7 +253,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     else if (legacyCatId) params.set('category_id', String(legacyCatId));
     if (st.sub) params.set('subcategory_slug', st.sub);
     if (st.q.trim()) params.set('q', st.q.trim());
-    if (st.sort !== 'newest') params.set('sort', st.sort);
+    if (st.sort !== 'newest' && st.sort !== 'taste') params.set('sort', st.sort);
     if (st.inStock) params.set('in_stock', 'true');
     if (st.type) params.set('product_type', st.type);
     if (st.productIds) params.set('product_ids', st.productIds);
@@ -277,6 +309,10 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
   const optLabel = (key: string, v: string) => facets?.facets.find((f) => f.key === key)?.options.find((o) => o.value === v)?.label_fa || v;
   const typeLabel = (k: string) => facets?.types.find((x) => x.key === k)?.label_fa || k;
   const title = activeSub ? storefrontName(activeSub.name_fa) : activeCat ? storefrontName(activeCat.name_fa) : t.shop.title;
+  const visibleProducts = useMemo(() => {
+    if (st.sort !== 'taste' || !tasteOrder.length) return products;
+    return sortByTasteOrder(products, tasteOrder);
+  }, [products, st.sort, tasteOrder]);
 
   return (
     <div className="stack fade-up" style={{ gap: '1.25rem' }}>
@@ -328,7 +364,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
 
       <div className="shop-layout">
         <aside className="card shop-filters-desktop" aria-label="فیلترها">
-          <Filters cats={cats} st={st} update={update} count={products.length} facets={facets} />
+          <Filters cats={cats} st={st} update={update} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} />
         </aside>
 
         <div className="stack">
@@ -338,7 +374,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
           {err && <div className="card" style={{ color: 'var(--color-danger)', background: 'var(--color-danger-soft)' }} role="alert">{err}</div>}
           <div className="grid grid-3">
             {loading && Array.from({ length: 6 }).map((_, i) => <ProductCardSkeleton key={i} />)}
-            {!loading && products.map((p) => <ProductCard key={p.id} p={p} channel={buyMode} />)}
+            {!loading && visibleProducts.map((p) => <ProductCard key={p.id} p={p} channel={buyMode} />)}
           </div>
           {!loading && !products.length && !err && (
             buyMode === 'wholesale' ? (
@@ -382,7 +418,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
               <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>فیلترها</h2>
               <button type="button" className="btn sm secondary" onClick={() => setSheetOpen(false)}>بستن</button>
             </div>
-            <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} />
+            <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} />
           </div>
         </>
       )}

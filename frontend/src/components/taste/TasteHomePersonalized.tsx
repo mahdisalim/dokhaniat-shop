@@ -18,8 +18,8 @@ export default function TasteHomePersonalized() {
     if (!FEATURES.tasteTest) { setLoaded(true); return; }
     let cancelled = false;
     Promise.all([
-      api<{ tests?: TasteProfileResult[] }>('/taste/me/recommendations', { headers: guestHeaders() }).catch(() => ({ tests: [] })),
-      api<TasteSettings>('/taste/settings', { auth: false }).catch(() => ({ retake_after_days: null })),
+      api<{ tests?: TasteProfileResult[] }>('/catalog/taste/me/recommendations', { headers: guestHeaders() }).catch(() => ({ tests: [] })),
+      api<TasteSettings>('/catalog/taste/settings', { auth: false }).catch(() => ({ retake_after_days: null })),
     ]).then(([recommendations, settings]) => {
       if (cancelled) return;
       setTests(Array.isArray(recommendations.tests) ? recommendations.tests : []);
