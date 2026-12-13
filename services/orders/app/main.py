@@ -23,13 +23,13 @@ from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CartItemOut, Checkou
 from app.security import get_auth_payload, require_admin
 from app.config import settings
 from app.branding import AFFILIATE_COOKIE_NAME, BRAND_NAME, ORDER_CODE_PREFIX
-from app.guest.api import router as guest_router
+from app.guest.api import MAX_LINES, router as guest_router
 from app.admin_ext import router as admin_ext_router, render_invoice_html
 from app.tickets import router as tickets_router
 from app.lifecycle import assert_transition, normalize, is_paid, actions as lifecycle_actions
 from app.notify import notify_new_order, notify_order_status
 from app.inventory_client import inventory_call, sync_inventory_after_transition
-from app.catalog_client import fetch_product, available_of
+from app.catalog_client import fetch_product, available_of, fetch_hookah_ready_set
 from app.cart_reconcile import acknowledge_items, cart_payload, reconcile_items, stock_error
 from app.quote_inventory import sweep_expired_holds, transfer_hold_to_order
 from app.quotes_api import router as quotes_router, checkout_from_quote
@@ -211,6 +211,62 @@ def add_to_cart(body: CartItemIn, db: Session = Depends(get_db), payload: dict =
     db.commit()
     cart, changes = _reconcile_cart(db, _get_or_create_cart(db, _user_id(payload)))
     return _cart_out(cart, changes)
+
+
+@app.post("/hookah-ready-sets/{share_code}/cart")
+def add_hookah_ready_set_to_cart(
+    share_code: str,
+    db: Session = Depends(get_db),
+    payload: dict = Depends(get_auth_payload),
+):
+    """Add every set line using the normal retail cart path; nothing is reserved here."""
+    if not settings.feature_hookah_ready_sets:
+        raise HTTPException(status_code=404, detail="Hookah ready sets are disabled")
+    ready_set = fetch_hookah_ready_set(share_code)
+    if not ready_set:
+        raise HTTPException(status_code=404, detail="ست پیدا نشد")
+    slots = ready_set.get("slots") if isinstance(ready_set, dict) else None
+    if not isinstance(slots, list) or not slots:
+        raise HTTPException(status_code=409, detail="ست قلم قابل افزودن ندارد")
+    if len(slots) > MAX_LINES:
+        raise HTTPException(status_code=409, detail="تعداد اقلام ست بیش از حد مجاز است")
+
+    results = []
+    cart = None
+    for item in slots[:MAX_LINES]:
+        if not isinstance(item, dict):
+            results.append({"slot": "", "ok": False, "detail": "قلم نامعتبر است"})
+            continue
+        try:
+            body = CartItemIn(
+                product_id=int(item["product_id"]),
+                offer_id=int(item["offer_id"]) if item.get("offer_id") is not None else None,
+                qty=int(item["qty"]),
+            )
+            slot = str(item.get("slot") or "")[:64]
+        except (KeyError, TypeError, ValueError):
+            results.append({"slot": str(item.get("slot") or "")[:64], "ok": False, "detail": "اطلاعات قلم نامعتبر است"})
+            continue
+        try:
+            cart = add_to_cart(body, db, payload, "retail")
+            results.append({"slot": slot, "product_id": body.product_id, "offer_id": body.offer_id, "qty": body.qty, "ok": True})
+        except HTTPException as exc:
+            db.rollback()
+            results.append({
+                "slot": slot, "product_id": body.product_id, "offer_id": body.offer_id,
+                "qty": body.qty, "ok": False, "status_code": exc.status_code, "detail": exc.detail,
+            })
+        except Exception:
+            db.rollback()
+            log.exception("hookah ready-set cart line failed", extra={"product_id": body.product_id, "slot": slot})
+            results.append({
+                "slot": slot, "product_id": body.product_id, "offer_id": body.offer_id,
+                "qty": body.qty, "ok": False, "status_code": 500,
+                "detail": {"code": "cart_item_failed", "message_fa": "افزودن این قلم به سبد انجام نشد."},
+            })
+    return {"share_code": ready_set.get("share_code", share_code), "results": results, "cart": cart,
+            "added_count": sum(1 for row in results if row.get("ok")),
+            "failed_count": sum(1 for row in results if not row.get("ok"))}
 
 @app.patch("/cart/items/{product_id}", response_model=CartOut)
 def update_cart_item(product_id: int, body: PackCartQtyIn, db: Session = Depends(get_db),

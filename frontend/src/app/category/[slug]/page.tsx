@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import NotifyMe from '@/components/shop/NotifyMe';
+import HookahReadySetsBlock, { type HookahReadySet } from '@/components/shop/HookahReadySetsBlock';
 import { BRAND } from '@/lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -7,7 +8,7 @@ import Link from 'next/link';
 import Breadcrumb from '@/components/sections/Breadcrumb';
 import { SectionHero, InfoColumns, SubsectionGrid, ProductsBlock, ProjectsBlock, ConsultBand } from '@/components/sections/SectionBlocks';
 import SectionIcon from '@/components/sections/SectionIcon';
-import { fetchSection } from '@/lib/server-catalog';
+import { fetchJson, fetchSection } from '@/lib/server-catalog';
 import { BUILDER_HREF, consultCopy, consultHref, sectionImage, visibleSubs, type Section } from '@/lib/sections';
 import { storefrontName } from '@/lib/display';
 import { FEATURES } from '@/lib/features';
@@ -35,6 +36,9 @@ export default async function SectionPage({ params }: { params: { slug: string }
     { label: copy.label, href: cHref, variant: 'ghost' as const },
   ];
   const products = s.products || [];
+  const hookahReadySets = FEATURES.hookahReadySets && s.slug === 'hookah'
+    ? await fetchJson<HookahReadySet[]>('/hookah-ready-sets', 60).then((value) => value || [])
+    : [];
 
   return (
     <div className="stack sec-page">
@@ -63,6 +67,8 @@ export default async function SectionPage({ params }: { params: { slug: string }
       )}
 
       <InfoColumns applications={s.applications} benefits={s.benefits} />
+
+      {FEATURES.hookahReadySets && s.slug === 'hookah' && <HookahReadySetsBlock sets={hookahReadySets} />}
 
       <ProductsBlock channel={channel}
         products={products}

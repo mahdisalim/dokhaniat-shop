@@ -11,6 +11,7 @@ const flag = (v: string | undefined, d: boolean) => (v === undefined || v === ''
 export const FEATURES = {
   club: flag(process.env.NEXT_PUBLIC_FEATURE_CLUB, false),
   wallet: flag(process.env.NEXT_PUBLIC_FEATURE_WALLET, false),
+  hookahReadySets: flag(process.env.NEXT_PUBLIC_FEATURE_HOOKAH_READY_SETS, false),
   wholesale: flag(process.env.NEXT_PUBLIC_FEATURE_WHOLESALE, false),
   smartPlanner: flag(process.env.NEXT_PUBLIC_FEATURE_SMART_PLANNER, false),
   projects: flag(process.env.NEXT_PUBLIC_FEATURE_PROJECTS, false),

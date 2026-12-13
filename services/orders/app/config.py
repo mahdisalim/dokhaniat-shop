@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     public_base_url: str = "http://shop.local"
     # Wallet W0: new seller-pickup orders remain off unless explicitly enabled.
     vendor_pickup_enabled: bool = False
+    # Hookah ready sets remain unavailable until explicitly enabled by the deployment.
+    feature_hookah_ready_sets: bool = False
     # Marketplace: vendor used when catalog does not say otherwise (platform warehouse).
     platform_vendor_id: int = 1
     # #30: in compose the sweep runs in the orders-worker service, so the API sets this to 0.

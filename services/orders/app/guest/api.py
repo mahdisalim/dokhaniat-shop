@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.catalog_client import fetch_product, available_of
+from app.catalog_client import fetch_product, available_of, fetch_hookah_ready_set
 from app.cart_reconcile import acknowledge_items, cart_payload, reconcile_items, stock_error
 from app.schemas import CartQtyIn
 from app.db import get_db
@@ -287,6 +287,67 @@ def guest_add_item(
     db.commit()
     cart, changes = _reconcile_guest(db, _get_or_create_guest(db, cart.guest_token))
     return _guest_out(cart, changes)
+
+
+@router.post("/guest/hookah-ready-sets/{share_code}/cart")
+def guest_add_hookah_ready_set(
+    share_code: str,
+    db: Session = Depends(get_db),
+    x_guest_token: str | None = Header(default=None, alias="X-Guest-Token"),
+):
+    """Add each published set line through the usual guest retail-cart validation."""
+    if not settings.feature_hookah_ready_sets:
+        raise HTTPException(status_code=404, detail="Hookah ready sets are disabled")
+    ready_set = fetch_hookah_ready_set(share_code)
+    if not ready_set:
+        raise HTTPException(status_code=404, detail="ست پیدا نشد")
+    slots = ready_set.get("slots") if isinstance(ready_set, dict) else None
+    if not isinstance(slots, list) or not slots:
+        raise HTTPException(status_code=409, detail="ست قلم قابل افزودن ندارد")
+    if len(slots) > MAX_LINES:
+        raise HTTPException(status_code=409, detail="تعداد اقلام ست بیش از حد مجاز است")
+    cart = _get_or_create_guest(db, x_guest_token)
+    guest_token = cart.guest_token
+    latest_cart = None
+    results = []
+    for item in slots:
+        if not isinstance(item, dict):
+            results.append({"slot": "", "ok": False, "detail": "قلم نامعتبر است"})
+            continue
+        try:
+            body = GuestItemIn(
+                product_id=int(item["product_id"]),
+                offer_id=int(item["offer_id"]) if item.get("offer_id") is not None else None,
+                qty=int(item["qty"]),
+            )
+            slot = str(item.get("slot") or "")[:64]
+        except (KeyError, TypeError, ValueError):
+            results.append({"slot": str(item.get("slot") or "")[:64], "ok": False, "detail": "اطلاعات قلم نامعتبر است"})
+            continue
+        try:
+            latest_cart = guest_add_item(body, db, guest_token)
+            guest_token = latest_cart.get("guest_token") or guest_token
+            results.append({"slot": slot, "product_id": body.product_id, "offer_id": body.offer_id, "qty": body.qty, "ok": True})
+        except HTTPException as exc:
+            db.rollback()
+            results.append({
+                "slot": slot, "product_id": body.product_id, "offer_id": body.offer_id,
+                "qty": body.qty, "ok": False, "status_code": exc.status_code, "detail": exc.detail,
+            })
+        except Exception:
+            db.rollback()
+            logging.getLogger("orders.guest").exception(
+                "hookah ready-set guest cart line failed", extra={"product_id": body.product_id, "slot": slot}
+            )
+            results.append({
+                "slot": slot, "product_id": body.product_id, "offer_id": body.offer_id,
+                "qty": body.qty, "ok": False, "status_code": 500,
+                "detail": {"code": "cart_item_failed", "message_fa": "افزودن این قلم به سبد انجام نشد."},
+            })
+    return {"share_code": ready_set.get("share_code", share_code), "guest_token": guest_token,
+            "results": results, "cart": latest_cart,
+            "added_count": sum(1 for row in results if row.get("ok")),
+            "failed_count": sum(1 for row in results if not row.get("ok"))}
 
 
 @router.delete("/guest/cart/items/{product_id}")
