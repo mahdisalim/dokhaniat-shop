@@ -4,7 +4,9 @@ import { apiUrl, MODE_FA, SALES_FA, vapi, vupload } from '@/lib/api';
 import { isoToJalaliText } from '@/lib/jalali';
 import Msg from '@/components/Msg';
 import { asciiDigits } from '@/components/useSignupConfig';
+import { IR_CITIES, IR_PROVINCES, iranCitiesForProvince } from '@/lib/iran-locations';
 import CityChips from './CityChips';
+import LocationSelect from './LocationSelect';
 import DocTile from './DocTile';
 import JalaliDate from './JalaliDate';
 import type { License, LicenseType, Onboarding, SectionKey } from './types';
@@ -96,6 +98,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
   const wh = x.warehouse || { title: 'انبار اصلی', province: '', city: '', address: '', postal_code: '', phone: '' };
   const [v, setV] = useState({ shop_name_fa: x.shop_name_fa, description_fa: x.description_fa, phone: x.phone, email: x.email, landline: x.landline, city: x.city, address: x.address, postal_code: x.postal_code || '' });
   const [w, setW] = useState(wh);
+  const warehouseCityOptions = iranCitiesForProvince(w.province);
   const [same, setSame] = useState(!x.warehouse || (wh.city === x.city && wh.address === x.address && !!x.address));
   const s = useSave(onState);
   const logo = useSave(onState);
@@ -138,7 +141,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
         <div><label className="label" htmlFor="mob">موبایل (اعلان سفارش‌ها)</label><input id="mob" className="input" dir="ltr" type="tel" inputMode="tel" autoComplete="tel" placeholder="09xxxxxxxxx" value={v.phone} onChange={set('phone')} required /></div>
         <div><label className="label" htmlFor="ll">تلفن ثابت <span className="muted">(اختیاری)</span></label><input id="ll" className="input" dir="ltr" type="tel" inputMode="tel" placeholder="021xxxxxxxx" value={v.landline} onChange={set('landline')} /></div>
         <div><label className="label" htmlFor="em">ایمیل <span className="muted">(اختیاری)</span></label><input id="em" className="input" dir="ltr" type="email" autoComplete="email" value={v.email} onChange={set('email')} /></div>
-        <div><label className="label" htmlFor="city">شهر</label><input id="city" className="input" list="ob-cities" value={v.city} onChange={set('city')} required /></div>
+        <LocationSelect id="city" label="شهر فروشگاه" options={IR_CITIES} value={v.city} onChange={(city) => setV({ ...v, city })} required />
         <div className="full"><label className="label" htmlFor="addr">نشانی فروشگاه</label><textarea id="addr" className="input" rows={2} value={v.address} onChange={set('address')} required minLength={3} /></div>
         <div><label className="label" htmlFor="sp">کد پستی فروشگاه</label><input id="sp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.postal_code} onChange={set('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div className="full"><label className="label" htmlFor="desc">دربارهٔ فروشگاه <span className="muted">(اختیاری)</span></label><textarea id="desc" className="input" rows={3} value={v.description_fa} onChange={set('description_fa')} /></div>
@@ -146,14 +149,14 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
           <label className="vp-check"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> همان نشانی فروشگاه</label></div>
         {!same && (
           <>
-            <div><label className="label" htmlFor="wc">شهر انبار</label><input id="wc" className="input" list="ob-cities" value={w.city} onChange={setw('city')} required /></div>
+            <LocationSelect id="wpv" label="استان انبار" options={IR_PROVINCES} value={w.province} onChange={(province) => setW({ ...w, province })} />
+            <LocationSelect id="wc" label="شهر انبار" options={warehouseCityOptions} value={w.city} onChange={(city) => setW({ ...w, city })} required />
             <div className="full"><label className="label" htmlFor="wa">نشانی انبار</label><textarea id="wa" className="input" rows={2} value={w.address} onChange={setw('address')} required minLength={3} /></div>
           </>
         )}
         <div><label className="label" htmlFor="wp">کد پستی انبار</label><input id="wp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={w.postal_code} onChange={setw('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div><label className="label" htmlFor="wt">تلفن انبار <span className="muted">(اختیاری)</span></label><input id="wt" className="input" dir="ltr" type="tel" inputMode="tel" value={w.phone} onChange={setw('phone')} /></div>
       </fieldset>
-      <datalist id="ob-cities">{['تهران', 'مشهد', 'اصفهان', 'کرج', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد'].map((c) => <option key={c} value={c} />)}</datalist>
       <div className="full"><Msg kind="err" text={s.err} /></div>
       <Actions busy={s.busy} locked={locked} />
     </form>

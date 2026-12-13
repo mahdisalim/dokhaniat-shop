@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import LocationSelect from '@/components/LocationSelect';
+import iranLocations from '@/data/iran-locations.json';
 
 type Addr = {
   id: number; label: string; full_name: string; phone: string;
@@ -120,6 +122,12 @@ export default function AddressesPage() {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
+  const provinceId = iranLocations.provinces.find((province) => province.name === form.province)?.id;
+  const cityOptions = Array.from(new Set(iranLocations.cities
+    .filter((city) => provinceId === undefined || city.provinceId === provinceId)
+    .map((city) => city.name)));
+  const provinceOptions = iranLocations.provinces.map((province) => province.name);
+
   return (
     <div className="stack fade-up">
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -166,16 +174,10 @@ export default function AddressesPage() {
           <input id="aphone" className={submitted && !validMobile(form.phone) ? 'input invalid' : 'input'} dir="ltr" type="tel" inputMode="numeric" value={form.phone} onChange={(e) => set('phone', mobileValue(e.target.value))} required aria-invalid={submitted && !validMobile(form.phone) || undefined} />
           {submitted && !validMobile(form.phone) && <div className="field-error">شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.</div>}
           <div className="row" style={{ gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <label className="label" htmlFor="aprov">استان</label>
-              <input id="aprov" className="input" value={form.province} onChange={(e) => set('province', e.target.value)} />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label className="label" htmlFor="acity">شهر</label>
-              <input id="acity" className={submitted && !form.city.trim() ? 'input invalid' : 'input'} value={form.city} onChange={(e) => set('city', e.target.value)} required aria-invalid={submitted && !form.city.trim() || undefined} />
-              {submitted && !form.city.trim() && <div className="field-error">شهر الزامی است.</div>}
-            </div>
+            <LocationSelect id="aprov" label="استان" options={provinceOptions} value={form.province} onChange={(value) => set('province', value)} />
+            <LocationSelect id="acity" label="شهر" options={cityOptions} value={form.city} onChange={(value) => set('city', value)} required invalid={submitted && !form.city.trim()} />
           </div>
+          {submitted && !form.city.trim() && <div className="field-error">شهر الزامی است.</div>}
           <label className="label" htmlFor="aline">نشانی</label>
           <textarea id="aline" className={submitted && !form.line1.trim() ? 'input invalid' : 'input'} value={form.line1} onChange={(e) => set('line1', e.target.value)} required rows={3} aria-invalid={submitted && !form.line1.trim() || undefined} />
           {submitted && !form.line1.trim() && <div className="field-error">نشانی کامل الزامی است.</div>}
