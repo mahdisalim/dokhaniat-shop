@@ -2,6 +2,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 import { asciiDigits } from '@/lib/digits';
+import { BRAND } from '@/lib/brand';
 import './login.css';
 
 type Step = 'login' | 'otp-phone' | 'otp-code' | 'phone' | 'verify' | 'password';
@@ -147,7 +148,7 @@ export default function Login() {
   return (
     <section className="creator-auth" aria-label="ورود و عضویت تولیدکنندگان محتوا">
       <div className="creator-auth-intro">
-        <span className="creator-auth-kicker">دخانیات · همکاری در تولید محتوا</span>
+        <span className="creator-auth-kicker">{BRAND.name} · همکاری در تولید محتوا</span>
         <h2>برای تولیدکنندگان محتوا و بلاگرها</h2>
         <p>اینجا فضای مدیریت پروفایل و محتوای شماست. برای شروع، وارد حساب تولیدکننده شوید یا حساب جدید بسازید.</p>
       </div>
