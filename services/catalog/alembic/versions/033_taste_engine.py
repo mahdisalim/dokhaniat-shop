@@ -4,7 +4,7 @@ import sqlalchemy as sa
 
 
 revision = "033_taste_engine"
-down_revision = "032_hookah_builder_engine"
+down_revision = "033_hookah_compat_warnings"
 branch_labels = None
 depends_on = None
 
