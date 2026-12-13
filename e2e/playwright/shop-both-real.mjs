@@ -91,9 +91,6 @@ try {
       await page.locator('nav.bottom-nav').getByRole('link', { name: 'سبد خرید' }).click();
     } else {
       await page.getByRole('button', { name: 'سبد خرید', exact: true }).click();
-      const mini = page.getByRole('complementary', { name: 'سبد خرید' });
-      await mini.getByText('کالای آزمون').waitFor();
-      await mini.getByRole('link', { name: 'مشاهده سبد' }).click();
     }
     await page.waitForURL(/\/cart\?channel=wholesale/);
     await page.getByText('کالای آزمون').first().waitFor();
