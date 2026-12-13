@@ -114,7 +114,7 @@ def test_schema_and_seed_add_keys_without_products_or_interface_values(monkeypat
 
         first = seed_hookah_builder(db)
         db.commit()
-        assert first == {"interfaces_created": 5, "slots_created": 10}
+        assert first == {"interfaces_created": 5, "slots_created": 11}
         interfaces = {row.key: row for row in db.query(FitInterface).all()}
         assert all(interfaces[key].kind == "enum" and interfaces[key].unit == "" for key in (
             "bowl_seat", "base_joint", "hose_port", "hmd_seat",
@@ -126,13 +126,17 @@ def test_schema_and_seed_add_keys_without_products_or_interface_values(monkeypat
         slots = {row.key: row for row in db.query(BuilderSlot).all()}
         assert slots["tobacco"].kind == "flavor_suggest"
         assert slots["tobacco"].is_optional is True
+        assert slots["mouthpiece"].is_optional is True
+        assert json.loads(slots["bowl"].required_interface_keys_json) == ["bowl_seat", "hmd_seat"]
 
         stem = slots["stem"]
         stem.label_fa = "برچسب ویرایش‌شده"
+        slots["bowl"].required_interface_keys_json = '["bowl_seat"]'
         db.commit()
         assert seed_hookah_builder(db) == {"interfaces_created": 0, "slots_created": 0}
         db.commit()
         assert db.get(BuilderSlot, stem.id).label_fa == "برچسب ویرایش‌شده"
+        assert json.loads(db.get(BuilderSlot, slots["bowl"].id).required_interface_keys_json) == ["bowl_seat", "hmd_seat"]
     finally:
         db.close()
 

@@ -166,6 +166,13 @@ def test_unknown_compatibility_policy_is_admin_configurable():
             ("base", "hookah-base", {}, [(1, 100, 2)]),
         ],
     )
+    db = Session()
+    db.add(FitInterface(key="base_joint", label_fa="اتصال پایه", kind="enum", is_active=True))
+    for slot_key in ("stem", "base"):
+        slot = db.query(BuilderSlot).filter(BuilderSlot.key == slot_key).one()
+        slot.required_interface_keys_json = '["base_joint"]'
+    db.commit()
+    db.close()
     settings.feature_hookah_builder = True
     items = [
         {"slot": "stem", "product_id": ids["stem"]},
