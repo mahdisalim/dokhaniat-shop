@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import settings
 from app.db import get_db
 from app.internal_auth import internal_headers
-from app.models import EventOutbox, Order, OrderItem, OrderStatusHistory, VendorOrder, VendorOrderHistory
+from app.models import EventOutbox, OrderStatusHistory, VendorOrder, VendorOrderHistory
 from app import notif_client
 
 log = logging.getLogger("orders.vendor_orders")

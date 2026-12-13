@@ -1,5 +1,5 @@
 import os
-from test_orders import client, auth, TestingSession
+from test_orders import client, auth
 import jwt
 
 

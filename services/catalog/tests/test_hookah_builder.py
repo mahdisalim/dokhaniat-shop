@@ -10,7 +10,6 @@ os.environ.setdefault("JWT_SECRET", "test-secret")
 
 import jwt
 import pytest
-import yaml
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from fastapi.testclient import TestClient

@@ -10,7 +10,7 @@ All numbers are admin data; the seed is global 0% (dev default) until the owner 
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 

@@ -63,7 +63,6 @@ def export_ledger(
             "kind": row.kind,
             "amount_toman": int(row.amount_toman or 0),
             "status": row.status,
-            "reference": row.reference,
             "order_id": row.order_id,
             "vendor_order_id": row.vendor_order_id,
             "return_id": row.return_id,

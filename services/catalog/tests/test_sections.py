@@ -1,5 +1,4 @@
 """Round 6: sections/subsections API, product & project links, builder source filter, seed."""
-import json
 import os
 from pathlib import Path
 
@@ -310,7 +309,6 @@ def test_delete_section_reassign_guard():
         "price_toman": 1000, "stock": 1, "is_active": True,
     })
     assert prod.status_code == 200, prod.text
-    pid = prod.json()["id"]
     blocked = client.delete(f"/admin/sections/categories/{src['id']}", headers=H())
     assert blocked.status_code == 409
     # destination in another existing section (smart-lock default)
@@ -324,7 +322,7 @@ def test_delete_section_reassign_guard():
     assert dest
     ok = client.delete(f"/admin/sections/categories/{src['id']}?reassign_to={dest['id']}", headers=H())
     assert ok.status_code == 200, ok.text
-    live = client.get(f"/admin/products?q=SKU-DEL-SEC", headers=H()).json()
+    live = client.get("/admin/products?q=SKU-DEL-SEC", headers=H()).json()
     hit = next(x for x in live["items"] if x["sku"] == "SKU-DEL-SEC")
     assert hit["subcategory_id"] == dest["id"]
     assert client.get("/sections/qa-del-sec").status_code == 404

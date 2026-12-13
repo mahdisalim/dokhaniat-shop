@@ -1,5 +1,5 @@
 import json
-import os as _os
+import httpx  # noqa: F401 - tests patch outbound HTTP through app.main.httpx
 import uuid
 from app.roles import is_super_admin
 from app.vendor_split import item_vendor, split_order
@@ -10,7 +10,6 @@ from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 import logging
 import threading
-import httpx
 from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from pydantic import BaseModel
 from fastapi.responses import HTMLResponse
@@ -19,21 +18,21 @@ from sqlalchemy import or_, String, cast
 from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.models import Cart, CartItem, Order, OrderItem, Address, WishlistItem, OrderStatusHistory
-from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CartItemOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
+from app.schemas import CartItemIn, PackCartQtyIn, CartOut, CheckoutIn, OrderOut, OrderStatusPatch, AddressIn, AddressOut, AddressPatch, WishlistIn, WishlistOut
 from app.security import get_auth_payload, require_admin
 from app.config import settings
 from app.branding import AFFILIATE_COOKIE_NAME, BRAND_NAME, ORDER_CODE_PREFIX
 from app.guest.api import MAX_LINES, router as guest_router
 from app.admin_ext import router as admin_ext_router, render_invoice_html
 from app.tickets import router as tickets_router
-from app.lifecycle import assert_transition, normalize, is_paid, actions as lifecycle_actions
+from app.lifecycle import assert_transition, normalize, is_paid
 from app.notify import notify_new_order, notify_order_status
 from app.inventory_client import inventory_call, sync_inventory_after_transition
-from app.catalog_client import fetch_product, available_of, fetch_hookah_ready_set
+from app.catalog_client import available_of, fetch_hookah_ready_set
 from app.cart_reconcile import acknowledge_items, cart_payload, reconcile_items, stock_error
-from app.quote_inventory import sweep_expired_holds, transfer_hold_to_order
+from app.quote_inventory import transfer_hold_to_order
 from app.quotes_api import router as quotes_router, checkout_from_quote
-from app.quotes import validate_discount_code, redeem_code, normalize_code
+from app.quotes import validate_discount_code, redeem_code
 from app.listing import filter_dates, page, csv_response, iso_tehran
 from app import commerce
 from app.addressing import normalize_mobile, normalize_postal, snapshot_fields, valid_mobile, valid_postal
@@ -1169,7 +1168,6 @@ def admin_order_stats(days: int = 14, channel: WC.Channel | None = None, db: Ses
     query = db.query(Order)
     orders = (query.filter(Order.channel == channel) if channel else query).all()
     paid_exact = [o for o in orders if is_paid(o)]
-    pipeline = ("accepted", "preparing", "packing", "shipped", "delivered", "paid", "processing", "completed")
     fulfilled = [o for o in orders if normalize(o.status) in ("accepted", "preparing", "packing", "shipped", "delivered") or is_paid(o)]
     by_day = {}
     for o in fulfilled:

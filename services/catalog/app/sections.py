@@ -30,7 +30,6 @@ from app.models import (
     AuditLog, Category, Product, ProductSubcategoryLink, Project,
     ProjectCategoryLink, ProjectSubcategoryLink, Subcategory,
 )
-from app.schemas import ProductOut
 from app.public_stock import to_public_products
 from app.wholesale import Channel, visible_product
 from app.product_query import live_product, not_deleted

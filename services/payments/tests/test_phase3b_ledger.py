@@ -245,7 +245,15 @@ def test_ledger_export_applies_a_commit_lag(monkeypatch):
     db.commit()
     stable = client.get("/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500}).json()
     exported = next(entry for entry in stable["entries"] if entry["ref_key"] == row.ref_key)
-    assert exported["reference"] == row.reference
+    assert exported["reference"] == ""
+    row.reference = None
+    with db.no_autoflush:
+        missing_reference = client.get(
+            "/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500},
+        ).json()
+    missing_exported = next(entry for entry in missing_reference["entries"] if entry["ref_key"] == row.ref_key)
+    assert missing_exported["reference"] == ""
+    db.rollback()
     db.close()
 
 

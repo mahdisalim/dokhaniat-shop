@@ -124,7 +124,7 @@ def quote_totals(quote: Quote, lines: list[QuoteLine] | None = None, *, recomput
         })
     manual = apply_disc(subtotal, quote.manual_discount_kind, quote.manual_discount_value)
     after_manual = subtotal - manual
-    locked = expire_if_needed(quote) not in ("draft",) or quote.status != "draft"
+    expire_if_needed(quote)
     # After send, discounts are locked on the row. In draft, recompute if asked.
     if quote.status == "draft" and recompute_code:
         code_amt = 0

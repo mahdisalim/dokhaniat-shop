@@ -1,4 +1,4 @@
-from conftest import INTERNAL_HEADERS, checkout_with_saved_address
+from conftest import INTERNAL_HEADERS, checkout_with_saved_address  # noqa: F401 - re-exported for sibling tests
 import os
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")

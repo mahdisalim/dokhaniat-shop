@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import asc, desc, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -16,7 +16,7 @@ from app.gallery import sync_product_gallery
 from app.product_write import clean_product_payload, assert_product_unique, apply_typed_specs
 from app.product_query import live_product, not_deleted
 from app.inventory import get_backend, product_stock_view
-from app.inventory.local import REASON_MANUAL, REASON_IMPORT
+from app.inventory.local import REASON_MANUAL
 from app.models import (
     AuditLog, Category, Product, ProductImage, ProductViewEvent, Project, ProjectImage, Subcategory,
     ProjectCategoryLink, ProjectSubcategoryLink, ProductSubcategoryLink,

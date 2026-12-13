@@ -1,5 +1,4 @@
 """Phase 3b: seller «مالی» proxy (masked IBAN only) + payout accounts for the payments CSV (internal, audited)."""
-from types import SimpleNamespace
 
 import test_vendor_service as base
 from conftest import INTERNAL_HEADERS

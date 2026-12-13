@@ -244,7 +244,6 @@ def test_coverage_counts_active_manual_and_mapped_tags_by_product_type():
             _product("TASTE-DEMO", "hookah-tobacco", {}, demo=True),
         ])
         db.commit()
-        mapped = db.query(Product).filter_by(sku="TASTE-MAPPED").one()
         manual = db.query(Product).filter_by(sku="TASTE-MANUAL").one()
         db.add_all([
             TasteTagMap(
@@ -262,7 +261,6 @@ def test_coverage_counts_active_manual_and_mapped_tags_by_product_type():
             ),
         ])
         db.commit()
-        mapped_id = mapped.id
     finally:
         db.close()
 

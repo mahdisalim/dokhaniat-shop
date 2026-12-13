@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 
 from app.db import SessionLocal
 from app.media import unlink_media_pair

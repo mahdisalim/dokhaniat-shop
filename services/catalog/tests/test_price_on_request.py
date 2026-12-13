@@ -1,5 +1,4 @@
-from test_catalog import client, admin_headers, TestingSession
-from app.models import Product
+from test_catalog import client, admin_headers
 
 
 def _make_product(sku, **kw):

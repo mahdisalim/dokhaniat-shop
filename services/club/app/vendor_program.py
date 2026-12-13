@@ -15,7 +15,7 @@ from app.db import get_db
 from app.jalali import TEHRAN, add_jalali_months, to_gregorian, to_jalali
 from app.admin import require_admin
 from app.points import core
-from app.points.models import (ClubSettings, FeaturedSlot, VendorB2BTierDiscount, VendorCampaign,
+from app.points.models import (ClubSettings, FeaturedSlot, VendorAffiliateBonus, VendorB2BTierDiscount, VendorCampaign,
     VendorCampaignEnrollment, VendorMemberProgram, VendorPlanLevel, VendorPlanPerk, VendorPlanPrice,
     VendorPlanPurchase, VendorPlanSubscription, VendorRebate, VendorStatus, VendorTier)
 from app.subscriptions import _internal

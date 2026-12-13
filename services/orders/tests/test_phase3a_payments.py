@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 
-from conftest import INTERNAL_HEADERS as IH, checkout_with_saved_address
+from conftest import INTERNAL_HEADERS as IH, checkout_with_saved_address  # noqa: F401 - re-exported for the phase 3b test
 import test_orders as base  # noqa: F401
 from test_vendor_suborders import fake_quote
 from app.config import settings

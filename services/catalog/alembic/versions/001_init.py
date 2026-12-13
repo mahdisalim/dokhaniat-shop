@@ -4,7 +4,6 @@ Revision ID: 001
 Revises:
 Create Date: 2026-11-05
 """
-from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 

@@ -562,7 +562,7 @@ def test_wallet_debt_reminders_respect_quiet_hours_and_wallet_outage(monkeypatch
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from app.config import settings
-    from app.models import VendorNotification, VendorProfile
+    from app.models import VendorProfile
     from app.selling import sync_wallet_debt
 
     db = Session()
