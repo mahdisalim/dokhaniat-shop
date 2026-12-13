@@ -185,3 +185,42 @@ def test_phase3a_fixed_platform_service_fee_per_suborder():
     from app.vendor_orders import snapshot
     assert snapshot(db.query(VendorOrder).filter(VendorOrder.id == vos[22].id).one())["service_fee_toman"] == 7000
     db.close()
+
+
+_ADDRESS_GUARD_CHECKOUTS = [
+    pytest.param({"quote_id": 999}, id="quote"),
+    pytest.param({"channel": "wholesale"}, id="wholesale"),
+]
+
+
+@pytest.mark.parametrize("checkout_payload", _ADDRESS_GUARD_CHECKOUTS)
+def test_quote_and_wholesale_checkout_require_saved_address(checkout_payload):
+    response = client.post("/checkout", json=checkout_payload, headers=_h("901"))
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "address_required"
+
+
+@pytest.mark.parametrize("checkout_payload", _ADDRESS_GUARD_CHECKOUTS)
+def test_quote_and_wholesale_checkout_reject_another_users_address(checkout_payload):
+    owner_headers = _h("902")
+    saved = client.post("/addresses", json={
+        "label": "آدرس آزمون",
+        "full_name": "گیرندهٔ آزمون",
+        "phone": "۰۹۱۲-۳۴۵۶۷۸۹",
+        "province": "تهران",
+        "city": "تهران",
+        "line1": "نشانی آزمایشی، پلاک ۱",
+        "postal_code": "۱۲۳۴۵-۶۷۸۹۰",
+        "is_default": True,
+    }, headers=owner_headers)
+    assert saved.status_code == 200, saved.text
+
+    response = client.post(
+        "/checkout",
+        json={**checkout_payload, "address_id": saved.json()["id"]},
+        headers=_h("903"),
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "address_invalid"
