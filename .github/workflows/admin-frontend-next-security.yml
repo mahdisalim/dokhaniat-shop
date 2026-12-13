@@ -74,7 +74,7 @@ jobs:
           const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
           const counts = report.metadata?.vulnerabilities || {};
           console.log(`main audit: ${JSON.stringify(counts)}`);
-          fs.appendFileSync(process.argv[3], `### Admin dependency audit before this PR\n\n```json\n${JSON.stringify(counts, null, 2)}\n```\n\n`);
+          fs.appendFileSync(process.argv[3], '### Admin dependency audit before this PR\n\n' + JSON.stringify(counts, null, 2) + '\n\n');
           NODE
           echo "npm audit exit code on main: ${audit_status} (reported for comparison; candidate audit is enforced)"
 
@@ -94,7 +94,7 @@ jobs:
           const counts = report.metadata?.vulnerabilities || {};
           console.log(`candidate audit: ${JSON.stringify(counts)}`);
           if ((counts.total || 0) !== 0) process.exit(1);
-          fs.appendFileSync(process.argv[3], `### Admin dependency audit after this PR\n\n```json\n${JSON.stringify(counts, null, 2)}\n```\n\n`);
+          fs.appendFileSync(process.argv[3], '### Admin dependency audit after this PR\n\n' + JSON.stringify(counts, null, 2) + '\n\n');
           NODE
 
       - name: Install pinned browser runner
