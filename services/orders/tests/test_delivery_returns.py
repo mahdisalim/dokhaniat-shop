@@ -33,6 +33,13 @@ def _h(sub):
 ADMIN = {"Authorization": "Bearer " + jwt.encode({"sub": "1", "role": "super_admin", "type": "access", "name": "اپراتور"}, "test-secret", algorithm="HS256")}
 
 
+def test_internal_delivery_capability_follows_checkout_flag(monkeypatch):
+    assert client.get("/internal/capabilities/delivery").status_code == 403
+    assert client.get("/internal/capabilities/delivery", headers=IH).json() == {"vendor_pickup_enabled": False}
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
+    assert client.get("/internal/capabilities/delivery", headers=IH).json() == {"vendor_pickup_enabled": True}
+
+
 def _db():
     return next(app.dependency_overrides[get_db]())
 
@@ -282,3 +289,4 @@ def test_phase2b1_pick_vendor_shipping_method_per_seller(monkeypatch):
     s11 = next(s for s in dl["suborders"] if s["vendor_id"] == 11)
     assert s11["shipping_method"] == {"id": "post", "name_fa": "پست پیشتاز"} and s11["eta_days_max"] == 5
     assert s11["delivery"]["weight_grams"] == 800 and s11["delivery"]["method_name_fa"] == "پست پیشتاز"
+

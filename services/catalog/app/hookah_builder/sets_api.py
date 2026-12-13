@@ -110,6 +110,8 @@ def _ensure_publishable(db: Session, slots: list[dict], status: str) -> None:
 
 
 def _out(db: Session, row: HookahBuild, *, public: bool) -> dict:
+    from app.pickup_content import pickup_available
+    pickup_active = pickup_available()
     slots = []
     for item in _raw_slots(row):
         slot_key = str(item.get("slot") or "")
@@ -143,7 +145,7 @@ def _out(db: Session, row: HookahBuild, *, public: bool) -> dict:
                 "image_path": product.image_path, "is_active": bool(product.is_active),
             }
             live_offer = next((candidate for candidate in _sellable(db, product.id, "retail") if candidate.id == offer_id), None) if offer_id and product.is_active else None
-        offer_out = offer_public(live_offer, "retail") if live_offer is not None else None
+        offer_out = offer_public(live_offer, "retail", pickup_active=pickup_active) if live_offer is not None else None
         live_price = offer_out["price_toman"] if offer_out else None
         if product is not None and (product.price_on_request or live_price is None or int(live_price or 0) <= 0):
             live_price = None
@@ -515,3 +517,4 @@ def internal_get_set(share_code: str, db: Session = Depends(get_db)):
     if row is None:
         raise HTTPException(status_code=404, detail="ست پیدا نشد")
     return {"share_code": row.share_code, "slots": _raw_slots(row)}
+

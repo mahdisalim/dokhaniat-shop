@@ -104,9 +104,9 @@ def _offer_modes(offer: Offer) -> list[str]:
     return own or vmodes
 
 
-def vendor_brief(v: Vendor) -> dict[str, Any]:
+def vendor_brief(v: Vendor, *, pickup_active: bool = False) -> dict[str, Any]:
     """Public vendor identity on an offer: name, city, logo only (no contact details)."""
-    full = vendor_out(v, include_wholesale=False)
+    full = vendor_out(v, include_wholesale=False, pickup_active=pickup_active)
     return {k: full[k] for k in ("id", "slug", "name_fa", "kind", "city", "logo_url", "is_platform_store", "delivery",
         "rating_score", "rating_is_new", "rating_on_time_pct", "rating_reviews_n", "sales_n_bucket", "active_since",
         "club_badge_fa", "club_tier_code", "club_member_prices_enabled")}
@@ -126,22 +126,22 @@ def _channel_stock(offer: Offer, channel: Channel) -> int:
     return available // offer.units_per_pack if channel == "wholesale" else available
 
 
-def offer_public(offer: Offer, channel: Channel = "retail") -> dict[str, Any]:
+def offer_public(offer: Offer, channel: Channel = "retail", *, pickup_active: bool = False) -> dict[str, Any]:
     return {
         "id": offer.id,
         "product_id": offer.product_id,
-        "vendor": vendor_brief(offer.vendor),
+        "vendor": vendor_brief(offer.vendor, pickup_active=pickup_active),
         "price_toman": _channel_price(offer, channel),
         "member_price_toman": (offer.member_price_toman if offer.vendor and offer.vendor.club_member_prices_enabled else None),
         "in_stock": _channel_stock(offer, channel) >= (offer.min_order_qty if channel == "wholesale" else 1),
         "sale_mode": offer.sale_mode,
         "min_order_qty": int(offer.min_order_qty or 1),
-        "fulfillment_modes": _offer_modes(offer),
+        "fulfillment_modes": [m for m in _offer_modes(offer) if pickup_active or m != "in_person_pickup"],
     }
 
 
 def offer_internal(offer: Offer) -> dict[str, Any]:
-    d = offer_public(offer)
+    d = offer_public(offer, pickup_active=True)
     d["category_id"] = (offer.product.subcategory.category_id
                          if offer.product is not None and offer.product.subcategory is not None else None)
     d.update(effective(offer))
@@ -210,7 +210,7 @@ def default_offer(db: Session, product_id: int, channel: Channel = "retail") -> 
     return rows[0] if rows else None
 
 
-def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = True) -> dict[str, Any]:
+def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = True, pickup_active: bool = False) -> dict[str, Any]:
     d = {
         "id": v.id, "slug": v.slug, "name_fa": v.name_fa, "kind": v.kind,
         "fulfillment_modes": _modes(v.fulfillment_modes_json, v.kind),
@@ -257,33 +257,44 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
             "platform_fulfilment_allowed": bool(v.platform_fulfilment_allowed),
             "created_at": v.created_at.isoformat() if v.created_at else None,
         })
+    if not private and not pickup_active:
+        from app.pickup_content import public_copy
+        d["fulfillment_modes"] = [m for m in d["fulfillment_modes"] if m != "in_person_pickup"]
+        d["pickup_address"] = ""
+        d["delivery"] = {key: value for key, value in d["delivery"].items() if key != "in_person_pickup"}
+        d = public_copy(d, False)
     return d
 
 
 # ---------------------------------------------------------------- public
 @router.get("/vendors")
 def list_vendors(db: Session = Depends(get_db)):
+    from app.pickup_content import pickup_available
     rows = db.query(Vendor).filter(Vendor.status == "active", Vendor.wallet_hidden.is_(False)).order_by(Vendor.id).all()
-    return [vendor_out(v) for v in rows]
+    active = pickup_available()
+    return [vendor_out(v, pickup_active=active) for v in rows]
 
 
 @router.get("/vendors/{slug}")
 def get_vendor(slug: str, db: Session = Depends(get_db)):
+    from app.pickup_content import pickup_available
     v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active",
                                 Vendor.wallet_hidden.is_(False)).first()
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
-    return vendor_out(v)
+    return vendor_out(v, pickup_active=pickup_available())
 
 
 @router.get("/products/{product_id}/offers")
 def product_offers(product_id: int, db: Session = Depends(get_db), channel: Channel = "retail"):
+    from app.pickup_content import pickup_available
     p = db.get(Product, product_id)
     if not p or p.deleted_at or not p.is_active:
         raise HTTPException(404, "محصول پیدا نشد")
     if channel == "wholesale" and not enabled():
         return []
-    return [offer_public(o, channel) for o in _sellable(db, product_id, channel)]
+    active = pickup_available()
+    return [offer_public(o, channel, pickup_active=active) for o in _sellable(db, product_id, channel)]
 
 
 # ---------------------------------------------------------------- vendor (own data only)
@@ -809,12 +820,14 @@ def internal_offers(ids: str = "", db: Session = Depends(get_db)):
 @router.get("/vendors/{slug}/products")
 def vendor_products(slug: str, db: Session = Depends(get_db), channel: Channel = "retail"):
     """Public vendor page: the vendor's active offers as product cards (price = the vendor's price)."""
+    from app.pickup_content import pickup_available
     v = db.query(Vendor).filter(Vendor.slug == slug, Vendor.status == "active",
                                 Vendor.wallet_hidden.is_(False)).first()
     if not v:
         raise HTTPException(404, "فروشنده پیدا نشد")
+    active = pickup_available()
     if channel == "wholesale" and not enabled():
-        return {"vendor": vendor_out(v), "products": []}
+        return {"vendor": vendor_out(v, pickup_active=active), "products": []}
     rows = (db.query(Offer).join(Vendor).filter(Offer.vendor_id == v.id, Offer.is_active.is_(True), channel_offer(channel))
             .order_by(Offer.id.desc()).limit(200).all())
     out = []
@@ -827,7 +840,7 @@ def vendor_products(slug: str, db: Session = Depends(get_db), channel: Channel =
                     "price_toman": _channel_price(o, channel), "stock": stock,
                     "in_stock": stock >= (o.min_order_qty if channel == "wholesale" else 1), "offer_id": o.id,
                     "avg_rating": float(p.avg_rating or 0), "review_count": int(p.review_count or 0)})
-    return {"vendor": vendor_out(v), "products": out}
+    return {"vendor": vendor_out(v, pickup_active=active), "products": out}
 
 
 @router.get("/admin/vendors/{vendor_id}/offers")
@@ -1109,3 +1122,4 @@ def internal_update_rating(vendor_id: int, body: RatingProjection, db: Session =
     vendor.rating_updated_at = body.updated_at
     db.commit()
     return {"ok": True}
+

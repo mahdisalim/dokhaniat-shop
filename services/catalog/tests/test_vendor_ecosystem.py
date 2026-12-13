@@ -213,7 +213,9 @@ def test_vendor_logo_is_public_and_survives_profile_sync(tmp_path, monkeypatch):
     assert c.get("/vendors/logo-shop").json()["logo_url"] is None
 
 
-def test_phase2b_delivery_modes_terms_and_quote():
+def test_phase2b_delivery_modes_terms_and_quote(monkeypatch):
+    from app import pickup_content
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: False)
     c = _c()
     pid = _product(c, sku="DLV-1")
     # legacy names are mapped; platform_warehouse is the platform's own; fulfilment needs the platform's OK
@@ -234,6 +236,11 @@ def test_phase2b_delivery_modes_terms_and_quote():
     pub = c.get("/vendors/dlv-a").json()  # vendor is active by default on upsert
     assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل ۹ تا ۱۸" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
     assert pub["delivery"]["platform_fulfilment"]["label_fa"]
+    assert "in_person_pickup" not in pub["fulfillment_modes"] and "in_person_pickup" not in pub["delivery"]
+    assert "in_person_pickup" not in c.get("/vendors/dlv-a/products").json()["vendor"]["fulfillment_modes"]
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: True)
+    restored = c.get("/vendors/dlv-a").json()
+    assert "in_person_pickup" in restored["fulfillment_modes"] and restored["delivery"]["in_person_pickup"]["hours_fa"]
     q = c.post("/internal/shipping/quote", json={"city": "کرج", "groups": [{"vendor_id": vid, "subtotal_toman": 500000}]}, headers=H).json()
     opts = {o["mode"]: o for o in q["groups"][0]["options"]}
     assert opts["vendor_direct"]["available"] and opts["vendor_direct"]["fee_toman"] == 40000
@@ -467,3 +474,4 @@ def test_membership_evidence_is_private_and_date_bounded():
     with S() as db:
         assert active_members(db,[vid],now)=={vid:[912]}
         assert active_members(db,[vid],now-timedelta(days=2))=={}
+

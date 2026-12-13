@@ -36,6 +36,21 @@ def _client():
     return TestClient(app)
 
 
+def test_site_projection_keeps_saved_admin_copy(monkeypatch):
+    from app import pickup_content
+    client = _client()
+    payload = {"site": {"name": "آزمون", "about_short": "تحویل حضوری ممکن است", "tagline": "ویرایش ادمین"}}
+    assert client.put("/admin/site", json={"payload": payload}, headers=tok("super_admin")).status_code == 200
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: False)
+    assert "حضوری" not in client.get("/site").json()["site"]["about_short"]
+    assert client.get("/site").json()["site"]["tagline"] == "ویرایش ادمین"
+    assert client.get("/admin/site").status_code in (401, 403)
+    saved = client.get("/admin/site", headers=tok("super_admin")).json()
+    assert saved["site"]["about_short"] == "تحویل حضوری ممکن است"
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: True)
+    assert client.get("/site").json()["site"]["about_short"] == "تحویل حضوری ممکن است"
+
+
 def test_platform_vendor_and_auto_offer():
     client = _client()
     db = TestingSession()
@@ -128,3 +143,4 @@ def test_platform_store_toggle_is_admin_only_persistent_and_audited():
         db.delete(event)
         db.delete(db.get(models.Vendor, v["id"]))
         db.commit()
+

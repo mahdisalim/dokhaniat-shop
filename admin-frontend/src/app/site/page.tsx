@@ -36,7 +36,7 @@ export default function SitePage() {
 
   useEffect(() => {
     if (!ready) return;
-    api<SitePayload>('/catalog/site')
+    api<SitePayload>('/catalog/admin/site')
       .then((site) => { setPayload(site); setJsonText(JSON.stringify(site, null, 2)); })
       .catch((e: any) => toast.push(String(e.message || e), 'danger'));
   }, [ready]); // eslint-disable-line
@@ -236,3 +236,4 @@ export default function SitePage() {
     </div>
   );
 }
+

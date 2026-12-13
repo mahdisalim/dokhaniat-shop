@@ -35,6 +35,13 @@ from app.security import get_auth_payload, require_admin
 
 app = FastAPI(title=f"{os.environ.get('BRAND_NAME', 'Marketplace')} Vendor Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
+
+
+@app.get("/internal/capabilities/delivery")
+def delivery_capabilities():
+    return {"vendor_pickup_enabled": settings.vendor_pickup_enabled}
+
+
 app.add_middleware(CORSMiddleware, **cors_kwargs())
 log = logging.getLogger("vendor.main")
 
@@ -179,7 +186,8 @@ def _validate(data: dict) -> dict:
         modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in data["delivery_modes"]) if m in DELIVERY_MODES]
         if not modes or len(modes) != len(set(data["delivery_modes"])):
             raise HTTPException(422, detail={"message_fa": "روش تحویل نامعتبر است", "code": "bad_delivery_modes"})
-        if "in_person_pickup" in modes and not settings.vendor_pickup_enabled:
+        from app.pickup_capability import pickup_available
+        if "in_person_pickup" in modes and not pickup_available():
             raise HTTPException(422, detail={"message_fa": "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "code": "vendor_pickup_disabled"})
         data["delivery_modes_json"] = json.dumps(modes)
         del data["delivery_modes"]
@@ -245,8 +253,6 @@ def me(p: VendorProfile = Depends(require_profile)):
 def _catalog_sync(p: VendorProfile, status: str) -> int:
     from app.delivery_api import catalog_delivery, pf_allowed
     modes = _modes(p.delivery_modes_json)
-    if not settings.vendor_pickup_enabled:
-        modes = [m for m in modes if m != "in_person_pickup"]
     if "platform_fulfilment" in modes and not pf_allowed(p):
         modes = [m for m in modes if m != "platform_fulfilment"]  # the platform has not enabled it (yet)
     body = {

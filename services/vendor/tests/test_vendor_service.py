@@ -42,9 +42,12 @@ class FakeCore:
         self.logos = []
         self.pf = False
         self.notify_status = "queued"
+        self.checkout_pickup = True
 
-    def __call__(self, method, base, path, *, json=None, params=None, files=None):
+    def __call__(self, method, base, path, *, json=None, params=None, files=None, timeout=None):
         self.calls.append((method, path, json))
+        if path == "/internal/capabilities/delivery":
+            return 200, {"vendor_pickup_enabled": self.checkout_pickup}
         if path == "/internal/vendors" and method == "POST":
             return 200, {"id": 9, "slug": json["slug"], "status": json["status"]}
         if path.startswith("/internal/vendors/9/offers") and method == "POST":
@@ -106,6 +109,13 @@ def iban_for(bban: str) -> str:
 
 IBAN = iban_for("0170000000123456789012")
 NID = "0499370899"  # checksum-valid test national code
+
+
+def test_pickup_capability_fails_closed_when_checkout_is_down(monkeypatch):
+    from app.pickup_capability import pickup_available
+    monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
+    monkeypatch.setattr(core, "request", lambda *args, **kwargs: (503, {"detail": "unavailable"}))
+    assert pickup_available() is False
 
 
 def _fill_wizard(u, app_body=None, monkeypatch=None):
@@ -308,6 +318,12 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
     pickup = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "in_person_pickup"]}, headers=u)
     assert pickup.status_code == 200
+    # Checkout's flag wins when the vendor flag is on but the two disagree.
+    fake.checkout_pickup = False
+    assert not any(m["value"] == "in_person_pickup" for m in client.get("/me/delivery", headers=u).json()["available_modes"])
+    assert client.put("/me/delivery", json=body, headers=u).status_code == 200
+    fake.checkout_pickup = True
+    assert client.get("/me/delivery", headers=u).json()["in_person_pickup"]["address"] == "تهران، خیابان نمونه"
     monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert client.put("/me/delivery", json={**body, "vendor_direct": {**body["vendor_direct"], "rate_toman": None}},
                       headers=u).json()["detail"]["code"] == "rate_required"
@@ -350,7 +366,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert [x["id"] for x in r2["vendor_direct"]["methods"]] == [x["id"] for x in ms]
     r = client.put("/me/delivery", json=body, headers=u)
     put = [c for c in fake.calls if c[:2] == ("PUT", "/internal/vendors/9/delivery")][-1][2]
-    assert put["fulfillment_modes"] == ["vendor_direct"]
+    assert put["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
     assert put["delivery"]["vendor_direct"]["coverage_cities"] == ["تهران"]
     fake.pf = True
     r = client.put("/me/delivery", json={**body, "modes": ["vendor_direct", "platform_fulfilment"]}, headers=u)
