@@ -230,6 +230,10 @@ def main() -> None:
             hookah_report = seed_hookah_builder(db)
             db.commit()
             print("hookah_builder_seed:", json.dumps(hookah_report, ensure_ascii=False))
+            from app.taste.seed import seed_taste_data
+            taste_report = seed_taste_data(db)
+            db.commit()
+            print("taste_seed:", json.dumps(taste_report, ensure_ascii=False))
             return
 
         # Fallback without YAML
@@ -266,6 +270,10 @@ def main() -> None:
         hookah_report = seed_hookah_builder(db)
         db.commit()
         print("hookah_builder_seed:", json.dumps(hookah_report, ensure_ascii=False))
+        from app.taste.seed import seed_taste_data
+        taste_report = seed_taste_data(db)
+        db.commit()
+        print("taste_seed:", json.dumps(taste_report, ensure_ascii=False))
     finally:
         db.close()
 

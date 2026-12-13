@@ -39,3 +39,9 @@ Compose feature gates include `FEATURE_CREATORS=false` and `FEATURE_WHOLESALE=fa
 `app/hookah_builder/` is separate from the smart-building package-builder under `app/builder/`. The tobacco product schema adds component types and fit fields; enum option lists start empty and the numeric depth field uses `mm`. The seed adds only interface and slot definitions. It does not create products, measurements, allowed values, compatibility rules, or product overrides.
 
 All management routes require a super-admin access token and live under `/admin/hookah-builder/`: `interfaces`, `values`, `slots`, `rules`, `overrides`, `coverage`, and `pair-test`. The coverage report lists active products by slot and the missing interface fields. Pair resolution checks a product-pair override first, then an exact slot rule, and otherwise returns `unknown`. A `needs_adapter` result must come from an admin-managed rule or override; no adapter assumptions are seeded.
+
+## Taste data (PR 07-B)
+
+`app/taste/` stores the test dimensions, mappings from catalog spec values to taste tags, product-level tags, type-scoring/product-family rules, and JSON settings. Its insert-missing seed creates only the dimension keys. It leaves tag vocabularies, product tags, type mappings/scores, and settings empty for administrators to configure; no taste claims are attached to catalog products by seed.
+
+All management routes require a super-admin access token under `/admin/taste/`: `dimensions`, `tag-maps`, `product-tags`, `type-rules`, `settings`, and `coverage`. The coverage report groups active, non-demo products by product type and summarizes mapped/manual tag coverage per dimension. Configure product-mapping rules for hookah tobacco and components, pipe and pipe tobacco, disposable pods/pod systems/mods/e-liquids, and cigarettes/cigars/cigarillos. Answer-score rules are separately configured by dimension and option.

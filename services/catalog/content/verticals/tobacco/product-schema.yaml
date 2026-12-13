@@ -48,6 +48,8 @@ fields:
   - { types: [cigarette, cigar, cigarillo, hookah-tobacco, pipe-tobacco, rolling-tobacco, e-liquid, disposable-pod], key: flavor, label: طعم, kind: enum, group: طعم و قدرت, filterable: true,
       options: [ساده / تنباکویی, منتول / خنک, میوه‌ای, شیرین / دسری, ادویه‌ای, قهوه / شکلات, ترکیبی] }
   - { types: [cigarette, cigar, cigarillo, pipe-tobacco, rolling-tobacco], key: strength, label: قدرت, kind: enum, group: طعم و قدرت, filterable: true, options: [ملایم, متوسط, قوی] }
+  - { types: [hookah-tobacco], key: strength, label: قدرت, kind: enum, group: طعم و قدرت, filterable: true, options: [] }
+  - { types: [cigarette, cigar, cigarillo, hookah-tobacco, pipe-tobacco, rolling-tobacco, e-liquid, disposable-pod], key: flavor_notes, label: یادداشت طعم, kind: multi, group: طعم و قدرت, filterable: true, options: [] }
   - { types: [cigarette, e-liquid, disposable-pod], key: nicotine_mg, label: نیکوتین, kind: number, unit: میلی‌گرم, group: طعم و قدرت, filterable: true }
   - { types: [cigarette], key: tar_mg, label: قطران, kind: number, unit: میلی‌گرم, group: طعم و قدرت }
   - { types: [cigar], key: ring_gauge, label: قطر (رینگ گیج), kind: number, group: ابعاد و بسته‌بندی, filterable: true }
