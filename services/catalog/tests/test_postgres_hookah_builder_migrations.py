@@ -94,7 +94,7 @@ def test_empty_postgres_upgrade_seed_and_035_downgrade_upgrade_cycle():
             required = connection.execute(text(
                 "SELECT required_interface_keys_json FROM builder_slots WHERE key = 'bowl'"
             )).scalar_one()
-            assert required == '["bowl_seat","hmd_seat"]'
+            assert json.loads(required) == ["bowl_seat", "hmd_seat"]
         print("Existing-slot PostgreSQL upgrade: mouthpiece=40 and hmd_seat added passed")
 
         _run_catalog("alembic", "downgrade", LEGACY_REVISION, env=env)
