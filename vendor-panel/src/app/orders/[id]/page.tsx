@@ -80,7 +80,12 @@ export default function SubOrderPage() {
             {s.delivery.weight_grams ? <span className="muted"> — وزن بسته {faNum(s.delivery.weight_grams)} گرم</span> : null}</div>
         ) : null}
         {direct && s.shipping_toman ? <div><b>هزینهٔ ارسال دریافتی:</b> {toman(s.shipping_toman)}</div> : null}
-        {s.ship_to?.address && direct && <div><b>نشانی ارسال:</b> {s.ship_to.address}</div>}
+        {direct && s.ship_to?.address && <div className="stack" style={{ gap: 4 }}>
+          <div><b>نشانی ارسال:</b> {s.ship_to.name ? `${s.ship_to.name} · ${s.ship_to.phone || ''}` : s.ship_to.address}</div>
+          {s.ship_to.province || s.ship_to.city ? <div>{[s.ship_to.province, s.ship_to.city].filter(Boolean).join('، ')}</div> : null}
+          {s.ship_to.line1 ? <div>{s.ship_to.line1}</div> : null}
+          {s.ship_to.postal_code ? <div>کد پستی: <span dir="ltr">{s.ship_to.postal_code}</span></div> : null}
+        </div>}
         {s.liability_leg ? <div className="muted">مسئولیت کالا در این مرحله: {LIABILITY_FA[s.liability_leg] || s.liability_leg}</div> : null}
         <div className="vp-table-wrap" role="region" aria-label="اقلام سفارش" tabIndex={0}>
           <table className="table">

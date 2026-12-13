@@ -117,7 +117,7 @@ try {
     });
     assert.ok(cart.ok(), 'retail cart ' + cart.status());
     const address = await context.request.post(shop + '/api/orders/addresses', {
-      headers, data: { full_name: 'مشتری آزمون', phone, city: 'تهران', line1: 'نشانی آزمایشی خرید', is_default: true },
+      headers, data: { full_name: 'مشتری آزمون', phone, city: 'تهران', line1: 'نشانی آزمایشی خرید', postal_code: '1234567890', is_default: true },
     });
     assert.ok(address.ok(), 'shipping address ' + address.status());
     await page.goto(shop + '/checkout');

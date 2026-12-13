@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -10,8 +11,15 @@ type Addr = {
 };
 
 const EMPTY: Omit<Addr, 'id'> = { label: 'خانه', full_name: '', phone: '', province: '', city: '', line1: '', postal_code: '', is_default: false };
+const asciiDigits = (v: string) => v.replace(/[۰-۹٠-٩]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(d) % 10));
+const postalValue = (v: string) => asciiDigits(v).replace(/[\s\-‐‑‒–—]/g, '');
+const mobileValue = (v: string) => asciiDigits(v).replace(/[\s()\-‐‑‒–—]/g, '');
+const validPostal = (v: string) => /^\d{10}$/.test(postalValue(v));
+const validMobile = (v: string) => /^09\d{9}$/.test(mobileValue(v));
+const safeNext = (v: string | null) => v && v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') ? v : '';
 
 export default function AddressesPage() {
+  const router = useRouter();
   const toast = useToast();
   const [rows, setRows] = useState<Addr[] | null>(null);
   const [form, setForm] = useState<Omit<Addr, 'id'>>({ ...EMPTY });
@@ -20,26 +28,51 @@ export default function AddressesPage() {
   const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [returnTo, setReturnTo] = useState('');
+  const [submitted, setSubmitted] = useState(false);
 
   function reload() {
-    return api<Addr[]>('/orders/addresses').then(setRows).catch(() => setRows([]));
+    return api<Addr[]>('/orders/addresses').then((items) => { setRows(items); return items; }).catch(() => { setRows([]); return []; });
   }
-  useEffect(() => { reload(); }, []);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    setReturnTo(safeNext(query.get('next')));
+    reload().then((items) => {
+      if (query.get('new') === '1') {
+        setEditing(null);
+        setForm({ ...EMPTY, is_default: !items.length });
+        setOpen(true);
+      } else {
+        const editId = Number(query.get('edit') || 0);
+        const address = items.find((item) => item.id === editId);
+        if (address) {
+          const { id, ...rest } = address;
+          setEditing(id);
+          setForm(rest);
+          setOpen(true);
+        }
+      }
+    });
+  }, []);
 
   function startNew() {
     setEditing(null);
     setForm({ ...EMPTY, is_default: !(rows && rows.length) });
+    setSubmitted(false);
     setOpen(true);
   }
   function startEdit(a: Addr) {
     const { id, ...rest } = a;
     setEditing(id);
     setForm(rest);
+    setSubmitted(false);
     setOpen(true);
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    setSubmitted(true);
+    if (!form.full_name.trim() || !validMobile(form.phone) || !form.city.trim() || !form.line1.trim() || !validPostal(form.postal_code)) return;
     setBusy(true);
     try {
       if (editing) {
@@ -51,6 +84,7 @@ export default function AddressesPage() {
       }
       setOpen(false);
       await reload();
+      if (returnTo) router.replace(returnTo);
     } catch (ex: any) {
       toast.push(String(ex.message || ex), 'danger');
     } finally {
@@ -103,6 +137,7 @@ export default function AddressesPage() {
           </div>
           <div>{[a.full_name, a.phone].filter(Boolean).join(' — ')}</div>
           <div>{[a.province, a.city, a.line1, a.postal_code].filter(Boolean).join('، ')}</div>
+          {!validPostal(a.postal_code) && <div className="field-error" role="alert">کد پستی این آدرس ثبت نشده یا معتبر نیست؛ پیش از خرید آن را ویرایش کنید.</div>}
           <div className="row">
             {!a.is_default && <button type="button" className="btn secondary sm" onClick={() => makeDefault(a.id)}>انتخاب به‌عنوان پیش‌فرض</button>}
             <button type="button" className="btn secondary sm" onClick={() => startEdit(a)}>ویرایش</button>
@@ -120,14 +155,16 @@ export default function AddressesPage() {
         onConfirm={remove}
       />
       {open && (
-        <form className="card stack" onSubmit={save}>
+        <form className="card stack" onSubmit={save} noValidate>
           <h2 className="account-section-title">{editing ? 'ویرایش آدرس' : 'آدرس جدید'}</h2>
           <label className="label" htmlFor="alabel">عنوان</label>
           <input id="alabel" className="input" value={form.label} onChange={(e) => set('label', e.target.value)} />
           <label className="label" htmlFor="aname">تحویل‌گیرنده</label>
-          <input id="aname" className="input" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} />
+          <input id="aname" className={submitted && !form.full_name.trim() ? 'input invalid' : 'input'} value={form.full_name} onChange={(e) => set('full_name', e.target.value)} required aria-invalid={submitted && !form.full_name.trim() || undefined} />
+          {submitted && !form.full_name.trim() && <div className="field-error">نام تحویل‌گیرنده الزامی است.</div>}
           <label className="label" htmlFor="aphone">موبایل</label>
-          <input id="aphone" className="input" dir="ltr" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+          <input id="aphone" className={submitted && !validMobile(form.phone) ? 'input invalid' : 'input'} dir="ltr" type="tel" inputMode="numeric" value={form.phone} onChange={(e) => set('phone', mobileValue(e.target.value))} required aria-invalid={submitted && !validMobile(form.phone) || undefined} />
+          {submitted && !validMobile(form.phone) && <div className="field-error">شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.</div>}
           <div className="row" style={{ gap: 12 }}>
             <div style={{ flex: 1 }}>
               <label className="label" htmlFor="aprov">استان</label>
@@ -135,13 +172,17 @@ export default function AddressesPage() {
             </div>
             <div style={{ flex: 1 }}>
               <label className="label" htmlFor="acity">شهر</label>
-              <input id="acity" className="input" value={form.city} onChange={(e) => set('city', e.target.value)} required />
+              <input id="acity" className={submitted && !form.city.trim() ? 'input invalid' : 'input'} value={form.city} onChange={(e) => set('city', e.target.value)} required aria-invalid={submitted && !form.city.trim() || undefined} />
+              {submitted && !form.city.trim() && <div className="field-error">شهر الزامی است.</div>}
             </div>
           </div>
           <label className="label" htmlFor="aline">نشانی</label>
-          <textarea id="aline" className="input" value={form.line1} onChange={(e) => set('line1', e.target.value)} required rows={3} />
+          <textarea id="aline" className={submitted && !form.line1.trim() ? 'input invalid' : 'input'} value={form.line1} onChange={(e) => set('line1', e.target.value)} required rows={3} aria-invalid={submitted && !form.line1.trim() || undefined} />
+          {submitted && !form.line1.trim() && <div className="field-error">نشانی کامل الزامی است.</div>}
           <label className="label" htmlFor="apostal">کد پستی</label>
-          <input id="apostal" className="input" dir="ltr" value={form.postal_code} onChange={(e) => set('postal_code', e.target.value)} />
+          <input id="apostal" className={submitted && !validPostal(form.postal_code) ? 'input invalid' : 'input'} dir="ltr" inputMode="numeric" maxLength={10} value={form.postal_code} onChange={(e) => set('postal_code', postalValue(e.target.value))} required aria-describedby="apostal-help" aria-invalid={submitted && !validPostal(form.postal_code) || undefined} />
+          <small id="apostal-help" className="muted">۱۰ رقم؛ فاصله و خط تیره پذیرفته می‌شود.</small>
+          {submitted && !validPostal(form.postal_code) && <div className="field-error">کد پستی باید پس از حذف فاصله و خط تیره دقیقاً ۱۰ رقم باشد.</div>}
           <label className="row" style={{ gap: 8 }}>
             <input type="checkbox" checked={form.is_default} onChange={(e) => set('is_default', e.target.checked)} />
             آدرس پیش‌فرض

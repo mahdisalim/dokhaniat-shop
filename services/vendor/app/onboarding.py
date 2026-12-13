@@ -114,9 +114,13 @@ def _missing(db: Session, p: VendorProfile) -> dict[str, list[str]]:
         m["store"].append("شهر")
     if not p.address.strip():
         m["store"].append("نشانی")
+    if p.status != "approved" and not kyc.POSTAL.match(kyc.digits(p.postal_code or "")):
+        m["store"].append("کد پستی فروشگاه")
     wh = _warehouse(db, p)
     if not wh or not wh.city.strip() or not wh.address.strip():
         m["store"].append("انبار ارسال")
+    if p.status != "approved" and (not wh or not kyc.POSTAL.match(kyc.digits(wh.postal_code or ""))):
+        m["store"].append("کد پستی انبار")
     # licences: every required type needs an unexpired, not-rejected licence with an uploaded file
     lics = db.query(VendorLicense).filter(VendorLicense.profile_id == p.id).all()
     docs = db.query(VendorDocument).filter(VendorDocument.profile_id == p.id).all()
@@ -144,6 +148,8 @@ def _missing(db: Session, p: VendorProfile) -> dict[str, list[str]]:
         m["operations"].append("روش تحویل")
     if "in_person_pickup" in modes and not p.pickup_address.strip():
         m["operations"].append("نشانی تحویل حضوری")
+    if p.status != "approved" and "in_person_pickup" in modes and not kyc.POSTAL.match(kyc.digits(p.pickup_postal_code or "")):
+        m["operations"].append("کد پستی تحویل حضوری")
     if "vendor_direct" in modes and not _cities(p):
         m["operations"].append("شهرهای تحت پوشش")
     return m
@@ -202,7 +208,7 @@ def onboarding_state(db: Session, p: VendorProfile, *, admin: bool = False) -> d
                      "company_reg_no": p.company_reg_no},
         "store": {"shop_name_fa": p.shop_name_fa, "slug": p.slug, "description_fa": p.description_fa,
                   "contact_name": p.contact_name, "phone": p.phone, "email": p.email, "landline": p.landline,
-                  "city": p.city, "address": p.address, "logo_url": logo_url(p),
+                  "city": p.city, "address": p.address, "postal_code": p.postal_code or "", "logo_url": logo_url(p),
                   "warehouse": {"title": wh.title, "province": wh.province, "city": wh.city, "address": wh.address,
                                 "postal_code": wh.postal_code, "phone": wh.phone} if wh else None},
         "licenses": [license_out(lic, docs, admin=admin) for lic in lics],
@@ -211,7 +217,13 @@ def onboarding_state(db: Session, p: VendorProfile, *, admin: bool = False) -> d
         "finance": {"iban_set": bool(acct and acct.iban_enc), "iban_masked": kyc.mask_iban(acct.iban_last4) if acct else "",
                     "holder_name": acct.holder_name if acct else "", "bank_name": acct.bank_name if acct else ""},
         "operations": {"sales_mode": p.sales_mode, "delivery_modes": _modes(p.delivery_modes_json),
-                       "pickup_address": p.pickup_address, "coverage_cities": _cities(p), "shipping_note_fa": p.shipping_note_fa},
+                       "pickup_address": p.pickup_address, "pickup_postal_code": p.pickup_postal_code or "",
+                       "coverage_cities": _cities(p), "shipping_note_fa": p.shipping_note_fa},
+        "postal_warnings": [label for missing, label in (
+            (not kyc.POSTAL.match(kyc.digits(p.postal_code or "")), "کد پستی فروشگاه را تکمیل کنید"),
+            (not wh or not kyc.POSTAL.match(kyc.digits(wh.postal_code or "")), "کد پستی انبار را تکمیل کنید"),
+            ("in_person_pickup" in _modes(p.delivery_modes_json) and not kyc.POSTAL.match(kyc.digits(p.pickup_postal_code or "")), "کد پستی محل تحویل حضوری را تکمیل کنید"),
+        ) if missing],
         "sections": sections,
         "can_submit": p.status in ("draft", "needs_changes") and not any(missing.values()),
         "can_sell": selling.can_sell(p),
@@ -283,6 +295,7 @@ class StoreIn(BaseModel):
     landline: str = Field(default="", max_length=32)
     city: str = Field(min_length=1, max_length=128)
     address: str = Field(min_length=3, max_length=2000)
+    postal_code: str = Field(default="", max_length=20)
     warehouse: WarehouseIn
 
 
@@ -302,18 +315,29 @@ def put_store(body: StoreIn, payload: dict = Depends(get_auth_payload), p: Vendo
         _err(422, "شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد", "bad_mobile")
     if landline and not kyc.LANDLINE.match(landline):
         _err(422, "تلفن ثابت را با کد شهر و ۱۱ رقم وارد کنید", "bad_landline")
+    store_postal = kyc.digits(body.postal_code)
+    if store_postal and not kyc.POSTAL.match(store_postal):
+        _err(422, "کد پستی فروشگاه باید ۱۰ رقم باشد", "bad_postal_code")
+    if p.status != "approved" and not kyc.POSTAL.match(store_postal):
+        _err(422, "کد پستی فروشگاه باید ۱۰ رقم باشد", "bad_postal_code")
     postal = kyc.digits(body.warehouse.postal_code)
     if postal and not kyc.POSTAL.match(postal):
-        _err(422, "کد پستی باید ۱۰ رقم باشد", "bad_postal_code")
+        _err(422, "کد پستی انبار باید ۱۰ رقم باشد", "bad_warehouse_postal_code")
+    if p.status != "approved" and not kyc.POSTAL.match(postal):
+        _err(422, "کد پستی انبار باید ۱۰ رقم باشد", "bad_warehouse_postal_code")
     p.shop_name_fa, p.description_fa, p.phone = body.shop_name_fa.strip(), body.description_fa.strip(), phone
     p.email, p.landline, p.city, p.address = body.email.strip(), landline, body.city.strip(), body.address.strip()
+    if store_postal or p.status != "approved":
+        p.postal_code = store_postal
     wh = _warehouse(db, p)
     if not wh:
         wh = VendorLocation(profile_id=p.id, kind="warehouse", is_default=True)
         db.add(wh)
     w = body.warehouse
     wh.title, wh.province, wh.city, wh.address = w.title.strip() or "انبار اصلی", w.province.strip(), w.city.strip(), w.address.strip()
-    wh.postal_code, wh.phone = postal, kyc.digits(w.phone)
+    if postal or p.status != "approved":
+        wh.postal_code = postal
+    wh.phone = kyc.digits(w.phone)
     selling.audit(db, p.id, "store_saved", actor=payload, diff={"shop_name_fa": p.shop_name_fa, "city": p.city})
     _sync_live(db, p)
     db.commit()
@@ -351,6 +375,7 @@ class OperationsIn(BaseModel):
     sales_mode: str = "retail_only"
     delivery_modes: list[str] = Field(default_factory=list)
     pickup_address: str = Field(default="", max_length=2000)
+    pickup_postal_code: str = Field(default="", max_length=20)
     coverage_cities: list[str] = Field(default_factory=list, max_length=200)
     shipping_note_fa: str = Field(default="", max_length=2000)
 
@@ -369,6 +394,13 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
         _err(422, "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "vendor_pickup_disabled")
     if "in_person_pickup" in modes and not body.pickup_address.strip():
         _err(422, "برای تحویل حضوری نشانی محل تحویل را وارد کنید", "pickup_address_required")
+    pickup_postal = kyc.digits(body.pickup_postal_code)
+    existing_modes = set(_modes(p.delivery_modes_json))
+    legacy_approved_pickup = p.status == "approved" and "in_person_pickup" in existing_modes and not pickup_postal
+    if "in_person_pickup" in modes and pickup_postal and not kyc.POSTAL.match(pickup_postal):
+        _err(422, "کد پستی محل تحویل حضوری باید ۱۰ رقم باشد", "bad_pickup_postal_code")
+    if "in_person_pickup" in modes and not legacy_approved_pickup and not kyc.POSTAL.match(pickup_postal):
+        _err(422, "کد پستی محل تحویل حضوری باید ۱۰ رقم باشد", "bad_pickup_postal_code")
     if "platform_fulfilment" in modes:
         from app.delivery_api import pf_allowed
         if not pf_allowed(p):
@@ -378,6 +410,10 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
         p.sales_mode = body.sales_mode
     p.delivery_modes_json = json.dumps(modes)
     p.pickup_address = body.pickup_address.strip() if "in_person_pickup" in modes else ""
+    if "in_person_pickup" not in modes:
+        p.pickup_postal_code = ""
+    elif pickup_postal:
+        p.pickup_postal_code = pickup_postal
     p.coverage_cities_json = json.dumps(list(dict.fromkeys(cities)), ensure_ascii=False)
     p.shipping_note_fa = body.shipping_note_fa.strip()
     selling.audit(db, p.id, "operations_saved", actor=payload, diff={"sales_mode": p.sales_mode, "delivery_modes": modes})

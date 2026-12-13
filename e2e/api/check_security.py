@@ -176,7 +176,16 @@ def main() -> int:
         # login again (rate-limit for this identifier was hit on purpose): use the token from verify
         c, _, _ = req("/api/orders/cart/items", "POST", {"product_id": prod["id"], "qty": 1}, uh)
         rec("cart add", c == 200, f"http {c}")
-        c, order, _ = req("/api/orders/checkout", "POST", {"shipping_address": "QA تهران", "warranty_note": "گارانتی ساختگی"}, uh)
+        c, address, _ = req("/api/orders/addresses", "POST", {
+            "full_name": "گیرندهٔ امنیت", "phone": "09121230000", "city": "تهران",
+            "line1": "نشانی آزمایش امنیت", "postal_code": "1234567890", "is_default": True,
+        }, uh)
+        addr_ok = rec("saved address", c == 200 and isinstance(address, dict) and address.get("id"), f"http {c}")
+        if not addr_ok:
+            return summary()
+        c, order, _ = req("/api/orders/checkout", "POST", {
+            "address_id": address["id"], "warranty_note": "گارانتی ساختگی",
+        }, uh)
         ok = rec("checkout", c == 200 and isinstance(order, dict) and order.get("id"), f"http {c} {detail_fa(order)}")
         if ok:
             oid = order["id"]

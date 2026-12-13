@@ -74,6 +74,12 @@ def snapshot(vo: VendorOrder) -> dict:
         "ship_to": {
             "address": (order.shipping_address if order else "") or "",
             "method": (order.shipping_method if order else "") or "",
+            "name": (getattr(order, "ship_name", None) if order else None) or "",
+            "phone": (getattr(order, "ship_phone", None) if order else None) or "",
+            "province": (getattr(order, "ship_province", None) if order else None) or "",
+            "city": (getattr(order, "ship_city", None) if order else None) or "",
+            "line1": (getattr(order, "ship_line1", None) if order else None) or "",
+            "postal_code": (getattr(order, "ship_postal_code", None) if order else None) or "",
         },
         "items": items,
         "created_at": vo.created_at.isoformat() if vo.created_at else None,

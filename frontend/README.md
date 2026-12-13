@@ -10,6 +10,11 @@ The Compose service is `frontend` in the default stack. It listens on container 
 
 `docker-compose.yml` maps `NEXT_PUBLIC_API_BASE`, brand fields, shop URL, and feature gates from `.env.example`. `FEATURE_WHOLESALE`, `FEATURE_WALLET`, `FEATURE_CLUB`, `FEATURE_SMART_PLANNER`, `FEATURE_PROJECTS`, and `FEATURE_CONSULT_FAB` default off; `FEATURE_CONSULT` defaults on. `CATALOG_INTERNAL_URL` is used for server-side catalog fetches. The frontend has no database or migrations; backend services own schema changes.
 
+Checkout selects a saved address. If none exists, the customer is sent to account addresses and
+returned to the same checkout (including a quote identifier) after saving. New and edited addresses
+require a 10-digit postal code; older addresses without one remain editable but cannot be used to
+place an order until corrected.
+
 ## Run and verify
 
 ```bash

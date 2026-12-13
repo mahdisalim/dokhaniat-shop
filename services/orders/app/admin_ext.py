@@ -122,6 +122,10 @@ def invoice_json(order_id: int, db: Session = Depends(get_db), _: dict = Depends
         "user_id": order.user_id,
         "total_toman": order.total_toman,
         "shipping_address": order.shipping_address,
+        "shipping_to": {
+            "name": order.ship_name, "phone": order.ship_phone, "province": order.ship_province,
+            "city": order.ship_city, "line1": order.ship_line1, "postal_code": order.ship_postal_code,
+        } if order.address_id else None,
         "shipping_method": order.shipping_method,
         "warranty_note": order.warranty_note,
         "created_at": order.created_at.isoformat() if order.created_at else None,
@@ -207,6 +211,16 @@ def render_invoice_html(order) -> str:
     if official:
         parties = "<div class='parties'>" + _party_html("فروشنده", seller) + _party_html("خریدار", buyer) + "</div>"
     title = "صورتحساب فروش کالا و خدمات" if official else f"فاکتور {BRAND_FA} #{order.id}"
+    ship_to_html = ""
+    if getattr(order, "address_id", None):
+        province_city = "، ".join(x for x in (order.ship_province, order.ship_city) if x) or "—"
+        ship_to_html = (
+            f"<p>تحویل‌گیرنده: {escape(order.ship_name or '—')}</p>"
+            f"<p>موبایل: {escape(order.ship_phone or '—')}</p>"
+            f"<p>استان و شهر: {escape(province_city)}</p>"
+            f"<p>نشانی: {escape(order.ship_line1 or '—')}</p>"
+            f"<p>کد پستی: {escape(order.ship_postal_code or '—')}</p>"
+        )
     return f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
 <title>فاکتور {order.id}</title>
 <style>
@@ -224,6 +238,7 @@ th,td{{border:1px solid #ddd;padding:8px;text-align:right}} th{{background:#f5f5
 <p class="muted">شماره سفارش: {order.id} · کد پیگیری: {escape(str(order.tracking_code or '—'))} · وضعیت: {escape(str(order.status))}</p>
 {parties}
 <p>آدرس ارسال: {escape(order.shipping_address or '—')}</p>
+{ship_to_html}
 <table><thead><tr><th>SKU</th><th>نام</th><th>تعداد</th><th>فی (تومان)</th><th>جمع (تومان)</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <table class="sum"><tbody>{''.join(summary)}</tbody></table>

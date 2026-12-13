@@ -94,7 +94,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
   const x = st.store;
   const locked = !st.sections.store.editable;
   const wh = x.warehouse || { title: 'انبار اصلی', province: '', city: '', address: '', postal_code: '', phone: '' };
-  const [v, setV] = useState({ shop_name_fa: x.shop_name_fa, description_fa: x.description_fa, phone: x.phone, email: x.email, landline: x.landline, city: x.city, address: x.address });
+  const [v, setV] = useState({ shop_name_fa: x.shop_name_fa, description_fa: x.description_fa, phone: x.phone, email: x.email, landline: x.landline, city: x.city, address: x.address, postal_code: x.postal_code || '' });
   const [w, setW] = useState(wh);
   const [same, setSame] = useState(!x.warehouse || (wh.city === x.city && wh.address === x.address && !!x.address));
   const s = useSave(onState);
@@ -106,7 +106,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const warehouse = same ? { ...w, city: v.city, address: v.address } : w;
-    const body = { ...v, phone: asciiDigits(v.phone), landline: asciiDigits(v.landline), warehouse: { ...warehouse, postal_code: asciiDigits(warehouse.postal_code), phone: asciiDigits(warehouse.phone) } };
+    const body = { ...v, phone: asciiDigits(v.phone), landline: asciiDigits(v.landline), postal_code: asciiDigits(v.postal_code), warehouse: { ...warehouse, postal_code: asciiDigits(warehouse.postal_code), phone: asciiDigits(warehouse.phone) } };
     if (await s.run(() => put('store', body))) onNext();
   }
   async function upLogo(f: File | undefined) {
@@ -140,6 +140,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
         <div><label className="label" htmlFor="em">ایمیل <span className="muted">(اختیاری)</span></label><input id="em" className="input" dir="ltr" type="email" autoComplete="email" value={v.email} onChange={set('email')} /></div>
         <div><label className="label" htmlFor="city">شهر</label><input id="city" className="input" list="ob-cities" value={v.city} onChange={set('city')} required /></div>
         <div className="full"><label className="label" htmlFor="addr">نشانی فروشگاه</label><textarea id="addr" className="input" rows={2} value={v.address} onChange={set('address')} required minLength={3} /></div>
+        <div><label className="label" htmlFor="sp">کد پستی فروشگاه</label><input id="sp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.postal_code} onChange={set('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div className="full"><label className="label" htmlFor="desc">دربارهٔ فروشگاه <span className="muted">(اختیاری)</span></label><textarea id="desc" className="input" rows={3} value={v.description_fa} onChange={set('description_fa')} /></div>
         <div className="full"><h3 className="vp-h3">انبار ارسال</h3>
           <label className="vp-check"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> همان نشانی فروشگاه</label></div>
@@ -149,7 +150,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
             <div className="full"><label className="label" htmlFor="wa">نشانی انبار</label><textarea id="wa" className="input" rows={2} value={w.address} onChange={setw('address')} required minLength={3} /></div>
           </>
         )}
-        <div><label className="label" htmlFor="wp">کد پستی انبار <span className="muted">(اختیاری)</span></label><input id="wp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={w.postal_code} onChange={setw('postal_code')} /></div>
+        <div><label className="label" htmlFor="wp">کد پستی انبار</label><input id="wp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={w.postal_code} onChange={setw('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div><label className="label" htmlFor="wt">تلفن انبار <span className="muted">(اختیاری)</span></label><input id="wt" className="input" dir="ltr" type="tel" inputMode="tel" value={w.phone} onChange={setw('phone')} /></div>
       </fieldset>
       <datalist id="ob-cities">{['تهران', 'مشهد', 'اصفهان', 'کرج', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد'].map((c) => <option key={c} value={c} />)}</datalist>
@@ -353,9 +354,12 @@ export function OperationsStep({ st, onState, onNext }: StepProps) {
             <CityChips id="cov" value={v.coverage_cities} onChange={(c) => setV({ ...v, coverage_cities: c })} /></div>
         )}
         {v.delivery_modes.includes('in_person_pickup') && (
-          <div className="full"><label className="label" htmlFor="pk">نشانی تحویل حضوری</label>
-            <textarea id="pk" className="input" rows={2} value={v.pickup_address} onChange={(e) => setV({ ...v, pickup_address: e.target.value })} required aria-describedby="pk-h" />
-            <small id="pk-h" className="muted">این نشانی به خریدارانی که تحویل حضوری را انتخاب کنند نمایش داده می‌شود.</small></div>
+          <>
+            <div className="full"><label className="label" htmlFor="pk">نشانی تحویل حضوری</label>
+              <textarea id="pk" className="input" rows={2} value={v.pickup_address} onChange={(e) => setV({ ...v, pickup_address: e.target.value })} required aria-describedby="pk-h" />
+              <small id="pk-h" className="muted">این نشانی به خریدارانی که تحویل حضوری را انتخاب کنند نمایش داده می‌شود.</small></div>
+            <div><label className="label" htmlFor="pkp">کد پستی محل تحویل</label><input id="pkp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.pickup_postal_code || ''} onChange={(e) => setV({ ...v, pickup_postal_code: e.target.value })} required={st.profile.status !== 'approved'} /></div>
+          </>
         )}
         <div className="full"><label className="label" htmlFor="sh">توضیح ارسال <span className="muted">(اختیاری)</span></label>
           <textarea id="sh" className="input" rows={2} value={v.shipping_note_fa} onChange={(e) => setV({ ...v, shipping_note_fa: e.target.value })} placeholder="مثلاً زمان آماده‌سازی یا روزهای ارسال" /></div>

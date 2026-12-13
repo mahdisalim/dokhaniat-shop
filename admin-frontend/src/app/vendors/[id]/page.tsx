@@ -203,6 +203,7 @@ export default function AdminVendorDetail() {
 
       <section className="card rv-sec" aria-label="فروشگاه">
         {sectionHead('store')}
+        {ob.postal_warnings.length > 0 && <p className="rv-reason" role="status">یادآوری کد پستی: {ob.postal_warnings.join('؛ ')}. این هشدار به‌تنهایی فروشگاه فعال را مسدود نمی‌کند.</p>}
         <dl className="rv-grid">
           <Field k="نام فروشگاه" v={ob.store.shop_name_fa} />
           <Field k="موبایل" ltr v={ob.store.phone} />
@@ -210,6 +211,7 @@ export default function AdminVendorDetail() {
           <Field k="ایمیل" ltr v={ob.store.email} />
           <Field k="شهر" v={ob.store.city} />
           <Field k="نشانی" v={ob.store.address} />
+          <Field k="کد پستی فروشگاه" ltr v={ob.store.postal_code} />
           <Field k="انبار" v={ob.store.warehouse ? `${ob.store.warehouse.city} — ${ob.store.warehouse.address}${ob.store.warehouse.postal_code ? ` (کد پستی ${ob.store.warehouse.postal_code})` : ''}` : ''} />
           <Field k="دربارهٔ فروشگاه" v={ob.store.description_fa} />
         </dl>
@@ -264,6 +266,7 @@ export default function AdminVendorDetail() {
           <Field k="روش‌های تحویل" v={ob.operations.delivery_modes.map((m) => MODE_FA[m] || m).join('، ')} />
           <Field k="شهرهای تحت پوشش" v={ob.operations.coverage_cities.join('، ')} />
           <Field k="نشانی تحویل حضوری" v={ob.operations.pickup_address} />
+          <Field k="کد پستی تحویل حضوری" ltr v={ob.operations.pickup_postal_code} />
           <Field k="توضیح ارسال" v={ob.operations.shipping_note_fa} />
         </dl>
       </section>

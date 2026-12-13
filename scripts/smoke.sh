@@ -119,8 +119,12 @@ echo "== merge guest =="
   -X POST "$BASE/api/orders/cart/merge-guest" >/dev/null || true
 
 echo "== checkout + pay =="
+ADDR=$("${CURL[@]}" "${AUTH[@]}" -H "Content-Type: application/json" \
+  -d '{"label":"Smoke","full_name":"Smoke QA","phone":"09999990080","city":"تهران","line1":"نشانی آزمون","postal_code":"1234567890","is_default":true}' \
+  "$BASE/api/orders/addresses")
+AID=$(python3 -c "import json,sys; print(json.load(sys.stdin)['id'])" <<<"$ADDR")
 ORDER=$("${CURL[@]}" "${AUTH[@]}" -H "Content-Type: application/json" \
-  -d "{\"shipping_address\":\"تهران - تست\"}" "$BASE/api/orders/checkout")
+  -d "{\"address_id\":$AID}" "$BASE/api/orders/checkout")
 OID=$(python3 -c "import json,sys; print(json.load(sys.stdin)['id'])" <<<"$ORDER")
 QA_ORDER_ID="$OID"
 PAY=$("${CURL[@]}" "${AUTH[@]}" -H "Content-Type: application/json" \

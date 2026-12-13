@@ -68,7 +68,7 @@ def test_offer_cart_checkout_suborder_lifecycle(monkeypatch):
     assert line["unit_price_toman"] == 800 and line["offer_id"] == 50 and line["vendor_name_fa"] == "فروشگاه آزمایشی"
     # over the offer's stock
     assert client.post("/cart/items", json={"product_id": 1, "qty": 10, "offer_id": 50}, headers=h).status_code in (400, 409)
-    r = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "in_person_pickup"}}, headers=h)
+    r = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "in_person_pickup"}}, headers=h)
     assert r.status_code == 200, r.text
     order = r.json()
     # The order exists before W0 is disabled; its already-open fulfillment must still complete.
@@ -133,7 +133,7 @@ def test_suborder_and_return_customer_notifications_are_post_commit(monkeypatch)
                                   "deleted_at": None, "platform_offer_id": 1}
     h = _h("81")
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=h).status_code == 200
-    order = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "vendor_direct"}}, headers=h)
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "vendor_modes": {"9": "vendor_direct"}}, headers=h)
     assert order.status_code == 200, order.text
     oid = order.json()["id"]
     assert client.post(f"/internal/mark-paid/{oid}", headers=INTERNAL_HEADERS).status_code == 200
@@ -182,7 +182,7 @@ def test_vendor_shipping_requires_tracking(monkeypatch):
     monkeypatch.setattr(settings, "vendor_events_inline", False)
     h = _h("22")
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1, "offer_id": 50}, headers=h).status_code == 200
-    order = client.post("/checkout", json={"shipping_address": "شیراز"}, headers=h).json()
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "شیراز"}, headers=h).json()
     vid = order["vendor_orders"][0]["id"]
     assert order["vendor_orders"][0]["fulfillment_mode"] == "vendor_direct"
     assert order["vendor_orders"][0]["shipping_toman"] == 50 and order["shipping_toman"] == 50
@@ -218,7 +218,7 @@ def test_suborder_moves_its_own_stock(monkeypatch):
     monkeypatch.setattr(settings, "vendor_events_inline", False)
     h = _h("24")
     assert client.post("/cart/items", json={"product_id": 1, "qty": 2, "offer_id": 50}, headers=h).status_code == 200
-    order = client.post("/checkout", json={"shipping_address": "تبریز"}, headers=h).json()
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تبریز"}, headers=h).json()
     vid = order["vendor_orders"][0]["id"]
     st = lambda body: client.post(f"/internal/vendor-orders/{vid}/status", json=body, headers=INTERNAL_HEADERS)
     client.post(f"/internal/mark-paid/{order['id']}", headers=INTERNAL_HEADERS)

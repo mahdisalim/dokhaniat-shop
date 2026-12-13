@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from test_orders import client, auth, _admin
+from test_orders import client, auth, _admin, checkout_with_saved_address
 from conftest import INTERNAL_HEADERS
 from app import notif_client
 
@@ -24,7 +24,7 @@ def test_order_paid_and_status_change(sent):
     client.put("/admin/shop-settings", json={"sales_phones": ["09120000001"]}, headers=ah)
     h = auth()
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
-    oid = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h).json()["id"]
+    oid = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h).json()["id"]
     assert events(sent) == []  # nothing before payment (#13)
     client.post(f"/internal/mark-paid/{oid}", headers=INTERNAL_HEADERS)
     staff = [p for p in sent if p["event"] == "staff_new_order"][0]

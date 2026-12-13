@@ -161,8 +161,8 @@ def journey(stack, *, check_failure=False):
     cart = call("orders", f"/cart/items/{pid}?channel=wholesale", "PATCH", {"qty": 10}, bh)
     assert cart["total_toman"] == 9000 and not cart["checkout_blocked"]
     address = call("orders", "/addresses", "POST", {"full_name": "آزمون", "phone": "09121230000", "city": "تهران",
-                                                    "line1": "نشانی آزمون"}, bh)
-    checkout = {"channel": "wholesale", "shipping_address": "نشانی آزمون", "address_id": address["id"]}
+                                                    "line1": "نشانی آزمون", "postal_code": "1234567890"}, bh)
+    checkout = {"channel": "wholesale", "address_id": address["id"]}
     quote = call("orders", "/checkout/delivery-options", "POST", checkout, bh)
     assert quote["groups"][0]["chosen"]
     order = call("orders", "/checkout", "POST", checkout, bh)

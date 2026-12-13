@@ -30,11 +30,12 @@ export type AuditRow = { id: number; action: string; entity: string; entity_id: 
 export type VendorOnboarding = {
   profile: VendorProfile;
   identity: { entity_type: string; first_name: string; last_name: string; national_id_set: boolean; national_id_masked: string; company_name: string; company_national_id: string; company_reg_no: string };
-  store: { shop_name_fa: string; slug: string; description_fa: string; contact_name: string; phone: string; email: string; landline: string; city: string; address: string; logo_url: string | null;
+  store: { shop_name_fa: string; slug: string; description_fa: string; contact_name: string; phone: string; email: string; landline: string; city: string; address: string; postal_code: string; logo_url: string | null;
     warehouse: { title: string; province: string; city: string; address: string; postal_code: string; phone: string } | null };
   licenses: VLicense[]; license_types: { key: string; label_fa: string; required: boolean }[]; documents: VDoc[];
   finance: { iban_set: boolean; iban_masked: string; holder_name: string; bank_name: string };
-  operations: { sales_mode: string; delivery_modes: string[]; pickup_address: string; coverage_cities: string[]; shipping_note_fa: string };
+  operations: { sales_mode: string; delivery_modes: string[]; pickup_address: string; pickup_postal_code: string; coverage_cities: string[]; shipping_note_fa: string };
+  postal_warnings: string[];
   sections: Record<SectionKey, SectionState>; can_submit: boolean; can_sell: boolean; selling_blocked_reason: string; selling_blocked_fa: string;
   audit: AuditRow[];
 };
