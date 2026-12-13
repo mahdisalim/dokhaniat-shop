@@ -333,7 +333,13 @@ export function TasteBuilderResourceManager({ config }: { config: ResourceConfig
   </section>;
 }
 
-function QuestionOptionForm({ kind, row, setRow, sources }: { kind: 'questions' | 'options'; row: Row; setRow: (next: Row) => void; sources: Sources }) {
+function QuestionOptionForm({ kind, row, setRow, sources, question, budgetRanges }: {
+  kind: 'questions' | 'options'; row: Row; setRow: (next: Row) => void; sources: Sources;
+  question?: Row; budgetRanges: Choice[];
+}) {
+  const optionValueField: FieldDef = question?.dimension_key === 'budget'
+    ? { key: 'value', label: 'بازهٔ بودجه', kind: 'select', options: budgetRanges, createOnly: true }
+    : { key: 'value', label: 'کلید گزینه', kind: 'text', createOnly: true };
   const fields: FieldDef[] = kind === 'questions' ? [
     { key: 'key', label: 'کلید پرسش', kind: 'text', createOnly: true },
     { key: 'dimension_key', label: 'بُعد', kind: 'select', source: 'dimensions' },
@@ -344,7 +350,7 @@ function QuestionOptionForm({ kind, row, setRow, sources }: { kind: 'questions' 
     { key: 'help_fa', label: 'راهنمای پرسش', kind: 'textarea' },
     { key: 'is_active', label: 'فعال', kind: 'boolean' }, { key: 'sort_order', label: 'ترتیب نمایش', kind: 'number' },
   ] : [
-    { key: 'value', label: 'کلید گزینه', kind: 'text', createOnly: true },
+    optionValueField,
     { key: 'label_fa', label: 'متن گزینه', kind: 'text' },
     { key: 'is_active', label: 'فعال', kind: 'boolean' }, { key: 'sort_order', label: 'ترتیب نمایش', kind: 'number' },
   ];
@@ -372,6 +378,7 @@ function QuestionOptionForm({ kind, row, setRow, sources }: { kind: 'questions' 
 export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'options' }) {
   const [tests, setTests] = useState<Row[]>([]);
   const [sources, setSources] = useState<Sources>({ interfaces: [], values: [], slots: [], dimensions: [], tests: [], productTypes: [], products: [], tagMaps: [] });
+  const [budgetRanges, setBudgetRanges] = useState<Choice[]>([]);
   const [testKey, setTestKey] = useState('');
   const [detail, setDetail] = useState<Row | null>(null);
   const [questionId, setQuestionId] = useState('');
@@ -384,6 +391,19 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
   const title = kind === 'questions' ? 'پرسش‌ها' : 'گزینه‌های پاسخ';
 
   useEffect(() => { void loadSources().then(setSources); }, []);
+  useEffect(() => {
+    if (kind !== 'options') return;
+    let active = true;
+    api<Row[]>('/catalog/admin/taste/settings').then((rows) => {
+      const setting = (Array.isArray(rows) ? rows : []).find((row) => row.key === 'budget_ranges');
+      const value = setting?.value;
+      const ranges = Array.isArray(value) ? value : Array.isArray(value?.ranges) ? value.ranges : [];
+      const choices = ranges.filter((range: Row) => range.key != null && String(range.key) !== '')
+        .map((range: Row) => ({ value: String(range.key), label: String(range.label_fa || range.key) }));
+      if (active) setBudgetRanges(choices);
+    }).catch(() => { if (active) setBudgetRanges([]); });
+    return () => { active = false; };
+  }, [kind]);
   useEffect(() => {
     api<Row[]>('/catalog/admin/taste/tests').then((items) => {
       const next = Array.isArray(items) ? items : [];
@@ -452,7 +472,8 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
     <div className="taste-admin-list">{records.map((row) => <button type="button" key={row.id} className={`btn sm secondary ${recordId === row.id ? 'active' : ''}`} onClick={() => select(row)}>
       {row.label_fa || row.key || row.value} · {row.id}
     </button>)}{!records.length && <p className="muted">داده‌ای برای نمایش نیست.</p>}</div>
-    {form && Object.keys(form).length > 0 && <QuestionOptionForm kind={kind} row={form} setRow={setFormRow} sources={sources} />}
+    {kind === 'options' && question?.dimension_key === 'budget' && budgetRanges.length === 0 && <p className="muted">ابتدا کلیدهای بازهٔ بودجه را در تنظیمات تعریف کنید.</p>}
+    {form && Object.keys(form).length > 0 && <QuestionOptionForm kind={kind} row={form} setRow={setFormRow} sources={sources} question={question} budgetRanges={budgetRanges} />}
     {kind === 'questions' && <details className="cms-sub" onToggle={(event) => {
       if ((event.currentTarget as HTMLDetailsElement).open && !advanced) setRaw(JSON.stringify(form, null, 2));
       setAdvanced((event.currentTarget as HTMLDetailsElement).open);

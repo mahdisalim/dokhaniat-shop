@@ -111,9 +111,10 @@ function BuilderTools({ screen }: { screen: 'pairTest' | 'builderSettings' }) {
     {screen === 'builderSettings' && <section className="card stack">
       <h2>سیاست انتشار ست آماده</h2>
       {settings ? <>
-        <label className="stack"><span>رفتار با سازگاری نامشخص</span><select className="input" value={settings.unknown_policy || ''} onChange={(e) => setSettings({ ...settings, unknown_policy: e.target.value })}>
-          <option value="">انتخاب سیاست</option><option value="block">مسدودکردن</option><option value="allow_with_warning">اجازه با هشدار</option>
+        <label className="stack"><span>رفتار با سازگاری نامشخص</span><select className="input" value={settings.unknown_policy === 'block' ? 'allow_with_warning' : (settings.unknown_policy || 'allow_with_warning')} onChange={(e) => setSettings({ ...settings, unknown_policy: e.target.value })}>
+          <option value="allow_with_warning">اجازه با هشدار</option>
         </select></label>
+        <p className="muted">سازگاری نامشخص یا ناسازگار فقط هشدار می‌دهد و هرگز مانع ساخت یا خرید نمی‌شود.</p>
         <label className="stack"><span>حداقل پوشش لازم برای انتشار (%)</span><input className="input" type="number" min="0" max="100" value={settings.min_slot_coverage_for_publish} onChange={(e) => { if (e.target.value !== '') setSettings({ ...settings, min_slot_coverage_for_publish: Number(e.target.value) }); }} /></label>
         <button type="button" className="btn sm" disabled={busy} onClick={() => void saveSettings()}>ذخیرهٔ تنظیمات</button>
       </> : <p className="muted">در حال بارگذاری تنظیمات…</p>}
