@@ -148,23 +148,26 @@ def main():
         if _product_values(db, hidden_sku) is not None:
             raise AssertionError("failed create left a product behind")
 
-        # A pre-existing SKU must fail before vendor settings or product fields change.
+        # The hidden-vendor fixture may itself recalculate offer flags. Snapshot immediately
+        # before this invocation to isolate whether the SKU guard changes the existing row.
+        collision_before_guard = _product_values(db, collision_sku)
         result, payload = _run("create", collision_sku, secrets.token_hex(32))
         if result.returncode == 0 or payload.get("error") != "sku_exists":
             raise AssertionError("existing SKU was not refused")
         db.expire_all()
         _assert_product_unchanged(
-            db, collision_sku, collision_values, "SKU collision modified an unowned product"
+            db, collision_sku, collision_before_guard, "SKU collision modified an unowned product"
         )
         if _vendor_values(db) != hidden_snapshot:
             raise AssertionError("SKU collision changed platform vendor settings")
 
+        collision_before_wrong_cleanup = _product_values(db, collision_sku)
         result, payload = _run("cleanup", collision_sku, secrets.token_hex(32))
         if result.returncode == 0 or payload.get("error") != "ownership_mismatch":
             raise AssertionError("cleanup accepted an unowned product")
         db.expire_all()
         _assert_product_unchanged(
-            db, collision_sku, collision_values, "cleanup deleted an unowned product"
+            db, collision_sku, collision_before_wrong_cleanup, "cleanup deleted an unowned product"
         )
 
         vendor = db.get(Vendor, settings.platform_vendor_id)
