@@ -1,15 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TasteBuilderNestedManager, TasteBuilderResourceManager, type ResourceConfig } from '@/components/admin/TasteBuilderAdminForms';
 import { api } from '@/lib/api';
 import { FEATURES } from '@/lib/features';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
 
 type Row = Record<string, any>;
-type ResourceConfig = {
-  title: string; path: string; idKey: string; canDelete?: boolean; readOnlyFields?: string[];
-};
-
 const resources: Record<string, ResourceConfig> = {
   slots: { title: 'اسلات‌ها', path: '/catalog/admin/hookah-builder/slots', idKey: 'id' },
   interfaces: { title: 'رابط‌ها', path: '/catalog/admin/hookah-builder/interfaces', idKey: 'id' },
@@ -49,193 +46,9 @@ const screens = [
   { key: 'events', label: 'رویدادها', group: 'گزارش‌ها' },
 ];
 
-function displayLabel(row: Row, idKey: string) {
-  return String(row.label_fa || row.title_fa || row.key || row.code || row.name_fa || `${idKey}: ${row[idKey]}`);
-}
+const JsonResourceManager = TasteBuilderResourceManager;
 
-function JsonResourceManager({ config }: { config: ResourceConfig }) {
-  const [rows, setRows] = useState<Row[]>([]);
-  const [selected, setSelected] = useState<Row | null>(null);
-  const [raw, setRaw] = useState('{}');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setMessage('');
-    try {
-      const result = await api<Row[]>(config.path);
-      setRows(Array.isArray(result) ? result : []);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'دریافت اطلاعات انجام نشد.');
-    } finally { setLoading(false); }
-  }, [config.path]);
-  useEffect(() => { void load(); }, [load]);
-
-  function startNew() { setSelected(null); setRaw('{}'); setMessage('ساختار خالی آماده است؛ دادهٔ واقعی را وارد کنید.'); }
-  function select(row: Row) { setSelected(row); setRaw(JSON.stringify(row, null, 2)); setMessage(''); }
-
-  async function save() {
-    setBusy(true); setMessage('');
-    try {
-      const body = JSON.parse(raw);
-      if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('بدنه باید یک شیء JSON باشد.');
-      if (selected) for (const key of config.readOnlyFields || []) delete body[key];
-      const identifier = selected?.[config.idKey];
-      const path = selected ? `${config.path}/${encodeURIComponent(String(identifier))}` : config.path;
-      const result = await api<Row>(path, { method: selected ? 'PATCH' : 'POST', body: JSON.stringify(body) });
-      setSelected(result);
-      setRaw(JSON.stringify(result, null, 2));
-      setMessage(selected ? 'تغییر ذخیره شد.' : 'رکورد ساخته شد.');
-      await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'ذخیره انجام نشد.');
-    } finally { setBusy(false); }
-  }
-
-  async function remove() {
-    if (!selected || config.canDelete === false || !window.confirm('این رکورد حذف شود؟ این کار ممکن است داده‌های وابسته را هم پاک کند.')) return;
-    setBusy(true); setMessage('');
-    try {
-      await api(`${config.path}/${encodeURIComponent(String(selected[config.idKey]))}`, { method: 'DELETE' });
-      setSelected(null); setRaw('{}'); setMessage('رکورد حذف شد.'); await load();
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'حذف انجام نشد.'); }
-    finally { setBusy(false); }
-  }
-
-  return <section className="stack">
-    <h2>{config.title}</h2>
-    <p className="muted">اطلاعات از کاتالوگ خوانده می‌شود؛ هیچ محصول نمونه‌ای ساخته نشده است.</p>
-    <div className="row" style={{ flexWrap: 'wrap' }}>
-      <button type="button" className="btn sm" onClick={startNew}>رکورد جدید</button>
-      <button type="button" className="btn secondary sm" onClick={() => void load()} disabled={loading}>تازه‌سازی</button>
-    </div>
-    <div className="taste-admin-list" aria-label={`فهرست ${config.title}`}>
-      {loading ? <p role="status">در حال بارگذاری…</p> : rows.length ? rows.map((row) => (
-        <button type="button" key={String(row[config.idKey])} className={`btn sm secondary ${selected?.[config.idKey] === row[config.idKey] ? 'active' : ''}`}
-          onClick={() => select(row)}>
-          {displayLabel(row, config.idKey)} · {config.idKey}: {String(row[config.idKey])}
-        </button>
-      )) : <p className="muted">رکوردی ثبت نشده است.</p>}
-    </div>
-    <label className="stack" style={{ gap: 6 }}>
-      <span>{selected ? 'ویرایش رکورد' : 'ساخت رکورد'} به‌صورت JSON</span>
-      <textarea className="input" aria-label={`${config.title} به‌صورت JSON`} dir="ltr" rows={14}
-        style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }} value={raw} onChange={(event) => setRaw(event.target.value)} />
-    </label>
-    <div className="row" style={{ flexWrap: 'wrap' }}>
-      <button type="button" className="btn sm" disabled={busy} onClick={() => void save()}>{busy ? 'در حال ذخیره…' : selected ? 'ذخیرهٔ تغییر' : 'ایجاد'}</button>
-      {config.canDelete !== false && selected && <button type="button" className="btn secondary sm" disabled={busy} onClick={() => void remove()}>حذف</button>}
-    </div>
-    {message && <p className="muted" role="status">{message}</p>}
-  </section>;
-}
-
-function NestedTasteManager({ kind }: { kind: 'questions' | 'options' }) {
-  const [tests, setTests] = useState<Row[]>([]);
-  const [testKey, setTestKey] = useState('');
-  const [detail, setDetail] = useState<Row | null>(null);
-  const [questionId, setQuestionId] = useState('');
-  const [recordId, setRecordId] = useState<number | null>(null);
-  const [raw, setRaw] = useState('{}');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const title = kind === 'questions' ? 'پرسش‌ها' : 'گزینه‌های پاسخ';
-
-  useEffect(() => {
-    api<Row[]>('/catalog/admin/taste/tests').then((rows) => {
-      const items = Array.isArray(rows) ? rows : [];
-      setTests(items); setTestKey((current) => current || items[0]?.key || '');
-    }).catch((error) => setMessage(error instanceof Error ? error.message : 'دریافت تست‌ها انجام نشد.'));
-  }, []);
-
-  const loadDetail = useCallback(async (key = testKey) => {
-    if (!key) { setDetail(null); return; }
-    try {
-      const data = await api<Row>(`/catalog/admin/taste/tests/${encodeURIComponent(key)}`);
-      setDetail(data); setMessage('');
-      if (kind === 'options') setQuestionId((current) => current || String(data.questions?.[0]?.id || ''));
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'دریافت جزئیات تست انجام نشد.'); }
-  }, [kind, testKey]);
-  useEffect(() => { void loadDetail(testKey); setRecordId(null); setRaw('{}'); }, [loadDetail, testKey]);
-
-  const questions: Row[] = detail?.questions || [];
-  const question = questions.find((row) => String(row.id) === questionId) || questions[0];
-  const records: Row[] = kind === 'questions' ? questions : question?.options || [];
-
-  function startNew() { setRecordId(null); setRaw('{}'); setMessage('ساختار خالی آماده است؛ مقدارها را با دادهٔ واقعی تکمیل کنید.'); }
-  function select(row: Row) { setRecordId(row.id); setRaw(JSON.stringify(row, null, 2)); setMessage(''); }
-
-  async function save() {
-    if (!testKey) { setMessage('ابتدا تست را انتخاب کنید.'); return; }
-    if (kind === 'options' && !question) { setMessage('ابتدا پرسشی بسازید یا انتخاب کنید.'); return; }
-    setBusy(true); setMessage('');
-    try {
-      const body: Row = JSON.parse(raw);
-      if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('بدنه باید یک شیء JSON باشد.');
-      let path: string;
-      if (kind === 'questions') {
-        delete body.id; delete body.test_key; delete body.options;
-        path = recordId ? `/catalog/admin/taste/questions/${recordId}` : `/catalog/admin/taste/tests/${encodeURIComponent(testKey)}/questions`;
-      } else {
-        delete body.id;
-        if (recordId) delete body.value;
-        path = recordId ? `/catalog/admin/taste/options/${recordId}` : `/catalog/admin/taste/questions/${question.id}/options`;
-      }
-      const result = await api<Row>(path, { method: recordId ? 'PATCH' : 'POST', body: JSON.stringify(body) });
-      setRecordId(result.id); setRaw(JSON.stringify(result, null, 2));
-      setMessage(recordId ? 'تغییر ذخیره شد.' : 'رکورد ساخته شد.');
-      await loadDetail();
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'ذخیره انجام نشد.'); }
-    finally { setBusy(false); }
-  }
-
-  async function remove() {
-    if (!recordId || !window.confirm('این مورد حذف شود؟')) return;
-    setBusy(true); setMessage('');
-    try {
-      const path = kind === 'questions' ? `/catalog/admin/taste/questions/${recordId}` : `/catalog/admin/taste/options/${recordId}`;
-      await api(path, { method: 'DELETE' });
-      setRecordId(null); setRaw('{}'); setMessage('حذف شد.'); await loadDetail();
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'حذف انجام نشد.'); }
-    finally { setBusy(false); }
-  }
-
-  return <section className="stack">
-    <h2>{title}</h2>
-    <label className="stack" style={{ gap: 6 }}>
-      <span>تست</span>
-      <select className="input" value={testKey} onChange={(event) => { setTestKey(event.target.value); setQuestionId(''); }}>
-        <option value="">انتخاب تست</option>{tests.map((test) => <option key={test.key} value={test.key}>{test.title_fa} ({test.key})</option>)}
-      </select>
-    </label>
-    {kind === 'options' && <label className="stack" style={{ gap: 6 }}>
-      <span>پرسش</span>
-      <select className="input" value={question?.id ?? ''} onChange={(event) => { setQuestionId(event.target.value); setRecordId(null); setRaw('{}'); }}>
-        <option value="">انتخاب پرسش</option>{questions.map((row) => <option key={row.id} value={row.id}>{row.label_fa} ({row.key})</option>)}
-      </select>
-    </label>}
-    <div className="taste-admin-list">
-      {records.map((row) => <button type="button" className={`btn sm secondary ${recordId === row.id ? 'active' : ''}`} key={row.id} onClick={() => select(row)}>
-        {row.label_fa || row.key || row.value} · {row.id}
-      </button>)}
-      {!records.length && <p className="muted">داده‌ای برای نمایش نیست.</p>}
-    </div>
-    <p className="muted">فیلدهای اصلی: {kind === 'questions' ? 'key, dimension_key, label_fa, answer_kind, allow_unsure, help_fa, branch, is_active, sort_order' : 'value, label_fa, effects, is_active, sort_order. مقدار value پس از ایجاد تغییر نمی‌کند.'}</p>
-    <label className="stack" style={{ gap: 6 }}>
-      <span>{recordId ? 'ویرایش' : 'ساخت'} به‌صورت JSON</span>
-      <textarea className="input" aria-label={`${title} به‌صورت JSON`} dir="ltr" rows={14} style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }} value={raw} onChange={(event) => setRaw(event.target.value)} />
-    </label>
-    <div className="row" style={{ flexWrap: 'wrap' }}>
-      <button type="button" className="btn sm" disabled={busy} onClick={() => void save()}>{busy ? 'در حال ذخیره…' : recordId ? 'ذخیرهٔ تغییر' : 'ایجاد'}</button>
-      {recordId !== null && <button type="button" className="btn secondary sm" disabled={busy} onClick={() => void remove()}>حذف</button>}
-      <button type="button" className="btn secondary sm" onClick={startNew}>رکورد جدید</button>
-      <button type="button" className="btn secondary sm" disabled={busy || !testKey} onClick={() => void loadDetail()}>تازه‌سازی</button>
-    </div>
-    {message && <p className="muted" role="status">{message}</p>}
-  </section>;
-}
+const NestedTasteManager = TasteBuilderNestedManager;
 
 function CoveragePanel({ kind }: { kind: 'builder' | 'taste' }) {
   const [data, setData] = useState<Row | null>(null);
