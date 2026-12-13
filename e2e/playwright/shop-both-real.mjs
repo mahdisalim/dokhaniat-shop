@@ -57,7 +57,7 @@ try {
     await card.getByRole('link', { name: 'کالای آزمون', exact: true }).click();
     const [retailResponse] = await Promise.all([
       page.waitForResponse(r => r.url().includes('/orders/cart/items') && r.request().method() === 'POST'),
-      page.locator('.buybox').getByRole('button', { name: 'افزودن', exact: true }).click(),
+      page.locator('.buybox article').filter({ hasText: 'فروشگاه آزمون' }).getByRole('button', { name: 'افزودن', exact: true }).click(),
     ]);
     assert.equal(retailResponse.status(), 200);
     assert.equal((await retailResponse.json()).total_toman, 2000);
