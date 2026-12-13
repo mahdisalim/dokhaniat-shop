@@ -351,6 +351,22 @@ def test_taste_builder_event_counters_are_aggregated_and_reject_personal_fields(
     assert "private@example.test" not in report.text
 
 
+def test_taste_builder_events_are_rate_limited_per_client(monkeypatch):
+    from app.taste import events_api
+
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    monkeypatch.setattr(events_api, "EVENT_RATE_LIMIT", 2)
+    event = {"event": "taste_start", "test_key": "general", "entry_key": "test_page"}
+    headers = {"X-Real-IP": "198.51.100.27"}
+
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    limited = client.post("/taste-builder/events", json=event, headers=headers)
+    assert limited.status_code == 429
+    assert limited.json()["detail"]["code"] == "rate_limited"
+    assert int(limited.headers["Retry-After"]) > 0
+
+
 def test_admin_taste_preview_uses_scorer_without_persisting_customer_result():
     _seed_taste_test_shells()
     response = client.post("/admin/taste/preview/general", headers=_headers(), json={"answers": {}})
@@ -360,6 +376,33 @@ def test_admin_taste_preview_uses_scorer_without_persisting_customer_result():
     db = Session()
     try:
         assert db.query(TasteResult).count() == 0
+    finally:
+        db.close()
+
+
+def test_delete_test_with_results_disables_it_and_preserves_results():
+    _seed_taste_test_shells()
+    db = Session()
+    try:
+        db.add(TasteResult(
+            guest_token="00000000-0000-4000-8000-000000000007",
+            test_key="hookah",
+            answers_json="{}",
+            profile_json="{}",
+            recs_snapshot_json="{}",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.delete("/admin/taste/tests/hookah", headers=_headers())
+    assert response.status_code == 200, response.text
+    assert response.json() == {"deleted": False, "disabled": True}
+    db = Session()
+    try:
+        assert db.query(TasteResult).filter_by(test_key="hookah").count() == 1
+        assert db.query(TasteTest).filter_by(key="hookah").one().enabled is False
+        assert db.query(TasteQuestion).filter_by(test_key="hookah").count() > 0
     finally:
         db.close()
 
@@ -569,3 +612,48 @@ def test_taste_engine_uses_admin_rules_and_only_recommends_tagged_retail_product
     db.close()
     out_of_stock = client.get("/taste/me/recommendations", headers=guest_headers)
     assert out_of_stock.json()["tests"][0]["recommendations"]["by_dimension"][0]["items"] == []
+
+
+def test_type_ranking_breaks_score_ties_by_stock_then_admin_order():
+    _seed_taste_test_shells()
+    from app.taste.engine_api import _type_rankings
+
+    db = Session()
+    try:
+        db.add_all([
+            ProductType(key="hookah-tobacco", label_fa="Hookah", is_active=True, sort_order=1),
+            ProductType(key="pipe-tobacco", label_fa="Pipe", is_active=True, sort_order=2),
+            Vendor(id=777, slug="ranking-vendor", name_fa="Ranking vendor", kind="third_party", status="active"),
+        ])
+        db.flush()
+        db.query(TasteTest).filter_by(key="hookah").one().sort_order = 10
+        db.query(TasteTest).filter_by(key="pipe").one().sort_order = 20
+        db.add_all([
+            TasteTypeRule(test_type_key="hookah", rule_kind="answer_score", dimension_key="type", option_value="hookah", score=1),
+            TasteTypeRule(test_type_key="pipe", rule_kind="answer_score", dimension_key="type", option_value="hookah", score=1),
+            TasteTypeRule(test_type_key="hookah", rule_kind="product_mapping", product_type_key="hookah-tobacco"),
+            TasteTypeRule(test_type_key="pipe", rule_kind="product_mapping", product_type_key="pipe-tobacco"),
+        ])
+        for product_type, sku, stock in (
+            ("hookah-tobacco", "RANK-HOOKAH", 1),
+            ("pipe-tobacco", "RANK-PIPE-1", 1),
+            ("pipe-tobacco", "RANK-PIPE-2", 1),
+        ):
+            product = Product(sku=sku, name_fa=sku, product_type=product_type, specs_json="{}", is_active=True)
+            db.add(product)
+            db.flush()
+            db.add(Offer(
+                product_id=product.id, vendor_id=777, price_toman=1000,
+                stock=stock, reserved=0, sale_mode="retail", is_active=True, mirrors_product=False,
+            ))
+        db.commit()
+
+        rankings = _type_rankings(db, {"general:type": "hookah"})
+        assert [row["test_type_key"] for row in rankings[:2]] == ["pipe", "hookah"]
+
+        db.query(Offer).join(Product).filter(Product.sku == "RANK-PIPE-2").one().stock = 0
+        db.commit()
+        rankings = _type_rankings(db, {"general:type": "hookah"})
+        assert [row["test_type_key"] for row in rankings[:2]] == ["hookah", "pipe"]
+    finally:
+        db.close()
