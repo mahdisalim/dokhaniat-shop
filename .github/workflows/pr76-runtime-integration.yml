@@ -231,7 +231,9 @@ jobs:
         shell: bash
         run: |
           set +e
-          if [ -f "$RUNNER_TEMP/pr76-compose.env" ]; then
-            docker compose --env-file "$RUNNER_TEMP/pr76-compose.env" -f docker-compose.yml -f "$RUNNER_TEMP/pr76-compose.override.yml" down --volumes --remove-orphans
+          if [ -f "$RUNNER_TEMP/pr76-compose.env" ] && [ -f "$RUNNER_TEMP/pr76-compose.override.yml" ]; then
+            docker compose --env-file "$RUNNER_TEMP/pr76-compose.env" -f docker-compose.yml -f "$RUNNER_TEMP/pr76-compose.override.yml" down --volumes --remove-orphans || true
           fi
-          docker network rm "${PROXY_NETWORK_NAME:-unused}" >/dev/null 2>&1
+          if [ -n "${PROXY_NETWORK_NAME:-}" ]; then
+            docker network rm "$PROXY_NETWORK_NAME" >/dev/null 2>&1 || true
+          fi
