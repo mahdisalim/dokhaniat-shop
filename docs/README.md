@@ -5,6 +5,7 @@ This directory holds architecture notes, operations decisions, migration guides,
 ## Main references
 
 - [operations-current.md](operations-current.md): code-based operational inventory and verification limits.
+- [documentation-review.md](documentation-review.md): scope of this review and unverified items.
 - [architecture.md](architecture.md): architectural vision and historical phase plans; verify implementation against current code.
 - [notifications.md](notifications.md): outbox, providers, templates, and delivery behavior.
 - [ADR-guest-otp.md](ADR-guest-otp.md): guest and OTP decisions; `OTP_DEV_ECHO` is off by default, QA-only with an allowlist, and must remain off for real users.
