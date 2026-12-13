@@ -1,4 +1,5 @@
 import json
+import httpx  # noqa: F401 - tests patch outbound HTTP through app.main.httpx
 import uuid
 from app.roles import is_super_admin
 from app.vendor_split import item_vendor, split_order

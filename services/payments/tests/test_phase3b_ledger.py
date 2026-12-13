@@ -235,7 +235,6 @@ def test_ledger_export_applies_a_commit_lag(monkeypatch):
     L.sync_order(db, o, now=NOW)
     db.commit()
     row = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="vendor").first()
-    row.reference = None
     row.updated_at = datetime.now(timezone.utc) - timedelta(seconds=30)
     db.commit()
     monkeypatch.setattr(settings, "ledger_export_lag_sec", 60)
@@ -247,6 +246,14 @@ def test_ledger_export_applies_a_commit_lag(monkeypatch):
     stable = client.get("/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500}).json()
     exported = next(entry for entry in stable["entries"] if entry["ref_key"] == row.ref_key)
     assert exported["reference"] == ""
+    row.reference = None
+    with db.no_autoflush:
+        missing_reference = client.get(
+            "/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500},
+        ).json()
+    missing_exported = next(entry for entry in missing_reference["entries"] if entry["ref_key"] == row.ref_key)
+    assert missing_exported["reference"] == ""
+    db.rollback()
     db.close()
 
 
