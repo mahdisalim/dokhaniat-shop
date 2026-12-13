@@ -201,7 +201,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
     setReadySets([]);
     setReadySetsLoading(true);
     setReadySetsError('');
-    api<HookahReadySet[]>('/hookah-builder/ready-sets', { auth: false })
+    api<HookahReadySet[]>('/catalog/hookah-builder/ready-sets', { auth: false })
       .then((rows) => { if (!cancelled) setReadySets(Array.isArray(rows) ? rows : []); })
       .catch((loadError) => { if (!cancelled) setReadySetsError(errorText(loadError)); })
       .finally(() => { if (!cancelled) setReadySetsLoading(false); });
