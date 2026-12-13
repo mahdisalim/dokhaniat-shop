@@ -178,6 +178,9 @@ def main():
         baseline_products = db.query(Product).count()
 
         token = secrets.token_hex(32)
+        # Preserve ownership before invoking the helper so an assertion failure
+        # after creation can still remove only this run's product.
+        owned_token = token
         result, payload = _run("create", owned_sku, token)
         if result.returncode != 0 or payload.get("sku") != owned_sku:
             raise AssertionError(f"owned fixture creation failed: {payload}")
@@ -214,6 +217,7 @@ def main():
         result, payload = _run("cleanup", owned_sku, token)
         if result.returncode != 0 or payload.get("deleted") != 1:
             raise AssertionError(f"owned cleanup failed: {payload}")
+        owned_token = None
         db.expire_all()
         if _product_values(db, owned_sku) is not None:
             raise AssertionError("owned product remains after cleanup")
@@ -255,3 +259,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
