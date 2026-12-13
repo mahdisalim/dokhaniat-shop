@@ -304,4 +304,3 @@ def admin_set_status(ticket_id: int, payload: dict, db: Session = Depends(get_db
     db.commit()
     t = db.query(SupportTicket).options(joinedload(SupportTicket.messages)).filter(SupportTicket.id == ticket_id).first()
     return _ticket_out(t, with_messages=True)
-

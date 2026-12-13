@@ -464,4 +464,3 @@ def put_shop_settings(body: SettingsIn, db: Session = Depends(get_db), _: dict =
     set_setting(db, "sales_phones", json.dumps(phones, ensure_ascii=False))
     db.commit()
     return {"sales_phones": phones}
-

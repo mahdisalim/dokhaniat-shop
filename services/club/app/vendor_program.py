@@ -837,4 +837,3 @@ def internal_save_vendor_affiliate_bonus(vendor_id: int, body: VendorAffiliateBo
     db.add(row); db.commit(); db.refresh(row)
     return {"id": row.id, "vendor_id": row.vendor_id, "scope": row.scope, "scope_id": row.scope_id,
         "extra_bp": row.extra_bp, "active": row.active}
-

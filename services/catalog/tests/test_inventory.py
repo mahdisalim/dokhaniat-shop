@@ -225,4 +225,3 @@ def test_quote_hold_insufficient_and_release():
     p = db.query(Product).get(pid)
     assert p.reserved == 0
     db.close()
-

@@ -374,4 +374,3 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install ruff==0.17.7
       - run: ruff check services/catalog services/orders services/vendor
-

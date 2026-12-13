@@ -111,4 +111,3 @@ def export_open_payouts(
             } for item in items],
         })
     return {"payouts": payouts, "next_id": batches[-1].id if batches else after_id, "more": more}
-

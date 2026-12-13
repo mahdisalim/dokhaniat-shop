@@ -436,4 +436,3 @@ def test_cors_same_origin_only_p3():
     assert "access-control-allow-credentials" not in ok.headers
     bad = client.get("/products", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in bad.headers
-

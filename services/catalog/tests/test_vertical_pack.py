@@ -94,4 +94,3 @@ def test_articles_from_vertical_pack(monkeypatch):
     arts = plan_seed.load_articles()
     assert len(arts) >= 3 and all(a["status"] == "published" and a["cover"] for a in arts)
     assert all(not a["slug"].startswith("what-is-bms") for a in arts)
-

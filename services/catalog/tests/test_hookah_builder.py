@@ -388,4 +388,3 @@ def test_coverage_reports_missing_fields_for_active_products_by_slot():
     assert set(stem["missing_products"][0]["missing_interfaces"]) == {"bowl_seat", "downstem_depth"}
     assert slots["tobacco"]["kind"] == "flavor_suggest"
     assert slots["tobacco"]["is_optional"] is True
-

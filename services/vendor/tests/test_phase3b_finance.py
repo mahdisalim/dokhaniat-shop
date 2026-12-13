@@ -39,4 +39,3 @@ def test_phase3b_finance_and_payout_accounts(monkeypatch):
     db2.query(VendorPayoutAccount).filter(VendorPayoutAccount.profile_id == pid).delete()
     db2.query(VendorProfile).filter(VendorProfile.id == pid).delete()
     db2.commit(); db2.close(); db.close()
-

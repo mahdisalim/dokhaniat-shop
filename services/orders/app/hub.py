@@ -348,4 +348,3 @@ def router(require_admin) -> APIRouter:
         return shipment_out(db, s)
 
     return r
-

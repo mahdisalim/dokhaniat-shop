@@ -447,4 +447,3 @@ def test_wholesale_channel_preserves_allocations_and_csv(monkeypatch):
     batch = client.post("/admin/payouts", json={"vendor_ids": [141]}, headers=ADM).json()
     report = client.get(f"/admin/payouts/{batch['id']}/csv", headers=ADM)
     assert report.status_code == 200 and "کانال فروش" in report.text and "wholesale" in report.text
-

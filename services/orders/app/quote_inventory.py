@@ -237,4 +237,3 @@ def sweep_expired_holds(db: Session) -> int:
             db.add(q)
     db.commit()
     return n
-

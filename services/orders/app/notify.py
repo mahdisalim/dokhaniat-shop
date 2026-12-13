@@ -292,4 +292,3 @@ def notify_ticket_admin_reply(ticket, message_id: int, reply: str, status_fa: st
         idempotency_key=f"ticket:{ticket.id}:reply:{message_id}",
         user_id=ticket.user_id,
     )
-

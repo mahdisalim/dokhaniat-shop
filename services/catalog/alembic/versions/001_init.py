@@ -51,4 +51,3 @@ def downgrade() -> None:
     op.drop_table("products")
     op.drop_table("subcategories")
     op.drop_table("categories")
-

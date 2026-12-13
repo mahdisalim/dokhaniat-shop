@@ -426,4 +426,3 @@ def resync_returns(p: VendorProfile = Depends(require_approved), db: Session = D
             n += 1
     db.commit()
     return {"synced": n}
-

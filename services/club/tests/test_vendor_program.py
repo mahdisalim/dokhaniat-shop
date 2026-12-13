@@ -285,4 +285,3 @@ def test_member_prices_and_seller_shipping_are_only_returned_for_active_member(d
         assert response.json()["member_prices_by_offer"] == {"91": 800}
         assert response.json()["vendor_free_shipping_vendor_ids"] == [44]
     app.dependency_overrides.clear()
-

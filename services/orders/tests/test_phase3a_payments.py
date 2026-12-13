@@ -224,4 +224,3 @@ def test_quote_and_wholesale_checkout_reject_another_users_address(checkout_payl
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "address_invalid"
-

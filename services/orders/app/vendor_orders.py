@@ -399,4 +399,3 @@ def admin_router(require_admin) -> APIRouter:
                  "created_at": h.created_at.isoformat() if h.created_at else None} for h in rows]
 
     return r
-

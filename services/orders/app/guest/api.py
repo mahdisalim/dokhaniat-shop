@@ -779,4 +779,3 @@ def admin_patch_consultation(
     row.updated_at = _now()
     db.commit()
     return {"ok": True, "id": row.id, "status": row.status, "converted_order_id": row.converted_order_id}
-

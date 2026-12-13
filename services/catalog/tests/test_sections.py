@@ -326,4 +326,3 @@ def test_delete_section_reassign_guard():
     hit = next(x for x in live["items"] if x["sku"] == "SKU-DEL-SEC")
     assert hit["subcategory_id"] == dest["id"]
     assert client.get("/sections/qa-del-sec").status_code == 404
-

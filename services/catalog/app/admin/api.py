@@ -809,4 +809,3 @@ def admin_stock_adjust(product_id: int, body: StockAdjustIn, request: Request, d
            ip=request.client.host if request.client else "")
     db.commit()
     return _product_dict(p)
-

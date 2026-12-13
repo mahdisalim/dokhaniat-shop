@@ -753,4 +753,3 @@ def checkout_from_quote(db: Session, quote: Quote, *, address: Address, shipping
         f"سفارش #{order.id} ثبت شد و در انتظار پذیرش است.",
     )
     return order
-

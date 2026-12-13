@@ -621,4 +621,3 @@ def project_links(db: Session, project_id: int) -> dict:
             if s.category is not None:
                 sections.append({"name_fa": s.name_fa, "href": f"/category/{s.category.slug}/{s.slug}"})
     return {"category_ids": cats, "subcategory_ids": subs, "sections": sections}
-

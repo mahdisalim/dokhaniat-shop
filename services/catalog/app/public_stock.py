@@ -155,4 +155,3 @@ def to_public_products(rows, db: Session, channel: Channel = "retail") -> list[d
             d["seller_count"] = s["seller_count"]
         out.append(d)
     return out
-
