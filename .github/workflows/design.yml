@@ -106,19 +106,6 @@ jobs:
         if: matrix.service != 'catalog' || github.event.pull_request.number != 64
         run: pytest -q
 
-      - name: Verify vendor plan for current and future dates
-        if: matrix.service == 'club' && github.event.pull_request.number == 67
-        run: pytest -q -s tests/test_vendor_program.py::test_vendor_plan_configuration_and_internal_purchase_flow
-
-  lint-python-services:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install ruff==0.17.7
-      - run: ruff check services/catalog services/orders services/vendor
 
   frontend-builds:
     runs-on: ubuntu-latest
@@ -378,4 +365,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Exercise wallet base backup, WAL archive, and timestamp restore
         run: bash scripts/test-wallet-pitr-restore.sh
+
+  lint-python-services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ruff==0.17.7
+      - run: ruff check services/catalog services/orders services/vendor
 
