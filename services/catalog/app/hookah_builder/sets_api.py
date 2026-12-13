@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.hookah_builder.models import BuilderSlot, HookahBuild
+from app.hookah_builder.engine_api import BuildItem, _validate as validate_build
 from app.marketplace import _sellable, effective, offer_public
 from app.models import Product
 from app.security import require_admin
@@ -72,6 +73,17 @@ def _validated_slots(db: Session, slots: list[SetSlotIn]) -> tuple[list[dict], i
         snapshot_total += price * item.qty
         normalized.append({"slot": item.slot, "product_id": product.id, "offer_id": offer.id, "qty": item.qty})
     return normalized, snapshot_total
+
+
+def _ensure_publishable(db: Session, slots: list[dict], status: str) -> None:
+    if status != "published":
+        return
+    result = validate_build(db, [BuildItem.model_validate(item) for item in slots])
+    if not result["can_publish"]:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "hookah_build_not_publishable", "validation": result},
+        )
 
 
 def _out(db: Session, row: HookahBuild, *, public: bool) -> dict:
@@ -143,6 +155,7 @@ def admin_create_set(payload: SetCreate, db: Session = Depends(get_db)):
     if not title:
         raise HTTPException(status_code=422, detail="عنوان ست الزامی است")
     slots, total = _validated_slots(db, payload.slots)
+    _ensure_publishable(db, slots, payload.status)
     row = HookahBuild(
         share_code=secrets.token_urlsafe(9), source="admin", title_fa=title,
         slots_json=json.dumps(slots, ensure_ascii=False), price_snapshot_toman=total,
@@ -171,6 +184,8 @@ def admin_patch_set(row_id: int, payload: SetPatch, db: Session = Depends(get_db
     for key in ("is_public", "status"):
         if key in changes:
             setattr(row, key, changes[key])
+    if row.status == "published" and any(key in changes for key in ("slots", "status", "is_public")):
+        _ensure_publishable(db, _raw_slots(row), row.status)
     _commit(db, row)
     return _out(db, row, public=False)
 

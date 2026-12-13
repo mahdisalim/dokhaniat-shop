@@ -149,3 +149,17 @@ class HookahBuild(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class HookahBuilderSettings(Base):
+    """Admin-controlled publication policy for hookah builds."""
+    __tablename__ = "hookah_builder_settings"
+    __table_args__ = (
+        CheckConstraint("unknown_policy IN ('block', 'allow_with_warning')", name="ck_hookah_builder_unknown_policy"),
+        CheckConstraint("min_slot_coverage_for_publish BETWEEN 0 AND 100", name="ck_hookah_builder_min_coverage"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    unknown_policy: Mapped[str] = mapped_column(String(24), nullable=False, default="allow_with_warning", server_default="allow_with_warning")
+    min_slot_coverage_for_publish: Mapped[int] = mapped_column(Integer, nullable=False, default=100, server_default="100")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

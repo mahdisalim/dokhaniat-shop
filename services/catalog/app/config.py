@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     orders_service_url: str = ""
     notifications_service_url: str = ""
     feature_hookah_ready_sets: bool = False
+    feature_hookah_builder: bool = False
     public_base_url: str = "http://shop.local"
     # Marketplace (Phase 0). Vendor #1 is the operator's own warehouse; its display name is
     # branding, so it comes from config (white-label).
