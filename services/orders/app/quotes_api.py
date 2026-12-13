@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import httpx  # noqa: F401 - kept as a patch target for existing order tests
 from typing import Literal
 import uuid
 
