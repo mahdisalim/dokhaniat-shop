@@ -29,7 +29,7 @@ function apiPathLiterals(source) {
   // A small number of components choose between literal endpoints before calling api(endpoint).
   for (const match of source.matchAll(/\b(?:const|let)\s+endpoint\s*=\s*([\s\S]*?);/g)) {
     for (const route of match[1].matchAll(/(['"`])([^'"`]+)\1/g)) {
-      paths.push(route[2].split('${')[0]);
+      if (route[2].startsWith('/')) paths.push(route[2].split('${')[0]);
     }
   }
   return paths;
