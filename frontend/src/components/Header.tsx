@@ -258,7 +258,7 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         </div>
         </div>
       </div>
-      {FEATURES.wholesale && <div className="container wholesale-mode">
+      {FEATURES.wholesale && pathname !== '/' && pathname !== '/shop' && <div className="container wholesale-mode">
         <div className="row buy-mode-switch" role="group" aria-label="حالت خرید">
           <button type="button" className={`chip ${buyMode === 'retail' ? 'active' : ''}`}
             aria-pressed={buyMode === 'retail'} onClick={() => selectBuyMode('retail')}>خرده</button>

@@ -351,6 +351,40 @@ def test_wholesale_channel_visibility_tiers_and_suspension(monkeypatch):
     assert c.get(f"/products/{pid}/offers?channel=wholesale").json() == []
 
 
+def test_channel_lists_keep_both_offers_and_sellers_separate(monkeypatch):
+    monkeypatch.setenv("FEATURE_WHOLESALE", "true")
+    c = _c()
+    retail, both, wholesale = (_product(c, sku) for sku in ("CHANNEL-RETAIL", "CHANNEL-BOTH", "CHANNEL-WHOLESALE"))
+    with S() as db:
+        for product_id in (retail, both, wholesale):
+            db.query(Offer).filter_by(product_id=product_id, mirrors_product=True).one().is_active = False
+        db.commit()
+    vendors = [c.post("/internal/vendors", json={"slug": slug, "name_fa": "فروشنده آزمون"}, headers=H).json()["id"]
+               for slug in ("channel-vendor-a", "channel-vendor-b")]
+    for vendor_id in vendors:
+        response = c.put(f"/internal/vendors/{vendor_id}/wholesale", json={"sales_mode": "both", "wholesale_price_visibility": "everyone", "actor_user_id": 1}, headers=H)
+        assert response.status_code == 200
+    def create(vendor_id, product_id, mode, price):
+        data = {"product_id": product_id, "sale_mode": mode, "price_toman": price, "stock": 20}
+        if mode in ("both", "wholesale"):
+            data.update(units_per_pack=1, min_order_qty=2, tiers=[{"min_qty": 2, "price_toman": price}])
+        response = c.post(f"/internal/vendors/{vendor_id}/offers", json=data, headers=H)
+        assert response.status_code == 200, response.text
+    create(vendors[0], retail, "retail", 100)
+    create(vendors[0], both, "both", 200)
+    create(vendors[1], both, "both", 250)
+    create(vendors[1], wholesale, "wholesale", 300)
+    def listing(mode):
+        return c.get("/products", params={"q": "CHANNEL-", "mode": mode}).json()
+    assert {p["id"] for p in listing("retail")} == {retail, both}
+    assert {p["id"] for p in listing("wholesale")} == {both, wholesale}
+    assert len(c.get(f"/products/{both}/offers", params={"channel": "retail"}).json()) == 2
+    assert len(c.get(f"/products/{both}/offers", params={"channel": "wholesale"}).json()) == 2
+    monkeypatch.setenv("FEATURE_WHOLESALE", "false")
+    assert {p["id"] for p in listing("retail")} == {retail, both}
+    assert c.get(f"/products/{both}/offers", params={"channel": "wholesale"}).json() == []
+
+
 def test_wholesale_tier_edits_and_retail_mode_conversion(monkeypatch):
     monkeypatch.setenv("FEATURE_WHOLESALE", "true")
     c = _c()
