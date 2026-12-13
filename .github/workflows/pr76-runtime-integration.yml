@@ -166,6 +166,18 @@ jobs:
           echo "COMPOSE_OVERRIDE_FILE=$RUNNER_TEMP/pr76-compose.override.yml" >> "$GITHUB_ENV"
           docker network create "pr76-proxy-${suffix}"
 
+      - name: Stage pinned service wheels for offline Docker builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in auth catalog orders vendor payments notifications; do
+            service_dir="services/$service"
+            mkdir -p "$service_dir/vendor"
+            python -m pip download --only-binary=:all: \
+              --requirement "$service_dir/requirements.txt" \
+              --dest "$service_dir/vendor"
+          done
+
       - name: Build and start the real Node 24 frontend, services and Nginx gateway
         shell: bash
         run: |
