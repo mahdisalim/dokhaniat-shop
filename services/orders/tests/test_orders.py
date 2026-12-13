@@ -193,12 +193,20 @@ def test_checkout_rejects_an_address_owned_by_another_user():
 
 def test_checkout_preserves_main_total_when_club_is_unavailable(monkeypatch):
     from app import club_client
+    from app.models import Cart, CartItem
     import httpx
 
     h = auth()
     totals = []
     cases = ("blank", "timeout", "server_error")
     for mode in cases:
+        # A pending checkout does not consume the cart; isolate each fallback case.
+        db = TestingSession()
+        carts = db.query(Cart).filter(Cart.user_id == 7, Cart.channel == "retail").all()
+        for cart in carts:
+            db.query(CartItem).filter(CartItem.cart_id == cart.id).delete(synchronize_session=False)
+        db.commit()
+        db.close()
         assert client.post("/cart/items", json={"product_id": 1, "qty": 2}, headers=h).status_code == 200
         if mode == "blank":
             monkeypatch.setattr(club_client.settings, "club_service_url", "")
