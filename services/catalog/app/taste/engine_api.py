@@ -264,7 +264,8 @@ def admin_delete_question(question_id: int, db: Session = Depends(get_db)):
 
 @admin_router.post("/questions/{question_id}/options")
 def admin_create_option(question_id: int, payload: OptionCreate, db: Session = Depends(get_db)):
-    _get_question(db, question_id)
+    question = _get_question(db, question_id)
+    _validate_budget_option_value(db, question, payload.value)
     effects = _validate_effects(db, payload.effects)
     data = payload.model_dump(exclude={"effects"})
     row = TasteOption(question_id=question_id, effects_json=_encode(effects), **data)
@@ -648,7 +649,10 @@ def _budget_ranges(db: Session) -> list[dict[str, Any]]:
         return []
     result = []
     for item in raw:
-        if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+        if not isinstance(item, dict):
+            continue
+        key = item.get("key")
+        if not isinstance(key, str) or not key.strip():
             continue
         minimum, maximum = item.get("min_toman", 0), item.get("max_toman")
         if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:
@@ -656,10 +660,20 @@ def _budget_ranges(db: Session) -> list[dict[str, Any]]:
         if maximum is not None and (isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < minimum):
             continue
         result.append({
-            "key": item["key"], "label_fa": str(item.get("label_fa") or item["key"]),
+            "key": key, "label_fa": str(item.get("label_fa") or key),
             "min_toman": minimum, "max_toman": maximum,
         })
     return result
+
+
+def _validate_budget_option_value(db: Session, question: TasteQuestion, value: str) -> None:
+    if question.dimension_key != "budget":
+        return
+    allowed = {row["key"] for row in _budget_ranges(db)}
+    if not allowed:
+        raise HTTPException(status_code=422, detail={"code": "budget_ranges_unavailable"})
+    if value not in allowed:
+        raise HTTPException(status_code=422, detail={"code": "budget_range_not_configured"})
 
 
 def _selected_budget_range(db: Session, answers: dict[str, Any] | None) -> dict[str, Any] | None:
