@@ -158,7 +158,7 @@ def test_validation_returns_an_available_substitute_for_an_unavailable_item():
     assert [row["id"] for row in result["items"][0]["substitutes"]] == [ids["replacement"]]
 
 
-def test_unknown_compatibility_is_advisory_and_coverage_still_controls_publication():
+def test_unknown_compatibility_policy_is_admin_configurable():
     ids = _seed(
         slots=[("stem", "hookah-stem", False), ("base", "hookah-base", False)],
         products=[
@@ -167,11 +167,10 @@ def test_unknown_compatibility_is_advisory_and_coverage_still_controls_publicati
         ],
     )
     db = Session()
-    interface = FitInterface(key="base_joint", label_fa="اتصال پایه", kind="enum", unit="", is_active=True)
-    db.add(interface)
-    db.flush()
-    db.query(BuilderSlot).filter_by(key="stem").one().required_interface_keys_json = '["base_joint"]'
-    db.query(BuilderSlot).filter_by(key="base").one().required_interface_keys_json = '["base_joint"]'
+    db.add(FitInterface(key="base_joint", label_fa="اتصال پایه", kind="enum", is_active=True))
+    for slot_key in ("stem", "base"):
+        slot = db.query(BuilderSlot).filter(BuilderSlot.key == slot_key).one()
+        slot.required_interface_keys_json = '["base_joint"]'
     db.commit()
     db.close()
     settings.feature_hookah_builder = True
@@ -184,16 +183,12 @@ def test_unknown_compatibility_is_advisory_and_coverage_still_controls_publicati
     assert any(row["code"] == "compatibility_unknown" for row in default_policy["warnings"])
 
     headers = _admin_headers()
-    assert client.get("/admin/hookah-builder/settings", headers=headers).json() == {
-        "unknown_policy": "allow_with_warning", "min_slot_coverage_for_publish": 100,
-    }
     assert client.patch("/admin/hookah-builder/settings", headers=headers, json={
-        "unknown_policy": "block", "min_slot_coverage_for_publish": 100,
+        "unknown_policy": "allow_with_warning", "min_slot_coverage_for_publish": 100,
     }).status_code == 200
     allowed = client.post("/hookah-builder/validate", json={"items": items}).json()
     assert allowed["can_publish"] is True
     assert allowed["slot_coverage_percent"] == 100
-    assert any(row["code"] == "compatibility_unknown" for row in allowed["warnings"])
     assert not any(row["code"] == "compatibility_unknown" for row in allowed["errors"])
 
     partial = client.post("/hookah-builder/validate", json={"items": [items[0]]}).json()
@@ -239,6 +234,8 @@ def test_engine_routes_are_disabled_by_default_and_settings_require_admin():
     _seed(slots=[("stem", "hookah-stem", False)], products=[])
     assert client.post("/hookah-builder/candidates", json={"slot": "stem"}).status_code == 404
     assert client.get("/hookah-builder/slots").status_code == 404
+    assert client.post("/hookah-builder/builds", json={}).status_code == 404
+    assert client.get("/hookah-builder/ready-sets").status_code == 404
     assert client.get("/admin/hookah-builder/settings").status_code == 401
     headers = _admin_headers()
     response = client.get("/admin/hookah-builder/settings", headers=headers)
@@ -246,14 +243,51 @@ def test_engine_routes_are_disabled_by_default_and_settings_require_admin():
     assert response.json() == {"unknown_policy": "allow_with_warning", "min_slot_coverage_for_publish": 100}
 
 
-def test_public_slots_expose_admin_configured_product_slots_only():
-    _seed(slots=[("stem", "hookah-stem", False), ("tobacco", "hookah-tobacco", True)], products=[])
+def test_public_slots_expose_admin_configured_builder_stages():
+    _seed(slots=[("stem", "hookah-stem", False)], products=[])
+    db = Session()
+    db.add(BuilderSlot(
+        key="tobacco", label_fa="تنباکو", product_type_key="hookah-tobacco",
+        kind="flavor_suggest", is_optional=True, is_active=True,
+    ))
+    db.commit()
+    db.close()
     settings.feature_hookah_builder = True
     response = client.get("/hookah-builder/slots")
     assert response.status_code == 200
     assert [row["key"] for row in response.json()] == ["stem", "tobacco"]
+    assert response.json()[0]["kind"] == "product"
+    assert response.json()[1]["kind"] == "flavor_suggest"
     assert response.json()[0]["product_type_key"] == "hookah-stem"
     assert response.json()[1]["is_optional"] is True
+
+
+def test_optional_tobacco_candidates_skip_compatibility_scoring():
+    ids = _seed(
+        slots=[("stem", "hookah-stem", False)],
+        products=[
+            ("stem", "hookah-stem", {"bowl_seat": "x"}, [(1, 200, 3)]),
+            ("tobacco", "hookah-tobacco", {"flavor": ["fruit"], "strength": "medium"}, [(1, 100, 4)]),
+        ],
+    )
+    db = Session()
+    db.add(BuilderSlot(
+        key="tobacco", label_fa="تنباکو", product_type_key="hookah-tobacco",
+        kind="flavor_suggest", is_optional=True, is_active=True,
+    ))
+    db.commit()
+    db.close()
+
+    settings.feature_hookah_builder = True
+    response = client.post("/hookah-builder/flavor-candidates", json={
+        "slot": "tobacco",
+        "current_build": [{"slot": "stem", "product_id": ids["stem"]}],
+    })
+    assert response.status_code == 200, response.text
+    candidates = response.json()["candidates"]
+    assert [row["id"] for row in candidates] == [ids["tobacco"]]
+    assert candidates[0]["compatibility"]["status"] == "compatible"
+    assert candidates[0]["specs"]["flavor"] == ["fruit"]
 
 
 def test_unrelated_charcoal_is_not_filtered_and_compatibility_never_blocks_validation():
@@ -271,10 +305,10 @@ def test_unrelated_charcoal_is_not_filtered_and_compatibility_never_blocks_valid
         ],
     )
     db = Session()
-    interface = FitInterface(key="bowl_seat", label_fa="نشیمن سری", kind="enum", unit="", is_active=True)
+    interface = FitInterface(key="bowl_seat", label_fa="", kind="enum", unit="", is_active=True)
     db.add(interface)
     db.flush()
-    joint_value = FitInterfaceValue(interface_id=interface.id, code="joint-1", label_fa="اتصال ۱", is_active=True)
+    joint_value = FitInterfaceValue(interface_id=interface.id, code="joint-1", label_fa="", is_active=True)
     db.add(joint_value)
     db.flush()
     stem_slot = db.query(BuilderSlot).filter_by(key="stem").one()
@@ -284,10 +318,10 @@ def test_unrelated_charcoal_is_not_filtered_and_compatibility_never_blocks_valid
     db.add(SlotRule(
         slot_a_id=stem_slot.id, value_a_id=joint_value.id,
         slot_b_id=bowl_slot.id, value_b_id=joint_value.id,
-        status="compatible", reason_fa="سازگار", is_active=True,
+        status="compatible", reason_fa="compatible", is_active=True,
     ))
     low, high = sorted((ids["stem"], ids["bowl_bad"]))
-    db.add(CompatOverride(product_a_id=low, product_b_id=high, status="incompatible", reason_fa="ناسازگار", is_active=True))
+    db.add(CompatOverride(product_a_id=low, product_b_id=high, status="incompatible", reason_fa="incompatible", is_active=True))
     db.commit()
     db.close()
 

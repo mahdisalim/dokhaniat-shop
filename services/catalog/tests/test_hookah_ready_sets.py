@@ -52,6 +52,11 @@ def _admin_headers():
     return {"Authorization": f"Bearer {token}"}
 
 
+def _customer_headers(sub="7"):
+    token = jwt.encode({"sub": str(sub), "role": "customer", "type": "access"}, settings.jwt_secret, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _seed_set_data():
     db = Session()
     vendor = Vendor(id=1, slug="platform", name_fa="فروشگاه", kind="platform", status="active")
@@ -130,3 +135,69 @@ def test_public_set_does_not_expose_unpublished_row(monkeypatch):
         assert db.query(HookahBuild).count() == 1
     finally:
         db.close()
+
+
+def test_customer_build_autosave_share_fork_and_ready_set_isolation(monkeypatch):
+    product_id, offer_id = _seed_set_data()
+    monkeypatch.setattr(settings, "feature_hookah_builder", True)
+    monkeypatch.setattr(settings, "feature_hookah_ready_sets", True)
+    guest_headers = {"X-Guest-Token": "ef8a3c4d-8b12-43a8-95a5-488eb8ed25b7"}
+
+    created = client.post("/hookah-builder/builds", headers=guest_headers, json={})
+    assert created.status_code == 200, created.text
+    code = created.json()["share_code"]
+    assert created.json()["can_edit"] is True
+    assert created.json()["guest_token"] == guest_headers["X-Guest-Token"]
+
+    saved = client.patch(f"/hookah-builder/builds/{code}", headers=guest_headers, json={
+        "title_fa": "ست ذخیره‌شده",
+        "slots": [{"slot": "stem", "product_id": product_id, "offer_id": offer_id, "qty": 2}],
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["slots"][0]["product_id"] == product_id
+    assert client.get(f"/hookah-builder/builds/{code}").status_code == 404
+    assert client.get(f"/hookah-builder/builds/{code}", headers=guest_headers).json()["can_edit"] is True
+
+    shared = client.patch(f"/hookah-builder/builds/{code}/share", headers=guest_headers, json={"is_public": True})
+    assert shared.status_code == 200, shared.text
+    assert shared.json()["is_public"] is True
+    public = client.get(f"/hookah-builder/builds/{code}")
+    assert public.status_code == 200
+    assert public.json()["can_edit"] is False
+    assert public.json()["slots"][0]["is_owned"] is False
+
+    fork_headers = {"X-Guest-Token": "749613fd-b466-4c7f-aa72-c7615db87a7e"}
+    forked = client.post(f"/hookah-builder/builds/{code}/fork", headers=fork_headers)
+    assert forked.status_code == 200, forked.text
+    fork_code = forked.json()["share_code"]
+    assert fork_code != code and forked.json()["can_edit"] is True
+    assert client.get(f"/hookah-builder/builds/{fork_code}", headers=fork_headers).status_code == 200
+    assert client.patch(f"/hookah-builder/builds/{fork_code}", headers=guest_headers, json={"title_fa": "تغییر غیرمجاز"}).status_code == 404
+    assert client.get("/hookah-ready-sets").json() == []
+
+
+def test_user_builds_are_owned_by_the_authenticated_account(monkeypatch):
+    monkeypatch.setattr(settings, "feature_hookah_builder", True)
+    created = client.post("/hookah-builder/builds", headers=_customer_headers("41"), json={})
+    assert created.status_code == 200, created.text
+    code = created.json()["share_code"]
+    assert created.json().get("guest_token") is None
+    assert client.get(f"/hookah-builder/builds/{code}", headers=_customer_headers("42")).status_code == 404
+    assert client.patch(f"/hookah-builder/builds/{code}", headers=_customer_headers("41"), json={"title_fa": "به‌روزرسانی"}).status_code == 200
+
+
+def test_builder_can_list_curated_starters_without_enabling_ready_sets_page(monkeypatch):
+    product_id, offer_id = _seed_set_data()
+    monkeypatch.setattr(settings, "feature_hookah_builder", True)
+    monkeypatch.setattr(settings, "feature_hookah_ready_sets", False)
+    created = client.post("/admin/hookah-builder/sets", headers=_admin_headers(), json={
+        "title_fa": "ست آماده",
+        "is_public": True,
+        "status": "published",
+        "slots": [{"slot": "stem", "product_id": product_id, "offer_id": offer_id, "qty": 1}],
+    })
+    assert created.status_code == 200, created.text
+    assert client.get("/hookah-ready-sets").status_code == 404
+    result = client.get("/hookah-builder/ready-sets")
+    assert result.status_code == 200, result.text
+    assert [row["share_code"] for row in result.json()] == [created.json()["share_code"]]
