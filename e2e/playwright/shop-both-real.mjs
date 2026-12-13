@@ -81,7 +81,13 @@ try {
       await page.locator('aside.shop-filters-desktop').getByRole('button', { name: 'عمده', exact: true }).click();
     }
     await page.waitForURL(/mode=wholesale/);
-    await card.getByRole('link', { name: 'کالای آزمون', exact: true }).click();
+    assert.match(await page.evaluate(() => document.cookie), /(?:^|;\s*)buy_mode=wholesale(?:;|$)/,
+      'buy mode selection must persist in the browser cookie');
+    await page.goto(`${shop}/shop`, { waitUntil: 'domcontentloaded' });
+    const restoredCard = page.locator('.product-card').filter({ hasText: 'کالای آزمون' });
+    await restoredCard.waitFor();
+    await restoredCard.getByRole('link', { name: 'کالای آزمون', exact: true }).click();
+    await page.getByRole('button', { name: 'افزودن به سبد عمده', exact: true }).waitFor();
     const [wholeResponse] = await Promise.all([
       page.waitForResponse(r => r.url().includes('/orders/cart/items?channel=wholesale') && r.request().method() === 'POST'),
       page.getByRole('button', { name: 'افزودن به سبد عمده', exact: true }).click(),
