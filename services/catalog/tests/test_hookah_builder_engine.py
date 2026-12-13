@@ -281,3 +281,71 @@ def test_optional_tobacco_candidates_skip_compatibility_scoring():
     assert [row["id"] for row in candidates] == [ids["tobacco"]]
     assert candidates[0]["compatibility"]["status"] == "compatible"
     assert candidates[0]["specs"]["flavor"] == ["fruit"]
+
+
+def test_unrelated_charcoal_is_not_filtered_and_compatibility_never_blocks_validation():
+    ids = _seed(
+        slots=[
+            ("stem", "hookah-stem", False),
+            ("bowl", "hookah-bowl", False),
+            ("charcoal", "charcoal", False),
+        ],
+        products=[
+            ("stem", "hookah-stem", {"bowl_seat": "joint-1"}, [(1, 100, 2)]),
+            ("bowl", "hookah-bowl", {"bowl_seat": "joint-1"}, [(1, 120, 2)]),
+            ("bowl_bad", "hookah-bowl", {"bowl_seat": "joint-2"}, [(1, 130, 2)]),
+            ("charcoal", "charcoal", {}, [(1, 50, 4)]),
+        ],
+    )
+    db = Session()
+    interface = FitInterface(key="bowl_seat", label_fa="", kind="enum", unit="", is_active=True)
+    db.add(interface)
+    db.flush()
+    joint_value = FitInterfaceValue(interface_id=interface.id, code="joint-1", label_fa="", is_active=True)
+    db.add(joint_value)
+    db.flush()
+    stem_slot = db.query(BuilderSlot).filter_by(key="stem").one()
+    bowl_slot = db.query(BuilderSlot).filter_by(key="bowl").one()
+    stem_slot.required_interface_keys_json = '["bowl_seat"]'
+    bowl_slot.required_interface_keys_json = '["bowl_seat"]'
+    db.add(SlotRule(
+        slot_a_id=stem_slot.id, value_a_id=joint_value.id,
+        slot_b_id=bowl_slot.id, value_b_id=joint_value.id,
+        status="compatible", reason_fa="compatible", is_active=True,
+    ))
+    low, high = sorted((ids["stem"], ids["bowl_bad"]))
+    db.add(CompatOverride(product_a_id=low, product_b_id=high, status="incompatible", reason_fa="incompatible", is_active=True))
+    db.commit()
+    db.close()
+
+    settings.feature_hookah_builder = True
+    candidates = client.post("/hookah-builder/candidates", json={
+        "slot": "charcoal", "current_build": [{"slot": "stem", "product_id": ids["stem"]}],
+        "only_compatible": True,
+    })
+    assert candidates.status_code == 200, candidates.text
+    assert [row["id"] for row in candidates.json()["candidates"]] == [ids["charcoal"]]
+    assert candidates.json()["candidates"][0]["compatibility"]["status"] == "not_applicable"
+
+    compatible_bowls = client.post("/hookah-builder/candidates", json={
+        "slot": "bowl", "current_build": [{"slot": "stem", "product_id": ids["stem"]}],
+        "only_compatible": True,
+    }).json()["candidates"]
+    all_bowls = client.post("/hookah-builder/candidates", json={
+        "slot": "bowl", "current_build": [{"slot": "stem", "product_id": ids["stem"]}],
+        "only_compatible": False,
+    }).json()["candidates"]
+    assert [row["id"] for row in compatible_bowls] == [ids["bowl"]]
+    assert {row["id"] for row in all_bowls} == {ids["bowl"], ids["bowl_bad"]}
+
+    result = client.post("/hookah-builder/validate", json={"items": [
+        {"slot": "stem", "product_id": ids["stem"]},
+        {"slot": "bowl", "product_id": ids["bowl"]},
+        {"slot": "charcoal", "product_id": ids["charcoal"]},
+    ]})
+    assert result.status_code == 200, result.text
+    payload = result.json()
+    assert payload["can_publish"] is True
+    assert any(pair["status"] == "compatible" for pair in payload["compatibility"])
+    assert any(pair["status"] == "not_applicable" for pair in payload["compatibility"])
+    assert not any(row["code"] in {"incompatible_products", "compatibility_unknown"} for row in payload["errors"])
