@@ -62,10 +62,19 @@ try {
     assert.equal(retailResponse.status(), 200);
     assert.equal((await retailResponse.json()).total_toman, 2000);
     await page.goto(`${shop}/shop?mode=retail`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.shop-filters-mobile-trigger');
+      return el && Object.keys(el).some(key => key.startsWith('__reactProps$'));
+    });
     if (width < 600) {
       await page.getByRole('button', { name: /فیلترها/ }).click();
       const sheet = page.getByRole('dialog', { name: 'فیلترها' });
-      await sheet.getByRole('button', { name: 'عمده', exact: true }).click();
+      try {
+        await sheet.getByRole('button', { name: 'عمده', exact: true }).click({ timeout: 8000 });
+      } catch (error) {
+        console.log('FILTER_DIAGNOSTIC', JSON.stringify({ url: page.url(), sheetCount: await page.locator('.filter-sheet').count(), sheetText: await page.locator('.filter-sheet').allTextContents(), bodyText: (await page.locator('body').innerText()).slice(0, 3000) }));
+        throw error;
+      }
       await sheet.getByRole('button', { name: /نمایش .* نتیجه/ }).click();
     } else {
       await page.locator('aside.shop-filters-desktop').getByRole('button', { name: 'عمده', exact: true }).click();
