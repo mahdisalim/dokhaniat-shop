@@ -69,3 +69,14 @@ def test_batch_endpoints_are_closed_by_default(monkeypatch):
     monkeypatch.setattr(main, "fetch_hookah_ready_set", lambda code: {"slots": []})
     assert client.post("/hookah-ready-sets/test-code/cart", headers=auth()).status_code == 404
     assert client.post("/guest/hookah-ready-sets/test-code/cart").status_code == 404
+
+
+def test_authenticated_batch_add_uses_shared_max_lines(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(settings, "feature_hookah_ready_sets", True)
+    monkeypatch.setattr(main, "MAX_LINES", 1)
+    monkeypatch.setattr(main, "fetch_hookah_ready_set", lambda code: {"slots": [{}, {}]})
+
+    response = client.post("/hookah-ready-sets/test-code/cart", headers=auth())
+    assert response.status_code == 409

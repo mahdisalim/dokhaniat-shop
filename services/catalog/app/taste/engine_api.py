@@ -220,15 +220,11 @@ def admin_delete_test(test_key: str, db: Session = Depends(get_db)):
     row = db.query(TasteTest).filter(TasteTest.key == test_key).first()
     if row is None:
         raise HTTPException(status_code=404, detail="تست پیدا نشد")
-    if db.query(TasteResult.id).filter(TasteResult.test_key == test_key).first():
-        raise HTTPException(status_code=409, detail={"code": "taste_test_has_results"})
-    question_ids = [item.id for item in db.query(TasteQuestion.id).filter(TasteQuestion.test_key == test_key)]
-    if question_ids:
-        db.query(TasteOption).filter(TasteOption.question_id.in_(question_ids)).delete(synchronize_session=False)
-        db.query(TasteQuestion).filter(TasteQuestion.id.in_(question_ids)).delete(synchronize_session=False)
-    db.delete(row)
-    _commit(db)
-    return {"deleted": True}
+    # Keep test keys and their questions stable for historical result rows. Disabling is
+    # reversible and avoids cascading away results even if a new result arrives concurrently.
+    row.enabled = False
+    _commit(db, row)
+    return {"deleted": False, "disabled": True}
 
 
 @admin_router.post("/tests/{test_key}/questions")
@@ -533,7 +529,32 @@ def _type_rankings(db: Session, answers: dict[str, Any]) -> list[dict[str, Any]]
     target_keys = {row.test_type_key for row in rules}
     if not target_keys:
         return []
-    type_info = {row.key: row.title_fa for row in db.query(TasteTest).filter(TasteTest.key.in_(target_keys))}
+    type_rows = db.query(TasteTest).filter(TasteTest.key.in_(target_keys)).all()
+    type_info = {row.key: row.title_fa for row in type_rows}
+    type_order = {row.key: row.sort_order for row in type_rows}
+    mapping_rules = db.query(TasteTypeRule).filter(
+        TasteTypeRule.is_active.is_(True),
+        TasteTypeRule.rule_kind == "product_mapping",
+        TasteTypeRule.test_type_key.in_(target_keys),
+    ).all()
+    mapped_types_by_target: dict[str, set[str]] = {}
+    for rule in mapping_rules:
+        if rule.product_type_key:
+            mapped_types_by_target.setdefault(rule.test_type_key, set()).add(rule.product_type_key)
+    mapped_product_types = {key for values in mapped_types_by_target.values() for key in values}
+    in_stock_counts = {key: 0 for key in target_keys}
+    if mapped_product_types:
+        products = db.query(Product).filter(
+            Product.product_type.in_(mapped_product_types), Product.is_active.is_(True),
+            Product.deleted_at.is_(None), Product.is_demo.is_(False),
+        ).all()
+        summaries = offer_summary(db, [product.id for product in products], "retail")
+        for product in products:
+            if summaries.get(product.id, {}).get("available", 0) <= 0:
+                continue
+            for target, product_types in mapped_types_by_target.items():
+                if product.product_type in product_types:
+                    in_stock_counts[target] += 1
     option_labels = {}
     for question, option in db.query(TasteQuestion, TasteOption).join(
         TasteOption, TasteOption.question_id == TasteQuestion.id
@@ -556,7 +577,10 @@ def _type_rankings(db: Session, answers: dict[str, Any]) -> list[dict[str, Any]]
             "score": sum(float(rule.score or 0) for rule, _ in matched),
             "reasons": _unique([label for _, label in matched]),
         })
-    return sorted(rankings, key=lambda row: (-row["score"], row["label_fa"], row["test_type_key"]))
+    return sorted(rankings, key=lambda row: (
+        -row["score"], -in_stock_counts.get(row["test_type_key"], 0),
+        type_order.get(row["test_type_key"], 2**31), row["label_fa"], row["test_type_key"],
+    ))
 
 
 def _iter_answer_keys(answers: dict[str, Any]):
