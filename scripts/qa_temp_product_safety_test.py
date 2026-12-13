@@ -45,6 +45,19 @@ def _product_values(db, sku):
     return {key: getattr(product, key) for key in keys}
 
 
+def _assert_product_unchanged(db, sku, before, context):
+    after = _product_values(db, sku)
+    if after != before:
+        changed = {
+            key: {"before": before.get(key), "after": after.get(key) if after else None}
+            for key in before
+            if after is None or after.get(key) != before.get(key)
+        }
+        raise AssertionError(
+            f"{context}: {json.dumps(changed, ensure_ascii=False, default=str)}"
+        )
+
+
 def _run(command, sku, token):
     env = os.environ.copy()
     env["QA_SKU"] = sku
@@ -70,7 +83,12 @@ def main():
     db = SessionLocal()
     original_status = None
     original_wallet_hidden = None
-    collision_sku = f"{PREFIX}-EXISTING"
+    run_prefix = f"{PREFIX}-{secrets.token_hex(8)}"
+    collision_sku = f"{run_prefix}-EXISTING"
+    hidden_sku = f"{run_prefix}-HIDDEN"
+    owned_sku = f"{run_prefix}-OWNED"
+    collision_product_id = None
+    owned_token = None
     try:
         ensure_platform_vendor(db)
         db.commit()
@@ -85,6 +103,11 @@ def main():
             sub = db.query(Subcategory).order_by(Subcategory.id).first()
         if not sub:
             raise AssertionError("subcategory fixture is missing")
+
+        # Never adopt or overwrite a collision from another run. The random
+        # prefix is backed by an explicit pre-insert guard below.
+        if db.query(Product.id).filter(Product.sku == collision_sku).first() is not None:
+            raise AssertionError("random collision fixture SKU already exists")
 
         sentinel = Product(
             sku=collision_sku,
@@ -103,13 +126,13 @@ def main():
             subcategory_id=sub.id,
         )
         db.add(sentinel)
+        db.flush()
+        collision_product_id = sentinel.id
         db.commit()
         collision_values = _product_values(db, collision_sku)
         if collision_values is None:
             raise AssertionError("collision fixture was not inserted")
 
-        hidden_sku = f"{PREFIX}-HIDDEN"
-        owned_sku = f"{PREFIX}-OWNED"
         vendor = db.get(Vendor, settings.platform_vendor_id)
         vendor.status = "suspended"
         vendor.wallet_hidden = True
@@ -130,8 +153,9 @@ def main():
         if result.returncode == 0 or payload.get("error") != "sku_exists":
             raise AssertionError("existing SKU was not refused")
         db.expire_all()
-        if _product_values(db, collision_sku) != collision_values:
-            raise AssertionError("SKU collision modified an unowned product")
+        _assert_product_unchanged(
+            db, collision_sku, collision_values, "SKU collision modified an unowned product"
+        )
         if _vendor_values(db) != hidden_snapshot:
             raise AssertionError("SKU collision changed platform vendor settings")
 
@@ -139,8 +163,9 @@ def main():
         if result.returncode == 0 or payload.get("error") != "ownership_mismatch":
             raise AssertionError("cleanup accepted an unowned product")
         db.expire_all()
-        if _product_values(db, collision_sku) != collision_values:
-            raise AssertionError("cleanup deleted an unowned product")
+        _assert_product_unchanged(
+            db, collision_sku, collision_values, "cleanup deleted an unowned product"
+        )
 
         vendor = db.get(Vendor, settings.platform_vendor_id)
         vendor.status = "active"
@@ -149,7 +174,7 @@ def main():
         public_snapshot = _vendor_values(db)
         baseline_products = db.query(Product).count()
 
-        token = secrets.token_hex(32)
+        token = [redacted])
         result, payload = _run("create", owned_sku, token)
         if result.returncode != 0 or payload.get("sku") != owned_sku:
             raise AssertionError(f"owned fixture creation failed: {payload}")
@@ -196,15 +221,24 @@ def main():
                 raise AssertionError(f"cleanup left {model.__name__} rows")
         if _vendor_values(db) != public_snapshot:
             raise AssertionError("cleanup changed platform vendor settings")
-        if _product_values(db, collision_sku) != collision_values:
-            raise AssertionError("owned cleanup changed the unowned collision fixture")
+        _assert_product_unchanged(
+            db, collision_sku, collision_values, "owned cleanup changed the unowned collision fixture"
+        )
 
         print("qa_temp_product_safety_test: OK")
         return 0
     finally:
         db.rollback()
-        if collision_sku:
-            db.query(Product).filter(Product.sku == collision_sku).delete(
+        # If the helper created its product but a later assertion failed, let
+        # the helper remove only the row proven to belong to this exact token.
+        if owned_token:
+            try:
+                _run("cleanup", owned_sku, owned_token)
+            except Exception:
+                pass
+        db.rollback()
+        if collision_product_id is not None:
+            db.query(Product).filter(Product.id == collision_product_id).delete(
                 synchronize_session=False
             )
         if original_status is not None:
