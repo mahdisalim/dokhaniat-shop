@@ -157,7 +157,18 @@ jobs:
           chmod 600 "$env_file"
           printf 'COMPOSE_ENV_FILE=%s\nCOMPOSE_SUFFIX=%s\nPROXY_NETWORK_NAME=pr76-proxy-%s\n' \
             "$env_file" "$suffix" "$suffix" >> "$GITHUB_ENV"
-          cat > "$RUNNER_TEMP/pr76-compose.override.yml" <<'EOF'
+          # Disposable CI only: copy and relax the gateway's request bucket so
+          # two complete browser journeys from the same runner IP do not collide.
+          template_dir="$RUNNER_TEMP/pr76-nginx-templates"
+          mkdir -p "$template_dir"
+          cp gateway/templates/nginx.conf.template "$template_dir/nginx.conf.template"
+          sed -i \
+            -e 's#zone=auth_rl:10m rate=30r/m#zone=auth_rl:10m rate=600r/m#' \
+            -e 's#limit_req zone=auth_rl burst=20 nodelay#limit_req zone=auth_rl burst=200 nodelay#' \
+            "$template_dir/nginx.conf.template"
+          grep -q 'zone=auth_rl:10m rate=600r/m' "$template_dir/nginx.conf.template"
+          grep -q 'limit_req zone=auth_rl burst=200 nodelay' "$template_dir/nginx.conf.template"
+          cat > "$RUNNER_TEMP/pr76-compose.override.yml" <<EOF
           services:
             auth:
               environment:
@@ -169,7 +180,12 @@ jobs:
                 RL_OTP_VERIFY_IP: "100000/60"
                 RL_OTP_SEND_DAY_IP: "100000/60"
                 RL_OTP_SEND_DAY_GLOBAL: "100000/60"
+            gateway:
+              volumes:
+                - ${RUNNER_TEMP}/pr76-nginx-templates:/etc/nginx/templates:ro
           EOF
+          docker compose --env-file "$env_file" -f docker-compose.yml -f "$RUNNER_TEMP/pr76-compose.override.yml" config --format json > "$RUNNER_TEMP/pr76-compose-config.json"
+          jq -e --arg source "$template_dir" '.services.gateway.volumes | any(.target == "/etc/nginx/templates" and .source == $source)' "$RUNNER_TEMP/pr76-compose-config.json" >/dev/null
           echo "COMPOSE_OVERRIDE_FILE=$RUNNER_TEMP/pr76-compose.override.yml" >> "$GITHUB_ENV"
           docker network create "pr76-proxy-${suffix}"
 
