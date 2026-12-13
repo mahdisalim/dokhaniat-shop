@@ -1,7 +1,9 @@
 # Round 5 — locked defaults (editable later via admin/config)
 
-Decided 2026-11-05 for open architecture questions. All values live in
-`builder_config` / env / admin UI after implementation; this file is the seed source of truth.
+Historical decisions recorded on 2026-11-05; this is not a source of current defaults,
+implementation status, migration heads or production configuration. Confirm each value
+against the current code, sample configuration and migrations before relying on it.
+See [operations-current.md](operations-current.md) for a current-code inventory.
 
 | Key | Default |
 |-----|---------|

@@ -4,11 +4,12 @@ This directory holds architecture notes, operations decisions, migration guides,
 
 ## Main references
 
-- [architecture.md](architecture.md): service boundaries, marketplace design, routes, and phase notes.
+- [operations-current.md](operations-current.md): code-based operational inventory and verification limits.
+- [architecture.md](architecture.md): architectural vision and historical phase plans; verify implementation against current code.
 - [notifications.md](notifications.md): outbox, providers, templates, and delivery behavior.
 - [ADR-guest-otp.md](ADR-guest-otp.md): guest and OTP decisions; `OTP_DEV_ECHO` is off by default, QA-only with an allowlist, and must remain off for real users.
 - [CONTENT.md](CONTENT.md), [CONTENT-IMPORT.md](CONTENT-IMPORT.md): content structure and import workflow.
-- [MIGRATION.md](MIGRATION.md): migration conventions and rollout notes.
+- [MIGRATION.md](MIGRATION.md): migration planning checklist, destructive restore warning and verification gaps.
 - [wallet/](wallet/): Wallet feature, operations, backup, recovery, and review documentation.
 - [club/](club/): Club setup and runbooks.
 
