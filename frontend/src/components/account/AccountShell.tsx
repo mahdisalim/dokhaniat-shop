@@ -1,12 +1,14 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, validateSession, Me } from '@/lib/api';
 import { loginRequiredPath } from '@/lib/loginRequired';
 import { FEATURES } from '@/lib/features';
 import { initials } from '@/lib/account';
 import AccountLogoutButton from '@/components/account/AccountLogoutButton';
+import { getGuestToken, guestHeaders } from '@/lib/guest';
+import { TASTE_RESULTS_CHANGED_EVENT } from '@/lib/taste';
 
 const ITEMS = [
   { href: '/account', label: 'پیشخوان', exact: true },
@@ -14,6 +16,7 @@ const ITEMS = [
   { href: '/account/wishlist', label: 'علاقه‌مندی‌ها', exact: false },
   { href: '/account/addresses', label: 'آدرس‌ها', exact: false },
   { href: '/account/club', label: 'باشگاه من', exact: false },
+  ...(FEATURES.tasteTest ? [{ href: '/account/taste', label: 'سلیقهٔ من', exact: false }] : []),
   { href: '/account/wallet', label: 'کیف پول', exact: false },
   { href: '/account/profile', label: 'تنظیمات حساب', exact: false },
   ...(FEATURES.wholesale ? [{ href: '/account/wholesale', label: 'خرید عمدهٔ من', exact: false }] : []),
@@ -31,6 +34,7 @@ export default function AccountShell({ children }: { children: React.ReactNode }
   const [me, setMe] = useState<Me | null>(null);
   const [clubEnabled, setClubEnabled] = useState(false);
   const [walletEnabled, setWalletEnabled] = useState(false);
+  const tasteClaimedRef = useRef(false);
 
   useEffect(() => {
     if (!FEATURES.club) return;
@@ -63,13 +67,26 @@ export default function AccountShell({ children }: { children: React.ReactNode }
       if (!session) { router.replace(loginRequiredPath(next, reason)); return; }
       try {
         const me = await api<Me>('/auth/me');
+        if (FEATURES.tasteTest && !tasteClaimedRef.current) {
+          let hasGuestTasteToken = false;
+          try { hasGuestTasteToken = Boolean(getGuestToken()); } catch { /* private browsing can block local storage */ }
+          if (hasGuestTasteToken) {
+            tasteClaimedRef.current = true;
+            try {
+              await api('/catalog/taste/results/claim', { method: 'POST', headers: guestHeaders(), body: '{}' });
+              window.dispatchEvent(new Event(TASTE_RESULTS_CHANGED_EVENT));
+            } catch {
+              tasteClaimedRef.current = false;
+            }
+          }
+        }
         if (!cancelled) setMe(me);
       } catch {
         if (!cancelled) router.replace(loginRequiredPath(next, reason));
       }
     })();
     return () => { cancelled = true; };
-  }, [router, pathname]);
+  }, [router, pathname, FEATURES.tasteTest]);
 
   if (!me) return <div className="card skeleton account-shell-loading" style={{ height: 220 }} />;
 

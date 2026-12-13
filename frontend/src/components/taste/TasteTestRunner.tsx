@@ -8,6 +8,7 @@ import { guestHeaders, setGuestToken } from '@/lib/guest';
 import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
 import HookahReadySetsBlock, { type HookahReadySet } from '@/components/shop/HookahReadySetsBlock';
+import { TASTE_RESULTS_CHANGED_EVENT } from '@/lib/taste';
 
 type Answer = string | string[];
 type Answers = Record<string, Answer>;
@@ -172,7 +173,10 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
           api<TasteResult[]>('/catalog/taste/me/results', { headers: guestHeaders() }),
         ]);
         const previous = Array.isArray(saved) ? saved.find((row) => row.test_key === testKey) : undefined;
-        const initialAnswers = { ...(initial.prefill_answers || {}), ...(previous?.answers || {}) };
+        const inheritedAnswers = Object.fromEntries(initial.questions
+          .filter((row) => initial.prefill_answers?.[row.dimension_key] !== undefined)
+          .map((row) => [row.key, initial.prefill_answers[row.dimension_key]]));
+        const initialAnswers = { ...inheritedAnswers, ...(previous?.answers || {}) };
         const detail = await api<TasteTest>(`/catalog/taste/tests/${encodeURIComponent(testKey)}/questions`, {
           method: 'POST', headers: guestHeaders(), body: JSON.stringify({ answers: initialAnswers }),
         });
@@ -273,6 +277,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
       }
       setAnswers(saved.answers || answers);
       setResult(saved);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(TASTE_RESULTS_CHANGED_EVENT));
       setStep(0);
       setEditingQuestionKey(null);
     } catch (saveError) {

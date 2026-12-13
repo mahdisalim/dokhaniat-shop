@@ -303,6 +303,27 @@ html[data-theme="dark"] .ret-card .badge:not(.ok):not(.danger):not(.accent):not(
 .taste-selected-badge { flex: none; padding: 4px 8px; border-radius: 999px; background: var(--brand, #a67730); color: #fff; font-size: 12px; }
 .taste-type-cta { display: grid; gap: 12px; margin-top: 16px; }
 .taste-type-cta > p { margin: 0; }
+.taste-home-personalized { display: grid; gap: 14px; }
+.taste-home-note { margin: 0; }
+.taste-recommendations { min-width: 0; display: grid; gap: 12px; }
+.taste-recommendations-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.taste-recommendations-head h2 { margin: 0; font-size: 20px; }
+.taste-recommendations-head a { color: var(--brand, #8b5e1b); font-size: 14px; }
+.taste-recommendation-rail { min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 10px; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: inline mandatory; padding: 2px 2px 8px; }
+.taste-recommendation-rail > * { scroll-snap-align: start; }
+.taste-retake-reminder { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border, #edeae6); border-radius: 14px; background: var(--surface-2, #faf6f3); line-height: 1.8; }
+.taste-account-page { gap: 16px; }
+.taste-account-page h1, .taste-account-page h2, .taste-account-page h3, .taste-account-page p { margin-top: 0; }
+.taste-account-page h1 { margin-bottom: 4px; }
+.taste-account-page h2 { margin-bottom: 0; font-size: 20px; }
+.taste-account-results { display: grid; gap: 12px; }
+.taste-account-result-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.taste-account-result { display: grid; gap: 12px; min-width: 0; }
+.taste-account-result-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.taste-account-result-head h3, .taste-account-result-head p { margin: 0; }
+.taste-account-result-head h3 { font-size: 17px; }
+.taste-account-active { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--surface-2, #faf6f3); color: var(--muted, #6b5f55); font-size: 12px; }
+.taste-account-profile { display: grid; gap: 6px; margin: 0; padding-inline-start: 18px; line-height: 1.8; }
 html[data-theme="dark"] .taste-selected-badge { color: #1a120c; background: var(--color-gold, #c59949); }
 @media (min-width: 700px) {
   .taste-page { padding-top: 28px; gap: 18px; }
@@ -315,6 +336,9 @@ html[data-theme="dark"] .taste-selected-badge { color: #1a120c; background: var(
   .taste-page { width: calc(100% - 20px); padding-top: 14px; }
   .taste-panel { padding: 12px; border-radius: 14px; }
   .taste-profile-list li { align-items: flex-start; }
+  .taste-recommendation-rail { grid-auto-columns: minmax(82%, 1fr); }
+  .taste-recommendations-head { align-items: start; flex-direction: column; }
+  .taste-account-result-head { flex-direction: column; }
 }
 .hb-mobile-summary { position: sticky; bottom: 0; z-index: 20; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; align-items: center; margin: 16px -14px -42px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--surface, #fff); border-top: 1px solid var(--border, #edeae6); box-shadow: 0 -4px 16px rgba(0, 0, 0, .08); }
 .hb-mobile-summary span { font-size: 12px; color: var(--muted, #6b5f55); }

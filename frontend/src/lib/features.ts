@@ -25,6 +25,7 @@ export const FEATURES = {
 export const GATED_ROUTES: [string, boolean][] = [
   ['/account/club', FEATURES.club],
   ['/account/wallet', FEATURES.wallet],
+  ['/account/taste', FEATURES.tasteTest],
   ['/hookah-builder', FEATURES.hookahBuilder],
   ['/taste-test', FEATURES.tasteTest],
   ['/guide/hookah', FEATURES.tasteTest],
