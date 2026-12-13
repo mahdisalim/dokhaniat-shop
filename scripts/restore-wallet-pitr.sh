@@ -2,20 +2,29 @@
 # Restore a wallet physical backup to an explicit point in time in a fresh directory.
 set -euo pipefail
 umask 077
-if [[ $# -ne 4 ]]; then
-  echo "usage: restore-wallet-pitr.sh BASE_TAR WAL_TAR UTC_TIMESTAMP EMPTY_TARGET_DIRECTORY" >&2
+if [[ $# -eq 5 && "$3" == "--name" ]]; then
+  BASE_TAR="$1"; WAL_TAR="$2"; TARGET_KIND=name; TARGET_NAME="$4"; TARGET_DIR="$5"
+  [[ "$TARGET_NAME" =~ ^[A-Za-z0-9._-]{1,63}$ ]] || {
+    echo "restore point name must contain only letters, digits, dot, underscore or hyphen (1-63 characters)" >&2; exit 1;
+  }
+elif [[ $# -eq 4 ]]; then
+  BASE_TAR="$1"; WAL_TAR="$2"; TARGET_KIND=time; TARGET_TIME="$3"; TARGET_DIR="$4"
+else
+  echo "usage: restore-wallet-pitr.sh BASE_TAR WAL_TAR TIMESTAMP EMPTY_TARGET_DIRECTORY" >&2
+  echo "   or: restore-wallet-pitr.sh BASE_TAR WAL_TAR --name RESTORE_POINT EMPTY_TARGET_DIRECTORY" >&2
   exit 2
 fi
-BASE_TAR="$1"
-WAL_TAR="$2"
-TARGET_TIME="$3"
-TARGET_DIR="$4"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16-alpine}"
 
 [[ -f "$BASE_TAR" && -f "$WAL_TAR" ]] || { echo "base and WAL archives must exist" >&2; exit 1; }
-[[ "$TARGET_TIME" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || {
-  echo "target must be an ISO-8601 timestamp with an explicit timezone" >&2; exit 1;
-}
+if [[ "$TARGET_KIND" == time ]]; then
+  [[ "$TARGET_TIME" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || {
+    echo "target must be an ISO-8601 timestamp with an explicit timezone" >&2; exit 1;
+  }
+  # PostgreSQL 16 accepts the explicit offset but not the ISO Z suffix here.
+  TARGET_TIME="${TARGET_TIME/%Z/+00:00}"
+  TARGET_TIME="${TARGET_TIME/T/ }"
+fi
 [[ "$TARGET_DIR" == /* && "$TARGET_DIR" != "/" ]] || { echo "target directory must be an absolute non-root path" >&2; exit 1; }
 if [[ -L "$TARGET_DIR" ]]; then echo "target directory must not be a symlink" >&2; exit 1; fi
 mkdir -p "$TARGET_DIR"
@@ -32,7 +41,13 @@ chmod 700 "$TARGET_DIR/data" "$TARGET_DIR/wal-archive"
 
 container_name="wallet-pitr-restore-$$"
 restore_command="restore_command=cp /wallet-wal/%f %p"
-target_setting="recovery_target_time=$TARGET_TIME"
+if [[ "$TARGET_KIND" == name ]]; then
+  target_setting="recovery_target_name=$TARGET_NAME"
+  target_description="restore point $TARGET_NAME"
+else
+  target_setting="recovery_target_time=$TARGET_TIME"
+  target_description="time $TARGET_TIME"
+fi
 PGUSER_="${WALLET_POSTGRES_USER:-${POSTGRES_USER:-marketplace}}"
 docker run --rm --network none --user root --entrypoint chown \
   -v "$TARGET_DIR/wal-archive:/wallet-wal" \
@@ -51,7 +66,11 @@ recovery_complete=false
 for _ in $(seq 1 120); do
   running="$(docker inspect -f '{{.State.Running}}' "$container_name" 2>/dev/null || true)"
   if [[ "$running" != true ]]; then
-    docker logs "$container_name" >&2 || true
+    logs="$(docker logs "$container_name" 2>&1 || true)"
+    printf '%s\n' "$logs" >&2
+    if [[ "$logs" == *"recovery ended before configured recovery target was reached"* ]]; then
+      echo "PITR target was not reached: required WAL may be missing, or target is later than the available WAL. No recovery range can be inferred from archive filename alone." >&2
+    fi
     echo "temporary PostgreSQL exited before reaching the PITR target" >&2
     exit 1
   fi
@@ -80,4 +99,4 @@ docker run --rm --user root --entrypoint chown \
   echo "PITR target was not promoted; refusing a restore that could replay later WAL" >&2
   exit 1;
 }
-echo "wallet PITR restore reached $TARGET_TIME in $TARGET_DIR/data"
+echo "wallet PITR restore reached $target_description in $TARGET_DIR/data"
