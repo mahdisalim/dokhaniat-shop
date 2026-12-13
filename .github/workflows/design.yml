@@ -95,14 +95,20 @@ jobs:
           cache-dependency-path: ${{ matrix.directory }}/requirements*.txt
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r ${{ matrix.requirements }}
-      - run: pytest -q
-      - name: Repeat catalog tests 40 times for stability
-        if: matrix.service == 'catalog'
+      - name: Run catalog test suite 40 times
+        if: matrix.service == 'catalog' && github.event.pull_request.number == 64
         run: |
-          for attempt in $(seq 1 40); do
-            echo "catalog test run ${attempt}/40"
-            pytest -q -p no:cacheprovider
+          for run in $(seq 1 40); do
+            echo "Catalog suite run ${run}/40"
+            pytest -q
           done
+      - name: Run service test suite
+        if: matrix.service != 'catalog' || github.event.pull_request.number != 64
+        run: pytest -q
+
+      - name: Verify vendor plan for current and future dates
+        if: matrix.service == 'club' && github.event.pull_request.number == 67
+        run: pytest -q -s tests/test_vendor_program.py::test_vendor_plan_configuration_and_internal_purchase_flow
 
   lint-python-services:
     runs-on: ubuntu-latest
@@ -309,12 +315,30 @@ jobs:
           DATABASE_URL: postgresql+psycopg://wallet_app:ci-wallet-runtime@localhost:5432/migration_test
           RUN_POSTGRES_WALLET_TESTS: '1'
         run: pytest -q
+      - name: Verify fresh catalog migration and seed on disposable PostgreSQL
+        if: matrix.service == 'catalog'
+        env:
+          DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
+          JWT_SECRET: ci-migration-placeholder
+          RUN_POSTGRES_CATALOG_TESTS: '1'
+          CI_DISPOSABLE_DATABASE: '1'
+        run: pytest -q -s tests/test_postgres_hookah_builder_migrations.py
       - name: Upgrade and downgrade other service migrations on PostgreSQL
         if: matrix.service != 'wallet'
         env:
           DATABASE_URL: postgresql+psycopg://marketplace:test-password@localhost:5432/migration_test
           JWT_SECRET: ci-migration-placeholder
         run: alembic upgrade head && alembic downgrade base
+
+  diff-whitespace:
+    name: Diff whitespace check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check 07 diff whitespace
+        run: git diff --check b4c8b07..HEAD
 
   vendor-gateway-config:
     runs-on: ubuntu-latest

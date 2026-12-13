@@ -1,8 +1,11 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.jalali import TEHRAN, add_jalali_months, to_gregorian, to_jalali
 from fastapi.testclient import TestClient
 
+from app import vendor_program as vendor_program_module
 from app.config import settings
 from app.db import get_db
 from app.main import app
@@ -12,8 +15,24 @@ from app.points.models import (ClubOrderSync, ClubSettings, PlanLevel, Subscript
 from test_admin import token
 
 
-def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
-    now = datetime.now(timezone.utc)
+@pytest.mark.parametrize(
+    "clock_now",
+    [
+        pytest.param(None, id="today"),
+        pytest.param(datetime(2027, 4, 1, 12, tzinfo=timezone.utc), id="2027-04-01"),
+        pytest.param(datetime(2028, 3, 1, 12, tzinfo=timezone.utc), id="2028-03-01"),
+    ],
+)
+def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch, clock_now):
+    now = clock_now or datetime.now(timezone.utc)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+    monkeypatch.setattr(vendor_program_module, "datetime", FrozenDateTime)
+    print(f"Vendor plan clock scenario: {now.isoformat()}")
     db.add(ClubSettings(id=1, vendor_program_enabled=True))
     level = VendorPlanLevel(code="pro", title_fa="حرفه‌ای", is_active=True)
     db.add(level); db.flush()
@@ -64,18 +83,18 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         assert payable.json()["user_id"] == 2
         assert payable.json()["amount_toman"] == 8_000
         paid = client.post(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/mark-paid",
-                           headers=headers, json={"verified_at": datetime.now(timezone.utc).isoformat()})
+                           headers=headers, json={"verified_at": now.isoformat()})
         assert paid.status_code == 200
         stale = VendorPlanPurchase(vendor_id=44, payer_user_id=2, level_id=purchase_row.level_id,
             vendor_plan_price_id=price.id, duration_months=purchase_row.duration_months,
             base_price_toman=purchase_row.base_price_toman, discount_type=purchase_row.discount_type,
             discount_value=purchase_row.discount_value, final_price_toman=purchase_row.final_price_toman,
-            idempotency_key="vendor-plan-test-stale-03", expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            idempotency_key="vendor-plan-test-stale-03", expires_at=now + timedelta(minutes=30),
             starts_at_snapshot=start_snapshot, ends_at_snapshot=end_snapshot,
             anchor_day_snapshot=purchase_row.anchor_day_snapshot, snapshot_json=purchase_row.snapshot_json)
         db.add(stale); db.commit()
         stale_paid = client.post(f"/internal/club/vendor-purchases/{stale.id}/mark-paid",
-            headers=headers, json={"verified_at": datetime.now(timezone.utc).isoformat()})
+            headers=headers, json={"verified_at": now.isoformat()})
         assert stale_paid.status_code == 200
         first_subscription = db.get(VendorPlanSubscription, paid.json()["subscription_id"])
         second_subscription = db.get(VendorPlanSubscription, stale_paid.json()["subscription_id"])
@@ -93,7 +112,7 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         summary = client.get("/internal/club/vendors/44/summary", headers=headers)
         assert summary.json()["subscription"]["title_fa"] == "حرفه‌ای"
         again = client.post(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/mark-paid",
-                            headers=headers, json={"verified_at": datetime.now(timezone.utc).isoformat()})
+                            headers=headers, json={"verified_at": now.isoformat()})
         assert again.json()["already_paid"] is True
     app.dependency_overrides.clear()
 
