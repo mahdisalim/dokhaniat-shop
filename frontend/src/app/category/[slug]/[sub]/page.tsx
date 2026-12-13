@@ -16,7 +16,8 @@ import type { TastePlacements } from '@/lib/tastePlacements';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }: { params: { slug: string; sub: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string; sub: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const s = await fetchSubsection<Subsection>(params.slug, params.sub);
   if (!s) return { title: 'زیربخش پیدا نشد', robots: { index: false } };
   return {
@@ -27,8 +28,10 @@ export async function generateMetadata({ params }: { params: { slug: string; sub
   };
 }
 
-export default async function SubsectionPage({ params }: { params: { slug: string; sub: string } }) {
-  const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
+export default async function SubsectionPage(props: { params: Promise<{ slug: string; sub: string }> }) {
+  const params = await props.params;
+  const cookieStore = await cookies();
+  const channel = FEATURES.wholesale && cookieStore.get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
   const raw = await fetchSubsection<Subsection>(params.slug, params.sub, channel);
   if (!raw) notFound();
   const site = FEATURES.tasteTest ? await fetchSite<{ site?: { taste_placements?: TastePlacements } }>() : null;

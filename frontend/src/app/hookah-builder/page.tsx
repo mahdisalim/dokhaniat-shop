@@ -8,7 +8,8 @@ export const metadata: Metadata = {
 
 type Query = Record<string, string | string[] | undefined>;
 
-export default function HookahBuilderPage({ searchParams }: { searchParams?: Query }) {
+export default async function HookahBuilderPage(props: { searchParams?: Promise<Query> }) {
+  const searchParams = await props.searchParams;
   const suggestedFlavor = Array.isArray(searchParams?.flavor) ? searchParams.flavor[0] : searchParams?.flavor;
   const suggestedFlavorLabel = Array.isArray(searchParams?.flavor_label) ? searchParams.flavor_label[0] : searchParams?.flavor_label;
   const suggestedProductId = Array.isArray(searchParams?.product_id) ? searchParams.product_id[0] : searchParams?.product_id;

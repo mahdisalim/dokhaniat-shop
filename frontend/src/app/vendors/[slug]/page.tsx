@@ -24,14 +24,17 @@ type VendorPage = {
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const data = await fetchJson<VendorPage>(`/vendors/${encodeURIComponent(params.slug)}/products`);
   return data ? { title: `فروشگاه ${data.vendor.name_fa}`, alternates: { canonical: `/vendors/${params.slug}` } } : { title: 'فروشنده پیدا نشد' };
 }
 
 /** Public vendor page: name, logo, city and the vendor's active offers (only approved vendors with valid licences). */
-export default async function VendorPublicPage({ params }: { params: { slug: string } }) {
-  const wholesale = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale';
+export default async function VendorPublicPage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
+  const cookieStore = await cookies();
+  const wholesale = FEATURES.wholesale && cookieStore.get('buy_mode')?.value === 'wholesale';
   const channel = wholesale ? 'wholesale' : 'retail';
   const data = await fetchJson<VendorPage>(`/vendors/${encodeURIComponent(params.slug)}/products?channel=${channel}`);
   if (!data) notFound();

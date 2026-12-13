@@ -52,7 +52,8 @@ function plain(s: string | null | undefined, n = 160): string {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const p = await loadProduct(params.id);
   if (!p) return { title: 'محصول پیدا نشد', robots: { index: false } };
   const name = storefrontName(p.name_fa);
@@ -70,7 +71,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   };
 }
 
-export default async function ProductPage({ params }: { params: { id: string } }) {
+export default async function ProductPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const found = await loadProduct(params.id);
   if (!found) notFound();
   // Old numeric URLs move permanently to the slug URL (#20).

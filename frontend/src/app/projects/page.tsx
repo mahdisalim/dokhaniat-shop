@@ -13,7 +13,8 @@ export const metadata: Metadata = {
   alternates: { canonical: '/projects' },
 };
 
-export default async function ProjectsPage({ searchParams }: { searchParams: SP }) {
+export default async function ProjectsPage(props: { searchParams: Promise<SP> }) {
+  const searchParams = await props.searchParams;
   const raw = searchParams.section;
   const section = (Array.isArray(raw) ? raw[0] : raw) || '';
   const qs = section ? `?category_slug=${encodeURIComponent(section)}` : '';

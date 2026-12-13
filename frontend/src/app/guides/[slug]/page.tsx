@@ -12,7 +12,8 @@ async function load(slug: string) {
   return fetchJson<Article>(`/articles/${encodeURIComponent(decodeURIComponent(slug))}`);
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const a = await load(params.slug);
   if (!a) return { title: 'مقاله پیدا نشد', robots: { index: false } };
   const title = a.meta_title_fa || a.title_fa;
@@ -25,7 +26,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   };
 }
 
-export default async function ArticlePage({ params }: { params: { slug: string } }) {
+export default async function ArticlePage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const a = await load(params.slug);
   if (!a) notFound();
   const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');

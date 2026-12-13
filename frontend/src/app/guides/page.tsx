@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 type SP = { [k: string]: string | string[] | undefined };
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || '';
 
-export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
+export async function generateMetadata(props: { searchParams: Promise<SP> }): Promise<Metadata> {
+  const searchParams = await props.searchParams;
   const cat = one(searchParams.category);
   return {
     title: cat ? `${cat} | بلاگ ${BRAND.name}` : 'بلاگ و راهنماها',
@@ -19,7 +20,8 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
   };
 }
 
-export default async function GuidesPage({ searchParams }: { searchParams: SP }) {
+export default async function GuidesPage(props: { searchParams: Promise<SP> }) {
+  const searchParams = await props.searchParams;
   const cat = one(searchParams.category);
   const [articles, cats, tags] = await Promise.all([
     fetchJson<A[]>(`/articles${cat ? `?category=${encodeURIComponent(cat)}` : ''}`, 60).then((r) => r || []),

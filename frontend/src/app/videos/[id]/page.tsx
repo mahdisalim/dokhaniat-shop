@@ -10,11 +10,12 @@ import ArticleOffer from '@/components/blog/ArticleOffer';
 export const dynamic = 'force-dynamic';
 const load = (id: string) =>
   fetchJson<VideoCard>('/videos/' + encodeURIComponent(id));
-export async function generateMetadata({
-  params,
-}: {
-  params: { id: string };
-}): Promise<Metadata> {
+export async function generateMetadata(
+  props: {
+    params: Promise<{ id: string }>;
+  }
+): Promise<Metadata> {
+  const params = await props.params;
   const v = await load(params.id);
   return v
     ? {
@@ -25,7 +26,8 @@ export async function generateMetadata({
       }
     : { robots: { index: false } };
 }
-export default async function Video({ params }: { params: { id: string } }) {
+export default async function Video(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const v = await load(params.id);
   if (!v) notFound();
   const schema = videoSchema(v, BRAND.shopUrl);
