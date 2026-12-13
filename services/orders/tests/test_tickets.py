@@ -1,5 +1,5 @@
 import os
-from test_orders import client, auth, TestingSession
+from test_orders import client, auth
 import jwt
 
 
@@ -66,3 +66,4 @@ def test_ticket_rate_limit(monkeypatch):
     ratelimit.reset("ticket", "ip", "testclient")
     ratelimit.reset("ticket", "ip", "unknown")
     monkeypatch.setenv("RL_TICKET_USER", "100000/60")
+

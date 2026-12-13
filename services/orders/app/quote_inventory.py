@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 import httpx
 from fastapi import HTTPException
@@ -11,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.catalog_client import available_of, fetch_products
 from app.config import settings
 from app.internal_auth import internal_headers
-from app.models import Quote, QuoteLine
+from app.models import Quote
 from app.quotes import expire_if_needed, now_utc, _aware
 
 log = logging.getLogger(__name__)
@@ -238,3 +237,4 @@ def sweep_expired_holds(db: Session) -> int:
             db.add(q)
     db.commit()
     return n
+

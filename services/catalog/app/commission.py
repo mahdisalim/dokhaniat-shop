@@ -10,7 +10,7 @@ All numbers are admin data; the seed is global 0% (dev default) until the owner 
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -215,3 +215,4 @@ def internal_checkout_rules(body: RulesIn, db: Session = Depends(get_db)):
             violations.append({"category_id": cid, "name_fa": c.name_fa, "max_qty": cap, "qty": qty,
                                "message_fa": f"حداکثر {fa(cap)} عدد از «{c.name_fa}» در هر سفارش مجاز است (در سبد شما {fa(qty)} عدد)."})
     return {"lines": lines, "violations": violations, "restricted": any(ln["restricted"] for ln in lines)}
+

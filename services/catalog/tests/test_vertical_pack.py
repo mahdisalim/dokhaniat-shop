@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base, get_db
 from app.main import app
 from app import models  # noqa
-from app.models import Article, Category, Product, ProductType, Subcategory
+from app.models import Category, Product, ProductType, Subcategory
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "services/catalog/content/verticals/tobacco/product-schema.yaml"
@@ -94,3 +94,4 @@ def test_articles_from_vertical_pack(monkeypatch):
     arts = plan_seed.load_articles()
     assert len(arts) >= 3 and all(a["status"] == "published" and a["cover"] for a in arts)
     assert all(not a["slug"].startswith("what-is-bms") for a in arts)
+

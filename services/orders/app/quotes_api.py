@@ -1,15 +1,14 @@
 """Admin and customer quote + discount-code APIs."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 import json
-from typing import Any, Literal
+from typing import Literal
 import uuid
 
 from app.roles import is_super_admin
 from app.vendor_split import split_order
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
@@ -19,13 +18,12 @@ from app.config import settings
 from app.db import get_db
 from app.models import Address, ConsultationRequest, DiscountCode, Order, OrderItem, OrderStatusHistory, Quote, QuoteLine
 from app.addressing import snapshot_fields
-from app.notify import notify_new_order, notify_quote_customer_action, notify_quote_sent
-from app.catalog_client import fetch_product, require_product, available_of, fetch_products
+from app.notify import notify_quote_customer_action, notify_quote_sent
+from app.catalog_client import fetch_product, fetch_products
 from app.quote_inventory import (
-    apply_hold, enrich_quote_out, release_hold, stock_warnings, sync_quote_hold, transfer_hold_to_order,
+    apply_hold, enrich_quote_out, release_hold, stock_warnings,
 )
 from app.quotes import (
-    VALIDITY_PRESETS_HOURS,
     apply_code_to_quote,
     assert_accept_ok,
     assign_quote_number,
@@ -655,8 +653,6 @@ def request_renewal(quote_id: int, db: Session = Depends(get_db), payload: dict 
 def checkout_from_quote(db: Session, quote: Quote, *, address: Address, shipping_method: str, warranty_note: str = "", buyer: dict | None = None, affiliate_code: str | None = None) -> Order:
     """Create a pending order from locked quote prices. Caller commits."""
     assert_accept_ok(quote)
-    from app.catalog_client import fetch_products
-    from app.cart_reconcile import MSG_CALL
     pids = [int(ln.product_id) for ln in (quote.lines or []) if ln.product_id]
     catalog = fetch_products(pids) if pids else {}
     for ln in quote.lines or []:
@@ -756,3 +752,4 @@ def checkout_from_quote(db: Session, quote: Quote, *, address: Address, shipping
         f"سفارش #{order.id} ثبت شد و در انتظار پذیرش است.",
     )
     return order
+

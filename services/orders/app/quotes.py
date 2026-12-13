@@ -124,7 +124,7 @@ def quote_totals(quote: Quote, lines: list[QuoteLine] | None = None, *, recomput
         })
     manual = apply_disc(subtotal, quote.manual_discount_kind, quote.manual_discount_value)
     after_manual = subtotal - manual
-    locked = expire_if_needed(quote) not in ("draft",) or quote.status != "draft"
+    expire_if_needed(quote)
     # After send, discounts are locked on the row. In draft, recompute if asked.
     if quote.status == "draft" and recompute_code:
         code_amt = 0
@@ -374,3 +374,4 @@ def assert_accept_ok(quote: Quote) -> None:
         raise fa_error("این پیش‌فاکتور قابل تأیید نیست", "quote_not_acceptable")
     if quote.converted_order_id:
         raise fa_error("این پیش‌فاکتور قبلاً به سفارش تبدیل شده است", "quote_already_converted")
+

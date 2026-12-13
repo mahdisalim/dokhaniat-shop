@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 
-from conftest import INTERNAL_HEADERS as IH, checkout_with_saved_address
+from conftest import INTERNAL_HEADERS as IH
 import test_orders as base  # noqa: F401
 from test_vendor_suborders import fake_quote
 from app.config import settings
@@ -224,3 +224,4 @@ def test_quote_and_wholesale_checkout_reject_another_users_address(checkout_payl
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "address_invalid"
+

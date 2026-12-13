@@ -30,7 +30,6 @@ from app.models import (
     AuditLog, Category, Product, ProductSubcategoryLink, Project,
     ProjectCategoryLink, ProjectSubcategoryLink, Subcategory,
 )
-from app.schemas import ProductOut
 from app.public_stock import to_public_products
 from app.wholesale import Channel, visible_product
 from app.product_query import live_product, not_deleted
@@ -622,3 +621,4 @@ def project_links(db: Session, project_id: int) -> dict:
             if s.category is not None:
                 sections.append({"name_fa": s.name_fa, "href": f"/category/{s.category.slug}/{s.slug}"})
     return {"category_ids": cats, "subcategory_ids": subs, "sections": sections}
+

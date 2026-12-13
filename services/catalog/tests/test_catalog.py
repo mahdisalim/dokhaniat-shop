@@ -90,7 +90,7 @@ def test_approved_unverified_review_does_not_create_mission_event(monkeypatch):
     db.add(product); db.flush()
     review = Review(product_id=product.id, user_id=74002, status="pending", rating=5)
     db.add(review); db.commit()
-    review_id, product_id = review.id, product.id
+    review_id = review.id
     db.close()
     class Response:
         def raise_for_status(self): return None
@@ -436,3 +436,4 @@ def test_cors_same_origin_only_p3():
     assert "access-control-allow-credentials" not in ok.headers
     bad = client.get("/products", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in bad.headers
+

@@ -17,7 +17,7 @@ from app.db import get_db
 from app.models import AuditLog, Order, OrderItem, OrderStatusHistory, AdminNotification, AdminNotificationRead
 from app.security import require_admin
 from app.lifecycle import assert_transition, normalize, actions as lifecycle_actions, is_paid, STATUS_FA, STEPPER
-from app.notify import get_setting, set_setting, sales_phones, notify_order_status, subscribe as subscribe_notifications
+from app.notify import set_setting, sales_phones, notify_order_status, subscribe as subscribe_notifications
 from app.inventory_client import sync_inventory_after_transition
 
 router = APIRouter(tags=["orders-admin-ext"])
@@ -464,3 +464,4 @@ def put_shop_settings(body: SettingsIn, db: Session = Depends(get_db), _: dict =
     set_setting(db, "sales_phones", json.dumps(phones, ensure_ascii=False))
     db.commit()
     return {"sales_phones": phones}
+

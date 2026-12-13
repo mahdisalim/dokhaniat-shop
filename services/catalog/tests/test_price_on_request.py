@@ -1,5 +1,4 @@
-from test_catalog import client, admin_headers, TestingSession
-from app.models import Product
+from test_catalog import client, admin_headers
 
 
 def _make_product(sku, **kw):
@@ -64,3 +63,4 @@ def test_csv_import_accepts_empty_price_when_flag_on(tmp_path):
     assert r.json()["created"] + r.json()["updated"] >= 1
     pub = [x for x in client.get("/products").json() if x["sku"] == "CALL-CSV-1"]
     assert pub and pub[0]["price_on_request"] is True
+

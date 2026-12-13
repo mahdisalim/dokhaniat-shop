@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import AuditLog, Offer, Product, PromotedPlacement, SiteContent, Vendor
-from app.security import get_auth_payload, require_admin, require_roles
+from app.security import require_admin, require_roles
 from app.roles import VENDOR
 from app.wholesale import Channel, PackUnit, TierIn, channel_offer, enabled, has_offer, replace_tiers, require_enabled, tier_price
 
@@ -1109,3 +1109,4 @@ def internal_update_rating(vendor_id: int, body: RatingProjection, db: Session =
     vendor.rating_updated_at = body.updated_at
     db.commit()
     return {"ok": True}
+

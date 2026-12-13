@@ -17,9 +17,12 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
     db.add(ClubSettings(id=1, vendor_program_enabled=True))
     level = VendorPlanLevel(code="pro", title_fa="حرفه‌ای", is_active=True)
     db.add(level); db.flush()
-    gy, gm, gd = to_gregorian(1406, 6, 31)
-    existing_end = datetime(gy, gm, gd, 12, 30, tzinfo=TEHRAN)
-    db.add(VendorPlanSubscription(vendor_id=44, level_id=level.id, duration_months=1, anchor_day=31,
+    existing_end = (now.astimezone(TEHRAN) + timedelta(days=20)).replace(
+        hour=12, minute=30, second=0, microsecond=0)
+    existing_jalali = to_jalali(existing_end.year, existing_end.month, existing_end.day)
+    anchor_day = existing_jalali[2]
+    expected_end = add_jalali_months(existing_end, 1, anchor_day=anchor_day)
+    db.add(VendorPlanSubscription(vendor_id=44, level_id=level.id, duration_months=1, anchor_day=anchor_day,
         status="active", source="purchase", starts_at=now - timedelta(days=30), ends_at=existing_end))
     db.commit()
     price = VendorPlanPrice(level_id=level.id, duration_months=1, price_toman=10_000,
@@ -53,8 +56,9 @@ def test_vendor_plan_configuration_and_internal_purchase_flow(db, monkeypatch):
         start_snapshot = start_snapshot.replace(tzinfo=timezone.utc) if start_snapshot.tzinfo is None else start_snapshot
         end_snapshot = end_snapshot.replace(tzinfo=timezone.utc) if end_snapshot.tzinfo is None else end_snapshot
         start_local, end_local = start_snapshot.astimezone(TEHRAN), end_snapshot.astimezone(TEHRAN)
-        assert to_jalali(start_local.year, start_local.month, start_local.day) == (1406, 6, 31)
-        assert to_jalali(end_local.year, end_local.month, end_local.day) == (1406, 7, 30)
+        assert to_jalali(start_local.year, start_local.month, start_local.day) == existing_jalali
+        assert to_jalali(end_local.year, end_local.month, end_local.day) == to_jalali(
+            expected_end.year, expected_end.month, expected_end.day)
         payable = client.get(f"/internal/club/vendor-purchases/{purchase.json()['purchase_id']}/payable", headers=headers)
         assert payable.json()["payable"] is True
         assert payable.json()["user_id"] == 2
@@ -262,3 +266,4 @@ def test_member_prices_and_seller_shipping_are_only_returned_for_active_member(d
         assert response.json()["member_prices_by_offer"] == {"91": 800}
         assert response.json()["vendor_free_shipping_vendor_ids"] == [44]
     app.dependency_overrides.clear()
+

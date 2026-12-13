@@ -7,8 +7,7 @@ import string
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from app import ratelimit
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
@@ -19,7 +18,7 @@ from app.cart_reconcile import acknowledge_items, cart_payload, reconcile_items,
 from app.schemas import CartQtyIn
 from app.db import get_db
 from app.models import (
-    Cart, CartItem, GuestCart, GuestCartItem, SavedPackage, ConsultationRequest, Order, OrderItem,
+    Cart, CartItem, GuestCart, GuestCartItem, SavedPackage, ConsultationRequest,
 )
 from app.security import get_auth_payload, require_admin, optional_auth
 from app.wholesale_cart import get_cart
@@ -780,3 +779,4 @@ def admin_patch_consultation(
     row.updated_at = _now()
     db.commit()
     return {"ok": True, "id": row.id, "status": row.status, "converted_order_id": row.converted_order_id}
+

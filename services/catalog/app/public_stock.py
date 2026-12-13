@@ -10,7 +10,6 @@ import json
 from app.wholesale import Channel, enabled as wholesale_enabled, has_wholesale_only_offer
 from sqlalchemy.orm import Session
 
-from app.inventory import available as calc_available
 from app.models import Product, ProductImage, SiteContent
 from app.schemas import ProductOut
 
@@ -156,3 +155,4 @@ def to_public_products(rows, db: Session, channel: Channel = "retail") -> list[d
             d["seller_count"] = s["seller_count"]
         out.append(d)
     return out
+

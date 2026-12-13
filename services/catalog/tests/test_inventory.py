@@ -3,11 +3,10 @@ import os
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
-import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -226,3 +225,4 @@ def test_quote_hold_insufficient_and_release():
     p = db.query(Product).get(pid)
     assert p.reserved == 0
     db.close()
+

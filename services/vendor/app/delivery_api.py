@@ -7,7 +7,7 @@ import logging
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -426,3 +426,4 @@ def resync_returns(p: VendorProfile = Depends(require_approved), db: Session = D
             n += 1
     db.commit()
     return {"synced": n}
+

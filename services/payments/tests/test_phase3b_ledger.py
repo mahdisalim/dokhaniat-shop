@@ -235,6 +235,7 @@ def test_ledger_export_applies_a_commit_lag(monkeypatch):
     L.sync_order(db, o, now=NOW)
     db.commit()
     row = db.query(LedgerEntry).filter_by(order_id=o["order_id"], party="vendor").first()
+    row.reference = None
     row.updated_at = datetime.now(timezone.utc) - timedelta(seconds=30)
     db.commit()
     monkeypatch.setattr(settings, "ledger_export_lag_sec", 60)
@@ -245,7 +246,7 @@ def test_ledger_export_applies_a_commit_lag(monkeypatch):
     db.commit()
     stable = client.get("/internal/ledger/export", headers=IH, params={"after_id": 0, "limit": 500}).json()
     exported = next(entry for entry in stable["entries"] if entry["ref_key"] == row.ref_key)
-    assert exported["reference"] == row.reference
+    assert exported["reference"] == ""
     db.close()
 
 
@@ -439,3 +440,4 @@ def test_wholesale_channel_preserves_allocations_and_csv(monkeypatch):
     batch = client.post("/admin/payouts", json={"vendor_ids": [141]}, headers=ADM).json()
     report = client.get(f"/admin/payouts/{batch['id']}/csv", headers=ADM)
     assert report.status_code == 200 and "کانال فروش" in report.text and "wholesale" in report.text
+

@@ -10,9 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session, joinedload
 from app.db import get_db
 from app.inventory import get_backend
-from app.inventory.local import REASON_IMPORT, REASON_INITIAL, REASON_MANUAL
-from app.models import (Category, Subcategory, Product, ProductImage, SiteContent, Review, StockNotify,
-                        CategorySpecAttr, MissionEventOutbox)
+from app.inventory.local import REASON_IMPORT, REASON_MANUAL
+from app.models import (Category, Subcategory, Product, SiteContent, Review, CategorySpecAttr, MissionEventOutbox)
 from app.site_content import normalize_site_payload
 from app.schemas import (
     CategoryOut, CategoryIn, SubcategoryOut, SubcategoryIn,
@@ -22,14 +21,11 @@ from app.schemas import (
 from app.public_stock import (
     get_public_low_stock_threshold,
     set_public_low_stock_threshold,
-    to_public_product,
     to_public_products,
 )
 from app.security import require_admin, optional_auth, get_auth_payload
 from app.roles import is_super_admin
 from app.config import settings
-from app.media import save_upload
-from app.gallery import sync_product_gallery
 from app.product_query import live_product, not_deleted
 from app.product_write import clean_product_payload, assert_product_unique, apply_typed_specs
 from app.builder.api import router as builder_router
@@ -969,3 +965,4 @@ from app.creator_videos import router as creator_video_router
 app.include_router(creator_video_router)
 from app.rating_membership import router as rating_membership_router
 app.include_router(rating_membership_router)
+
