@@ -1,6 +1,6 @@
 # admin-frontend (super-admin panel)
 
-Next.js 14 panel for platform operators (`super_admin`; legacy `admin` tokens are accepted). It manages marketplace users, catalog, orders, notifications, vendors, creators, Wallet, and other enabled modules. Brand and theme settings are read by `src/lib/brand.ts` and `src/styles/themes/`.
+Next.js 16 panel for platform operators (`super_admin`; legacy `admin` tokens are accepted). It uses Node.js 24 and React 19, and manages marketplace users, catalog, orders, notifications, vendors, creators, Wallet, and other enabled modules. Brand and theme settings are read by `src/lib/brand.ts` and `src/styles/themes/`.
 
 ## Compose, dependencies, and port
 
@@ -15,7 +15,7 @@ Build-time `NEXT_PUBLIC_*` values are mapped from the root `.env.example` in `do
 ```bash
 npm ci
 npm run dev
-npx tsc --noEmit
+npm run typecheck
 npm run build
 ```
 
