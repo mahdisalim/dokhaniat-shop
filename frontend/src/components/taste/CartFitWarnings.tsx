@@ -27,7 +27,7 @@ export default function CartFitWarnings({ items, placements }: { items: CartLine
       if ((!missingEnabled && !compatibilityEnabled) || !items.length) return;
       const uniqueItems = [...new Map(items.map((item) => [item.product_id, item] as const)).values()];
       const products = await Promise.all(uniqueItems.map((item) =>
-        api<ProductInfo>(`/products/${item.product_id}`, { auth: false }).catch(() => null),
+        api<ProductInfo>(`/catalog/products/${item.product_id}`, { auth: false }).catch(() => null),
       ));
       if (cancelled) return;
       const known = products.filter((item): item is ProductInfo => !!item);

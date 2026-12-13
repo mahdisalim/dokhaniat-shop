@@ -39,7 +39,7 @@ export default function ProductTastePlacements({ product, placements }: {
     let cancelled = false;
     const jobs: Promise<void>[] = [];
     if (showSubstitutes) {
-      jobs.push(api<ProductCardData[]>(`/products?product_type=${encodeURIComponent(product.product_type!)}&in_stock=true&sort=popular`, { auth: false })
+      jobs.push(api<ProductCardData[]>(`/catalog/products?product_type=${encodeURIComponent(product.product_type!)}&in_stock=true&sort=popular`, { auth: false })
         .then((rows) => { if (!cancelled) setSubstitutes((rows || []).filter((row) => row.id !== product.id).slice(0, 4)); })
         .catch(() => { if (!cancelled) setSubstitutes([]); }));
     } else setSubstitutes([]);
