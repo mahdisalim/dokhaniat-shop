@@ -140,7 +140,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
         <div><label className="label" htmlFor="em">ایمیل <span className="muted">(اختیاری)</span></label><input id="em" className="input" dir="ltr" type="email" autoComplete="email" value={v.email} onChange={set('email')} /></div>
         <div><label className="label" htmlFor="city">شهر</label><input id="city" className="input" list="ob-cities" value={v.city} onChange={set('city')} required /></div>
         <div className="full"><label className="label" htmlFor="addr">نشانی فروشگاه</label><textarea id="addr" className="input" rows={2} value={v.address} onChange={set('address')} required minLength={3} /></div>
-        <div><label className="label" htmlFor="sp">کد پستی فروشگاه</label><input id="sp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.postal_code} onChange={set('postal_code')} required={st.status !== 'approved'} /></div>
+        <div><label className="label" htmlFor="sp">کد پستی فروشگاه</label><input id="sp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.postal_code} onChange={set('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div className="full"><label className="label" htmlFor="desc">دربارهٔ فروشگاه <span className="muted">(اختیاری)</span></label><textarea id="desc" className="input" rows={3} value={v.description_fa} onChange={set('description_fa')} /></div>
         <div className="full"><h3 className="vp-h3">انبار ارسال</h3>
           <label className="vp-check"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> همان نشانی فروشگاه</label></div>
@@ -150,7 +150,7 @@ export function StoreStep({ st, onState, onNext }: StepProps) {
             <div className="full"><label className="label" htmlFor="wa">نشانی انبار</label><textarea id="wa" className="input" rows={2} value={w.address} onChange={setw('address')} required minLength={3} /></div>
           </>
         )}
-        <div><label className="label" htmlFor="wp">کد پستی انبار</label><input id="wp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={w.postal_code} onChange={setw('postal_code')} required={st.status !== 'approved'} /></div>
+        <div><label className="label" htmlFor="wp">کد پستی انبار</label><input id="wp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={w.postal_code} onChange={setw('postal_code')} required={st.profile.status !== 'approved'} /></div>
         <div><label className="label" htmlFor="wt">تلفن انبار <span className="muted">(اختیاری)</span></label><input id="wt" className="input" dir="ltr" type="tel" inputMode="tel" value={w.phone} onChange={setw('phone')} /></div>
       </fieldset>
       <datalist id="ob-cities">{['تهران', 'مشهد', 'اصفهان', 'کرج', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد'].map((c) => <option key={c} value={c} />)}</datalist>
@@ -358,7 +358,7 @@ export function OperationsStep({ st, onState, onNext }: StepProps) {
             <div className="full"><label className="label" htmlFor="pk">نشانی تحویل حضوری</label>
               <textarea id="pk" className="input" rows={2} value={v.pickup_address} onChange={(e) => setV({ ...v, pickup_address: e.target.value })} required aria-describedby="pk-h" />
               <small id="pk-h" className="muted">این نشانی به خریدارانی که تحویل حضوری را انتخاب کنند نمایش داده می‌شود.</small></div>
-            <div><label className="label" htmlFor="pkp">کد پستی محل تحویل</label><input id="pkp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.pickup_postal_code || ''} onChange={(e) => setV({ ...v, pickup_postal_code: e.target.value })} required={st.status !== 'approved'} /></div>
+            <div><label className="label" htmlFor="pkp">کد پستی محل تحویل</label><input id="pkp" className="input" dir="ltr" inputMode="numeric" maxLength={10} value={v.pickup_postal_code || ''} onChange={(e) => setV({ ...v, pickup_postal_code: e.target.value })} required={st.profile.status !== 'approved'} /></div>
           </>
         )}
         <div className="full"><label className="label" htmlFor="sh">توضیح ارسال <span className="muted">(اختیاری)</span></label>
