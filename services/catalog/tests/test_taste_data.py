@@ -351,6 +351,22 @@ def test_taste_builder_event_counters_are_aggregated_and_reject_personal_fields(
     assert "private@example.test" not in report.text
 
 
+def test_taste_builder_events_are_rate_limited_per_client(monkeypatch):
+    from app.taste import events_api
+
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    monkeypatch.setattr(events_api, "EVENT_RATE_LIMIT", 2)
+    event = {"event": "taste_start", "test_key": "general", "entry_key": "test_page"}
+    headers = {"X-Real-IP": "198.51.100.27"}
+
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    limited = client.post("/taste-builder/events", json=event, headers=headers)
+    assert limited.status_code == 429
+    assert limited.json()["detail"]["code"] == "rate_limited"
+    assert int(limited.headers["Retry-After"]) > 0
+
+
 def test_admin_taste_preview_uses_scorer_without_persisting_customer_result():
     _seed_taste_test_shells()
     response = client.post("/admin/taste/preview/general", headers=_headers(), json={"answers": {}})
