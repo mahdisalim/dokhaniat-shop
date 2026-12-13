@@ -231,7 +231,8 @@ jobs:
           catalog_id="$("${compose[@]}" ps -q catalog)"
           docker cp scripts/qa_temp_product.py "$catalog_id:/tmp/qa_temp_product.py"
           docker cp scripts/qa_temp_product_safety_test.py "$catalog_id:/tmp/qa_temp_product_safety_test.py"
-          docker exec -T catalog env PYTHONPATH=/app QA_TEST_PREFIX="QA-PR76-SAFETY-${COMPOSE_SUFFIX}" python /tmp/qa_temp_product_safety_test.py
+          "${compose[@]}" exec -T catalog env PYTHONPATH=/app QA_TEST_PREFIX="QA-PR76-SAFETY-${COMPOSE_SUFFIX}" python /tmp/qa_temp_product_safety_test.py
+
       - name: Seed a synthetic product in the disposable catalog and test signup, OTP, session and checkout via gateway
         shell: bash
         run: |

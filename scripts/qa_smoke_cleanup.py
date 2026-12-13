@@ -246,7 +246,6 @@ def apply(data: dict) -> dict:
     Q = ints(data["quotes"])
     C = ints(data["consultations"])
     T = ints(data["tickets"])
-    P = ints(p["id"] for p in data["products"])
     emails = [u["email"] for u in data["users"] if u.get("email")]
     phones = [u["phone"] for u in data["users"] if u.get("phone")]
     G = lit(data["guest_tokens"])

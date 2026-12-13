@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end smoke against a running stack (guest builder → OTP merge → paid + admin).
-# Guest cart uses a temporary priced in-stock product (QA-SMOKE-BUY) and asserts
+# Guest cart uses a unique per-run temporary product and asserts
 # that call-for-price items cannot be added.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -18,6 +18,7 @@ from app.models import (
     ProductImage,
     StockAlert,
     StockNotify,
+    Subcategory,
     Vendor,
 )
 
@@ -37,9 +38,9 @@ def _product_values(db, sku):
     if product is None:
         return None
     keys = (
-        "id", "sku", "name_fa", "slug", "price_toman", "price_on_request",
-        "stock", "reserved", "is_active", "is_demo",
-        "has_retail_offer", "has_wholesale_offer", "subcategory_id",
+        "id", "sku", "name_fa", "slug", "description_fa", "specs_json",
+        "price_toman", "price_on_request", "stock", "reserved", "is_active",
+        "is_demo", "has_retail_offer", "has_wholesale_offer", "subcategory_id",
     )
     return {key: getattr(product, key) for key in keys}
 
@@ -69,6 +70,7 @@ def main():
     db = SessionLocal()
     original_status = None
     original_wallet_hidden = None
+    collision_sku = f"{PREFIX}-EXISTING"
     try:
         ensure_platform_vendor(db)
         db.commit()
@@ -78,12 +80,42 @@ def main():
         original_status = vendor.status
         original_wallet_hidden = vendor.wallet_hidden
 
+        sub = db.query(Subcategory).filter(Subcategory.slug == "switches-panels").first()
+        if not sub:
+            sub = db.query(Subcategory).order_by(Subcategory.id).first()
+        if not sub:
+            raise AssertionError("subcategory fixture is missing")
+
+        sentinel = Product(
+            sku=collision_sku,
+            name_fa="Preserve existing QA product",
+            slug=f"{PREFIX.lower()}-existing",
+            description_fa="Unowned collision fixture",
+            specs_json='{"keep":true}',
+            price_toman=123456,
+            price_on_request=True,
+            stock=17,
+            reserved=2,
+            is_active=False,
+            is_demo=True,
+            has_retail_offer=False,
+            has_wholesale_offer=True,
+            subcategory_id=sub.id,
+        )
+        db.add(sentinel)
+        db.commit()
+        collision_values = _product_values(db, collision_sku)
+        if collision_values is None:
+            raise AssertionError("collision fixture was not inserted")
+
         hidden_sku = f"{PREFIX}-HIDDEN"
         owned_sku = f"{PREFIX}-OWNED"
+        vendor = db.get(Vendor, settings.platform_vendor_id)
         vendor.status = "suspended"
         vendor.wallet_hidden = True
         db.commit()
         hidden_snapshot = _vendor_values(db)
+
         result, payload = _run("create", hidden_sku, secrets.token_hex(32))
         if result.returncode == 0 or payload.get("error") != "platform_vendor_not_public":
             raise AssertionError("hidden platform vendor was not rejected")
@@ -92,6 +124,23 @@ def main():
             raise AssertionError("failed create changed platform vendor settings")
         if _product_values(db, hidden_sku) is not None:
             raise AssertionError("failed create left a product behind")
+
+        # A pre-existing SKU must fail before vendor settings or product fields change.
+        result, payload = _run("create", collision_sku, secrets.token_hex(32))
+        if result.returncode == 0 or payload.get("error") != "sku_exists":
+            raise AssertionError("existing SKU was not refused")
+        db.expire_all()
+        if _product_values(db, collision_sku) != collision_values:
+            raise AssertionError("SKU collision modified an unowned product")
+        if _vendor_values(db) != hidden_snapshot:
+            raise AssertionError("SKU collision changed platform vendor settings")
+
+        result, payload = _run("cleanup", collision_sku, secrets.token_hex(32))
+        if result.returncode == 0 or payload.get("error") != "ownership_mismatch":
+            raise AssertionError("cleanup accepted an unowned product")
+        db.expire_all()
+        if _product_values(db, collision_sku) != collision_values:
+            raise AssertionError("cleanup deleted an unowned product")
 
         vendor = db.get(Vendor, settings.platform_vendor_id)
         vendor.status = "active"
@@ -120,7 +169,7 @@ def main():
 
         result, payload = _run("create", owned_sku, secrets.token_hex(32))
         if result.returncode == 0 or payload.get("error") != "sku_exists":
-            raise AssertionError("existing SKU was not refused")
+            raise AssertionError("owned SKU collision was not refused")
         db.expire_all()
         if _product_values(db, owned_sku) != created_values:
             raise AssertionError("SKU collision modified the existing product")
@@ -147,16 +196,23 @@ def main():
                 raise AssertionError(f"cleanup left {model.__name__} rows")
         if _vendor_values(db) != public_snapshot:
             raise AssertionError("cleanup changed platform vendor settings")
+        if _product_values(db, collision_sku) != collision_values:
+            raise AssertionError("owned cleanup changed the unowned collision fixture")
 
         print("qa_temp_product_safety_test: OK")
         return 0
     finally:
+        db.rollback()
+        if collision_sku:
+            db.query(Product).filter(Product.sku == collision_sku).delete(
+                synchronize_session=False
+            )
         if original_status is not None:
             vendor = db.get(Vendor, settings.platform_vendor_id)
             if vendor is not None:
                 vendor.status = original_status
                 vendor.wallet_hidden = original_wallet_hidden
-                db.commit()
+        db.commit()
         db.close()
 
 
