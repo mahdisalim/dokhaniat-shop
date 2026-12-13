@@ -16,6 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - name: Prepare isolated service environments
         shell: bash
         run: |
@@ -24,9 +27,16 @@ jobs:
             python -m venv "$RUNNER_TEMP/phase2c-venvs/$service"
             "$RUNNER_TEMP/phase2c-venvs/$service/bin/pip" install -q -r "services/$service/requirements-dev.txt"
           done
+      - name: Prepare frontend and browser
+        run: |
+          set -euo pipefail
+          npm ci --prefix frontend
+          npm install --prefix "$RUNNER_TEMP/shop-playwright" playwright@1.48.0
+          "$RUNNER_TEMP/shop-playwright/node_modules/.bin/playwright" install --with-deps chromium
       - name: Exercise real services using a disposable database
         env:
           PHASE2C_VENVS: ${{ runner.temp }}/phase2c-venvs
+          SHOP_PLAYWRIGHT_DIR: ${{ runner.temp }}/shop-playwright
         run: |
           set -euo pipefail
           "$PHASE2C_VENVS/auth/bin/python" e2e/api/shop_both_modes_smoke.py

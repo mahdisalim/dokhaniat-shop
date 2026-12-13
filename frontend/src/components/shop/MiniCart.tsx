@@ -4,12 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ensureAccessToken } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { useCartUI } from '@/context/CartUIContext';
+import { useBuyMode } from '@/lib/buyMode';
 
 type Item = { id: number; product_id: number; name_fa: string; unit_price_toman: number; qty: number; unavailable?: boolean; old_price_toman?: number | null };
 type Cart = { items: Item[]; total_toman: number; item_count?: number; checkout_blocked?: boolean };
 
 export default function MiniCart() {
   const { open, setOpen, flyKey } = useCartUI();
+  const buyMode = useBuyMode();
+  const channelQuery = buyMode === 'wholesale' ? '?channel=wholesale' : '';
   const [cart, setCart] = useState<Cart | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
   // Read auth after mount only (reading localStorage during render breaks SSR hydration).
@@ -19,14 +22,15 @@ export default function MiniCart() {
   useEffect(() => {
     if (!open && !flyKey) return;
     let cancelled = false;
+    setCart(null);
     (async () => {
       const a = await ensureAccessToken();
       if (cancelled) return;
       if (!a) { setCart(null); setAuthed(false); return; }
-      api<Cart>('/orders/cart').then((c) => { if (!cancelled) setCart(c); }).catch(() => { if (!cancelled) setCart(null); });
+      api<Cart>(`/orders/cart${channelQuery}`).then((c) => { if (!cancelled) setCart(c); }).catch(() => { if (!cancelled) setCart(null); });
     })();
     return () => { cancelled = true; };
-  }, [open, flyKey]);
+  }, [open, flyKey, channelQuery]);
 
   useEffect(() => {
     const el = asideRef.current;
@@ -62,8 +66,8 @@ export default function MiniCart() {
         </div>
         <div className="mini-cart-foot stack">
           {cart && <div className="row" style={{ justifyContent: 'space-between' }}><span>جمع</span><strong>{formatToman(cart.total_toman)}</strong></div>}
-          <Link className="btn" href="/cart" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>مشاهده سبد</Link>
-          <Link className="btn secondary" href="/checkout" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>تسویه حساب</Link>
+          <Link className="btn" href={`/cart${channelQuery}`} onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>مشاهده سبد</Link>
+          <Link className="btn secondary" href={`/checkout${channelQuery}`} onClick={() => setOpen(false)} tabIndex={open ? 0 : -1}>تسویه حساب</Link>
         </div>
       </aside>
     </>
