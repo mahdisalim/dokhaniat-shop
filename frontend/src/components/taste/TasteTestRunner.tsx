@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { guestHeaders, setGuestToken } from '@/lib/guest';
 import { FEATURES } from '@/lib/features';
+import { trackTasteBuilderEvent } from '@/lib/tasteBuilderEvents';
 import { productHref } from '@/lib/productHref';
 import HookahReadySetsBlock, { type HookahReadySet } from '@/components/shop/HookahReadySetsBlock';
 import { TASTE_RESULTS_CHANGED_EVENT } from '@/lib/taste';
@@ -133,6 +134,7 @@ function ProductGroups({ groups }: { groups: RecommendationGroup[] }) {
 }
 
 export default function TasteTestRunner({ testKey = 'general' }: { testKey?: string }) {
+  const startEventTestRef = useRef('');
   const [test, setTest] = useState<TasteTest | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [result, setResult] = useState<TasteResult | null>(null);
@@ -184,6 +186,10 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
         setTest(detail);
         setAnswers(initialAnswers);
         setResult(previous || null);
+        if (startEventTestRef.current !== testKey) {
+          startEventTestRef.current = testKey;
+          trackTasteBuilderEvent({ event: 'taste_start', test_key: testKey, entry_key: 'test_page' });
+        }
       } catch (loadError) {
         if (!cancelled) setError(errorText(loadError));
       } finally {
@@ -213,6 +219,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
   }, [testKey, result?.id]);
 
   function chooseFor(row: TestQuestion, value: string) {
+    trackTasteBuilderEvent({ event: 'answer', test_key: testKey, question_key: row.key });
     let nextAnswers: Answers;
     if (row.answer_kind === 'single') {
       nextAnswers = { ...answers, [row.key]: value };
@@ -277,6 +284,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
       }
       setAnswers(saved.answers || answers);
       setResult(saved);
+      trackTasteBuilderEvent({ event: 'result', test_key: testKey });
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(TASTE_RESULTS_CHANGED_EVENT));
       setStep(0);
       setEditingQuestionKey(null);
@@ -288,6 +296,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
   }
 
   function startAgain() {
+    trackTasteBuilderEvent({ event: 'retake', test_key: testKey });
     setStep(0);
     setError('');
     setEditingQuestionKey(null);
@@ -416,8 +425,8 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
             ? <>نوع انتخاب‌شدهٔ شما: <strong>{selectedTypeLabel}</strong></>
             : <>پیشنهاد نوع: <strong>{selectedTypeLabel}</strong></>}</p>
           <div className="taste-actions">
-            <Link className="btn secondary" href={`/taste-test/${encodeURIComponent(preferredType)}`}>تست تخصصی {selectedTypeLabel}</Link>
-            {preferredType === 'hookah' && FEATURES.hookahBuilder && <Link className="btn" href="/hookah-builder">ساخت ست قلیان</Link>}
+            <Link className="btn secondary" href={`/taste-test/${encodeURIComponent(preferredType)}`} onClick={() => trackTasteBuilderEvent({ event: 'to_specialized', test_key: testKey })}>تست تخصصی {selectedTypeLabel}</Link>
+            {preferredType === 'hookah' && FEATURES.hookahBuilder && <Link className="btn" href="/hookah-builder" onClick={() => trackTasteBuilderEvent({ event: 'to_builder', test_key: testKey })}>ساخت ست قلیان</Link>}
           </div>
         </div>}
         {error && <p className="taste-error" role="alert">{error}</p>}

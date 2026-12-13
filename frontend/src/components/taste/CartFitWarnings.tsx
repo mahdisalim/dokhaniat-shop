@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { FEATURES } from '@/lib/features';
 import { productHref } from '@/lib/productHref';
 import { placementOn, type TastePlacements } from '@/lib/tastePlacements';
+import { trackTasteBuilderEvent } from '@/lib/tasteBuilderEvents';
 
 type CartLine = { product_id: number; qty: number };
 type MiniProduct = { id: number; name_fa: string; slug?: string | null; image_path?: string | null };
@@ -56,6 +57,9 @@ export default function CartFitWarnings({ items, placements }: { items: CartLine
         });
         const issues = [...(result.errors || []), ...(result.warnings || [])]
           .filter((issue) => ['incompatible_products', 'compatibility_unknown', 'adapter_required'].includes(issue.code || ''));
+        [...new Set(issues.map((issue) => issue.code).filter((code): code is string => Boolean(code)))].forEach((warningCode) => {
+          trackTasteBuilderEvent({ event: 'warning', warning_code: warningCode });
+        });
         const messages = issues.map((issue) => issue.reason_fa || issue.message_fa || (
           issue.code === 'adapter_required' ? 'برای اتصال بعضی قطعات سبد، رابط تبدیل لازم است.' :
           issue.code === 'compatibility_unknown' ? 'سازگاری بعضی قطعات سبد هنوز مشخص نشده است.' :

@@ -1,9 +1,10 @@
 """Admin-managed taste dimensions, product tags and test-type rules."""
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -217,3 +218,28 @@ class TasteResult(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TasteBuilderEventDaily(Base):
+    """Anonymous daily event counters; the model deliberately has no visitor or answer fields."""
+    __tablename__ = "taste_builder_event_daily"
+    __table_args__ = (
+        UniqueConstraint(
+            "day", "event_name", "test_key", "entry_key", "question_key", "slot_key", "warning_code",
+            name="uq_taste_builder_event_daily_bucket",
+        ),
+        CheckConstraint("count > 0", name="ck_taste_builder_event_daily_count"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    event_name: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    test_key: Mapped[str] = mapped_column(String(32), nullable=False, default="", server_default="")
+    entry_key: Mapped[str] = mapped_column(String(32), nullable=False, default="", server_default="")
+    question_key: Mapped[str] = mapped_column(String(48), nullable=False, default="", server_default="")
+    slot_key: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
+    warning_code: Mapped[str] = mapped_column(String(32), nullable=False, default="", server_default="")
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

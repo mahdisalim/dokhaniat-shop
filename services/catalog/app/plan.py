@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.hookah_builder.models import FitInterface, FitInterfaceValue
 from app.wholesale import Channel, visible_product
 from app.db import get_db
 from app.models import (
@@ -93,10 +94,25 @@ def list_product_types(db: Session = Depends(get_db)):
 
 
 def _field_out(db: Session, f: ProductTypeField) -> dict:
+    options = _fit_enum_options(db, f.key) if f.kind == "enum" else None
     return {"id": f.id, "type_key": f.type_key, "key": f.key, "label_fa": f.label_fa, "kind": f.kind or "text",
-            "unit": f.unit or "", "options": field_options(db, f), "live_options": f.key in LIVE_OPTION_FIELDS,
+            "unit": f.unit or "", "options": options if options is not None else field_options(db, f), "live_options": f.key in LIVE_OPTION_FIELDS,
             "group_fa": f.group_fa or "", "help_fa": f.help_fa or "", "filterable": bool(f.filterable),
             "comparable": bool(f.comparable), "aliases": _jl(f.aliases_json, []), "sort_order": f.sort_order}
+
+
+def _fit_enum_options(db: Session, field_key: str) -> list[dict] | None:
+    """Use the builder's fit vocabulary as the source of truth for matching enum specs."""
+    interface = db.query(FitInterface).filter(FitInterface.key == field_key).first()
+    if interface is None or interface.kind != "enum":
+        return None
+    return [
+        {"value": row.code, "label": row.label_fa or row.code}
+        for row in db.query(FitInterfaceValue).filter(
+            FitInterfaceValue.interface_id == interface.id,
+            FitInterfaceValue.is_active.is_(True),
+        ).order_by(FitInterfaceValue.sort_order, FitInterfaceValue.id)
+    ]
 
 
 @router.get("/spec-schema")
@@ -442,7 +458,7 @@ def _clean_options(raw: list) -> list[dict]:
     return out[:80]
 
 
-def _apply_field(f: ProductTypeField, body: FieldIn):
+def _apply_field(db: Session, f: ProductTypeField, body: FieldIn):
     key = (body.key or "").strip()
     if not re.match(r"^[a-z][a-z0-9_]{0,63}$", key):
         raise HTTPException(422, "کلید فیلد فقط حروف انگلیسی کوچک، عدد و _")
@@ -452,7 +468,9 @@ def _apply_field(f: ProductTypeField, body: FieldIn):
     f.label_fa = body.label_fa.strip()[:128] or key
     f.kind = body.kind
     f.unit = (body.unit or "").strip()[:32]
-    f.options_json = json.dumps(_clean_options(body.options) if body.kind in ("enum", "multi") else [], ensure_ascii=False)
+    fit_options = _fit_enum_options(db, key) if body.kind == "enum" else None
+    options = fit_options if fit_options is not None else (_clean_options(body.options) if body.kind in ("enum", "multi") else [])
+    f.options_json = json.dumps(options, ensure_ascii=False)
     f.group_fa = (body.group_fa or "").strip()[:64]
     f.help_fa = (body.help_fa or "").strip()[:255]
     f.filterable = body.filterable
@@ -473,7 +491,7 @@ def admin_create_field(type_key: str, body: FieldIn, request: Request, db: Sessi
     if db.query(ProductTypeField).filter(ProductTypeField.type_key == type_key, ProductTypeField.key == body.key.strip()).first():
         raise HTTPException(400, "این کلید برای این نوع قبلاً تعریف شده است")
     f = ProductTypeField(type_key=type_key)
-    _apply_field(f, body)
+    _apply_field(db, f, body)
     if body.sort_order is None:
         last = db.query(ProductTypeField).filter(ProductTypeField.type_key == type_key).order_by(ProductTypeField.sort_order.desc()).first()
         f.sort_order = (last.sort_order + 10) if last else 0
@@ -490,7 +508,7 @@ def admin_patch_field(field_id: int, body: FieldIn, request: Request, db: Sessio
     if not f:
         raise HTTPException(404)
     old_key = f.key
-    _apply_field(f, body)
+    _apply_field(db, f, body)
     if f.key != old_key and db.query(ProductTypeField).filter(ProductTypeField.type_key == f.type_key, ProductTypeField.key == f.key, ProductTypeField.id != f.id).first():
         raise HTTPException(400, "این کلید برای این نوع قبلاً تعریف شده است")
     _audit(db, admin, "patch", "type_field", field_id, body.model_dump(), request)

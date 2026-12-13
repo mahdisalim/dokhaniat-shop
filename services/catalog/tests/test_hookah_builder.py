@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
@@ -10,6 +11,8 @@ os.environ.setdefault("JWT_SECRET", "test-secret")
 import jwt
 import pytest
 import yaml
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -31,6 +34,7 @@ from app.models import Category, Product, ProductType, ProductTypeField
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "services/catalog/content/verticals/tobacco/product-schema.yaml"
+MIGRATION_035 = ROOT / "services/catalog/alembic/versions/035_hookah_bowl_hmd_mouthpiece.py"
 engine = create_engine(
     "sqlite+pysqlite:///:memory:",
     connect_args={"check_same_thread": False},
@@ -68,6 +72,66 @@ def _headers():
         algorithm="HS256",
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+def _run_migration_035(direction: str) -> None:
+    spec = spec_from_file_location("catalog_migration_035_test", MIGRATION_035)
+    assert spec is not None and spec.loader is not None
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            getattr(migration, direction)()
+
+
+def test_migration_035_leaves_empty_database_for_seed_order(monkeypatch):
+    from app.config import settings
+
+    _run_migration_035("upgrade")
+    try:
+        db = Session()
+        try:
+            assert db.query(BuilderSlot).count() == 0
+            seed_hookah_builder(db)
+            db.commit()
+        finally:
+            db.close()
+        monkeypatch.setattr(settings, "feature_hookah_builder", True)
+        response = client.get("/hookah-builder/slots")
+        assert response.status_code == 200, response.text
+        keys = [row["key"] for row in response.json()]
+        assert keys[0] == "stem"
+        assert keys.index("mouthpiece") > keys.index("bowl")
+    finally:
+        _run_migration_035("downgrade")
+
+
+def test_migration_035_inserts_mouthpiece_after_bowl_for_existing_slots():
+    db = Session()
+    try:
+        seed_hookah_builder(db)
+        db.commit()
+        mouthpiece_id = db.query(BuilderSlot).filter_by(key="mouthpiece").one().id
+        db.query(SlotRule).filter(
+            (SlotRule.slot_a_id == mouthpiece_id) | (SlotRule.slot_b_id == mouthpiece_id)
+        ).delete(synchronize_session=False)
+        db.query(BuilderSlot).filter_by(key="mouthpiece").delete(synchronize_session=False)
+        db.commit()
+    finally:
+        db.close()
+
+    _run_migration_035("upgrade")
+    try:
+        db = Session()
+        try:
+            ordered = db.query(BuilderSlot).order_by(BuilderSlot.sort_order, BuilderSlot.id).all()
+            keys = [row.key for row in ordered]
+            assert keys.index("mouthpiece") > keys.index("bowl")
+            assert db.query(BuilderSlot).filter_by(key="mouthpiece").one().sort_order == 40
+        finally:
+            db.close()
+    finally:
+        _run_migration_035("downgrade")
 
 
 def _product(sku: str, product_type: str, specs: dict, *, active: bool = True, deleted_at=None) -> Product:

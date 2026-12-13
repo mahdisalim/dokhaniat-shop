@@ -114,6 +114,37 @@ def test_admin_schema_crud_and_reorder():
     assert client.delete("/admin/product-types/test-type", headers=H()).status_code in (400, 409)
 
 
+def test_fit_interface_enum_options_follow_builder_values():
+    from app.hookah_builder.models import FitInterface, FitInterfaceValue
+
+    created_type = client.post("/admin/product-types", headers=H(), json={
+        "key": "fit-vocab-test-type", "label_fa": "نوع آزمایش رابط",
+    })
+    assert created_type.status_code == 200, created_type.text
+    db = Session()
+    try:
+        interface = FitInterface(key="fit_vocabulary_test", label_fa="رابط آزمون", kind="enum", is_active=True)
+        db.add(interface)
+        db.flush()
+        db.add_all([
+            FitInterfaceValue(interface_id=interface.id, code="fit-a", label_fa="فیت A", is_active=True, sort_order=10),
+            FitInterfaceValue(interface_id=interface.id, code="fit-b", label_fa="فیت B", is_active=True, sort_order=20),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    created_field = client.post("/admin/product-types/fit-vocab-test-type/fields", headers=H(), json={
+        "key": "fit_vocabulary_test", "label_fa": "اندازهٔ رابط", "kind": "enum",
+        "options": ["stale-option"], "group_fa": "اتصال",
+    })
+    assert created_field.status_code == 200, created_field.text
+    expected = [{"value": "fit-a", "label": "فیت A"}, {"value": "fit-b", "label": "فیت B"}]
+    assert created_field.json()["options"] == expected
+    schema = client.get("/spec-schema", params={"product_type": "fit-vocab-test-type"})
+    assert next(row for row in schema.json() if row["key"] == "fit_vocabulary_test")["options"] == expected
+
+
 def test_typed_coercion_and_spec_rows_hide_empty():
     p = _mk("TT-2", "test-type", {"finish_x": "براق", "depth_x": "۴۵", "رنگ‌بندی": ""})
     specs = json.loads(p["specs_json"])

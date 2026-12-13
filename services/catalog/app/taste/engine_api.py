@@ -245,6 +245,8 @@ def admin_patch_question(question_id: int, payload: QuestionPatch, db: Session =
     changes = payload.model_dump(exclude_unset=True)
     if "dimension_key" in changes:
         _validate_dimension(db, changes["dimension_key"])
+        if changes["dimension_key"] == "budget" and row.dimension_key != "budget":
+            _validate_budget_values(db, [option.value for option in _active_options(db, row)])
     if "branch" in changes:
         row.branch_json = _encode(changes.pop("branch"))
     for key, value in changes.items():
@@ -264,7 +266,8 @@ def admin_delete_question(question_id: int, db: Session = Depends(get_db)):
 
 @admin_router.post("/questions/{question_id}/options")
 def admin_create_option(question_id: int, payload: OptionCreate, db: Session = Depends(get_db)):
-    _get_question(db, question_id)
+    question = _get_question(db, question_id)
+    _validate_budget_option_value(db, question, payload.value)
     effects = _validate_effects(db, payload.effects)
     data = payload.model_dump(exclude={"effects"})
     row = TasteOption(question_id=question_id, effects_json=_encode(effects), **data)
@@ -278,6 +281,8 @@ def admin_create_option(question_id: int, payload: OptionCreate, db: Session = D
 def admin_patch_option(option_id: int, payload: OptionPatch, db: Session = Depends(get_db)):
     row = _get_option(db, option_id)
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("is_active") is True and not row.is_active:
+        _validate_budget_option_value(db, _get_question(db, row.question_id), row.value)
     if "effects" in changes:
         changes["effects_json"] = _encode(_validate_effects(db, changes.pop("effects")))
     for key, value in changes.items():
@@ -294,6 +299,16 @@ def admin_delete_option(option_id: int, db: Session = Depends(get_db)):
     db.delete(row)
     _commit(db)
     return {"deleted": True}
+
+
+@admin_router.post("/preview/{test_key}")
+def admin_preview_result(test_key: str, payload: ResultCreate, db: Session = Depends(get_db)):
+    """Evaluate draft answers through the production scorer without storing a customer result."""
+    test = db.query(TasteTest).filter(TasteTest.key == test_key).first()
+    if test is None:
+        raise HTTPException(status_code=404, detail="تست پیدا نشد")
+    answers, profile = _normalize_answers(db, test_key, dict(payload.answers))
+    return {"test_key": test_key, **_build_result_data(db, test_key, answers, profile), "saved": False}
 
 
 def _feature_enabled() -> None:
@@ -638,7 +653,10 @@ def _budget_ranges(db: Session) -> list[dict[str, Any]]:
         return []
     result = []
     for item in raw:
-        if not isinstance(item, dict) or not isinstance(item.get("key"), str):
+        if not isinstance(item, dict):
+            continue
+        key = item.get("key")
+        if not isinstance(key, str) or not key.strip():
             continue
         minimum, maximum = item.get("min_toman", 0), item.get("max_toman")
         if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 0:
@@ -646,10 +664,29 @@ def _budget_ranges(db: Session) -> list[dict[str, Any]]:
         if maximum is not None and (isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < minimum):
             continue
         result.append({
-            "key": item["key"], "label_fa": str(item.get("label_fa") or item["key"]),
+            "key": key, "label_fa": str(item.get("label_fa") or key),
             "min_toman": minimum, "max_toman": maximum,
         })
     return result
+
+
+def _validate_budget_values(db: Session, values: list[str]) -> None:
+    allowed = {row["key"] for row in _budget_ranges(db)}
+    if not allowed:
+        raise HTTPException(status_code=422, detail={
+            "code": "budget_ranges_unavailable",
+            "message_fa": "ابتدا بازه‌های بودجهٔ معتبر را در تنظیمات تعریف و فعال کنید.",
+        })
+    if any(value not in allowed for value in values):
+        raise HTTPException(status_code=422, detail={
+            "code": "budget_range_not_configured",
+            "message_fa": "گزینه‌های فعال باید با بازه‌های بودجه مطابقت داشته باشند؛ گزینه‌های نامعتبر را غیرفعال یا حذف کنید.",
+        })
+
+
+def _validate_budget_option_value(db: Session, question: TasteQuestion, value: str) -> None:
+    if question.dimension_key == "budget":
+        _validate_budget_values(db, [value])
 
 
 def _selected_budget_range(db: Session, answers: dict[str, Any] | None) -> dict[str, Any] | None:

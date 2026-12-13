@@ -191,6 +191,15 @@ def test_unknown_compatibility_policy_is_admin_configurable():
     assert allowed["slot_coverage_percent"] == 100
     assert not any(row["code"] == "compatibility_unknown" for row in allowed["errors"])
 
+    legacy_policy = client.patch("/admin/hookah-builder/settings", headers=headers, json={
+        "unknown_policy": "block",
+    })
+    assert legacy_policy.status_code == 200
+    assert legacy_policy.json()["unknown_policy"] == "allow_with_warning"
+    legacy_validation = client.post("/hookah-builder/validate", json={"items": items}).json()
+    assert legacy_validation["can_publish"] is True
+    assert any(row["code"] == "compatibility_unknown" for row in legacy_validation["warnings"])
+
     partial = client.post("/hookah-builder/validate", json={"items": [items[0]]}).json()
     assert partial["can_publish"] is False
     assert partial["slot_coverage_percent"] == 50

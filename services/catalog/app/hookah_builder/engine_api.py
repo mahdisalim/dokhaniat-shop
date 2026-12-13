@@ -437,7 +437,10 @@ def admin_patch_settings(payload: SettingsPatch, db: Session = Depends(get_db)):
     if row is None:
         row = HookahBuilderSettings(id=1, unknown_policy="allow_with_warning", min_slot_coverage_for_publish=100)
         db.add(row)
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("unknown_policy") == "block":
+        changes["unknown_policy"] = "allow_with_warning"
+    for key, value in changes.items():
         if value is not None:
             setattr(row, key, value)
     db.commit()

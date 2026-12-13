@@ -8,6 +8,7 @@ import { api, ensureAccessToken } from '@/lib/api';
 import { formatToman, t } from '@/lib/i18n';
 import { getGuestToken, guestHeaders, setGuestToken } from '@/lib/guest';
 import { productHref } from '@/lib/productHref';
+import { trackTasteBuilderEvent } from '@/lib/tasteBuilderEvents';
 
 type Stage = { key: string; label_fa: string; kind: 'product' | 'flavor_suggest'; product_type_key: string | null; is_optional: boolean; sort_order: number };
 type Offer = { id: number; vendor_id: number; vendor_name_fa: string; price_toman: number | null; available: number; in_stock: boolean };
@@ -78,6 +79,9 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
   const lastSavedRef = useRef('');
   const hydratedRef = useRef(false);
   const flavorPrefillAppliedRef = useRef(false);
+  const startedEventRef = useRef(false);
+  const viewedSlotRef = useRef('');
+  const savedPayloadEventRef = useRef('');
 
   const productStages = useMemo(() => stages.filter((stage) => stage.kind === 'product'), [stages]);
   const tobaccoStage = useMemo(() => stages.find((stage) => stage.kind === 'flavor_suggest'), [stages]);
@@ -120,6 +124,10 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
         if (cancelled) return;
         const stageList = Array.isArray(stageRows) ? stageRows : [];
         setStages(stageList);
+        if (!startedEventRef.current) {
+          startedEventRef.current = true;
+          trackTasteBuilderEvent({ event: 'builder_start' });
+        }
         if (saved) {
           if (saved.guest_token) setGuestToken(saved.guest_token);
           setBuild(saved);
@@ -155,6 +163,12 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
     return () => { cancelled = true; };
   }, [code, suggestedFlavor]);
 
+  useEffect(() => {
+    if (phase !== 'editing' || !currentStage || viewedSlotRef.current === currentStage.key) return;
+    viewedSlotRef.current = currentStage.key;
+    trackTasteBuilderEvent({ event: 'slot_view', slot_key: currentStage.key });
+  }, [phase, currentStage?.key]);
+
   async function startBuild(mode: 'scratch' | 'complete' | 'parts', flavor?: string, flavorLabel?: string) {
     setBusy(true);
     setError('');
@@ -173,6 +187,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
         headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
         body: JSON.stringify({ title_fa: buildTitle, slots }),
       });
+      trackTasteBuilderEvent({ event: 'save' });
       if (created.guest_token) setGuestToken(created.guest_token);
       const query = new URLSearchParams();
       if (flavor) query.set('flavor', flavor);
@@ -213,6 +228,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
           slots: [{ slot: slot.key, product_id: productId, offer_id: offer.id, qty: 1 }],
         }),
       });
+      trackTasteBuilderEvent({ event: 'save' });
       if (created.guest_token) setGuestToken(created.guest_token);
       router.push('/hookah-builder/b/' + encodeURIComponent(created.share_code));
     } catch (startError) {
@@ -247,6 +263,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
         headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
         body: '{}',
       });
+      trackTasteBuilderEvent({ event: 'save' });
       if (forked.guest_token) setGuestToken(forked.guest_token);
       router.push('/hookah-builder/b/' + encodeURIComponent(forked.share_code));
     } catch (forkError) {
@@ -304,6 +321,10 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
         lastSavedRef.current = payloadJson;
         setBuild(saved);
         setSaving('saved');
+        if (savedPayloadEventRef.current !== payloadJson) {
+          savedPayloadEventRef.current = payloadJson;
+          trackTasteBuilderEvent({ event: 'save' });
+        }
       } catch {
         setSaving('error');
       }
@@ -374,6 +395,11 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
 
   function choose(candidate: Candidate, offer: Offer) {
     if (!currentStage) return;
+    const previousProductId = selected[currentStage.key]?.product_id;
+    trackTasteBuilderEvent({
+      event: previousProductId && previousProductId !== candidate.id ? 'substitute' : 'pick',
+      slot_key: currentStage.key,
+    });
     setSelected((previous) => ({
       ...previous,
       [currentStage.key]: { slot: currentStage.key, product_id: candidate.id, offer_id: offer.id, qty: 1 },
@@ -416,6 +442,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
       });
       setBuild(updated);
       if (updated.is_public) {
+        trackTasteBuilderEvent({ event: 'share_open' });
         const url = window.location.origin + updated.share_path;
         try {
           await navigator.clipboard.writeText(url);
@@ -434,6 +461,7 @@ export default function HookahBuilderClient({ code, suggestedFlavor, suggestedFl
   }
 
   async function addAll() {
+    trackTasteBuilderEvent({ event: 'add_all' });
     setBusy(true);
     setError('');
     setCartResult(null);

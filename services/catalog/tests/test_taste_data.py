@@ -332,6 +332,54 @@ def test_taste_api_feature_gate_and_admin_guard(monkeypatch):
     assert public.json()["enabled"] is True
 
 
+def test_taste_builder_event_counters_are_aggregated_and_reject_personal_fields(monkeypatch):
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    monkeypatch.setattr(settings, "feature_hookah_builder", False)
+    event = {"event": "taste_start", "test_key": "general", "entry_key": "test_page"}
+    assert client.post("/taste-builder/events", json=event).status_code == 202
+    assert client.post("/taste-builder/events", json=event).status_code == 202
+    assert client.post("/taste-builder/events", json={**event, "email": "private@example.test"}).status_code == 422
+    assert client.post("/taste-builder/events", json={"event": "builder_start"}).status_code == 404
+
+    assert client.get("/admin/taste-builder/events").status_code == 401
+    report = client.get("/admin/taste-builder/events", headers=_headers())
+    assert report.status_code == 200, report.text
+    payload = report.json()
+    assert payload["summary"] == [{"event": "taste_start", "count": 2}]
+    assert payload["items"][0]["test_key"] == "general"
+    assert payload["items"][0]["entry_key"] == "test_page"
+    assert "private@example.test" not in report.text
+
+
+def test_taste_builder_events_are_rate_limited_per_client(monkeypatch):
+    from app.taste import events_api
+
+    monkeypatch.setattr(settings, "feature_taste_test", True)
+    monkeypatch.setattr(events_api, "EVENT_RATE_LIMIT", 2)
+    event = {"event": "taste_start", "test_key": "general", "entry_key": "test_page"}
+    headers = {"X-Real-IP": "198.51.100.27"}
+
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    assert client.post("/taste-builder/events", json=event, headers=headers).status_code == 202
+    limited = client.post("/taste-builder/events", json=event, headers=headers)
+    assert limited.status_code == 429
+    assert limited.json()["detail"]["code"] == "rate_limited"
+    assert int(limited.headers["Retry-After"]) > 0
+
+
+def test_admin_taste_preview_uses_scorer_without_persisting_customer_result():
+    _seed_taste_test_shells()
+    response = client.post("/admin/taste/preview/general", headers=_headers(), json={"answers": {}})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is False
+    assert response.json()["test_key"] == "general"
+    db = Session()
+    try:
+        assert db.query(TasteResult).count() == 0
+    finally:
+        db.close()
+
+
 def test_delete_test_with_results_disables_it_and_preserves_results():
     _seed_taste_test_shells()
     db = Session()
@@ -609,3 +657,167 @@ def test_type_ranking_breaks_score_ties_by_stock_then_admin_order():
         assert [row["test_type_key"] for row in rankings[:2]] == ["hookah", "pipe"]
     finally:
         db.close()
+
+
+
+def test_budget_option_storage_requires_active_ranges_and_keeps_legacy_rows_editable():
+    _seed_taste_test_shells(enabled=("general",))
+    headers = _headers()
+    db = Session()
+    try:
+        question = db.query(TasteQuestion).filter_by(test_key="general", key="budget").one()
+        question_id = question.id
+        ranges = [
+            {"key": "under_100k", "label_fa": "تا صد هزار", "min_toman": 0, "max_toman": 100_000},
+            {"key": "under_200k", "label_fa": "تا دویست هزار", "min_toman": 0, "max_toman": 200_000},
+        ]
+        db.add(TasteSetting(
+            key="budget_ranges", value_json=json.dumps(ranges, ensure_ascii=False), is_active=True,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    valid = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert valid.status_code == 200, valid.text
+
+    # The raw JSON payload used by the advanced editor is validated by the same API.
+    advanced_valid = {"value": "under_200k", "label_fa": "تا دویست هزار", "effects": []}
+    accepted = client.post(
+        f"/admin/taste/questions/{question_id}/options",
+        headers={**headers, "Content-Type": "application/json"},
+        content=json.dumps(advanced_valid, ensure_ascii=False),
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    advanced_invalid = {"value": "arbitrary_budget", "label_fa": "دلخواه", "effects": []}
+    rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options",
+        headers={**headers, "Content-Type": "application/json"},
+        content=json.dumps(advanced_invalid, ensure_ascii=False),
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "budget_range_not_configured"
+
+    db = Session()
+    try:
+        setting = db.get(TasteSetting, "budget_ranges")
+        setting.is_active = False
+        legacy = TasteOption(
+            question_id=question_id, value="legacy_removed_range",
+            label_fa="گزینهٔ قدیمی", effects_json="[]", is_active=True,
+        )
+        db.add(legacy)
+        db.commit()
+        legacy_id = legacy.id
+    finally:
+        db.close()
+
+    inactive_rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert inactive_rejected.status_code == 422
+    assert inactive_rejected.json()["detail"]["code"] == "budget_ranges_unavailable"
+
+    # Existing rows remain manageable while the range setting is disabled.
+    legacy_edit = client.patch(
+        f"/admin/taste/options/{legacy_id}", headers=headers,
+        json={"label_fa": "گزینهٔ قدیمیِ ویرایش‌شده"},
+    )
+    assert legacy_edit.status_code == 200, legacy_edit.text
+    assert legacy_edit.json()["value"] == "legacy_removed_range"
+    assert legacy_edit.json()["label_fa"] == "گزینهٔ قدیمیِ ویرایش‌شده"
+
+    db = Session()
+    try:
+        db.delete(db.get(TasteSetting, "budget_ranges"))
+        db.commit()
+    finally:
+        db.close()
+    missing_rejected = client.post(
+        f"/admin/taste/questions/{question_id}/options", headers=headers,
+        json={"value": "under_100k", "label_fa": "تا صد هزار", "effects": []},
+    )
+    assert missing_rejected.status_code == 422
+    assert missing_rejected.json()["detail"]["code"] == "budget_ranges_unavailable"
+
+
+def test_question_conversion_to_budget_validates_active_options_and_allows_legacy_recovery():
+    _seed_taste_test_shells(enabled=("general",))
+    headers = _headers()
+    db = Session()
+    try:
+        question = TasteQuestion(test_key="general", key="budget_conversion", dimension_key="type",
+                                 label_fa="نوع", answer_kind="single", is_active=True)
+        db.add(question)
+        db.flush()
+        bad = TasteOption(question_id=question.id, value="hookah", label_fa="قلیان",
+                          effects_json="[]", is_active=True)
+        good = TasteOption(question_id=question.id, value="valid_budget", label_fa="بودجه",
+                           effects_json="[]", is_active=True)
+        db.add_all([bad, good])
+        db.commit()
+        question_id, bad_id, good_id = question.id, bad.id, good.id
+    finally:
+        db.close()
+
+    path = f"/admin/taste/questions/{question_id}"
+    def convert():
+        return client.patch(path, headers=headers, json={"dimension_key": "budget"})
+
+    missing = convert()
+    assert missing.status_code == 422
+    assert missing.json()["detail"]["code"] == "budget_ranges_unavailable"
+    db = Session()
+    try:
+        db.add(TasteSetting(key="budget_ranges", value_json=json.dumps([
+            {"key": "valid_budget", "min_toman": 0, "max_toman": 100000},
+        ]), is_active=False))
+        db.commit()
+    finally:
+        db.close()
+    inactive = convert()
+    assert inactive.status_code == 422
+    assert inactive.json()["detail"]["code"] == "budget_ranges_unavailable"
+    db = Session()
+    try:
+        db.get(TasteSetting, "budget_ranges").is_active = True
+        db.commit()
+    finally:
+        db.close()
+    invalid = convert()
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["code"] == "budget_range_not_configured"
+    assert "غیرفعال" in invalid.json()["detail"]["message_fa"]
+    questions = client.get("/admin/taste/tests/general", headers=headers).json()["questions"]
+    assert next(item for item in questions if item["id"] == question_id)["dimension_key"] == "type"
+
+    disabled = client.patch(f"/admin/taste/options/{bad_id}", headers=headers, json={"is_active": False})
+    assert disabled.status_code == 200
+    converted = convert()
+    assert converted.status_code == 200, converted.text
+    options = {o["value"]: o for o in converted.json()["options"]}
+    assert options["hookah"]["is_active"] is False
+    assert options["valid_budget"]["is_active"] is True
+    relabel = client.patch(f"/admin/taste/options/{bad_id}", headers=headers, json={"label_fa": "قدیمی"})
+    assert relabel.status_code == 200
+    assert relabel.json()["value"] == "hookah"
+    rejected = client.patch(f"/admin/taste/options/{bad_id}", headers=headers, json={"is_active": True})
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "budget_range_not_configured"
+    assert client.patch(f"/admin/taste/options/{good_id}", headers=headers, json={"is_active": False}).status_code == 200
+    assert client.patch(f"/admin/taste/options/{good_id}", headers=headers, json={"is_active": True}).status_code == 200
+
+    # Existing active invalid rows can still be relabelled and disabled for repair.
+    db = Session()
+    try:
+        db.get(TasteOption, bad_id).is_active = True
+        db.commit()
+    finally:
+        db.close()
+    assert client.patch(f"/admin/taste/options/{bad_id}", headers=headers, json={"label_fa": "اصلاح‌شده"}).status_code == 200
+    assert client.patch(f"/admin/taste/options/{bad_id}", headers=headers, json={"is_active": False}).status_code == 200
