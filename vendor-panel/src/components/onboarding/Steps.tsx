@@ -387,4 +387,3 @@ export function SubmitOnboarding({ st, onState }: Pick<StepProps, 'st' | 'onStat
     </section>
   );
 }
-

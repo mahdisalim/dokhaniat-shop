@@ -58,4 +58,3 @@ def public_copy(value, available: bool):
     if isinstance(value, list):
         return [public_copy(item, False) for item in value if not (isinstance(item, str) and item in _EXACT and _EXACT[item] == "")]
     return value
-

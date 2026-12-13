@@ -289,4 +289,3 @@ def test_phase2b1_pick_vendor_shipping_method_per_seller(monkeypatch):
     s11 = next(s for s in dl["suborders"] if s["vendor_id"] == 11)
     assert s11["shipping_method"] == {"id": "post", "name_fa": "پست پیشتاز"} and s11["eta_days_max"] == 5
     assert s11["delivery"]["weight_grams"] == 800 and s11["delivery"]["method_name_fa"] == "پست پیشتاز"
-

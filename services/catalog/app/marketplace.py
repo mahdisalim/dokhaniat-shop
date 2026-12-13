@@ -1122,4 +1122,3 @@ def internal_update_rating(vendor_id: int, body: RatingProjection, db: Session =
     vendor.rating_updated_at = body.updated_at
     db.commit()
     return {"ok": True}
-

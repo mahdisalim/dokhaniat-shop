@@ -622,4 +622,3 @@ def test_wallet_debt_reminders_respect_quiet_hours_and_wallet_outage(monkeypatch
     db.query(VendorProfile).filter_by(id=profile.id).delete()
     db.commit()
     db.close()
-

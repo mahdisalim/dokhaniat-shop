@@ -8,4 +8,3 @@ def pickup_available() -> bool:
         return False
     code, data = core.request("GET", settings.orders_service_url, "/internal/capabilities/delivery", timeout=1.0)
     return code == 200 and isinstance(data, dict) and data.get("vendor_pickup_enabled") is True
-

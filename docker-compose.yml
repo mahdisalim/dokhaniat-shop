@@ -964,4 +964,3 @@ networks:
   proxy_net:
     external: true
     name: ${PROXY_NETWORK:-proxy_net}
-

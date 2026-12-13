@@ -30,4 +30,3 @@ export type Onboarding = {
   can_submit: boolean; can_sell: boolean; selling_blocked_reason: string; selling_blocked_fa: string;
   limits: { doc_max_mb: number; logo_max_mb: number };
 };
-

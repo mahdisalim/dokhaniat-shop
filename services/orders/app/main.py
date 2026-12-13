@@ -1261,4 +1261,3 @@ def admin_put_commerce(body: commerce.CommerceSettings, db: Session = Depends(ge
     ))
     db.commit()
     return saved.model_dump()
-

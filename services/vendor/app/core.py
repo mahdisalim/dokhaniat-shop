@@ -56,4 +56,3 @@ def notify(payload: dict) -> tuple[int, object]:
     if code not in (200, 201, 202):
         log.warning("notification not queued: http %s", code)
     return code, _
-

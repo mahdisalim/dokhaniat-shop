@@ -143,4 +143,3 @@ def test_platform_store_toggle_is_admin_only_persistent_and_audited():
         db.delete(event)
         db.delete(db.get(models.Vendor, v["id"]))
         db.commit()
-

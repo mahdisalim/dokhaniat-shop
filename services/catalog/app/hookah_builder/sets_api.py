@@ -517,4 +517,3 @@ def internal_get_set(share_code: str, db: Session = Depends(get_db)):
     if row is None:
         raise HTTPException(status_code=404, detail="ست پیدا نشد")
     return {"share_code": row.share_code, "slots": _raw_slots(row)}
-

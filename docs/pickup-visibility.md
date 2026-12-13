@@ -9,4 +9,3 @@ Free-form text may describe a pickup promise without recognizable keywords. Auto
 When pickup is disabled, seller delivery and onboarding saves retain previously configured pickup mode, address, postal code and terms. Those saved values continue to synchronize privately to Catalog, including per-offer settings, so a temporary flag change does not erase the seller's data. Catalog hides the unavailable mode from public vendor pages and offers; Orders remains the final gate for new orders. Existing order snapshots and return processing remain untouched. Re-enabling requires both service configurations and normal operational verification.
 
 Local checks use isolated data. Integration and real-device safe-area tests must be reported separately from unit tests. The projection deliberately does not modify blog articles or historical order records; those should be reviewed in their own context.
-

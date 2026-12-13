@@ -236,4 +236,3 @@ export default function SitePage() {
     </div>
   );
 }
-

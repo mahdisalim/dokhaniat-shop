@@ -474,4 +474,3 @@ def test_membership_evidence_is_private_and_date_bounded():
     with S() as db:
         assert active_members(db,[vid],now)=={vid:[912]}
         assert active_members(db,[vid],now-timedelta(days=2))=={}
-

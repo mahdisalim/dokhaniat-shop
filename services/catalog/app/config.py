@@ -22,4 +22,3 @@ class Settings(BaseSettings):
     platform_vendor_name_fa: str = "انبار مرکزی"
 
 settings = Settings()
-

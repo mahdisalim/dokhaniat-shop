@@ -929,4 +929,3 @@ def admin_reactivate(vid: int, payload: dict = Depends(require_admin), db: Sessi
 def admin_sweep(payload: dict = Depends(require_admin), db: Session = Depends(get_db)):
     """Run the daily licence job now (reminders, expiry blocks, catalog reconcile)."""
     return selling.sweep(db)
-

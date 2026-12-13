@@ -48,4 +48,3 @@ def test_availability_requires_both_services_and_fails_closed(monkeypatch):
 
     monkeypatch.setattr(pickup_content.httpx, "get", unavailable)
     assert pickup_content.pickup_available() is False
-
