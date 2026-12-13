@@ -20,8 +20,9 @@ EMAIL_RE = re.compile(
     r"^(qa[.\-][a-z0-9._%+\-]+|smoke[-.][a-z0-9._%+\-]+)@example\.(com|org)$",
     re.I,
 )
-SKU_RE = re.compile(r"^QA[-_].+", re.I)
-TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{8,200}$")
+SKU_RE = re.compile(r"^QA[-_][A-Za-z0-9._-]{1,100}$", re.I)
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_\\-]{8,200}$", re.I)
+OWNER_TOKEN_RE = re.compile(r"^[a-f0-9]{64}$", re.I)
 
 
 def psql(db: str, sql: str) -> str:
