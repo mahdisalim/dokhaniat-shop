@@ -6,6 +6,11 @@ reactivate), licences with expiry, private documents, the payout account, an aud
 requests and a sub-order inbox **projection**. It never reads a core database: it calls core internal
 APIs over HTTP (`X-Internal-Token`) and receives `suborder.upsert` events from orders.
 
+New onboarding requires a normalized 10-digit postal code for the store and warehouse. A pickup
+postal code is required only when in-person pickup is enabled. These fields are added as nullable
+columns; an existing approved vendor with missing postal data stays active and sees a completion
+reminder until the information is updated.
+
 | Route | Who |
 |---|---|
 | `POST /applications` (start a draft), `GET/PATCH /me` | logged-in user (core JWT) |

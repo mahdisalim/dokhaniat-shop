@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.db import get_db
-from app.models import ConsultationRequest, DiscountCode, Order, OrderItem, OrderStatusHistory, Quote, QuoteLine
+from app.models import Address, ConsultationRequest, DiscountCode, Order, OrderItem, OrderStatusHistory, Quote, QuoteLine
+from app.addressing import snapshot_fields
 from app.notify import notify_new_order, notify_quote_customer_action, notify_quote_sent
 from app.catalog_client import fetch_product, require_product, available_of, fetch_products
 from app.quote_inventory import (
@@ -651,7 +652,7 @@ def request_renewal(quote_id: int, db: Session = Depends(get_db), payload: dict 
     return _out(db, get_quote(db, quote.id), admin=False)
 
 
-def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shipping_method: str, warranty_note: str = "", buyer: dict | None = None, affiliate_code: str | None = None) -> Order:
+def checkout_from_quote(db: Session, quote: Quote, *, address: Address, shipping_method: str, warranty_note: str = "", buyer: dict | None = None, affiliate_code: str | None = None) -> Order:
     """Create a pending order from locked quote prices. Caller commits."""
     assert_accept_ok(quote)
     from app.catalog_client import fetch_products
@@ -708,7 +709,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, shipping_address: str, shi
         user_id=int(quote.user_id),
         status="pending",
         total_toman=int(breakdown["total_toman"]),
-        shipping_address=shipping_address or "",
+        **snapshot_fields(address),
         warranty_note=warranty_note or "",
         shipping_method=shipping_method or "standard",
         quote_id=quote.id,

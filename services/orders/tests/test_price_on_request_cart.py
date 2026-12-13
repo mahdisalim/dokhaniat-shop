@@ -1,4 +1,4 @@
-from test_orders import client, auth, FakeClient
+from test_orders import client, auth, FakeClient, checkout_with_saved_address
 
 
 def test_call_for_price_cannot_be_added_to_cart():
@@ -43,7 +43,7 @@ def test_call_for_price_item_blocks_checkout_if_already_in_cart():
     body = r.json()
     assert body["checkout_blocked"] is True
     assert any(i["unavailable"] and i["product_id"] == 7 for i in body["items"])
-    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert r.status_code == 400
     assert r.json()["detail"]["code"] in {"checkout_blocked", "price_on_request", "cart_empty"}
 

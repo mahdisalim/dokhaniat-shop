@@ -112,16 +112,23 @@ def main() -> int:
     }
     oid1 = oid2 = None
     try:
+        c, saved_address, _ = req("/api/orders/addresses", "POST", {
+            "full_name": "گیرندهٔ QA", "phone": "09121230000", "city": "تهران",
+            "line1": "نشانی آزمایشی", "postal_code": "1234567890", "is_default": True,
+        }, uh)
+        if not rec("#07-L saved checkout address", c == 200 and isinstance(saved_address, dict) and saved_address.get("id"), f"http {c}"):
+            return summary()
+        checkout_address = {"address_id": saved_address["id"]}
         c, _, _ = req("/api/orders/admin/commerce-settings", "PUT", qa_cfg, ah, host=ADMIN_HOST)
         rec("#23 admin saves shipping/VAT/invoice settings", c == 200, f"http {c}")
         c, q1, _ = req("/api/orders/checkout-quote", "POST", {"items_total_toman": 100000, "discount_toman": 0, "shipping_method": "qa-post"})
         rec("#23 breakdown: 100000 + 50000 ship + 10% VAT on items = 160000",
             c == 200 and q1.get("shipping_toman") == 50000 and q1.get("vat_toman") == 10000 and q1.get("total_toman") == 160000, json.dumps(q1)[:200])
         c, _, _ = req("/api/orders/cart/items", "POST", {"product_id": pid, "qty": 1}, uh)
-        c, bad, _ = req("/api/orders/checkout", "POST", {"shipping_address": "QA تهران", "shipping_method": "qa-post",
+        c, bad, _ = req("/api/orders/checkout", "POST", {**checkout_address, "shipping_method": "qa-post",
                                                          "buyer": {"buyer_type": "company", "company_name": "QA", "national_id": "123"}}, uh)
         rec("#23 invalid official-invoice buyer rejected in Persian", c == 422 and "شناسه ملی" in detail_fa(bad), f"http {c} {detail_fa(bad)[:80]}")
-        c, o1, _ = req("/api/orders/checkout", "POST", {"shipping_address": "QA تهران", "shipping_method": "qa-post",
+        c, o1, _ = req("/api/orders/checkout", "POST", {**checkout_address, "shipping_method": "qa-post",
                                                        "buyer": {"buyer_type": "company", "company_name": f"QA خریدار {TAG}", "national_id": "10101010101", "postal_code": "1234567890"}}, uh)
         ok = rec("#23 checkout applies shipping + VAT", c == 200 and isinstance(o1, dict) and o1.get("total_toman") == 160000
                  and o1.get("vat_toman") == 10000 and o1.get("shipping_toman") == 50000 and o1.get("buyer_type") == "company", f"http {c} {detail_fa(o1) if c != 200 else o1.get('total_toman')}")
@@ -136,7 +143,7 @@ def main() -> int:
         c2, back, _ = req("/api/orders/admin/commerce-settings", headers=ah, host=ADMIN_HOST)
         rec("#23 commerce settings restored", c == 200 and back == orig, f"http {c}")
     c, _, _ = req("/api/orders/cart/items", "POST", {"product_id": pid, "qty": 1}, uh)
-    c, o2, _ = req("/api/orders/checkout", "POST", {"shipping_address": "QA تهران"}, uh)
+    c, o2, _ = req("/api/orders/checkout", "POST", checkout_address, uh)
     if rec("#23 after restore: checkout total back to items-only", c == 200 and isinstance(o2, dict) and (not live_off or o2.get("total_toman") == 100000), f"http {c} {(o2 or {}).get('total_toman') if isinstance(o2, dict) else ''}"):
         oid2 = o2["id"]; meta["order_ids"].append(oid2); save_meta(meta)
         rec("fake payment of the 2nd order", pay(oid2, uh))

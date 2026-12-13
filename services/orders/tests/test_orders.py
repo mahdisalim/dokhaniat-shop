@@ -1,4 +1,4 @@
-from conftest import INTERNAL_HEADERS
+from conftest import INTERNAL_HEADERS, checkout_with_saved_address
 import os
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
@@ -109,7 +109,7 @@ def test_cart_checkout_mark_paid():
     r = client.post("/cart/items", json={"product_id": 1, "qty": 2}, headers=h)
     assert r.status_code == 200
     assert r.json()["total_toman"] == 2000
-    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert r.status_code == 200
     order_id = r.json()["id"]
     r = client.post(f"/internal/mark-paid/{order_id}", headers=INTERNAL_HEADERS)
@@ -117,6 +117,78 @@ def test_cart_checkout_mark_paid():
     body = r.json()
     assert body["status"] == "pending"
     assert body.get("paid_at")
+
+
+def test_saved_address_normalizes_postal_and_checkout_ignores_client_address():
+    h = auth()
+    address = client.post("/addresses", json={
+        "full_name": "گیرندهٔ آزمون", "phone": "۰۹۱۲-۳۴۵۶۷۸۹", "province": "تهران", "city": "تهران",
+        "line1": "خیابان آزمون، پلاک ۱", "postal_code": "۱۲۳۴۵-۶۷۸۹۰", "is_default": True,
+    }, headers=h)
+    assert address.status_code == 200, address.text
+    saved = address.json()
+    assert saved["phone"] == "09123456789"
+    assert saved["postal_code"] == "1234567890"
+
+    assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
+    missing = client.post("/checkout", json={"shipping_address": "آدرس جعلی"}, headers=h)
+    assert missing.status_code == 422
+    assert missing.json()["detail"]["code"] == "address_required"
+
+    order = client.post("/checkout", json={
+        "address_id": saved["id"], "shipping_address": "آدرس جعلی", "shipping_method": "standard",
+    }, headers=h)
+    assert order.status_code == 200, order.text
+    out = order.json()
+    assert out["shipping_address"] == "گیرندهٔ آزمون | 09123456789 | تهران | خیابان آزمون، پلاک ۱ | 1234567890"
+    assert out["address_id"] == saved["id"]
+    assert out["ship_name"] == "گیرندهٔ آزمون"
+    assert out["ship_phone"] == "09123456789"
+    assert out["ship_city"] == "تهران"
+    assert out["ship_postal_code"] == "1234567890"
+    invoice = client.get(f"/admin/orders/{out['id']}/invoice", headers=_admin())
+    assert invoice.status_code == 200 and invoice.json()["shipping_to"]["postal_code"] == "1234567890"
+    invoice_html = client.get(f"/admin/orders/{out['id']}/invoice.html", headers=_admin())
+    assert invoice_html.status_code == 200 and "گیرندهٔ آزمون" in invoice_html.text and "1234567890" in invoice_html.text
+
+
+def test_address_rejects_bad_postal_but_old_address_stays_listable():
+    h = auth()
+    for postal in ("123456789", "12345678901"):
+        response = client.post("/addresses", json={
+            "full_name": "گیرنده", "phone": "09123456789", "city": "تهران", "line1": "نشانی آزمون",
+            "postal_code": postal,
+        }, headers=h)
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "postal_code_required"
+
+    from app.models import Address
+    db = TestingSession()
+    legacy = Address(user_id=7, full_name="", phone="", city="تهران", line1="آدرس قدیمی", postal_code="")
+    db.add(legacy); db.commit(); legacy_id = legacy.id; db.close()
+    listed = client.get("/addresses", headers=h)
+    assert listed.status_code == 200
+    assert any(row["id"] == legacy_id and row["postal_code"] == "" for row in listed.json())
+    patched = client.patch(f"/addresses/{legacy_id}", json={"city": "کرج"}, headers=h)
+    assert patched.status_code == 200 and patched.json()["postal_code"] == ""
+    invalid_patch = client.patch(f"/addresses/{legacy_id}", json={"postal_code": "123456789"}, headers=h)
+    assert invalid_patch.status_code == 422
+    assert invalid_patch.json()["detail"]["code"] == "postal_code_required"
+
+
+def test_checkout_rejects_an_address_owned_by_another_user():
+    other = {"Authorization": "Bearer " + jwt.encode(
+        {"sub": "991", "role": "customer", "type": "access"}, "test-secret", algorithm="HS256")}
+    created = client.post("/addresses", json={
+        "full_name": "گیرندهٔ دیگر", "phone": "09123456789", "city": "تهران", "line1": "نشانی دیگر",
+        "postal_code": "1234567890",
+    }, headers=other)
+    assert created.status_code == 200, created.text
+    h = auth()
+    assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
+    response = client.post("/checkout", json={"address_id": created.json()["id"]}, headers=h)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "address_invalid"
 
 
 def test_checkout_preserves_main_total_when_club_is_unavailable(monkeypatch):
@@ -146,7 +218,7 @@ def test_checkout_preserves_main_total_when_club_is_unavailable(monkeypatch):
 
             monkeypatch.setattr(club_client.httpx, "post", server_error)
 
-        response = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+        response = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
         assert response.status_code == 200
         totals.append(response.json()["total_toman"])
 
@@ -231,7 +303,8 @@ def test_account_addresses_consultations_invoice():
     other = jwt.encode({"sub": "8", "role": "customer", "type": "access"}, "test-secret", algorithm="HS256")
     ho = {"Authorization": f"Bearer {other}"}
 
-    r = client.post("/addresses", json={"label": "خانه", "city": "تهران", "line1": "خ آزادی", "is_default": True}, headers=h)
+    r = client.post("/addresses", json={"label": "خانه", "full_name": "گیرنده", "phone": "09123456789",
+                                         "city": "تهران", "line1": "خ آزادی", "postal_code": "1234567890", "is_default": True}, headers=h)
     assert r.status_code == 200, r.text
     aid = r.json()["id"]
     r = client.patch(f"/addresses/{aid}", json={"city": "کرج", "is_default": True}, headers=h)
@@ -253,7 +326,7 @@ def test_account_addresses_consultations_invoice():
     assert client.get("/consultations/mine", headers=ho).json() == []
 
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
-    o = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    o = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert o.status_code == 200, o.text
     oid = o.json()["id"]
     inv = client.get(f"/orders/{oid}/invoice.html", headers=h)
@@ -268,7 +341,7 @@ def test_account_addresses_consultations_invoice():
 def test_admin_orders_search():
     h = auth()
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
-    o = client.post("/checkout", json={"shipping_address": "قم-جستجوی-ادمین"}, headers=h)
+    o = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "قم-جستجوی-ادمین"}, headers=h)
     assert o.status_code == 200, o.text
     oid = o.json()["id"]
     admin = _admin()
@@ -285,7 +358,7 @@ def test_admin_orders_search():
 def test_lifecycle_api_walk_and_notify():
     h = auth()
     assert client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h).status_code == 200
-    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert r.status_code == 200, r.text
     oid = r.json()["id"]
     assert r.json()["status"] == "pending"
@@ -317,7 +390,7 @@ def test_lifecycle_api_walk_and_notify():
 def test_cancel_requires_reason_and_blocks_later():
     h = auth()
     client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h)
-    oid = client.post("/checkout", json={"shipping_address": "x"}, headers=h).json()["id"]
+    oid = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "x"}, headers=h).json()["id"]
     ah = _admin()
     assert client.patch(f"/admin/orders/{oid}", json={"status": "cancelled"}, headers=ah).status_code == 400
     r = client.patch(f"/admin/orders/{oid}", json={"status": "cancelled", "note": "موجودی کافی نبود"}, headers=ah)
@@ -379,7 +452,7 @@ def test_cart_reconcile_price_clamp_unavailable_and_ack():
     assert body["checkout_blocked"] is True
     assert body["items"][0]["unavailable"] is True
     assert any(n["code"] == "unavailable" for n in body["items"][0]["notices"])
-    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert r.status_code == 400
     # cleanup
     client.delete("/cart/items/1", headers=h)
@@ -400,7 +473,7 @@ def test_new_order_alert_only_after_paid_and_no_customer_warranty():
     from app.models import AdminNotification
     h = auth()
     client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h)
-    r = client.post("/checkout", json={"shipping_address": "تهران", "warranty_note": "گارانتی جعلی ۱۰ ساله"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "warranty_note": "گارانتی جعلی ۱۰ ساله"}, headers=h)
     assert r.status_code == 200
     order = r.json()
     assert order["warranty_note"] == ""
@@ -486,13 +559,13 @@ def test_commerce_settings_shipping_vat_official_invoice():
     h = auth()
     client.post("/cart/items", json={"product_id": 1, "qty": 2}, headers=h)
     # inactive method -> refused
-    r = client.post("/checkout", json={"shipping_address": "تهران", "shipping_method": "courier"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "shipping_method": "courier"}, headers=h)
     assert r.status_code == 400
     # company invoice with a bad national id -> 422
-    r = client.post("/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
                                        "buyer": {"buyer_type": "company", "company_name": "خریدار", "national_id": "123"}}, headers=h)
     assert r.status_code == 422
-    r = client.post("/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
                                        "buyer": {"buyer_type": "company", "company_name": "خریدار", "national_id": "۱۲۳۴۵۶۷۸۹۰۱"}}, headers=h)
     assert r.status_code == 200, r.text
     o = r.json()
@@ -511,7 +584,7 @@ def test_admin_orders_paging_dates_export_bulk():
     ids = []
     for _ in range(3):
         client.post("/cart/items", json={"product_id": 1, "qty": 1}, headers=h)
-        ids.append(client.post("/checkout", json={"shipping_address": "تهران"}, headers=h).json()["id"])
+        ids.append(checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h).json()["id"])
     r = client.get("/admin/orders?limit=2", headers=A)
     assert r.status_code == 200 and len(r.json()) == 2
     assert int(r.headers["X-Total-Count"]) >= 3
@@ -553,7 +626,7 @@ def test_marketplace_checkout_creates_vendor_sub_order():
     """Phase 0: every order is split into per-vendor sub-orders (platform vendor #1 today)."""
     h = auth()
     assert client.post("/cart/items", json={"product_id": 1, "qty": 3}, headers=h).status_code == 200
-    r = client.post("/checkout", json={"shipping_address": "تهران"}, headers=h)
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران"}, headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["items"][0]["vendor_id"] == 1

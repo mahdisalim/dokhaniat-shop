@@ -36,6 +36,7 @@ from app.quotes_api import router as quotes_router, checkout_from_quote
 from app.quotes import validate_discount_code, redeem_code, normalize_code
 from app.listing import filter_dates, page, csv_response, iso_tehran
 from app import commerce
+from app.addressing import normalize_mobile, normalize_postal, snapshot_fields, valid_mobile, valid_postal
 
 
 
@@ -430,13 +431,33 @@ def _apply_vendor_member_shipping(dplan: dict, club_quote: dict) -> int:
     return saved
 
 
+def _address_error(code: str, message_fa: str) -> None:
+    raise HTTPException(422, detail={"code": code, "message_fa": message_fa})
+
+
+def _validated_checkout_address(db: Session, uid: int, address_id: int | None, *, required: bool = True) -> Address | None:
+    if not address_id:
+        if required:
+            _address_error("address_required", "برای ادامه، یک آدرس ذخیره‌شده انتخاب کنید.")
+        return None
+    try:
+        aid = int(address_id)
+    except (TypeError, ValueError):
+        _address_error("address_invalid", "آدرس انتخاب‌شده معتبر نیست.")
+    address = db.query(Address).filter(Address.id == aid, Address.user_id == uid).first()
+    if not address:
+        _address_error("address_invalid", "آدرس انتخاب‌شده متعلق به حساب شما نیست یا وجود ندارد.")
+    if not valid_postal(address.postal_code):
+        _address_error("postal_code_required", "کد پستی آدرس باید ۱۰ رقم باشد؛ ابتدا آن را ویرایش کنید.")
+    if (not (address.full_name or "").strip() or not valid_mobile(address.phone)
+            or not (address.city or "").strip() or not (address.line1 or "").strip()):
+        _address_error("address_invalid", "اطلاعات گیرنده یا نشانی آدرس کامل نیست؛ ابتدا آن را ویرایش کنید.")
+    return address
+
+
 def _checkout_city(db: Session, uid: int, body) -> str:
-    aid = getattr(body, "address_id", None)
-    if aid:
-        a = db.query(Address).filter(Address.id == int(aid), Address.user_id == uid).first()
-        if a is not None:
-            return a.city or ""
-    return ""
+    address = _validated_checkout_address(db, uid, getattr(body, "address_id", None), required=False)
+    return (address.city or "") if address else ""
 
 
 class DeliveryOptionsIn(BaseModel):
@@ -541,6 +562,8 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
     uid = _user_id(payload)
     from app import club_client
     affiliate_code = club_client.resolve_affiliate(request.cookies.get(AFFILIATE_COOKIE_NAME), uid)
+    # Never trust a client supplied address string: all order paths use the owner's saved record.
+    address = _validated_checkout_address(db, uid, body.address_id, required=True)
     if body.channel == "wholesale":
         WC.enabled()
         if body.quote_id:
@@ -555,7 +578,7 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
             apply_code_to_quote(db, quote, body.discount_code)
         order = checkout_from_quote(
             db, quote,
-            shipping_address=body.shipping_address,
+            address=address,
             shipping_method=getattr(body, "shipping_method", None) or "standard",
             buyer=body.buyer,
             affiliate_code=affiliate_code,
@@ -681,7 +704,7 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
         business_snapshot_json=json.dumps(business_snapshot, ensure_ascii=False) if wholesale else "",
         status="pending",
         total_toman=total,
-        shipping_address=body.shipping_address,
+        **snapshot_fields(address),
         # Warranty text comes from admin/product data only (#12); empty until real terms exist.
         warranty_note="",
         shipping_method=getattr(body, "shipping_method", None) or "standard",
@@ -855,14 +878,17 @@ def admin_orders_export(
     from app.lifecycle import STATUS_FA
     rows = _admin_orders_query(db, q, status, date_from, date_to, channel).options(joinedload(Order.items)).order_by(Order.id.desc()).limit(20000).all()
     header = ["شماره سفارش", "تاریخ ثبت", "تاریخ پرداخت", "کاربر", "وضعیت", "تعداد اقلام", "جمع اقلام (تومان)",
-              "تخفیف (تومان)", "هزینه ارسال (تومان)", "مالیات (تومان)", "مبلغ کل (تومان)", "روش ارسال", "کد رهگیری", "آدرس"]
+              "تخفیف (تومان)", "هزینه ارسال (تومان)", "مالیات (تومان)", "مبلغ کل (تومان)", "روش ارسال", "کد رهگیری",
+              "آدرس قدیمی", "تحویل‌گیرنده", "موبایل گیرنده", "استان", "شهر", "نشانی", "کد پستی"]
     def gen():
         for o in rows:
             items_total = sum(int(i.unit_price_toman) * int(i.qty) for i in o.items)
             yield [o.id, iso_tehran(o.created_at), iso_tehran(o.paid_at), o.user_id, STATUS_FA.get(normalize(o.status), o.status),
                    sum(int(i.qty) for i in o.items), items_total, int(o.discount_toman or 0),
                    int(getattr(o, "shipping_toman", 0) or 0), int(getattr(o, "vat_toman", 0) or 0), int(o.total_toman or 0),
-                   o.shipping_method or "", o.tracking_code or "", (o.shipping_address or "").replace("\n", " ")]
+                   o.shipping_method or "", o.tracking_code or "", (o.shipping_address or "").replace("\n", " "),
+                   o.ship_name or "", o.ship_phone or "", o.ship_province or "", o.ship_city or "",
+                   (o.ship_line1 or "").replace("\n", " "), o.ship_postal_code or ""]
     return csv_response("orders.csv", header, gen())
 
 
@@ -1052,10 +1078,22 @@ def list_addresses(db: Session = Depends(get_db), payload: dict = Depends(get_au
 @app.post("/addresses", response_model=AddressOut)
 def create_address(body: AddressIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
+    data = body.model_dump()
+    data["full_name"] = str(data.get("full_name") or "").strip()
+    data["phone"] = normalize_mobile(data.get("phone"))
+    data["postal_code"] = normalize_postal(data.get("postal_code"))
+    if not data["full_name"]:
+        _address_error("address_invalid", "نام و نام خانوادگی تحویل‌گیرنده الزامی است.")
+    if not valid_mobile(data["phone"]):
+        _address_error("address_invalid", "شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.")
+    if not valid_postal(data["postal_code"]):
+        _address_error("postal_code_required", "کد پستی باید ۱۰ رقم باشد.")
+    if not data["city"].strip() or not data["line1"].strip():
+        _address_error("address_invalid", "شهر و نشانی کامل الزامی است.")
     if body.is_default:
         for a in db.query(Address).filter(Address.user_id == uid).all():
             a.is_default = False
-    row = Address(user_id=uid, **body.model_dump())
+    row = Address(user_id=uid, **data)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -1068,6 +1106,16 @@ def patch_address(address_id: int, body: AddressPatch, db: Session = Depends(get
     if not row:
         raise HTTPException(404)
     data = body.model_dump(exclude_unset=True)
+    if "full_name" in data and not str(data["full_name"] or "").strip():
+        _address_error("address_invalid", "نام و نام خانوادگی تحویل‌گیرنده الزامی است.")
+    if "phone" in data:
+        data["phone"] = normalize_mobile(data["phone"])
+        if not valid_mobile(data["phone"]):
+            _address_error("address_invalid", "شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.")
+    if "postal_code" in data:
+        data["postal_code"] = normalize_postal(data["postal_code"])
+        if not valid_postal(data["postal_code"]):
+            _address_error("postal_code_required", "کد پستی باید ۱۰ رقم باشد.")
     if data.get("is_default"):
         for a in db.query(Address).filter(Address.user_id == uid, Address.id != row.id).all():
             a.is_default = False

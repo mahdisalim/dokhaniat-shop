@@ -1,6 +1,7 @@
 'use client';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { api, validateSession } from '@/lib/api';
 import { formatToman } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
@@ -14,7 +15,7 @@ const DeliveryStep = dynamic(() => import('@/components/checkout/DeliveryStep'),
   loading: () => <div className="card skeleton" style={{ height: 180 }} />,
 });
 
-type Addr = { id: number; label: string; full_name: string; phone: string; city: string; line1: string; postal_code: string; is_default: boolean };
+type Addr = { id: number; label: string; full_name: string; phone: string; province: string; city: string; line1: string; postal_code: string; is_default: boolean };
 type CartItem = { product_id?: number; name_fa: string; qty: number; unit_price_toman: number; unavailable?: boolean; old_price_toman?: number | null; notices?: { message_fa: string }[] };
 type Cart = { items: CartItem[]; total_toman: number; checkout_blocked?: boolean; has_changes?: boolean; changes_summary?: { message_fa: string; name_fa?: string }[] };
 
@@ -33,12 +34,8 @@ const BUYER_FIELDS: [string, string, boolean][] = [
   ['registration_no', 'شماره ثبت', false], ['postal_code', 'کد پستی (۱۰ رقم)', false], ['address', 'نشانی ثبت‌شده', false],
 ];
 
-const ADDR_LABELS: Record<string, string> = {
-  full_name: 'نام و نام خانوادگی گیرنده', phone: 'شمارهٔ موبایل', city: 'شهر', line1: 'نشانی کامل', postal_code: 'کد پستی',
-};
-const ADDR_AUTOCOMPLETE: Record<string, string> = {
-  full_name: 'name', phone: 'tel', city: 'address-level2', line1: 'street-address', postal_code: 'postal-code',
-};
+const postalValue = (v: string) => v.replace(/[۰-۹٠-٩]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(d) % 10)).replace(/[\s\-‐‑‒–—]/g, '');
+const validPostal = (v: string) => /^\d{10}$/.test(postalValue(v));
 
 function CheckoutInner() {
   const router = useRouter();
@@ -46,15 +43,20 @@ function CheckoutInner() {
   const channel = FEATURES.wholesale && sp.get('channel') === 'wholesale' ? 'wholesale' : 'retail';
   const cartSuffix = channel === 'wholesale' ? '?channel=wholesale' : '';
   const quoteId = channel === 'retail' ? Number(sp.get('quote_id') || 0) || null : null;
+  const checkoutPath = quoteId ? `/checkout?quote_id=${quoteId}` : `/checkout${cartSuffix}`;
+  const newAddressHref = `/account/addresses?new=1&next=${encodeURIComponent(checkoutPath)}`;
+  const editAddressHref = (id?: number | null) => {
+    const query = new URLSearchParams({ next: checkoutPath });
+    if (id) query.set('edit', String(id));
+    return `/account/addresses?${query.toString()}`;
+  };
   const toast = useToast();
   const [step, setStep] = useState(1);
   const [cart, setCart] = useState<Cart | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [addrs, setAddrs] = useState<Addr[]>([]);
   const [addrId, setAddrId] = useState<number | null>(null);
-  const [form, setForm] = useState({ full_name: '', phone: '', city: '', line1: '', postal_code: '', label: 'خانه' });
   const [shipping, setShipping] = useState('standard');
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [codeMsg, setCodeMsg] = useState('');
@@ -113,12 +115,14 @@ function CheckoutInner() {
         }).catch(() => {});
       }
       api<Addr[]>('/orders/addresses').then((a) => {
+        if (cancelled) return;
         setAddrs(a);
         const d = a.find((x) => x.is_default) || a[0];
         if (d) setAddrId(d.id);
+        else router.replace(newAddressHref);
       }).catch(() => {});
     }
-  }, [router, quoteId, toast, cartSuffix]);
+  }, [router, quoteId, toast, cartSuffix, newAddressHref]);
 
   useEffect(() => {
     if (quoteId || !cart?.has_changes || acked.current) return;
@@ -161,26 +165,11 @@ function CheckoutInner() {
     }).then(setBreakdown).catch(() => setBreakdown(null));
   }, [step, extrasOn, itemsTotal, discountTotal, shipping, multi]);
 
-  function validateAddr() {
-    const e: Record<string, string> = {};
-    if (!addrId) {
-      if (!form.full_name.trim()) e.full_name = 'نام لازم است';
-      if (!/^09\d{9}$/.test(form.phone.replace(/\s/g, ''))) e.phone = 'موبایل معتبر (09…)';
-      if (!form.city.trim()) e.city = 'شهر لازم است';
-      if (form.line1.trim().length < 8) e.line1 = 'آدرس کامل‌تر وارد کنید';
-    }
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  }
-
   async function next() {
     if (step === 1) {
-      if (!validateAddr()) return;
-      if (!addrId) {
-        const a = await api<Addr>('/orders/addresses', { method: 'POST', body: JSON.stringify({ ...form, is_default: true }) });
-        setAddrId(a.id);
-        setAddrs((xs) => [a, ...xs]);
-      }
+      const selected = addrs.find((a) => a.id === addrId);
+      if (!selected) { toast.push('یک آدرس ذخیره‌شده انتخاب کنید.', 'danger'); return; }
+      if (!validPostal(selected.postal_code)) { toast.push('کد پستی این آدرس را تکمیل کنید.', 'danger'); return; }
       setStep(2);
     } else if (step === 2) {
       if (multi && dlv?.unavailable?.length) {
@@ -216,18 +205,17 @@ function CheckoutInner() {
 
   async function pay() {
     if (!quote && cart?.checkout_blocked) { toast.push('سبد شامل کالای ناموجود است. ابتدا آن را حذف کنید.', 'danger'); return; }
+    const chosen = addrs.find((a) => a.id === addrId);
+    if (!chosen) { router.push(newAddressHref); return; }
+    if (!validPostal(chosen.postal_code)) { router.push(editAddressHref(chosen.id)); return; }
     if (ageNeeded && !ageOk) { setBlockMsg('برای ثبت سفارش، تأیید سن (۱۸ سال یا بیشتر) لازم است.'); return; }
     setBusy(true);
     setBlockMsg('');
     try {
-      const chosen = addrs.find((a) => a.id === addrId);
-      const shipping_address = chosen
-        ? `${chosen.full_name} | ${chosen.phone} | ${chosen.city} | ${chosen.line1} | ${chosen.postal_code}`
-        : `${form.full_name} | ${form.phone} | ${form.city} | ${form.line1}`;
       const order = await api<{ id: number }>('/orders/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          channel, shipping_address, shipping_method: shipping, address_id: addrId,
+          channel, address_id: addrId, shipping_method: shipping,
           vendor_modes: multi && dlv ? Object.fromEntries(dlv.groups.filter((g) => g.chosen).map((g) => [String(g.vendor_id), vendorModes[String(g.vendor_id)] || g.chosen])) : undefined,
           quote_id: quoteId || undefined,
           discount_code: (!quoteId && code.trim()) ? code.trim() : undefined,
@@ -239,6 +227,7 @@ function CheckoutInner() {
     } catch (e: any) {
       // Phase 3a: rule violations stay visible next to the pay button, not only in a toast
       if (['qty_cap', 'age_confirm_required', 'rules_unavailable'].includes(e?.code)) setBlockMsg(String(e.message || e));
+      if (['address_required', 'address_invalid', 'postal_code_required'].includes(e?.code)) router.push(editAddressHref(addrId));
       toast.push(String(e.message || e), 'danger');
     } finally {
       setBusy(false);
@@ -282,29 +271,17 @@ function CheckoutInner() {
                   <input type="radio" name="addr" checked={addrId === a.id} onChange={() => setAddrId(a.id)} />
                   <div>
                     <strong>{a.label}</strong> — {a.full_name}
-                    <div className="muted">{a.city}، {a.line1}</div>
+                    <div className="muted">{[a.province, a.city, a.line1].filter(Boolean).join('، ')}</div>
+                    <div className="muted">کد پستی: {a.postal_code || 'ثبت نشده'}</div>
+                    {!validPostal(a.postal_code) && <div className="field-error">کد پستی معتبر نیست؛ <Link href={editAddressHref(a.id)}>ویرایش آدرس</Link></div>}
                   </div>
                 </label>
               ))}
-              <button type="button" className="btn secondary sm" onClick={() => setAddrId(null)}>آدرس جدید</button>
+              <Link className="btn secondary sm" href={newAddressHref}>افزودن آدرس جدید</Link>
             </div>
           )}
-          {!addrId && (
-            <div className="stack">
-              {(['full_name','phone','city','line1','postal_code'] as const).map((k) => (
-                <div key={k}>
-                  <label className="label" htmlFor={`addr-${k}`}>{ADDR_LABELS[k]}</label>
-                  <input id={`addr-${k}`} className={`input ${errors[k] ? 'invalid' : ''}`}
-                    dir={k === 'phone' || k === 'postal_code' ? 'ltr' : undefined}
-                    inputMode={k === 'phone' || k === 'postal_code' ? 'numeric' : undefined}
-                    autoComplete={ADDR_AUTOCOMPLETE[k]} aria-invalid={!!errors[k] || undefined}
-                    value={(form as any)[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-                  {errors[k] && <div className="field-error">{errors[k]}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-          <button type="button" className="btn" onClick={next}>ادامه</button>
+          <button type="button" className="btn" onClick={next}
+            disabled={!addrs.find((a) => a.id === addrId) || !validPostal(addrs.find((a) => a.id === addrId)?.postal_code || '')}>ادامه</button>
         </div>
       )}
 

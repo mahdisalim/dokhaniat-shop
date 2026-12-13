@@ -71,10 +71,10 @@ def test_separate_wholesale_cart_checks_access_and_snapshots_pack_price(monkeypa
     retail = base.client.get("/cart", headers=auth).json()
     assert retail["id"] != wholesale["id"] and retail["items"] == []
     request = {"channel": "wholesale", "shipping_address": "نشانی"}
-    assert base.client.post("/checkout", json=request, headers=auth).json()["detail"]["code"] == "seller_min_order"
+    assert base.checkout_with_saved_address(base.client, "/checkout", json=request, headers=auth).json()["detail"]["code"] == "seller_min_order"
     ready = base.client.patch("/cart/items/1?channel=wholesale", json={"qty": 10}, headers=auth).json()
     assert ready["total_toman"] == 9000 and not ready["checkout_blocked"]
-    order = base.client.post("/checkout", json=request, headers=auth)
+    order = base.checkout_with_saved_address(base.client, "/checkout", json=request, headers=auth)
     assert order.status_code == 200, order.text
     assert order.json()["channel"] == "wholesale"
     assert order.json()["items"][0]["units_per_pack"] == 10

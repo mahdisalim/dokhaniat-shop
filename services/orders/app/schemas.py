@@ -103,6 +103,13 @@ class OrderOut(BaseModel):
     tracking_code: str | None
     warranty_note: str
     shipping_address: str
+    address_id: int | None = None
+    ship_name: str | None = None
+    ship_phone: str | None = None
+    ship_province: str | None = None
+    ship_city: str | None = None
+    ship_line1: str | None = None
+    ship_postal_code: str | None = None
     shipping_method: str = "standard"
     created_at: datetime
     paid_at: datetime | None
@@ -148,9 +155,17 @@ class AddressPatch(BaseModel):
     postal_code: str | None = None
     is_default: bool | None = None
 
-class AddressOut(AddressIn):
+class AddressOut(BaseModel):
     id: int
     user_id: int
+    label: str = "خانه"
+    full_name: str = ""
+    phone: str = ""
+    province: str = ""
+    city: str = ""
+    line1: str = ""
+    postal_code: str = ""
+    is_default: bool = False
     class Config:
         from_attributes = True
 

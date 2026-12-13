@@ -12,7 +12,9 @@ import type { AdminUser } from '@/components/admin/UserPicker';
 type Item = { product_id: number; sku: string; name_fa: string; qty: number; unit_price_toman: number };
 type Order = {
   id: number; status: string; total_toman: number; tracking_code?: string | null;
-  warranty_note?: string; shipping_address?: string; shipping_method?: string;
+  warranty_note?: string; shipping_address?: string; shipping_method?: string; address_id?: number | null;
+  ship_name?: string | null; ship_phone?: string | null; ship_province?: string | null; ship_city?: string | null;
+  ship_line1?: string | null; ship_postal_code?: string | null;
   created_at: string; paid_at?: string | null; user_id: number; items: Item[];
   discount_toman?: number; subtotal_toman?: number | null; shipping_toman?: number; shipping_label_fa?: string;
   vat_percent?: number; vat_toman?: number; buyer_type?: string; buyer_json?: string;
@@ -163,7 +165,13 @@ export default function AdminOrderDetailPage() {
 
       <section className="card stack">
         <h2 style={{ margin: 0, fontSize: '1.05rem' }}>ارسال و پیگیری</h2>
-        <div><span className="muted">آدرس:</span> {order.shipping_address || '—'}</div>
+        {order.address_id ? <>
+          <div><span className="muted">تحویل‌گیرنده:</span> {order.ship_name || '—'}</div>
+          <div><span className="muted">موبایل:</span> <span dir="ltr">{order.ship_phone || '—'}</span></div>
+          <div><span className="muted">استان و شهر:</span> {[order.ship_province, order.ship_city].filter(Boolean).join('، ') || '—'}</div>
+          <div><span className="muted">نشانی:</span> {order.ship_line1 || '—'}</div>
+          <div><span className="muted">کد پستی:</span> <span dir="ltr">{order.ship_postal_code || '—'}</span></div>
+        </> : <div><span className="muted">آدرس ارسال قدیمی:</span> {order.shipping_address || '—'}</div>}
         <div><span className="muted">روش ارسال:</span> {order.shipping_method || '—'}</div>
         <div><span className="muted">تاریخ:</span> {formatJalali(order.created_at)}</div>
         {order.warranty_note ? <div><span className="muted">گارانتی:</span> {order.warranty_note}</div> : null}

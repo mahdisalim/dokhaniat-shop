@@ -83,6 +83,11 @@ export default function OnboardingPage() {
         <span className={`vp-pill ${p.status}`}>{p.status_fa}</span>
       </div>
       <Banner st={st} />
+      {st.postal_warnings.length > 0 && (
+        <div className="vp-banner warn" role="status">
+          <b>اطلاعات کد پستی کامل نیست.</b> {st.postal_warnings.join('؛ ')}. این یادآوری فروش فروشگاه‌های فعال را متوقف نمی‌کند.
+        </div>
+      )}
       {p.status === 'approved' && (
           <nav className="row" aria-label="مدیریت فروشگاه">
             <Link className="btn secondary sm" href="/delivery">روش‌های ارسال</Link>

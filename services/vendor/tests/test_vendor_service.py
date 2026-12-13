@@ -119,8 +119,13 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
     r = client.put("/me/onboarding/identity", json={**bad, "national_id": "۰۴۹۹۳۷۰۸۹۹"}, headers=u)
     assert r.status_code == 200 and r.json()["identity"]["national_id_masked"].endswith("0899")
     store = {"shop_name_fa": "فروشگاه نمونه", "phone": "09120000000", "email": "v@example.test", "city": "تهران",
-             "address": "خیابان نمونه ۱", "warehouse": {"city": "تهران", "address": "انبار شماره ۱", "postal_code": "1234567890"}}
+             "address": "خیابان نمونه ۱", "postal_code": "1234567890",
+             "warehouse": {"city": "تهران", "address": "انبار شماره ۱", "postal_code": "1234567890"}}
     assert client.put("/me/onboarding/store", json={**store, "phone": "123"}, headers=u).status_code == 422
+    no_store_postal = {**store, "postal_code": ""}
+    assert client.put("/me/onboarding/store", json=no_store_postal, headers=u).json()["detail"]["code"] == "bad_postal_code"
+    no_warehouse_postal = {**store, "warehouse": {"city": "تهران", "address": "انبار شماره ۱"}}
+    assert client.put("/me/onboarding/store", json=no_warehouse_postal, headers=u).json()["detail"]["code"] == "bad_warehouse_postal_code"
     assert client.put("/me/onboarding/store", json=store, headers=u).status_code == 200
     assert client.put("/me/onboarding/finance", json={"iban": "IR000000000000000000000000", "holder_name": "علی نمونه"}, headers=u).status_code == 422
     r = client.put("/me/onboarding/finance", json={"iban": IBAN, "holder_name": "علی نمونه", "bank_name": "بانک"}, headers=u)
@@ -130,8 +135,13 @@ def _fill_wizard(u, app_body=None, monkeypatch=None):
     assert blocked.status_code == 422 and blocked.json()["detail"]["code"] == "vendor_pickup_disabled"
     assert client.put("/me/onboarding/operations", json={**ops, "delivery_modes": ["vendor_shipping"]}, headers=u).status_code == 200
     monkeypatch.setattr(settings, "vendor_pickup_enabled", True)
-    enabled_ops = client.put("/me/onboarding/operations", json={**ops,
+    missing_pickup_postal = client.put("/me/onboarding/operations", json={**ops,
         "delivery_modes": ["vendor_shipping", "in_person_pickup"], "pickup_address": "تهران، نشانی آزمون"}, headers=u)
+    assert missing_pickup_postal.status_code == 422
+    assert missing_pickup_postal.json()["detail"]["code"] == "bad_pickup_postal_code"
+    enabled_ops = client.put("/me/onboarding/operations", json={**ops,
+        "delivery_modes": ["vendor_shipping", "in_person_pickup"], "pickup_address": "تهران، نشانی آزمون",
+        "pickup_postal_code": "۱۲۳۴۵۶۷۸۹۰"}, headers=u)
     assert enabled_ops.status_code == 200
     exp = (date.today() + timedelta(days=400)).isoformat()
     for t in ("business_license", "sales_permit"):
@@ -206,6 +216,28 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     assert r.json()["profile"]["status"] == "approved" and r.json()["profile"]["catalog_vendor_id"] == 9
     assert ("POST", "/internal/users/31/role", {"role": "vendor"}) in fake.calls
     assert "PUT" in fake.logos
+    from app.models import VendorLocation
+    db = Session()
+    prof = db.query(VendorProfile).filter(VendorProfile.user_id == 31).one()
+    wh = db.query(VendorLocation).filter(VendorLocation.profile_id == prof.id, VendorLocation.kind == "warehouse").one()
+    prof.postal_code, wh.postal_code = None, ""
+    db.commit()
+    db.close()
+    legacy_postal_state = client.get("/me/onboarding", headers=u).json()
+    assert legacy_postal_state["can_sell"] is True and legacy_postal_state["postal_warnings"]
+    legacy_store_body = {
+        "shop_name_fa": legacy_postal_state["store"]["shop_name_fa"],
+        "phone": legacy_postal_state["store"]["phone"],
+        "email": legacy_postal_state["store"]["email"],
+        "landline": legacy_postal_state["store"]["landline"],
+        "city": legacy_postal_state["store"]["city"],
+        "address": legacy_postal_state["store"]["address"],
+        "postal_code": "",
+        "warehouse": {**legacy_postal_state["store"]["warehouse"], "postal_code": ""},
+    }
+    legacy_store = client.put("/me/onboarding/store", json=legacy_store_body, headers=u)
+    assert legacy_store.status_code == 200 and legacy_store.json()["can_sell"] is True
+    assert legacy_store.json()["postal_warnings"]
     # sells
     r = client.post("/offers", json={"product_id": 1, "price_toman": 800, "stock": 5}, headers=u)
     assert r.status_code == 200 and r.json()["sale_mode"] == "retail"

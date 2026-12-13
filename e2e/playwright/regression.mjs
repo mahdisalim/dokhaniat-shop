@@ -227,15 +227,16 @@ for (const [W, mobile] of VPS) {
   await api(`/catalog/admin/products/${C.id}`, { method: 'PATCH', body: { stock: 3 } });
   rec(`cart page no horizontal overflow ${V}`, !(await noOverflow(page, W)));
 
+  // Checkout now requires a saved customer address; the backend constructs the shipping snapshot.
+  const savedAddress = await api('/orders/addresses', { method: 'POST', base: SHOP, token: tok, body: {
+    label: 'QA', full_name: 'QA گیرنده', phone, city: 'تهران', line1: 'خیابان آزمایشی، پلاک ۱',
+    postal_code: '1234567890', is_default: true,
+  } });
+  rec(`checkout: saved address with postal code ${V}`, savedAddress.status === 200 && !!savedAddress.json?.id, `http ${savedAddress.status}`);
+
   // checkout with fake payment
   await page.goto(SHOP + '/checkout', { waitUntil: 'domcontentloaded' }); await settle(page, 1000);
-  if (await page.locator('#addr-full_name').isVisible().catch(() => false)) {
-    await page.locator('#addr-full_name').fill('QA گیرنده');
-    await page.locator('#addr-phone').fill(phone);
-    await page.locator('#addr-city').fill('تهران');
-    await page.locator('#addr-line1').fill('خیابان آزمایشی، پلاک ۱');
-    await page.locator('#addr-postal_code').fill('1234567890').catch(() => {});
-  }
+  await page.locator('input[name="addr"]').first().waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'ادامه' }).click(); await sleep(900);
   const shipText = await page.locator('.checkout').innerText().catch(() => '');
   rec(`checkout: no invented shipping price when shipping is off ${V}`, shipText.includes('ارسال توسط فروشگاه') && !shipText.includes('۱۵۰٬۰۰۰') && !shipText.includes('150,000'));

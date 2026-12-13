@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 
-from test_orders import TestingSession, _admin, auth, client
+from test_orders import TestingSession, _admin, auth, client, checkout_with_saved_address
 from app.models import ConsultationRequest
 
 
@@ -174,9 +174,11 @@ def test_price_lock_and_expiry_and_checkout():
     assert q2["seconds_remaining"] and q2["seconds_remaining"] > 0
 
     # checkout uses locked prices
-    r = client.post("/checkout", json={"shipping_address": "تهران، تست", "quote_id": qid}, headers=auth())
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران، تست", "quote_id": qid}, headers=auth())
     assert r.status_code == 200, r.text
     order = r.json()
+    assert order["ship_name"] == "گیرندهٔ آزمون" and order["ship_postal_code"] == "1234567890"
+    assert order["shipping_address"].endswith("1234567890")
     assert order["status"] == "pending"
     assert order["total_toman"] == 20700
     assert order["quote_id"] == qid
@@ -208,7 +210,7 @@ def test_price_lock_and_expiry_and_checkout():
     row.valid_until = datetime.now(timezone.utc) - timedelta(minutes=1)
     db.commit()
     db.close()
-    r = client.post("/checkout", json={"shipping_address": "تهران", "quote_id": q["id"]}, headers=auth())
+    r = checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "quote_id": q["id"]}, headers=auth())
     assert r.status_code in (400, 410)
     assert r.json()["detail"]["code"] == "quote_expired"
     r = client.post(f"/quotes/{q['id']}/request-renewal", headers=auth())

@@ -5,7 +5,7 @@ export type SubOrder = {
   items: { product_id: number; name_fa: string; sku: string; qty: number; unit_price_toman: number; pack_unit?: string; units_per_pack?: number; commission_rate_bp?: number; commission_toman?: number }[];
   // Phase 3a: snapshot at checkout (commission on item price only; fixed platform fee per sub-order)
   commission_toman?: number; service_fee_toman?: number;
-  ship_to?: { address: string; method: string };
+  ship_to?: { address: string; method: string; name?: string; phone?: string; province?: string; city?: string; line1?: string; postal_code?: string };
   // Phase 2b (from the orders snapshot)
   shipping_toman?: number;
   delivery?: { label_fa?: string; description_fa?: string; terms_fa?: string; eta_days_min?: number | null; eta_days_max?: number | null; pickup?: { address: string; hours_fa?: string } | null; fee_toman?: number | null;

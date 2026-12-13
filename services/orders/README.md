@@ -20,6 +20,15 @@ Config: `DATABASE_URL`, `REDIS_URL`, `JWT_*`, `CATALOG_SERVICE_URL`, `PAYMENTS_S
 The quote-hold sweep runs as the separate `orders-worker` (`python -m app.sweep_worker`).
 Tests: `pytest -q`.
 
+## Saved-address checkout
+
+Customer and quote checkout accepts `address_id` only. Create the saved address first with
+`POST /addresses`; its recipient name, mobile, city, street address, and normalized 10-digit postal
+code are validated by Orders. The client `shipping_address` text is ignored. Orders keeps the
+legacy combined field for compatibility and snapshots the recipient and address into separate
+nullable `ship_*` columns so old orders remain readable. Address list responses deliberately allow
+older rows with missing postal codes; checkout rejects those rows until the customer edits them.
+
 ## Compose, migrations, and configuration
 
 Compose services are `orders`, `orders-worker`, and `orders-migrate`; the API listens on internal port `8000` and is not published directly. `orders-migrate` applies Alembic before the API and worker start. The worker owns quote-hold expiry work so scaling the API does not run duplicate sweeps.

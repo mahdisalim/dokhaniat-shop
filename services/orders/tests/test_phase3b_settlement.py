@@ -22,7 +22,7 @@ def test_phase3b_settlement_feed():
     cur = start["next"]
     h = _h("351")
     _cart(h, qty=2)
-    o = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"21": "vendor_direct"}}, headers=h).json()
+    o = p3.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "vendor_modes": {"21": "vendor_direct"}}, headers=h).json()
     assert all(x["order_id"] != o["id"] for x in _feed(cur)["orders"])          # unpaid → not in the feed
     assert client.post(f"/internal/mark-paid/{o['id']}", headers=IH).status_code == 200
     f = _feed(cur)

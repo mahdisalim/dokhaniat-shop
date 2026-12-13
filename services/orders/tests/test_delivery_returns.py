@@ -71,7 +71,7 @@ def test_fulfilment_consolidated_parcel_and_platform_return():
     assert d["breakdown"]["shipping_toman"] == 30 + 50 and d["platform_parcel"]["needed"] is True
     d = client.post("/checkout/delivery-options", json={"vendor_modes": {"11": "platform_fulfilment"}, "shipping_method": "post"}, headers=h).json()
     assert d["breakdown"]["shipping_toman"] == 30  # both sellers ride in one platform parcel → one fee
-    order = client.post("/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "shipping_method": "post",
                                            "vendor_modes": {"11": "platform_fulfilment"}}, headers=h).json()
     assert order["shipping_toman"] == 30 and order["total_toman"] == 900 + 2000 + 30
     vos = {v["vendor_id"]: v for v in order["vendor_orders"]}
@@ -179,7 +179,7 @@ def test_pickup_handover_visible_defect_rule_vendor_decision_and_escalation(monk
     g = d["groups"][0]
     assert g["chosen"] == "in_person_pickup" and d["platform_parcel"]["needed"] is False
     assert d["breakdown"]["shipping_toman"] == 0  # pickup is free and no platform parcel → no store fee
-    order = client.post("/checkout", json={"shipping_address": "اصفهان", "vendor_modes": {"12": "in_person_pickup"}}, headers=h).json()
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "اصفهان", "vendor_modes": {"12": "in_person_pickup"}}, headers=h).json()
     # Existing pickup order lifecycle remains available after new pickup orders are disabled.
     monkeypatch.setattr(settings, "vendor_pickup_enabled", False)
     assert order["shipping_toman"] == 0 and order["total_toman"] == 1400
@@ -239,7 +239,7 @@ def test_vendor_direct_needs_rate_and_unknown_mode_falls_back(monkeypatch):
     client.post("/cart/items", json={"product_id": 3, "qty": 1, "offer_id": 61}, headers=h)
     d = client.post("/checkout/delivery-options", json={}, headers=h).json()
     assert d["groups"][0]["chosen"] is None and d["unavailable"]
-    r = client.post("/checkout", json={"shipping_address": "قم"}, headers=h)
+    r = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "قم"}, headers=h)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "delivery_unavailable"
 
 
@@ -274,7 +274,7 @@ def test_phase2b1_pick_vendor_shipping_method_per_seller(monkeypatch):
     assert q11["items"] == [{"product_id": 1, "offer_id": 60, "qty": 2}]
     # one fee per seller sub-order
     assert d["breakdown"]["shipping_toman"] == 45 + 40
-    order = client.post("/checkout", json={"shipping_address": "تهران", "vendor_modes": {"11": "vendor_direct:post", "12": "vendor_direct:peyk"}},
+    order = base.checkout_with_saved_address(client, "/checkout", json={"shipping_address": "تهران", "vendor_modes": {"11": "vendor_direct:post", "12": "vendor_direct:peyk"}},
                         headers=h).json()
     vos = {v["vendor_id"]: v for v in order["vendor_orders"]}
     assert vos[11]["shipping_toman"] == 45 and vos[12]["shipping_toman"] == 40
