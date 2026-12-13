@@ -233,7 +233,7 @@ def test_engine_routes_are_disabled_by_default_and_settings_require_admin():
     headers = _admin_headers()
     response = client.get("/admin/hookah-builder/settings", headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"unknown_policy": "block", "min_slot_coverage_for_publish": 100}
+    assert response.json() == {"unknown_policy": "allow_with_warning", "min_slot_coverage_for_publish": 100}
 
 
 def test_public_slots_expose_admin_configured_builder_stages():
