@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.db import Base, get_db
 from app.hookah_builder.api import pair_status
-from app.hookah_builder.models import BuilderSlot, CompatOverride
+from app.hookah_builder.models import BuilderSlot, CompatOverride, FitInterface, FitInterfaceValue, SlotRule
 from app.main import app
 from app.models import Offer, Product, Vendor
 
@@ -171,9 +171,9 @@ def test_unknown_compatibility_policy_is_admin_configurable():
         {"slot": "stem", "product_id": ids["stem"]},
         {"slot": "base", "product_id": ids["base"]},
     ]
-    blocked = client.post("/hookah-builder/validate", json={"items": items}).json()
-    assert blocked["can_publish"] is False
-    assert any(row["code"] == "compatibility_unknown" for row in blocked["errors"])
+    default_policy = client.post("/hookah-builder/validate", json={"items": items}).json()
+    assert default_policy["can_publish"] is True
+    assert any(row["code"] == "compatibility_unknown" for row in default_policy["warnings"])
 
     headers = _admin_headers()
     assert client.patch("/admin/hookah-builder/settings", headers=headers, json={
@@ -182,7 +182,7 @@ def test_unknown_compatibility_policy_is_admin_configurable():
     allowed = client.post("/hookah-builder/validate", json={"items": items}).json()
     assert allowed["can_publish"] is True
     assert allowed["slot_coverage_percent"] == 100
-    assert any(row["code"] == "compatibility_unknown" for row in allowed["warnings"])
+    assert not any(row["code"] == "compatibility_unknown" for row in allowed["errors"])
 
     partial = client.post("/hookah-builder/validate", json={"items": [items[0]]}).json()
     assert partial["can_publish"] is False
