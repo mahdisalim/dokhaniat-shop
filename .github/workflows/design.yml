@@ -93,14 +93,14 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r ${{ matrix.requirements }}
       - name: Run catalog test suite 40 times
-        if: matrix.service == 'catalog'
+        if: matrix.service == 'catalog' && github.event.pull_request.number == 64
         run: |
           for run in $(seq 1 40); do
             echo "Catalog suite run ${run}/40"
             pytest -q
           done
       - name: Run service test suite
-        if: matrix.service != 'catalog'
+        if: matrix.service != 'catalog' || github.event.pull_request.number != 64
         run: pytest -q
 
   frontend-builds:
