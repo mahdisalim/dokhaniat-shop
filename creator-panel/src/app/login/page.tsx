@@ -2,13 +2,14 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, saveAuth, TokenBundle } from '@/lib/api';
 import { asciiDigits } from '@/lib/digits';
+import './login.css';
 
 type Step = 'login' | 'otp-phone' | 'otp-code' | 'phone' | 'verify' | 'password';
 const titles: Record<Step, string> = {
-  login: 'ورود تولیدکننده',
+  login: 'ورود به پنل تولیدکنندگان',
   'otp-phone': 'ورود با کد پیامکی',
   'otp-code': 'تأیید کد ورود',
-  phone: 'عضویت با موبایل',
+  phone: 'عضویت تولیدکنندگان محتوا و بلاگرها',
   verify: 'تأیید شماره موبایل',
   password: 'تعیین رمز عبور',
 };
@@ -19,6 +20,14 @@ const actions: Record<Step, string> = {
   phone: 'ارسال کد پیامکی',
   verify: 'تأیید کد',
   password: 'ساخت حساب',
+};
+const descriptions: Record<Step, string> = {
+  login: 'با شماره موبایل و رمز حساب تولیدکننده خود وارد شوید.',
+  'otp-phone': 'شماره موبایل حساب تولیدکننده خود را وارد کنید تا کد ورود دریافت کنید.',
+  'otp-code': 'کد پیامک‌شده را برای ورود وارد کنید.',
+  phone: 'برای شروع ساخت حساب تولیدکننده، شماره موبایل خود را وارد کنید.',
+  verify: 'کد پیامک‌شده به شماره موبایل خود را وارد کنید.',
+  password: 'یک رمز عبور انتخاب کنید و قوانین را بخوانید و بپذیرید.',
 };
 type TermsSummary = { version: string };
 type SignupConfig = { phone_signup_enabled: boolean };
@@ -136,8 +145,18 @@ export default function Login() {
     }
   }
   return (
-    <form className="card stack" onSubmit={submit}>
-      <h1>{recover ? 'بازیابی رمز تولیدکننده' : titles[step]}</h1>
+    <section className="creator-auth" aria-label="ورود و عضویت تولیدکنندگان محتوا">
+      <div className="creator-auth-intro">
+        <span className="creator-auth-kicker">دخانیات · همکاری در تولید محتوا</span>
+        <h2>برای تولیدکنندگان محتوا و بلاگرها</h2>
+        <p>اینجا فضای مدیریت پروفایل و محتوای شماست. برای شروع، وارد حساب تولیدکننده شوید یا حساب جدید بسازید.</p>
+      </div>
+    <form className="card stack creator-auth-form" onSubmit={submit}>
+      <header className="creator-auth-heading">
+        <span className="creator-auth-kicker">پنل تولیدکنندگان</span>
+        <h1>{recover ? 'بازیابی رمز تولیدکننده' : titles[step]}</h1>
+        <p>{recover ? (recoverySent ? 'کد بازیابی و رمز جدید را وارد کنید.' : 'شماره حساب خود را برای دریافت کد بازیابی وارد کنید.') : descriptions[step]}</p>
+      </header>
       <label>
         شماره موبایل
         <input
@@ -199,7 +218,10 @@ export default function Login() {
           {termsError && <p role="alert" className="muted">{termsError}</p>}
         </>
       )}
-      <p role="status">{msg}</p>
+      {msg && <p role="status" className="creator-auth-message">{msg}</p>}
+      {!recover && (step === 'phone' || step === 'password') && msg === 'این ایمیل یا شماره قبلاً ثبت شده است' && (
+        <p className="creator-auth-note">اگر قبلاً با این شماره حساب مشتری ساخته‌اید، اتصال آن به پنل تولیدکنندگان فعلاً در دسترس نیست. اگر حساب تولیدکننده دارید، به صفحهٔ ورود برگردید.</p>
+      )}
       <button className="btn" disabled={busy || (!recover && step === 'password' && (!acceptTerms || !termsVersion))}>
         {recover ? recoverySent ? 'تغییر رمز' : 'ارسال کد بازیابی' : actions[step]}
       </button>
@@ -222,5 +244,6 @@ export default function Login() {
         </>
       )}
     </form>
+    </section>
   );
 }
