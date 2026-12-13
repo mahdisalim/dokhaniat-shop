@@ -15,4 +15,4 @@ Prices and stock are resolved from active retail offers. Wholesale-only offers a
 
 ## Admin publication policy
 
-`GET` and `PATCH /admin/hookah-builder/settings` require an admin token. Settings are stored in the additive `hookah_builder_settings` migration. Defaults are `unknown_policy=block` and `min_slot_coverage_for_publish=100`. Admins can choose `allow_with_warning` for unknown compatibility and set required-slot coverage from 0 to 100 percent. Known incompatibilities always block publication.
+`GET` and `PATCH /admin/hookah-builder/settings` require an admin token. Settings are stored in the additive `hookah_builder_settings` migration. Defaults are `unknown_policy=allow_with_warning` and `min_slot_coverage_for_publish=100`. Pair compatibility applies only when slots share an active interface or have an explicit rule. Unrelated pairs are reported as `not_applicable`. Compatibility outcomes are warnings and do not block publication; candidate filtering hides only explicitly incompatible products. Required-slot coverage remains admin-configurable from 0 to 100 percent.

@@ -19,6 +19,7 @@ type TestQuestion = {
   answer_kind: 'single' | 'multiple';
   allow_unsure: boolean;
   help_fa: string;
+  branch?: Record<string, unknown>;
   options: TestOption[];
 };
 type TasteTest = {
@@ -137,6 +138,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshingQuestions, setRefreshingQuestions] = useState(false);
   const [error, setError] = useState('');
   const [editingQuestionKey, setEditingQuestionKey] = useState<string | null>(null);
   const [readySets, setReadySets] = useState<HookahReadySet[]>([]);
@@ -165,14 +167,18 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
       setLoading(true);
       setError('');
       try {
-        const [detail, saved] = await Promise.all([
-          api<TasteTest>(`/taste/tests/${encodeURIComponent(testKey)}`, { headers: guestHeaders() }),
-          api<TasteResult[]>('/taste/me/results', { headers: guestHeaders() }),
+        const [initial, saved] = await Promise.all([
+          api<TasteTest>(`/catalog/taste/tests/${encodeURIComponent(testKey)}`, { headers: guestHeaders() }),
+          api<TasteResult[]>('/catalog/taste/me/results', { headers: guestHeaders() }),
         ]);
-        if (cancelled) return;
         const previous = Array.isArray(saved) ? saved.find((row) => row.test_key === testKey) : undefined;
+        const initialAnswers = { ...(initial.prefill_answers || {}), ...(previous?.answers || {}) };
+        const detail = await api<TasteTest>(`/catalog/taste/tests/${encodeURIComponent(testKey)}/questions`, {
+          method: 'POST', headers: guestHeaders(), body: JSON.stringify({ answers: initialAnswers }),
+        });
+        if (cancelled) return;
         setTest(detail);
-        setAnswers(previous?.answers || {});
+        setAnswers(initialAnswers);
         setResult(previous || null);
       } catch (loadError) {
         if (!cancelled) setError(errorText(loadError));
@@ -203,18 +209,46 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
   }, [testKey, result?.id]);
 
   function chooseFor(row: TestQuestion, value: string) {
+    let nextAnswers: Answers;
     if (row.answer_kind === 'single') {
-      setAnswers((previous) => ({ ...previous, [row.key]: value }));
-      return;
-    }
-    setAnswers((previous) => {
-      const current = previous[row.key];
+      nextAnswers = { ...answers, [row.key]: value };
+    } else {
+      const current = answers[row.key];
       const selected = Array.isArray(current) ? current : typeof current === 'string' ? [current] : [];
-      if (value === 'unsure') return { ...previous, [row.key]: selected.includes('unsure') ? [] : ['unsure'] };
-      const withoutUnsure = selected.filter((item) => item !== 'unsure');
-      const next = withoutUnsure.includes(value) ? withoutUnsure.filter((item) => item !== value) : [...withoutUnsure, value];
-      return { ...previous, [row.key]: next };
-    });
+      if (value === 'unsure') {
+        nextAnswers = { ...answers, [row.key]: selected.includes('unsure') ? [] : ['unsure'] };
+      } else {
+        const withoutUnsure = selected.filter((item) => item !== 'unsure');
+        const next = withoutUnsure.includes(value) ? withoutUnsure.filter((item) => item !== value) : [...withoutUnsure, value];
+        nextAnswers = { ...answers, [row.key]: next };
+      }
+    }
+    setAnswers(nextAnswers);
+    if (row.key === 'type') void refreshBranchQuestions(nextAnswers, row.key);
+  }
+
+  async function refreshBranchQuestions(nextAnswers: Answers, activeQuestionKey: string) {
+    if (!test) return;
+    setRefreshingQuestions(true);
+    setError('');
+    try {
+      const updated = await api<TasteTest>(`/catalog/taste/tests/${encodeURIComponent(testKey)}/questions`, {
+        method: 'POST', headers: guestHeaders(), body: JSON.stringify({ answers: nextAnswers }),
+      });
+      const visibleKeys = new Set(updated.questions.map((row) => row.key));
+      const visibleAnswers = { ...nextAnswers };
+      for (const row of test.questions) {
+        if (row.branch && Object.keys(row.branch).length > 0 && !visibleKeys.has(row.key)) delete visibleAnswers[row.key];
+      }
+      setTest(updated);
+      setAnswers(visibleAnswers);
+      const activeIndex = updated.questions.findIndex((row) => row.key === activeQuestionKey);
+      if (activeIndex >= 0) setStep(activeIndex);
+    } catch (loadError) {
+      setError(errorText(loadError));
+    } finally {
+      setRefreshingQuestions(false);
+    }
   }
 
   function choose(value: string) {
@@ -231,7 +265,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
     setSubmitting(true);
     setError('');
     try {
-      const saved = await api<TasteResult>(`/taste/tests/${encodeURIComponent(testKey)}/result`, {
+      const saved = await api<TasteResult>(`/catalog/taste/tests/${encodeURIComponent(testKey)}/result`, {
         method: 'POST', headers: guestHeaders(), body: JSON.stringify({ answers }),
       });
       if (saved.guest_token) {
@@ -311,12 +345,12 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
                   {row.options.map((option) => {
                     const active = answerValues.includes(option.value);
                     return <button key={option.value} type="button" className={`taste-option${active ? ' active' : ''}`}
-                      aria-pressed={active} onClick={() => chooseFor(row, option.value)}>
+                      aria-pressed={active} disabled={refreshingQuestions} onClick={() => chooseFor(row, option.value)}>
                       <span>{option.label_fa}</span>{active && <span aria-hidden="true">✓</span>}
                     </button>;
                   })}
                   {row.allow_unsure && <button type="button" className={`taste-option taste-unsure${answerValues.includes('unsure') ? ' active' : ''}`}
-                    aria-pressed={answerValues.includes('unsure')} onClick={() => chooseFor(row, 'unsure')}>
+                    aria-pressed={answerValues.includes('unsure')} disabled={refreshingQuestions} onClick={() => chooseFor(row, 'unsure')}>
                     <span>مطمئن نیستم</span>{answerValues.includes('unsure') && <span aria-hidden="true">✓</span>}
                   </button>}
                 </div>
@@ -395,7 +429,7 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
       <p className="taste-eyebrow">راهنمای انتخاب</p>
       <h1>{test.title_fa}</h1>
       <p>{test.description_fa || 'چند پاسخ کوتاه بدهید تا پروفایل و پیشنهادهای موجود را ببینید.'}</p>
-      {testKey === 'general' && <p className="taste-flow-note">نوع ← سبک مصرف ← طعم</p>}
+      {testKey === 'general' && <p className="taste-flow-note">ابتدا نوع، بعد سبک مصرف، سپس طعم</p>}
     </header>
 
     <section className="taste-panel" aria-labelledby="taste-question-title">
@@ -416,18 +450,24 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
           {question.options.map((option) => {
             const active = selectedValues.includes(option.value);
             return <button key={option.value} type="button" className={`taste-option${active ? ' active' : ''}`}
-              aria-pressed={active} onClick={() => choose(option.value)}>
+              aria-pressed={active} disabled={refreshingQuestions} onClick={() => choose(option.value)}>
               <span>{option.label_fa}</span>{active && <span aria-hidden="true">✓</span>}
             </button>;
           })}
           {question.allow_unsure && <button type="button" className={`taste-option taste-unsure${selectedValues.includes('unsure') ? ' active' : ''}`}
-            aria-pressed={selectedValues.includes('unsure')} onClick={() => choose('unsure')}>
+            aria-pressed={selectedValues.includes('unsure')} disabled={refreshingQuestions} onClick={() => choose('unsure')}>
             <span>مطمئن نیستم</span>{selectedValues.includes('unsure') && <span aria-hidden="true">✓</span>}
           </button>}
         </div>
+        {testKey === 'general' && question.key === typeQuestionKey && selectedValues.includes('unsure') && <p className="taste-prefill-note">
+          پاسخ نوع را بعد از چند سؤال سبک و سلیقه، بر پایهٔ انتخاب‌هایتان پیشنهاد می‌کنیم.
+        </p>}
+        {test.prefill_answers?.[question.dimension_key] !== undefined &&
+          JSON.stringify(selected) === JSON.stringify(test.prefill_answers[question.dimension_key]) &&
+          <p className="taste-prefill-note">این پاسخ از یک تست قبلی پیش‌انتخاب شده است؛ می‌توانید آن را تغییر دهید.</p>}
         {question.options.length === 0 && <p className="taste-honest-note">گزینه‌های این بخش هنوز از واژگان واقعی فروشگاه تکمیل نشده‌اند.</p>}
         {test.prefill_answers && Object.keys(test.prefill_answers).length > 0 && step === 0 &&
-          <p className="taste-prefill-note">پاسخ‌های مشترک قبلی برای حذف پرسش‌های تکراری استفاده می‌شوند.</p>}
+          <p className="taste-prefill-note">پاسخ‌های مشترک پیش‌انتخاب شده‌اند و پرسش‌ها همچنان قابل‌ویرایش هستند.</p>}
       </> : <>
         <h2>پاسخ‌های قبلی کافی است</h2>
         <p>پرسش تکراری برای این تست باقی نمانده؛ می‌توانید نتیجه را ببینید.</p>
@@ -438,8 +478,8 @@ export default function TasteTestRunner({ testKey = 'general' }: { testKey?: str
         {step > 0 ? <button type="button" className="btn secondary" onClick={() => setStep((value) => Math.max(0, value - 1))}>مرحلهٔ قبل</button>
           : <Link className="btn secondary" href="/shop">بازگشت به فروشگاه</Link>}
         {stepCount > 0 && step < stepCount - 1
-          ? <button type="button" className="btn" disabled={!question || !hasAnswer(question)} onClick={() => setStep((value) => Math.min(stepCount - 1, value + 1))}>مرحلهٔ بعد</button>
-          : <button type="button" className="btn" disabled={submitting || (stepCount > 0 && (!question || !hasAnswer(question)))} onClick={submit}>
+          ? <button type="button" className="btn" disabled={refreshingQuestions || !question || !hasAnswer(question)} onClick={() => setStep((value) => Math.min(stepCount - 1, value + 1))}>مرحلهٔ بعد</button>
+          : <button type="button" className="btn" disabled={refreshingQuestions || submitting || (stepCount > 0 && (!question || !hasAnswer(question)))} onClick={submit}>
             {submitting ? 'در حال آماده‌سازی…' : 'دیدن نتیجه'}
           </button>}
       </div>
