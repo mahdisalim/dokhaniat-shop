@@ -100,6 +100,54 @@ try {
     console.log(`PASS real services: ${width}px shop filters, product and separate carts`);
     await context.close();
   }
+  // Exercise actual filter controls under both built-in brands and both color
+  // modes. Override --primary as well, as white-label installations may use
+  // an exceptionally light or dark brand color. No customer data is used.
+  for (const width of [320, 375, 414, 1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 600, hasTouch: width < 600 });
+    const page = await context.newPage();
+    await page.goto(`${shop}/shop?mode=retail`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.shop-filters-mobile-trigger');
+      return el && Object.keys(el).some(key => key.startsWith('__reactProps$'));
+    });
+    if (width < 600) await page.locator('.shop-filters-mobile-trigger').click();
+    const filters = width < 600 ? page.locator('.filter-sheet .shop-filters') : page.locator('.shop-filters-desktop .shop-filters');
+    const active = filters.locator('.chip.active');
+    assert.ok(await active.count() >= 2, `expected active mode and category at ${width}px`);
+    for (const brand of ['default', 'tobacco-lounge']) {
+      for (const theme of ['light', 'dark']) {
+        for (const primary of ['', '#ffff00', '#111111']) {
+          await page.evaluate(({ brand, theme, primary }) => {
+            document.documentElement.dataset.brandTheme = brand;
+            document.documentElement.dataset.theme = theme;
+            if (primary) document.documentElement.style.setProperty('--primary', primary);
+            else document.documentElement.style.removeProperty('--primary');
+          }, { brand, theme, primary });
+          // CSS transitions must finish before sampling the actual color.
+          await delay(350);
+          const colors = await active.evaluateAll(elements => elements.map(el => {
+            const style = getComputedStyle(el);
+            const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+            const luminance = value => rgb(value).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+              .reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+            const a = luminance(style.color), b = luminance(style.backgroundColor);
+            return { text: el.textContent.trim(), ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+          }));
+          for (const color of colors) assert.ok(color.ratio >= 4.5,
+            `${width}px ${brand} ${theme} ${primary || 'default'}: ${color.text} contrast ${color.ratio}`);
+        }
+      }
+    }
+    if (width >= 600) {
+      const inactive = filters.locator('.chip:not(.active)').first();
+      await inactive.hover();
+      await delay(350);
+      assert.equal(await inactive.evaluate(el => getComputedStyle(el).color), 'rgb(26, 18, 12)');
+    }
+    console.log(`PASS filter contrast: ${width}px, light/dark, default/lounge, custom primary`);
+    await context.close();
+  }
   // Measure the production build against synthetic loopback services. The
   // unauthenticated reports contain no fixture token or live customer data.
   const reportDir = path.join(process.env.RUNNER_TEMP, 'shop-lighthouse');
