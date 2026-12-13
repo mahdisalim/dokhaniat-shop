@@ -1,0 +1,32 @@
+name: shop both-mode integration
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated service environments
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in auth catalog orders vendor payments notifications; do
+            python -m venv "$RUNNER_TEMP/phase2c-venvs/$service"
+            "$RUNNER_TEMP/phase2c-venvs/$service/bin/pip" install -q -r "services/$service/requirements-dev.txt"
+          done
+      - name: Exercise real services using a disposable database
+        env:
+          PHASE2C_VENVS: ${{ runner.temp }}/phase2c-venvs
+        run: |
+          set -euo pipefail
+          "$PHASE2C_VENVS/auth/bin/python" e2e/api/shop_both_modes_smoke.py
