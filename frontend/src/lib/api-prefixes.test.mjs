@@ -41,7 +41,7 @@ test('frontend API routes include a gateway service prefix', async () => {
   for (const file of files) {
     const source = await readFile(file, 'utf8');
     for (const route of apiPathLiterals(source)) {
-      if (route.startsWith('/') && !allowedPrefix.test(route)) {
+      if (!allowedPrefix.test(route)) {
         violations.push(`${path.relative(sourceRoot, file)}: ${route}`);
       }
     }
