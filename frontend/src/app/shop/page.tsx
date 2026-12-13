@@ -38,7 +38,8 @@ export default async function ShopPage({ searchParams }: { searchParams: SP }) {
   const sort = one(searchParams.sort) || 'newest';
   const inStock = one(searchParams.in_stock) === '1';
   const requestedMode = one(searchParams.mode);
-  const selectedMode = FEATURES.wholesale && (requestedMode === 'wholesale' || (requestedMode !== 'retail' && cookies().get('buy_mode')?.value === 'wholesale')) ? 'wholesale' : 'retail';
+  const cookieStore = await cookies();
+  const selectedMode = FEATURES.wholesale && (requestedMode === 'wholesale' || (requestedMode !== 'retail' && cookieStore.get('buy_mode')?.value === 'wholesale')) ? 'wholesale' : 'retail';
   const params = new URLSearchParams();
   if (selectedMode === 'wholesale') params.set('mode', 'wholesale');
   if (cat) params.set('category_slug', cat);
