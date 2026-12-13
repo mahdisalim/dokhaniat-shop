@@ -49,7 +49,7 @@ def _assert_product_unchanged(db, sku, before, context):
     after = _product_values(db, sku)
     if after != before:
         changed = {
-            key: {"before": before.get(key), "after": after.get(key) if after else None}
+            key: [redacted-unscanned]
             for key in before
             if after is None or after.get(key) != before.get(key)
         }
@@ -174,7 +174,7 @@ def main():
         public_snapshot = _vendor_values(db)
         baseline_products = db.query(Product).count()
 
-        token = [redacted])
+        token = secrets.token_hex(32)
         result, payload = _run("create", owned_sku, token)
         if result.returncode != 0 or payload.get("sku") != owned_sku:
             raise AssertionError(f"owned fixture creation failed: {payload}")
