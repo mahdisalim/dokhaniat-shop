@@ -2,6 +2,7 @@
 import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
@@ -409,7 +410,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
         </div>
       </div>
 
-      {sheetOpen && (
+      {sheetOpen && createPortal(
         <>
           <div className="filter-backdrop" onClick={() => setSheetOpen(false)} aria-hidden />
           <div className="filter-sheet" role="dialog" aria-modal="true" aria-label="فیلترها" ref={sheetRef}>
@@ -420,7 +421,8 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
             </div>
             <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} />
           </div>
-        </>
+        </>,
+        document.body,
       )}
     </div>
   );
