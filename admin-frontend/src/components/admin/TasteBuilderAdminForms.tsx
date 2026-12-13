@@ -481,6 +481,7 @@ export function TasteBuilderNestedManager({ kind }: { kind: 'questions' | 'optio
       {row.label_fa || row.key || row.value} · {row.id}
     </button>)}{!records.length && <p className="muted">داده‌ای برای نمایش نیست.</p>}</div>
     {kind === 'options' && question?.dimension_key === 'budget' && !budgetRangesReady && <p className="muted">تنظیم فعال «بازه‌های بودجه» پیدا نشد یا بازهٔ معتبری ندارد؛ ابتدا آن را در تنظیمات تعریف و فعال کنید.</p>}
+    {kind === 'questions' && recordId !== null && form.dimension_key === 'budget' && <p className="muted">برای تغییر بُعد به بودجه، بازه‌های بودجه باید فعال باشند و گزینه‌های فعال با آن‌ها مطابقت داشته باشند؛ گزینه‌های نامعتبر را در بخش گزینه‌ها غیرفعال یا حذف کنید.</p>}
     {form && Object.keys(form).length > 0 && <QuestionOptionForm kind={kind} row={form} setRow={setFormRow} sources={sources} question={question} budgetRanges={budgetRanges} />}
     {kind === 'questions' && <details className="cms-sub" onToggle={(event) => {
       if ((event.currentTarget as HTMLDetailsElement).open && !advanced) setRaw(JSON.stringify(form, null, 2));

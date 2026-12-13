@@ -245,6 +245,8 @@ def admin_patch_question(question_id: int, payload: QuestionPatch, db: Session =
     changes = payload.model_dump(exclude_unset=True)
     if "dimension_key" in changes:
         _validate_dimension(db, changes["dimension_key"])
+        if changes["dimension_key"] == "budget" and row.dimension_key != "budget":
+            _validate_budget_values(db, [option.value for option in _active_options(db, row)])
     if "branch" in changes:
         row.branch_json = _encode(changes.pop("branch"))
     for key, value in changes.items():
@@ -279,6 +281,8 @@ def admin_create_option(question_id: int, payload: OptionCreate, db: Session = D
 def admin_patch_option(option_id: int, payload: OptionPatch, db: Session = Depends(get_db)):
     row = _get_option(db, option_id)
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("is_active") is True and not row.is_active:
+        _validate_budget_option_value(db, _get_question(db, row.question_id), row.value)
     if "effects" in changes:
         changes["effects_json"] = _encode(_validate_effects(db, changes.pop("effects")))
     for key, value in changes.items():
@@ -666,14 +670,23 @@ def _budget_ranges(db: Session) -> list[dict[str, Any]]:
     return result
 
 
-def _validate_budget_option_value(db: Session, question: TasteQuestion, value: str) -> None:
-    if question.dimension_key != "budget":
-        return
+def _validate_budget_values(db: Session, values: list[str]) -> None:
     allowed = {row["key"] for row in _budget_ranges(db)}
     if not allowed:
-        raise HTTPException(status_code=422, detail={"code": "budget_ranges_unavailable"})
-    if value not in allowed:
-        raise HTTPException(status_code=422, detail={"code": "budget_range_not_configured"})
+        raise HTTPException(status_code=422, detail={
+            "code": "budget_ranges_unavailable",
+            "message_fa": "ابتدا بازه‌های بودجهٔ معتبر را در تنظیمات تعریف و فعال کنید.",
+        })
+    if any(value not in allowed for value in values):
+        raise HTTPException(status_code=422, detail={
+            "code": "budget_range_not_configured",
+            "message_fa": "گزینه‌های فعال باید با بازه‌های بودجه مطابقت داشته باشند؛ گزینه‌های نامعتبر را غیرفعال یا حذف کنید.",
+        })
+
+
+def _validate_budget_option_value(db: Session, question: TasteQuestion, value: str) -> None:
+    if question.dimension_key == "budget":
+        _validate_budget_values(db, [value])
 
 
 def _selected_budget_range(db: Session, answers: dict[str, Any] | None) -> dict[str, Any] | None:
