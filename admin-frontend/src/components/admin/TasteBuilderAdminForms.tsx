@@ -287,11 +287,17 @@ export function TasteBuilderResourceManager({ config }: { config: ResourceConfig
     finally { setBusy(false); }
   }
   async function remove() {
-    if (!selected || config.canDelete === false || !window.confirm('این رکورد حذف شود؟')) return;
+    const isTasteTest = config.path === '/catalog/admin/taste/tests';
+    const confirmText = isTasteTest
+      ? 'این تست غیرفعال شود؟ نتایج و پاسخ‌های قبلی نگه داشته می‌شوند.'
+      : 'این رکورد حذف شود؟';
+    if (!selected || config.canDelete === false || !window.confirm(confirmText)) return;
     setBusy(true); setMessage('');
     try {
-      await api(`${config.path}/${encodeURIComponent(String(selected[config.idKey]))}`, { method: 'DELETE' });
-      setSelected(null); setForm({}); setMessage('رکورد حذف شد.'); await load();
+      const result = await api<{ disabled?: boolean }>(`${config.path}/${encodeURIComponent(String(selected[config.idKey]))}`, { method: 'DELETE' });
+      setSelected(null); setForm({});
+      setMessage(result.disabled ? 'تست غیرفعال شد و پاسخ‌های قبلی حفظ شدند.' : 'رکورد حذف شد.');
+      await load();
     } catch (error) { setMessage(error instanceof Error ? error.message : 'حذف انجام نشد.'); }
     finally { setBusy(false); }
   }

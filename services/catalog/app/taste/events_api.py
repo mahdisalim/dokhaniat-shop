@@ -1,10 +1,14 @@
 """Anonymous daily counters for the taste tests and hookah builder."""
 from __future__ import annotations
 
+import hashlib
+import threading
+import time
+from collections import OrderedDict, deque
 from datetime import date, datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +25,11 @@ admin_router = APIRouter(
     prefix="/admin/taste-builder", tags=["taste-builder-events-admin"],
     dependencies=[Depends(require_admin)],
 )
+
+EVENT_RATE_LIMIT = 60
+EVENT_RATE_WINDOW_SECONDS = 60
+_event_rate_lock = threading.Lock()
+_event_rate: OrderedDict[bytes, deque[float]] = OrderedDict()
 
 EventName = Literal[
     "builder_start", "slot_view", "pick", "warning", "substitute", "add_all", "save", "share_open",
@@ -60,12 +69,47 @@ def _bucket(payload: EventTrack) -> dict:
     )}
 
 
+def _enforce_event_rate_limit(request: Request) -> None:
+    peer = request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
+    key = hashlib.sha256(peer.strip().encode("utf-8")[:128]).digest()
+    now = time.monotonic()
+    retry_after = 0
+    with _event_rate_lock:
+        while _event_rate:
+            oldest_key, oldest = next(iter(_event_rate.items()))
+            while oldest and oldest[0] <= now - EVENT_RATE_WINDOW_SECONDS:
+                oldest.popleft()
+            if oldest:
+                break
+            _event_rate.pop(oldest_key, None)
+
+        bucket = _event_rate.setdefault(key, deque())
+        while bucket and bucket[0] <= now - EVENT_RATE_WINDOW_SECONDS:
+            bucket.popleft()
+        if len(bucket) >= EVENT_RATE_LIMIT:
+            retry_after = max(1, int(EVENT_RATE_WINDOW_SECONDS - (now - bucket[0])) + 1)
+        else:
+            bucket.append(now)
+        _event_rate.move_to_end(key)
+        while len(_event_rate) > 10000:
+            _event_rate.popitem(last=False)
+
+    if retry_after:
+        message = "تعداد رویدادهای ثبت‌شده بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید."
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "rate_limited", "message_fa": message, "retry_after": retry_after},
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
 @public_router.post("/events", status_code=202)
-def track_event(payload: EventTrack, db: Session = Depends(get_db)):
+def track_event(payload: EventTrack, request: Request, db: Session = Depends(get_db)):
     builder_events = {"builder_start", "slot_view", "pick", "warning", "substitute", "add_all", "save", "share_open"}
     enabled = settings.feature_hookah_builder if payload.event in builder_events else settings.feature_taste_test
     if not enabled:
         raise HTTPException(status_code=404, detail="Feature is disabled")
+    _enforce_event_rate_limit(request)
 
     day = datetime.now(timezone.utc).date()
     bucket = _bucket(payload)
