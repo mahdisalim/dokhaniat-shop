@@ -206,7 +206,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-noreply@example.com}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
-      # Echo codes only for allowlisted QA identifiers, never for reset (B-1). Default off.
+      # Default off. QA only with an explicit allowlist; keep off for real users and production.
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
       OTP_DEV_ECHO_ALLOWLIST: ${OTP_DEV_ECHO_ALLOWLIST:-}
       # Required, no default (#5): compose refuses to start without it.

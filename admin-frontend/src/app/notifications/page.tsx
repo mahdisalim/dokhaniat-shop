@@ -6,6 +6,7 @@ import { formatJalali } from '@/lib/i18n';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useRequireAdmin } from '@/hooks/useRequireAdmin';
+import { hasActiveEmailStaffRecipient } from '@/lib/staffRecipients.mjs';
 
 type Attempt = { attempt_no: number; provider: string; ok: boolean; error: string; duration_ms: number; created_at: string | null };
 type Msg = {
@@ -68,6 +69,7 @@ export default function NotificationsPage() {
   // recipients
   const [rcpts, setRcpts] = useState<Rcpt[]>([]);
   const [staffEvents, setStaffEvents] = useState<{ event: string; label: string }[]>([]);
+  const [recipientsLoaded, setRecipientsLoaded] = useState(false);
   const [nr, setNr] = useState<{ channel: string; address: string; label: string; events: string[] }>({ channel: 'email', address: '', label: '', events: ['*'] });
 
   // test
@@ -104,12 +106,18 @@ export default function NotificationsPage() {
   }
 
   async function loadRecipients() {
+    setRecipientsLoaded(false);
     const r = await api<{ items: Rcpt[]; staff_events: { event: string; label: string }[] }>('/orders/admin/notify/recipients');
     setRcpts(r.items || []);
     setStaffEvents(r.staff_events || []);
+    setRecipientsLoaded(true);
   }
 
-  useEffect(() => { if (ready) loadStatus().catch(err); }, [ready]); // eslint-disable-line
+  useEffect(() => {
+    if (!ready) return;
+    loadStatus().catch(err);
+    loadRecipients().catch(err);
+  }, [ready]); // eslint-disable-line
   useEffect(() => {
     if (!ready) return;
     if (tab === 'log') loadLog().catch(err);
@@ -236,10 +244,21 @@ export default function NotificationsPage() {
 
   if (!ready) return <p className="muted">…</p>;
   const p = status?.providers;
+  const noActiveStaffEmailRecipient = recipientsLoaded && !hasActiveEmailStaffRecipient(rcpts);
 
   return (
     <div className="stack fade-up">
       <h1 style={{ margin: 0 }}>اعلان‌ها (ایمیل و پیامک)</h1>
+
+      {noActiveStaffEmailRecipient && (
+        <section
+          className="card"
+          role="alert"
+          style={{ borderColor: 'var(--color-danger)', background: 'var(--color-danger-soft)', color: 'var(--color-danger)' }}
+        >
+          هیچ گیرندهٔ ایمیلیِ فعالی برای کارکنان تعریف نشده؛ ایمیل‌های کارکنان ارسال نمی‌شود.
+        </section>
+      )}
 
       {p && (
         <section className="card stack">
@@ -357,6 +376,15 @@ export default function NotificationsPage() {
 
       {tab === 'recipients' && (
         <section className="card stack">
+          {noActiveStaffEmailRecipient && (
+            <section
+              className="card"
+              role="alert"
+              style={{ borderColor: 'var(--color-danger)', background: 'var(--color-danger-soft)', color: 'var(--color-danger)' }}
+            >
+              هیچ گیرندهٔ ایمیلیِ فعالی برای کارکنان تعریف نشده؛ ایمیل‌های کارکنان ارسال نمی‌شود.
+            </section>
+          )}
           <p className="muted" style={{ margin: 0 }}>
             اعلان‌های تیم (سفارش جدید، درخواست مشاوره، تیکت جدید و …) برای این گیرندگان فرستاده می‌شود. شماره‌های «تلفن تیم فروش» در صفحه تنظیمات هم پیامک دریافت می‌کنند.
           </p>

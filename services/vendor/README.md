@@ -65,3 +65,9 @@ it from `vendor-wheels/vendor/`). Tests: `pytest -q`.
   `bad_eta`, `rate_required`. Old clients sending `rate_toman` get one flat `default` method.
 - `POST/PATCH /offers` accept `weight_grams` (the seller's packed weight; `null` clears it → product weight).
 - Migration `005_shipping_methods` (back up first). See docs/architecture.md §13.11.
+
+## Compose, migrations, and configuration
+
+This service runs in the separate `compose.vendor.yml` project as `vendor`, `vendor-worker`, and `vendor-migrate`. The API listens on internal port `8000`; `vendor-gateway` is the only service with a host binding (default `127.0.0.1:8094`). `vendor-migrate` applies Alembic before the API and worker start. The stack owns a separate Postgres service and private media volume.
+
+Use `docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build`. `.env.vendor.example` and `compose.vendor.yml` define the stack's names and defaults; required values include `VENDOR_POSTGRES_USER`, `VENDOR_POSTGRES_PASSWORD`, `VENDOR_DATA_KEY`, `JWT_SECRET`, and `INTERNAL_API_TOKEN`. Wallet and wholesale integrations are controlled by feature switches and default off. Run `pip install -r requirements-dev.txt && pytest -q` from `services/vendor`. Back up the vendor database and `VENDOR_MEDIA_VOLUME` before migrations; see [ops/README.md](../../ops/README.md).

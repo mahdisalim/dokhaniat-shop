@@ -19,3 +19,9 @@ Config: `DATABASE_URL`, `REDIS_URL`, `JWT_*`, `CATALOG_SERVICE_URL`, `PAYMENTS_S
 `INTERNAL_API_TOKEN`, `PLATFORM_VENDOR_ID`, `BRAND_NAME_FA`.
 The quote-hold sweep runs as the separate `orders-worker` (`python -m app.sweep_worker`).
 Tests: `pytest -q`.
+
+## Compose, migrations, and configuration
+
+Compose services are `orders`, `orders-worker`, and `orders-migrate`; the API listens on internal port `8000` and is not published directly. `orders-migrate` applies Alembic before the API and worker start. The worker owns quote-hold expiry work so scaling the API does not run duplicate sweeps.
+
+Compose maps `ORDERS_DATABASE_URL`, `REDIS_URL`, service URLs, `FEATURE_WHOLESALE`, and delivery/B2B settings from the root `.env.example`; full defaults are in `docker-compose.yml`. `FEATURE_WHOLESALE` defaults off. Run `pip install -r requirements-dev.txt && pytest -q`; back up the orders database and private media volume before migrations. See [ops/README.md](../../ops/README.md).

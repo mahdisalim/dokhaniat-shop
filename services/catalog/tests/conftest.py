@@ -11,9 +11,12 @@ os.environ.setdefault("ADMIN_BASE_URL", "http://admin.shop.local")
 INTERNAL_HEADERS = {"X-Internal-Token": os.environ["INTERNAL_API_TOKEN"]}
 
 
-@pytest.fixture(autouse=True)
-def mock_stock_alert_executor(monkeypatch):
-    """Keep async delivery mocked so in-memory SQLite tests never race a worker thread."""
+@pytest.fixture(scope="session", autouse=True)
+def mock_stock_alert_executor():
+    """Mock async delivery before module-scoped fixtures seed in-memory SQLite."""
     from app import stock_alerts
 
-    monkeypatch.setattr(stock_alerts._stock_alert_pool, "submit", lambda *args, **kwargs: None)
+    patch = pytest.MonkeyPatch()
+    patch.setattr(stock_alerts._stock_alert_pool, "submit", lambda *args, **kwargs: None)
+    yield
+    patch.undo()

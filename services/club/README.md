@@ -19,3 +19,9 @@ rewards, or business settings.
 For offline overlay builds, `PIP_NO_INDEX=1` requires the selected `PYTHON_BASE_IMAGE` to already
 contain the runtime packages listed in `requirements.txt`. The repository does not include a
 `vendor/` wheelhouse; the CI workflow prepares the dependency base before building the overlay.
+
+## Compose, migrations, and configuration
+
+The optional Compose services are `club`, `club-worker`, and `club-migrate`, all under profile `club`; the API listens on internal port `8000` and is reachable through `/api/club/`. `club-migrate` applies Alembic before the API and worker start. No service port is published directly to the host.
+
+Use `COMPOSE_PROFILES=club` to start these containers. `club_settings.enabled` remains a separate service setting. The root `.env.example` and `docker-compose.yml` list the environment values, including `CLUB_SERVICE_URL`, `CLUB_WORKER_INTERVAL_SEC`, and `CLUB_ORDER_FEED_LAG_SEC`. Tests: `pip install -r requirements-dev.txt && pytest -q`. Back up the shared core Postgres data before migrations; see [ops/README.md](../../ops/README.md).
