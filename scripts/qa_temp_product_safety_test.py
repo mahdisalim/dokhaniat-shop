@@ -49,7 +49,7 @@ def _assert_product_unchanged(db, sku, before, context):
     after = _product_values(db, sku)
     if after != before:
         changed = {
-            key: [redacted-unscanned]
+            key: [before.get(key), None if after is None else after.get(key)]
             for key in before
             if after is None or after.get(key) != before.get(key)
         }
