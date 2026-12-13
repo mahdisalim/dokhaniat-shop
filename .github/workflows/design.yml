@@ -105,6 +105,9 @@ jobs:
       - name: Run service test suite
         if: matrix.service != 'catalog' || github.event.pull_request.number != 64
         run: pytest -q
+      - name: Verify vendor plan for current and future dates
+        if: matrix.service == 'club' && github.event.pull_request.number == 67
+        run: pytest -q -s tests/test_vendor_program.py::test_vendor_plan_configuration_and_internal_purchase_flow
 
   frontend-builds:
     runs-on: ubuntu-latest
