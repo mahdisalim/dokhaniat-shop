@@ -10,8 +10,8 @@ consultations, support tickets. Own database (`ORDERS_DATABASE_URL`); talks to c
   vendor will see only its own sub-order (vendor panel: Phase 1).
 * `order_items.vendor_id / offer_id / vendor_order_id` are filled from the catalog's buy-box
   offer at checkout; `split_order()` runs at checkout and when a quote becomes an order.
-* `fulfillment_mode`: `platform_shipping | vendor_shipping | in_person_pickup | wholesale`;
-  `RESPONSIBILITY_TRANSFER` encodes where responsibility passes (see docs/architecture.md §6).
+* Fulfilment modes are `vendor_direct`, `in_person_pickup`, `platform_warehouse`, and `platform_fulfilment`; legacy shipping names are normalized. Wholesale is a sales channel, not a fulfilment mode. `RESPONSIBILITY_TRANSFER` records where responsibility passes (see docs/architecture.md §13).
+* `VENDOR_PICKUP_ENABLED` defaults to false for new seller-pickup orders. Orders filters that option and rejects an explicit choice while disabled; existing order snapshots and their lifecycle remain supported.
 * Migration `012_vendor_orders` backfills one platform sub-order for every existing order.
 
 Config: `DATABASE_URL`, `REDIS_URL`, `JWT_*`, `CATALOG_SERVICE_URL`, `PAYMENTS_SERVICE_URL`,

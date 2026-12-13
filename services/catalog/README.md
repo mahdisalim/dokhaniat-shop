@@ -20,6 +20,7 @@ stock), `GET /vendor/me` (vendor), `GET/POST /admin/vendors`, `PATCH /admin/vend
 ## Vertical-agnostic content
 
 * `SITE_CONTENT_PATH` → site identity + category tree (e.g. `/content/verticals/tobacco/site.yaml`).
+  The public `/site` response uses saved `site_content` with defaults; editing the seed file does not automatically replace an existing saved payload. Preserve and review administrator changes before updating individual fields.
 * `PRODUCT_SCHEMA_PATH` → product types + typed attribute fields for the vertical
   (e.g. `/app/content/verticals/tobacco/product-schema.yaml`). Vertical attributes are data,
   never core columns. Seeding is insert-missing only.
