@@ -13,6 +13,10 @@ establish what is installed, enabled, backed up or recoverable in any specific e
   and Round 5 plans are labelled as such instead of being presented as current behavior.
 - Panel, gateway, deployment, content and E2E READMEs were reviewed against their referenced paths
   and Compose configuration. Local command checks and any omissions are reported in the PR.
+- The historical Club infrastructure and W3 Wallet guides are labelled as historical. The W11
+  Wallet guide no longer asserts a fixed backup or monitoring schedule and warns that a restore
+  target can still resolve into live storage. The Club mission smoke guide documents that `/status`
+  may create and commit default settings, despite the script sending only GET requests.
 
 ## Not verified
 
