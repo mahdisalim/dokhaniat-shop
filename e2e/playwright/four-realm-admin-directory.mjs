@@ -36,7 +36,7 @@ try {
     await page.goto(new URL('/users', origin).toString(), { waitUntil: 'domcontentloaded' });
 
     const realmSelect = page.locator('select[aria-label]').first();
-    const search = page.locator('input[aria-label]').first();
+    const search = page.locator('div.card.row input[aria-label]').first();
     const readRealm = async (realm, query, expectedRole) => {
       await realmSelect.selectOption(realm);
       const responsePromise = page.waitForResponse((candidate) => {
