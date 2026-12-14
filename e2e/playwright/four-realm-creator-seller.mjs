@@ -116,7 +116,9 @@ try {
     (response) => response.url().includes('/auth/account/identifiers/request') && response.request().method() === 'POST',
     { timeout: 15000 },
   );
-  const creatorEmail = 'qa-creator-' + runTag + '@example.invalid';
+  // EmailStr rejects the reserved .invalid suffix; this reserved example.com address
+  // remains in the devlog-only CI mail path and is never sent to a live mailbox.
+  const creatorEmail = 'qa-creator-' + runTag + '@example.com';
   await desktopPage.getByLabel('ایمیل').fill(creatorEmail);
   await desktopPage.getByRole('button', { name: 'ارسال کد ایمیل', exact: true }).click();
   const emailOtpResponse = await emailOtpResponsePromise;
