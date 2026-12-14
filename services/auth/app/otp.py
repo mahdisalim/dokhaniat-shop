@@ -18,6 +18,7 @@ from app.sms import get_sms_provider
 from app.mail import get_mail_provider
 from app import ratelimit
 import fnmatch
+from app.realm import role_matches_realm
 
 router = APIRouter(tags=["otp"])
 log = logging.getLogger("marketplace.auth.otp")
@@ -372,7 +373,7 @@ def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled:
         raise HTTPException(422, {"message": msg, "message_fa": msg, "code": "phone_signup_disabled"})
     ip = ratelimit.client_ip(request)
     # Count per IP even when no account exists, so number rotation is throttled too.
-    if not (user_exists := find_user_by_target(db, channel, target)) or not (
+    if not (user_exists := find_user_by_target(db, channel, target)) or not role_matches_realm(user_exists.role) or not (
         user_exists.is_active and identifier_verified(user_exists, channel)
     ):
         ratelimit.hit("otp_send", "ip", ip)
@@ -383,7 +384,7 @@ def otp_request_core(body: OtpRequestIn, request: Request, db: Session, enabled:
         "channel": channel,
         "message": "اگر این شناسه در حسابی تأیید شده باشد، کد ارسال می‌شود. حساب ندارید؟ ابتدا ثبت‌نام کنید.",
     }
-    if user and user.is_active and identifier_verified(user, channel):
+    if user and role_matches_realm(user.role) and user.is_active and identifier_verified(user, channel):
         try:
             issued = issue_otp(
                 db, channel=channel, target=target, purpose=PURPOSE_LOGIN, ip=ip, user_id=user.id
@@ -418,7 +419,7 @@ def otp_verify_core(body: OtpVerifyIn, request: Request, db: Session, enabled: b
     ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
     ch = verify_otp(db, channel=channel, target=target, purpose=PURPOSE_LOGIN, code=body.code)
     user = find_user_by_target(db, channel, target)
-    if not user or not user.is_active or not identifier_verified(user, channel):
+    if not user or not role_matches_realm(user.role) or not user.is_active or not identifier_verified(user, channel):
         raise HTTPException(400, MSG_BAD_CODE)
     if ch.user_id and ch.user_id != user.id:
         raise HTTPException(400, MSG_BAD_CODE)

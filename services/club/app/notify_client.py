@@ -32,11 +32,12 @@ def _post(payload: dict) -> None:
         log.warning("club notification %s unavailable: %s", payload.get("event"), type(exc).__name__)
 
 
-def send(event: str, *, user_id: int, data: dict, idempotency_key: str) -> None:
+def send(event: str, *, user_id: int, data: dict, idempotency_key: str, user_realm: str = "customer") -> None:
     """Queue one email notice without delaying or breaking the club worker."""
     payload = {
         "event": event,
         "user_id": int(user_id),
+        "user_realm": user_realm,
         "channels": ["email"],
         "data": dict(data),
         "idempotency_key": idempotency_key[:160],

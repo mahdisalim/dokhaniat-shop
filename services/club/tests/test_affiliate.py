@@ -15,9 +15,18 @@ from app.points.affiliate_engine import process_order
 from test_admin import token
 
 
+def realm_token(user_id, role, realm):
+    payload = {
+        "sub": str(user_id), "role": role, "type": "access", "realm": realm,
+        "iss": f"https://auth.dokhaniat.invalid/{realm}", "aud": "dokhaniat-api",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
 def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch):
     db.add(ClubSettings(id=1, enabled=True, affiliate_enabled=True, affiliate_attribution_days=30))
-    partner = AffiliatePartner(user_id=51, kind="creator", status="active", age_confirmed_at=datetime.now(timezone.utc))
+    partner = AffiliatePartner(user_realm="creator", user_id=51, kind="creator", status="active", age_confirmed_at=datetime.now(timezone.utc))
     db.add(partner); db.commit()
     monkeypatch.setattr(settings, "internal_api_token", "affiliate-test-secret")
     def override_db():
@@ -25,8 +34,7 @@ def test_affiliate_application_link_tracking_and_admin_controls(db, monkeypatch)
     app.dependency_overrides[get_db] = override_db
     try:
         with TestClient(app) as client:
-            user_token = jwt.encode({"sub": "51", "role": "customer", "type": "access",
-                "exp": datetime.now(timezone.utc).timestamp() + 300}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+            user_token = realm_token(51, "content_creator", "creator")
             user = {"Authorization": f"Bearer {user_token}"}
             created = client.post("/club/affiliate/links", headers=user, json={"target_path": "/product/4", "product_id": 4})
             assert created.status_code == 200
@@ -265,7 +273,7 @@ def test_vendor_funded_affiliate_fee_posts_and_reverses_idempotently(db, monkeyp
 
 def test_creator_targeted_invitation_must_be_accepted_before_vendor_link(db):
     cfg = ClubSettings(id=1, affiliate_enabled=True, affiliate_attribution_days=30)
-    partner = AffiliatePartner(user_id=951, kind="creator", status="active")
+    partner = AffiliatePartner(user_realm="creator", user_id=951, kind="creator", status="active")
     db.add_all([cfg, partner]); db.flush()
     invite = AffiliateTargetedInvite(vendor_id=44, partner_id=partner.id, scope="all", rate_bp=100,
         status="invited")
@@ -275,9 +283,7 @@ def test_creator_targeted_invitation_must_be_accepted_before_vendor_link(db):
     app.dependency_overrides[get_db] = override_db
     try:
         with TestClient(app) as client:
-            user_token = jwt.encode({"sub": "951", "role": "creator", "type": "access",
-                "exp": datetime.now(timezone.utc).timestamp() + 300}, settings.jwt_secret,
-                algorithm=settings.jwt_algorithm)
+            user_token = realm_token(951, "content_creator", "creator")
             user = {"Authorization": f"Bearer {user_token}"}
             assert client.post("/club/affiliate/links", headers=user,
                 json={"target_path": "/", "vendor_id": 44}).status_code == 403
@@ -288,6 +294,30 @@ def test_creator_targeted_invitation_must_be_accepted_before_vendor_link(db):
             assert accepted.status_code == 200 and accepted.json()["status"] == "accepted"
             assert client.post("/club/affiliate/links", headers=user,
                 json={"target_path": "/", "vendor_id": 44}).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_customer_and_creator_affiliate_profiles_are_scoped_by_realm(db):
+    db.add(ClubSettings(id=1, enabled=True, affiliate_enabled=True, affiliate_attribution_days=30))
+    db.add_all([
+        AffiliatePartner(user_realm="customer", user_id=88, kind="customer", status="active"),
+        AffiliatePartner(user_realm="creator", user_id=88, kind="creator", status="active"),
+    ])
+    db.commit()
+    def override_db():
+        yield db
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as client:
+            customer = client.get("/club/affiliate/me", headers={
+                "Authorization": f"Bearer {realm_token(88, 'customer', 'customer')}"})
+            creator = client.get("/club/affiliate/me", headers={
+                "Authorization": f"Bearer {realm_token(88, 'content_creator', 'creator')}"})
+            assert customer.status_code == creator.status_code == 200
+            assert customer.json()["kind"] == "customer"
+            assert creator.json()["kind"] == "creator"
+            assert customer.json()["id"] != creator.json()["id"]
     finally:
         app.dependency_overrides.clear()
 

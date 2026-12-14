@@ -197,7 +197,7 @@ class TasteResult(Base):
             name="ck_taste_result_owner",
         ),
         Index(
-            "uq_taste_result_active_user_test", "user_id", "test_key", unique=True,
+            "uq_taste_result_active_user_test", "user_realm", "user_id", "test_key", unique=True,
             sqlite_where=text("is_active = 1"), postgresql_where=text("is_active = true"),
         ),
         Index(
@@ -208,6 +208,7 @@ class TasteResult(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), nullable=False, default="customer", server_default="customer", index=True)
     guest_token: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     test_key: Mapped[str] = mapped_column(
         String(32), ForeignKey("taste_tests.key", ondelete="CASCADE"), nullable=False, index=True

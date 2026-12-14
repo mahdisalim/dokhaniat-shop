@@ -104,7 +104,7 @@ def sync(vid: int, body: Projection, db: Session = Depends(get_db)):
         select(Author)
         .where(
             Author.kind == "creator",
-            Author.user_id == body.user_id,
+            Author.user_realm == "creator", Author.user_id == body.user_id,
             Author.is_active.is_(True),
         )
         .with_for_update()
@@ -162,7 +162,7 @@ def creator_views(user_id: int, db: Session = Depends(get_db)):
         db.execute(
             select(ProductVideo.id, ProductVideo.views)
             .join(Author)
-            .where(Author.kind == "creator", Author.user_id == user_id)
+            .where(Author.kind == "creator", Author.user_realm == "creator", Author.user_id == user_id)
         ).all()
     )
 

@@ -31,7 +31,8 @@ def now():
 
 def review_owned(db: Session, order_id: int, suborder_id: int, customer: int) -> VendorOrder:
     suborder = db.scalar(select(VendorOrder).join(Order).where(
-        Order.id == order_id, Order.user_id == customer, VendorOrder.id == suborder_id,
+        Order.id == order_id, Order.user_realm == "customer", Order.user_id == customer,
+        VendorOrder.id == suborder_id,
     ).with_for_update(of=VendorOrder))
     if not suborder:
         raise HTTPException(404, "مرسوله پیدا نشد")
@@ -64,22 +65,19 @@ def mobile_key(value):
 def identity_match(vo, customer, contact, lookup):
     vendor = lookup(settings.catalog_service_url, f"/internal/vendors/{vo.vendor_id}")
     owner = vo.rating_owner_user_id or vendor.get("owner_user_id")
-    if owner == customer:
-        return True
+    buyer_phone = mobile_key(contact.get("phone")) if contact.get("phone_verified", True) else None
+    seller_user_ids = {int(owner)} if owner else set()
     if vo.created_at:
         at = aware(vo.created_at)
         for membership in vendor.get("rating_memberships", []):
-            if membership["user_id"] != customer:
-                continue
             start = aware(datetime.fromisoformat(membership["start"]))
             end = aware(datetime.fromisoformat(membership["end"])) if membership.get("end") else None
             if start <= at and (end is None or at < end):
-                return True
-    buyer_phone = mobile_key(contact.get("phone")) if contact.get("phone_verified", True) else None
+                seller_user_ids.add(int(membership["user_id"]))
     if not buyer_phone:
         return False
-    if owner:
-        seller = lookup(settings.auth_service_url, f"/internal/users/{owner}/contact")
+    for seller_user_id in seller_user_ids:
+        seller = lookup(settings.seller_auth_service_url, f"/internal/users/{seller_user_id}/contact")
         if buyer_phone == mobile_key(seller.get("phone")):
             return True
     return buyer_phone == mobile_key((vendor.get("contact") or {}).get("phone"))
@@ -90,7 +88,7 @@ def check_historical_identities(db, stamp, limit=50):
 
     lookup = lru_cache(maxsize=3 * limit)(upstream)
     candidates = db.execute(select(VendorOrder, Order.user_id).join(Order).where(
-        Order.paid_at.is_not(None), Order.user_id.is_not(None),
+        Order.user_realm == "customer", Order.paid_at.is_not(None), Order.user_id.is_not(None),
         VendorOrder.self_dealing.is_(False), VendorOrder.identity_checked_at.is_(None),
         or_(VendorOrder.identity_retry_after.is_(None), VendorOrder.identity_retry_after <= stamp),
     ).order_by(VendorOrder.id).limit(limit).with_for_update(of=VendorOrder, skip_locked=True)).all()
@@ -145,7 +143,7 @@ def apply_review(review: SellerReview, body: ReviewInput):
 @router.get("/me/reviews/prompts")
 def review_prompts(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     rows = db.scalars(select(VendorOrder).join(Order).outerjoin(SellerReview).where(
-        Order.user_id == int(payload["sub"]), VendorOrder.review_prompt_at.is_not(None),
+        Order.user_realm == "customer", Order.user_id == int(payload["sub"]), VendorOrder.review_prompt_at.is_not(None),
         VendorOrder.delivered_at >= now() - timedelta(days=settings.review_window_days),
         VendorOrder.self_dealing.is_(False), SellerReview.id.is_(None),
     ).order_by(VendorOrder.review_prompt_at.desc()).limit(50))
@@ -156,7 +154,7 @@ def review_prompts(db: Session = Depends(get_db), payload: dict = Depends(get_au
 def pending(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     cutoff = now() - timedelta(days=settings.review_window_days)
     query = select(VendorOrder).join(Order).outerjoin(SellerReview).where(
-        Order.user_id == int(payload["sub"]), VendorOrder.status == "delivered",
+        Order.user_realm == "customer", Order.user_id == int(payload["sub"]), VendorOrder.status == "delivered",
         VendorOrder.delivered_at >= cutoff, VendorOrder.self_dealing.is_(False), SellerReview.id.is_(None),
     ).order_by(VendorOrder.delivered_at.desc()).limit(50)
     return [{"order_id": vo.order_id, "vendor_order_id": vo.id, "vendor_name_fa": vo.vendor_name_fa}

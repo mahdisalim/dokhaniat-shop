@@ -114,6 +114,7 @@ def enqueue(
     data: dict | None = None,
     to: list[tuple[str, str]] | None = None,
     user_id: int | None = None,
+    user_realm: str = "customer",
     channels: list[str] | None = None,
     staff: bool = False,
     extra_staff_phones: list[str] | None = None,
@@ -149,7 +150,15 @@ def enqueue(
         if (ch, rcpt) in seen:
             continue
         seen.add((ch, rcpt))
-        key = _idem(idempotency_key, ch, rcpt)
+        # Preserve the historical customer key so queued/retried customer notifications
+        # still deduplicate after the realm column is introduced. Other realms need a
+        # namespace because their numeric user ids may overlap.
+        idem_recipient = (
+            f"{user_realm}|{rcpt}"
+            if rcpt.startswith("user:") and user_realm != "customer"
+            else rcpt
+        )
+        key = _idem(idempotency_key, ch, idem_recipient)
         if key and db.query(Message.id).filter(Message.idempotency_key == key).first():
             dup += 1
             continue
@@ -164,6 +173,7 @@ def enqueue(
         m = Message(
             idempotency_key=key, event=event, channel=ch, audience=aud, recipient=rcpt,
             user_id=int(rcpt[5:]) if rcpt.startswith("user:") else None,
+            user_realm=user_realm if rcpt.startswith("user:") else "customer",
             data_json=payload, sensitive=bool(sensitive), priority=int(priority or 0),
             status=status,
             last_error=last_error,
@@ -238,7 +248,7 @@ def _resolve(m: Message, data: dict) -> str:
     """Address to deliver to, or "" when the user has no verified address on this channel."""
     if not m.recipient.startswith("user:"):
         return m.recipient
-    info = contacts.user_contact(int(m.recipient[5:]))
+    info = contacts.user_contact(int(m.recipient[5:]), m.user_realm)
     if not info or not info.get("is_active", True):
         return ""
     if not data.get("customer_name") and info.get("full_name"):

@@ -28,6 +28,7 @@ class StartPaymentOut(BaseModel):
 class WalletOrderPayIn(BaseModel):
     order_id: int = Field(gt=0)
     user_id: int = Field(gt=0)
+    user_realm: Literal["customer"] = "customer"
     idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
 
 class PaymentOut(BaseModel):
@@ -35,6 +36,7 @@ class PaymentOut(BaseModel):
     order_id: int
     purpose: str = "order"
     subject_id: int | None = None
+    user_realm: Literal["customer", "creator", "seller", "admin"] = "customer"
     amount_toman: int
     gateway_code: str
     status: str

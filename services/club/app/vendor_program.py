@@ -205,7 +205,7 @@ def vendor_purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
     else:
         reason = ""
     return {"payable": not reason, "reason": reason, "id": row.id, "user_id": row.payer_user_id,
-            "amount_toman": row.final_price_toman, "expires_at": expires_at.isoformat()}
+            "user_realm": "seller", "amount_toman": row.final_price_toman, "expires_at": expires_at.isoformat()}
 
 
 class VendorMarkPaidIn(BaseModel):

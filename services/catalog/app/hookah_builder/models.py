@@ -139,6 +139,7 @@ class HookahBuild(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     share_code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True, index=True)
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), nullable=False, default="customer", server_default="customer", index=True)
     guest_token: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="admin")
     creator_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)

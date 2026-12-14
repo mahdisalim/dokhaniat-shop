@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import User
 from app.roles import is_super_admin
+from app.realm import TOKEN_AUDIENCE, issuer_for, role_matches_realm
 
 MSG_BAD_TOKEN = "نشست شما نامعتبر است؛ لطفاً دوباره وارد شوید"
 MSG_NO_AUTH = "برای ادامه وارد حساب خود شوید"
@@ -37,6 +38,8 @@ def create_token(
     email: str | None = None,
     name: str | None = None,
 ) -> str:
+    if settings.auth_realm != "legacy" and not role_matches_realm(role):
+        raise ValueError("token role does not belong to configured auth realm")
     now = datetime.now(timezone.utc)
     if token_type == "access":
         ttl = timedelta(minutes=settings.jwt_access_ttl_minutes)
@@ -50,6 +53,10 @@ def create_token(
         "iat": int(now.timestamp()),
         "exp": now + ttl,
     }
+    if settings.auth_realm != "legacy":
+        payload["realm"] = settings.auth_realm
+        payload["iss"] = issuer_for()
+        payload["aud"] = TOKEN_AUDIENCE
     if token_type == "refresh":
         payload["jti"] = secrets.token_hex(16)
     if email:
@@ -74,12 +81,24 @@ def tokens_pair(user: "User") -> tuple[str, str]:
 
 def decode_token(token: str) -> dict[str, Any]:
     try:
-        return jwt.decode(
+        if settings.auth_realm == "legacy":
+            return jwt.decode(
+                token,
+                settings.jwt_secret,
+                algorithms=[settings.jwt_algorithm],
+                options={"require": ["exp", "sub"]},
+            )
+        payload = jwt.decode(
             token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
-            options={"require": ["exp", "sub"]},
+            issuer=issuer_for(),
+            audience=TOKEN_AUDIENCE,
+            options={"require": ["exp", "sub", "iss", "aud", "realm"]},
         )
+        if payload.get("realm") != settings.auth_realm or not role_matches_realm(payload.get("role")):
+            raise InvalidTokenError("token role or realm mismatch")
+        return payload
     except InvalidTokenError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_BAD_TOKEN) from exc
 
@@ -104,6 +123,8 @@ def get_current_user(
     user = db.query(User).filter(User.id == int(payload["sub"])).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_USER_INACTIVE)
+    if not role_matches_realm(user.role):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_BAD_TOKEN)
     if not token_current(payload, user):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=MSG_REVOKED)
     return user

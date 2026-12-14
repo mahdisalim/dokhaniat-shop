@@ -1,8 +1,10 @@
 import os as _os
+from datetime import datetime
 from app.cors import cors_kwargs
 from app.internal_auth import install as install_internal_guard
 from app.api_docs import docs_kwargs
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import or_
@@ -13,6 +15,7 @@ from app.identity import router as identity_router, to_user_out, tokens_for
 from app.creator_signup import router as creator_signup_router
 from app.vendor_signup import router as vendor_signup_router
 from app.terms import router as terms_router
+from app.admin_directory import router as admin_directory_router, call_realm
 from app.models import User
 from app.otp import router as otp_router, otp_pepper
 from app.schemas import RefreshIn, TokenOut, UserOut
@@ -22,6 +25,8 @@ from app.security import (
 )
 from app.errors import install_error_handlers
 from app.roles import ALL_ROLES, SUPER_ADMIN_ROLES, is_super_admin, normalize_role
+from app.realm import REALM_ROLE, route_allowed, role_matches_realm
+from app.config import settings
 from app import ratelimit
 import time
 
@@ -36,7 +41,15 @@ app.include_router(identity_router)
 app.include_router(vendor_signup_router)
 app.include_router(creator_signup_router)
 app.include_router(terms_router)
+app.include_router(admin_directory_router)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
+
+
+@app.middleware("http")
+async def enforce_auth_realm(request: Request, call_next):
+    if not route_allowed(settings.auth_realm, request.url.path):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    return await call_next(request)
 
 @app.get("/health")
 def health():
@@ -106,7 +119,9 @@ def me(user: User = Depends(get_current_user)):
     return to_user_out(user)
 
 @app.get("/users/{user_id}", response_model=UserOut)
-def get_user(user_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+def get_user(user_id: int, realm: str = "customer", _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    if settings.auth_realm == "admin" and realm != "admin":
+        return call_realm(realm, "GET", f"/internal/admin/users/{user_id}")
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="کاربر پیدا نشد")
@@ -120,6 +135,7 @@ def internal_user_contact(user_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Not found")
     return {
         "user_id": user.id,
+        "realm": settings.auth_realm,
         "created_at": user.created_at,
         "full_name": user.full_name or "",
         "email": user.email or "",
@@ -138,6 +154,8 @@ class RoleIn(BaseModel):
 def internal_set_role(user_id: int, body: RoleIn, db: Session = Depends(get_db)):
     """Vendor ecosystem (Phase 1): grant / remove the seller role. Only customer <-> vendor; staff
     roles can never be set or removed here. Sessions are kept (the next /refresh carries the role)."""
+    if settings.auth_realm != "legacy":
+        raise HTTPException(status_code=404, detail="Not found")
     role = (body.role or "").strip().lower()
     if role not in ("customer", "vendor"):
         raise HTTPException(status_code=422, detail="نقش نامعتبر است")
@@ -154,7 +172,8 @@ def internal_set_role(user_id: int, body: RoleIn, db: Session = Depends(get_db))
 @app.get("/internal/verify")
 def internal_verify(user: User = Depends(get_current_user)):
     """Used by other services to validate a bearer token."""
-    return {"user_id": user.id, "role": user.role, "email": user.email, "full_name": user.full_name}
+    return {"user_id": user.id, "realm": settings.auth_realm, "role": user.role,
+            "email": user.email, "full_name": user.full_name}
 
 
 def _users_query(db: Session, q: str | None, role: str | None):
@@ -178,6 +197,7 @@ def admin_list_users(
     response: Response,
     q: str | None = None,
     role: str | None = None,
+    realm: str = "customer",
     limit: int = 25,
     before_id: int | None = None,
     db: Session = Depends(get_db),
@@ -185,6 +205,14 @@ def admin_list_users(
 ):
     """Newest first. #36 cursor paging: X-Total-Count / X-Next-Cursor (pass back as before_id)."""
     limit = max(1, min(limit, 100))
+    if settings.auth_realm == "admin" and realm != "admin":
+        data = call_realm(realm, "GET", "/internal/admin/users", params={
+            "q": q, "role": role, "limit": limit, "before_id": before_id,
+        })
+        response.headers["X-Total-Count"] = str(data["total"])
+        if data.get("next"):
+            response.headers["X-Next-Cursor"] = str(data["next"])
+        return data["items"]
     query = _users_query(db, q, role)
     total = query.count()
     if before_id:
@@ -198,7 +226,7 @@ def admin_list_users(
 
 
 @app.get("/admin/users/lookup")
-def admin_lookup_users(ids: str = "", db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def admin_lookup_users(ids: str = "", realm: str = "customer", db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """#36: names/emails for a list of user ids (audit log, order lists). ids=1,2,3 (max 200)."""
     want = []
     for part in (ids or "").split(","):
@@ -208,12 +236,14 @@ def admin_lookup_users(ids: str = "", db: Session = Depends(get_db), _: User = D
     want = list(dict.fromkeys(want))[:200]
     if not want:
         return {}
+    if settings.auth_realm == "admin" and realm != "admin":
+        return call_realm(realm, "GET", "/internal/admin/users/lookup", params={"ids": ",".join(map(str, want))})["items"]
     rows = db.query(User).filter(User.id.in_(want)).all()
     return {str(u.id): {"full_name": u.full_name or "", "email": u.email or "", "phone": u.phone or "", "role": u.role} for u in rows}
 
 
 @app.get("/admin/users/export.csv")
-def admin_export_users(q: str | None = None, role: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def admin_export_users(q: str | None = None, role: str | None = None, realm: str = "customer", db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """#37: customers CSV (UTF-8 BOM for Excel). No password hashes or tokens, ever."""
     import csv
     import io
@@ -223,6 +253,11 @@ def admin_export_users(q: str | None = None, role: str | None = None, db: Sessio
     def fmt(dt):
         if not dt:
             return ""
+        if isinstance(dt, str):
+            try:
+                dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+            except ValueError:
+                return ""
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=_tz.utc)
         return dt.astimezone(teh).strftime("%Y-%m-%d %H:%M")
@@ -233,10 +268,18 @@ def admin_export_users(q: str | None = None, role: str | None = None, db: Sessio
     buf.write("\ufeff")
     w = csv.writer(buf)
     w.writerow(["شناسه", "نام", "ایمیل", "موبایل", "نقش", "فعال", "ایمیل تأییدشده", "موبایل تأییدشده", "تاریخ عضویت"])
-    for u in _users_query(db, q, role).order_by(User.id.desc()).limit(50000).all():
-        w.writerow([u.id, safe(u.full_name), safe(u.email), safe(u.phone), u.role, "بله" if u.is_active else "خیر",
-                    "بله" if getattr(u, "email_verified_at", None) else "خیر", "بله" if getattr(u, "phone_verified_at", None) else "خیر",
-                    fmt(getattr(u, "created_at", None))])
+    if settings.auth_realm == "admin" and realm != "admin":
+        rows = call_realm(realm, "GET", "/internal/admin/users", params={"q": q, "role": role, "limit": 50000})["items"]
+    else:
+        rows = [to_user_out(u).model_dump() | {
+            "email_verified": getattr(u, "email_verified_at", None) is not None,
+            "phone_verified": getattr(u, "phone_verified_at", None) is not None,
+            "created_at": getattr(u, "created_at", None),
+        } for u in _users_query(db, q, role).order_by(User.id.desc()).limit(50000).all()]
+    for u in rows:
+        w.writerow([u["id"], safe(u.get("full_name")), safe(u.get("email")), safe(u.get("phone")), u.get("role", ""),
+                    "بله" if u.get("is_active") else "خیر", "بله" if u.get("email_verified") else "خیر",
+                    "بله" if u.get("phone_verified") else "خیر", fmt(u.get("created_at"))])
     return StreamingResponse(iter([buf.getvalue().encode("utf-8")]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="customers.csv"', "Cache-Control": "no-store"})
 
@@ -251,13 +294,18 @@ def _active_admin_count(db: Session) -> int:
 
 
 @app.patch("/admin/users/{user_id}", response_model=UserOut)
-def admin_patch_user(user_id: int, body: AdminUserPatch, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def admin_patch_user(user_id: int, body: AdminUserPatch, realm: str = "customer", db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if settings.auth_realm == "admin" and realm != "admin":
+        return call_realm(realm, "PATCH", f"/internal/admin/users/{user_id}", payload=body.model_dump(exclude_unset=True))
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Not found")
-    if body.role is not None and body.role.strip().lower() not in (*ALL_ROLES, "admin"):
+    permitted_roles = (REALM_ROLE[settings.auth_realm],) if settings.auth_realm in REALM_ROLE else (*ALL_ROLES, "admin")
+    if body.role is not None and body.role.strip().lower() not in (*permitted_roles, "admin"):
         raise HTTPException(status_code=422, detail="نقش نامعتبر است")
     new_role = normalize_role(body.role) if body.role is not None else user.role
+    if settings.auth_realm == "admin" and new_role != REALM_ROLE["admin"]:
+        raise HTTPException(status_code=422, detail="Admin realm only permits admin accounts")
     new_active = user.is_active if body.is_active is None else body.is_active
     would_lose_admin = is_super_admin(user.role) and user.is_active and (not is_super_admin(new_role) or new_active is False)
     if would_lose_admin and _active_admin_count(db) <= 1:

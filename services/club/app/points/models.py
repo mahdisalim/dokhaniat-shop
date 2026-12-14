@@ -44,6 +44,7 @@ class ClubSettings(Base):
 
 class ClubAccount(Base):
     __tablename__ = "club_accounts"
+    user_realm: Mapped[str] = mapped_column(String(16), primary_key=True, default="customer", server_default="customer")
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     balance_cache: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     tier_id: Mapped[int | None] = mapped_column(Integer)
@@ -52,8 +53,9 @@ class ClubAccount(Base):
 
 class ClubLedger(Base):
     __tablename__ = "club_ledger"
-    __table_args__ = (UniqueConstraint("kind", "ref_type", "ref_id", name="uq_club_ledger_ref"),)
+    __table_args__ = (UniqueConstraint("user_realm", "kind", "ref_type", "ref_id", name="uq_club_ledger_ref"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     kind: Mapped[str] = mapped_column(String(24))
     channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
@@ -69,6 +71,7 @@ class ClubLedger(Base):
 class ClubBatch(Base):
     __tablename__ = "club_batches"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     points_total: Mapped[int] = mapped_column(Integer)
     points_left: Mapped[int] = mapped_column(Integer)
@@ -582,8 +585,10 @@ class MissionEvent(Base):
 
 class AffiliatePartner(Base):
     __tablename__ = "aff_partners"
+    __table_args__ = (UniqueConstraint("user_realm", "user_id", name="uq_aff_partners_realm_user"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
     kind: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer")
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
     age_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

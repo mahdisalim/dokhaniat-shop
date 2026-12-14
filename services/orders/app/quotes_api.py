@@ -704,6 +704,7 @@ def checkout_from_quote(db: Session, quote: Quote, *, address: Address, shipping
         platform_shipping_discount_toman=int(club_quote.get("platform_shipping_discount_toman") or 0))
     order = Order(
         user_id=int(quote.user_id),
+        user_realm="customer",
         status="pending",
         total_toman=int(breakdown["total_toman"]),
         **snapshot_fields(address),

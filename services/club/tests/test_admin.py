@@ -193,7 +193,7 @@ def test_customer_club_summary_is_scoped_to_authenticated_user(db):
                 ClubLedger(user_id=1, kind="earn", channel="retail", points=40, note="test")])
     db.commit()
     with client_for(db) as client:
-        response = client.get("/me", headers={"Authorization": f"Bearer {token()}"})
+        response = client.get("/me", headers={"Authorization": f"Bearer {token('customer')}"})
         assert response.status_code == 200
         body = response.json()
         assert body["balance"] == 40

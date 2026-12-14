@@ -192,7 +192,7 @@ def test_retry_backoff_then_dead(monkeypatch):
 
 def test_user_resolution_and_staff_fanout(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
-    monkeypatch.setattr(contacts, "user_contact", lambda uid: {"email": "c@x.io", "phone": "", "full_name": "علی", "is_active": True})
+    monkeypatch.setattr(contacts, "user_contact", lambda uid, realm="customer": {"email": "c@x.io", "phone": "", "full_name": "علی", "is_active": True})
     client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "Sales@marketplace.test", "events": ["staff_new_order"]})
     client.post("/internal/admin/recipients", headers=H, json={"channel": "email", "address": "tickets@marketplace.test", "events": ["staff_new_ticket"]})
     r = client.post("/internal/send", headers=H, json={"event": "order_placed", "user_id": 7,
@@ -209,6 +209,32 @@ def test_user_resolution_and_staff_fanout(monkeypatch):
                     "extra_staff_phones": ["09121112233", "bad"], "data": {"order_id": 12}})
     rec = sorted((m["channel"], m["recipient"]) for m in r.json()["messages"])
     assert rec == [("email", "sales@marketplace.test"), ("sms", "+989121112233")]
+
+
+def test_creator_security_notice_resolves_the_creator_identity_realm(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    calls = []
+
+    def contact(user_id, realm="customer"):
+        calls.append((user_id, realm))
+        return {"email": "creator@marketplace.test", "phone": "", "full_name": "Creator", "is_active": True}
+
+    monkeypatch.setattr(contacts, "user_contact", contact)
+    response = client.post("/internal/send", headers=H, json={
+        "event": "account_security", "user_id": 1, "user_realm": "creator", "channels": ["email"],
+        "data": {"action_fa": "تغییر رمز", "time_hm": "12:30"},
+        "idempotency_key": "account-security:creator:1:test",
+    })
+    assert response.status_code == 200, response.text
+    message_id = response.json()["messages"][0]["id"]
+    db = TestingSession()
+    try:
+        message = outbox.process_one(db, message_id)
+        assert message.user_realm == "creator"
+        assert message.resolved_to == "creator@marketplace.test"
+        assert calls == [(1, "creator")]
+    finally:
+        db.close()
 
 
 def test_templates_edit_disable_reset_and_html_escape(monkeypatch):
@@ -575,7 +601,7 @@ def test_sms_queued_before_switch_off_is_skipped_before_provider(monkeypatch):
 
 def test_missing_verified_email_is_skipped_without_retry(monkeypatch):
     monkeypatch.setenv("MAIL_PROVIDER", "devlog")
-    monkeypatch.setattr(contacts, "user_contact", lambda uid: {
+    monkeypatch.setattr(contacts, "user_contact", lambda uid, realm="customer": {
         "email": "", "phone": "+989121234567", "full_name": "علی", "is_active": True,
     })
     r = client.post("/internal/send", headers=H, json={
@@ -743,3 +769,36 @@ def test_otp_permanent_failure_raises_admin_alert(monkeypatch):
     outbox.process_one(db, msgs[0].id)
     assert len(calls) == 1
     db.close()
+
+
+def test_same_numeric_user_id_resolves_in_each_realm_and_dedupes_separately(monkeypatch):
+    monkeypatch.setenv("MAIL_PROVIDER", "devlog")
+    lookups = []
+    monkeypatch.setattr(contacts, "user_contact", lambda uid, realm="customer": (
+        lookups.append((uid, realm)) or {"email": f"{realm}@marketplace.test", "phone": "",
+                                         "full_name": realm, "is_active": True}
+    ))
+    payload = {"event": "order_placed", "user_id": 7, "channels": ["email"],
+               "data": {"order_id": 8}, "idempotency_key": "same-id-cross-realm"}
+    customer = client.post("/internal/send", headers=H, json={**payload, "user_realm": "customer"})
+    creator = client.post("/internal/send", headers=H, json={**payload, "user_realm": "creator"})
+    assert customer.status_code == creator.status_code == 200
+    assert customer.json()["messages"][0]["user_realm"] == "customer"
+    assert creator.json()["messages"][0]["user_realm"] == "creator"
+    assert customer.json()["deduplicated"] == creator.json()["deduplicated"] == 0
+
+    db = TestingSession()
+    try:
+        customer_row = db.get(Message, customer.json()["messages"][0]["id"])
+        assert customer_row.idempotency_key == outbox._idem(
+            "same-id-cross-realm", "email", "user:7"
+        )
+        retried_customer = client.post("/internal/send", headers=H,
+                                       json={**payload, "user_realm": "customer"})
+        assert retried_customer.status_code == 200
+        assert retried_customer.json()["deduplicated"] == 1
+        row = db.get(Message, creator.json()["messages"][0]["id"])
+        assert outbox.process_one(db, row.id).resolved_to == "creator@marketplace.test"
+        assert lookups == [(7, "creator")]
+    finally:
+        db.close()

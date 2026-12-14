@@ -11,9 +11,18 @@ class LookupError_(Exception):
     """Auth unreachable or returned an error: retry later."""
 
 
-def user_contact(user_id: int) -> dict | None:
+def user_contact(user_id: int, realm: str = "customer") -> dict | None:
     """Return {"email", "phone", "full_name"} (only verified identifiers) or None if no such user."""
-    url = f"{settings.auth_service_url.rstrip('/')}/internal/users/{int(user_id)}/contact"
+    auth_urls = {
+        "customer": settings.customer_auth_service_url or settings.auth_service_url,
+        "creator": settings.creator_auth_service_url,
+        "seller": settings.seller_auth_service_url,
+        "admin": settings.admin_auth_service_url,
+    }
+    base = auth_urls.get(realm)
+    if not base:
+        raise LookupError_(f"unknown or unconfigured identity realm: {realm}")
+    url = f"{base.rstrip('/')}/internal/users/{int(user_id)}/contact"
     try:
         with httpx.Client(timeout=5.0, headers=internal_headers()) as c:
             r = c.get(url)

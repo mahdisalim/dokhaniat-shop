@@ -67,6 +67,15 @@ def _headers():
     return {"Authorization": f"Bearer {token}"}
 
 
+def _customer_headers():
+    token = jwt.encode(
+        {"sub": "1", "role": "customer", "type": "access"},
+        os.environ["JWT_SECRET"],
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _product(sku: str, product_type: str, specs: dict, *, active: bool = True, deleted_at=None, demo=False):
     return Product(
         sku=sku,
@@ -410,7 +419,7 @@ def test_guest_results_replace_claim_newest_and_can_be_deleted(monkeypatch):
     monkeypatch.setattr(settings, "feature_taste_test", True)
     guest_token = "84f181e8-f02c-495a-92e8-4db837f9c2be"
     guest_headers = {"X-Guest-Token": guest_token}
-    account_headers = _headers()
+    account_headers = _customer_headers()
 
     first_user = client.post("/taste/tests/general/result", headers=account_headers,
                              json={"answers": {"type": "vape", "session": "long"}})

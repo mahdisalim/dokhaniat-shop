@@ -42,10 +42,11 @@ def eligible_base(order: dict, vendor_order: dict) -> int:
 def _write_ledger(db: Session, *, user_id: int, kind: str, channel: str, points: int, ref_type: str,
                   ref_id: int, note: str = "") -> ClubLedger | None:
     # Each source version has its own ref_type; replaying the same cursor is a no-op.
-    exists = db.query(ClubLedger.id).filter_by(kind=kind, ref_type=ref_type, ref_id=ref_id).first()
+    exists = db.query(ClubLedger.id).filter_by(user_realm="customer", kind=kind,
+                                                ref_type=ref_type, ref_id=ref_id).first()
     if exists:
         return None
-    row = ClubLedger(user_id=user_id, kind=kind, channel=channel, points=points,
+    row = ClubLedger(user_realm="customer", user_id=user_id, kind=kind, channel=channel, points=points,
                      ref_type=ref_type, ref_id=ref_id, note=note, actor="worker")
     db.add(row)
     return row
@@ -131,7 +132,7 @@ def process_order(db: Session, order: dict, vendor_order: dict, settings: ClubSe
             snapshot = json.loads(snapshot or "{}")
         except ValueError:
             snapshot = {}
-    account = db.get(ClubAccount, user_id)
+    account = db.get(ClubAccount, ("customer", user_id))
     tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
     if settings.enabled and settings.tiers_enabled and int(settings.tier_window_days or 0) > 0:
         tier_multiplier = min(1000, max(0, int(tier.earn_multiplier_percent or 0))) if tier and tier.active else 100
@@ -299,7 +300,7 @@ def recalculate_retail_tiers(db: Session, settings: ClubSettings, now: datetime 
         ClubTier.min_spend_toman, ClubTier.sort_order, ClubTier.id
     ).all()
     updated = 0
-    for account in db.query(ClubAccount).all():
+    for account in db.query(ClubAccount).filter(ClubAccount.user_realm == "customer").all():
         spend = spend_by_user.get(int(account.user_id), 0)
         qualifying = [tier for tier in tiers if int(tier.min_spend_toman or 0) <= spend]
         selected = max(qualifying, key=lambda row: (int(row.min_spend_toman or 0), -int(row.sort_order or 0), -int(row.id))) if qualifying else None

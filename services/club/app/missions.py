@@ -72,7 +72,7 @@ def claim(mission_id: int, user_id: int = Depends(_user_id), db: Session = Depen
     ref_type = f"mission:{mission_id}"
     if mission.yearly_cap:
         since = now - timedelta(days=365)
-        count = db.query(func.count(ClubLedger.id)).filter(ClubLedger.user_id == user_id,
+        count = db.query(func.count(ClubLedger.id)).filter(ClubLedger.user_realm == "customer", ClubLedger.user_id == user_id,
             ClubLedger.kind == "mission_claim", ClubLedger.ref_type == ref_type,
             ClubLedger.created_at >= since).scalar() or 0
         if count >= int(mission.yearly_cap): raise HTTPException(429, detail={"code": "mission_yearly_cap"})

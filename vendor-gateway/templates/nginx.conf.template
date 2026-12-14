@@ -7,7 +7,7 @@ events { worker_connections 512; }
 # Vendor ecosystem gateway (VENDOR_DOMAIN). Rendered by envsubst from this template.
 #   /            -> vendor panel (Next.js)
 #   /api/vendor  -> vendor service (public routes; /internal and docs are never exposed)
-#   /api/auth    -> core auth service (CORE_AUTH_URL), for panel login / signup only
+#   /api/auth    -> seller-only Auth service (SELLER_AUTH_URL), for panel login / signup only
 http {
   include       /etc/nginx/mime.types;
   default_type  application/octet-stream;
@@ -57,7 +57,7 @@ http {
     # register + OTP routes are not exposed here. Password login stays for existing accounts.
     location ~ ^/api/auth/(login|refresh|logout|me|terms|password/forgot|password/reset|vendor/signup-config|vendor/register|vendor/register/resend|vendor/register/verify|vendor/otp/request|vendor/otp/verify)$ {
       limit_req zone=vauth_rl burst=20 nodelay;
-      set $u_auth ${CORE_AUTH_URL};
+      set $u_auth ${SELLER_AUTH_URL};
       rewrite ^/api/auth/(.*)$ /$1 break;
       proxy_pass $u_auth;
       proxy_set_header Host $host;

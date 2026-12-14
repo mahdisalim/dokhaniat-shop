@@ -1,0 +1,303 @@
+name: Identity realms runtime
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-realms-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  four-realm-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Combine current main, open PRs 71-77, and this PR in this runner only
+        env:
+          CURRENT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags origin main
+          git fetch --no-tags origin \
+            refs/pull/71/head:refs/remotes/origin/pr/71 \
+            refs/pull/72/head:refs/remotes/origin/pr/72 \
+            refs/pull/73/head:refs/remotes/origin/pr/73 \
+            refs/pull/74/head:refs/remotes/origin/pr/74 \
+            refs/pull/75/head:refs/remotes/origin/pr/75 \
+            refs/pull/76/head:refs/remotes/origin/pr/76 \
+            refs/pull/77/head:refs/remotes/origin/pr/77
+          git switch --detach origin/main
+          for number in 71 72 73 74 75 76 77; do
+            echo "Combining PR #${number} at $(git rev-parse "refs/remotes/origin/pr/${number}")"
+            git merge --no-ff --no-edit "refs/remotes/origin/pr/${number}"
+          done
+          git merge --no-ff --no-edit "$CURRENT_HEAD"
+          echo "Combined tree: $(git rev-parse HEAD)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare disposable secrets, hosts, and isolated resource names
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          cp .env.vendor.example .env.vendor
+          suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          project="identity-ci-${suffix}"
+          random_secret() { openssl rand -hex 32; }
+          pg_password="$(random_secret)"
+          customer_db="$(random_secret)"
+          creator_db="$(random_secret)"
+          seller_db="$(random_secret)"
+          admin_db="$(random_secret)"
+          jwt_legacy="$(random_secret)"
+          jwt_customer="$(random_secret)"
+          jwt_creator="$(random_secret)"
+          jwt_seller="$(random_secret)"
+          jwt_admin="$(random_secret)"
+          otp_customer="$(random_secret)"
+          otp_creator="$(random_secret)"
+          otp_seller="$(random_secret)"
+          otp_admin="$(random_secret)"
+          internal_token="$(random_secret)"
+          directory_token="$(random_secret)"
+          admin_password="$(random_secret)"
+          vendor_pg_password="$(random_secret)"
+          vendor_data_key="$(random_secret)"
+          wallet_pg_password="$(random_secret)"
+          wallet_runtime_password="$(random_secret)"
+          b2b_data_key="$(random_secret)"
+          creator_data_key="$(random_secret)"
+          for value in "$pg_password" "$customer_db" "$creator_db" "$seller_db" "$admin_db" \
+            "$jwt_legacy" "$jwt_customer" "$jwt_creator" "$jwt_seller" "$jwt_admin" \
+            "$otp_customer" "$otp_creator" "$otp_seller" "$otp_admin" "$internal_token" \
+            "$directory_token" "$admin_password" "$vendor_pg_password" "$vendor_data_key" \
+            "$wallet_pg_password" "$wallet_runtime_password" "$b2b_data_key" "$creator_data_key"; do
+            echo "::add-mask::$value"
+          done
+          {
+            echo "COMPOSE_PROJECT_NAME=$project"
+            echo "IMAGE_PREFIX=$project"
+            echo "IMAGE_TAG=latest"
+            echo "CONTAINER_PREFIX=$project"
+            echo "INTERNAL_NETWORK=${project}-core"
+            echo "PROXY_NETWORK=${project}-proxy"
+            echo "CUSTOMER_AUTH_PGDATA_VOLUME=${project}-customer-auth-pgdata"
+            echo "CREATOR_AUTH_PGDATA_VOLUME=${project}-creator-auth-pgdata"
+            echo "ADMIN_AUTH_PGDATA_VOLUME=${project}-admin-auth-pgdata"
+            echo "PGDATA_VOLUME=${project}-shop-pgdata"
+            echo "MEDIA_VOLUME=${project}-shop-media"
+            echo "WALLET_PGDATA_VOLUME=${project}-wallet-pgdata"
+            echo "WALLET_WAL_ARCHIVE_VOLUME=${project}-wallet-wal"
+            echo "VENDOR_COMPOSE_PROJECT=${project}-vendor"
+            echo "VENDOR_CONTAINER_PREFIX=${project}-vendor"
+            echo "VENDOR_NETWORK=${project}-vendor-net"
+            echo "CORE_NETWORK=${project}-core"
+            echo "VENDOR_PGDATA_VOLUME=${project}-vendor-pgdata"
+            echo "SELLER_AUTH_PGDATA_VOLUME=${project}-seller-auth-pgdata"
+            echo "VENDOR_MEDIA_VOLUME=${project}-vendor-media"
+            echo "SHOP_DOMAIN=shop.identity.test"
+            echo "ADMIN_DOMAIN=admin.identity.test"
+            echo "CREATOR_DOMAIN=creator.identity.test"
+            echo "VENDOR_DOMAIN=seller.identity.test"
+            echo "PUBLIC_BASE_URL=http://shop.identity.test"
+            echo "ADMIN_BASE_URL=http://admin.identity.test"
+            echo "VENDOR_PANEL_URL=http://seller.identity.test"
+            echo "GATEWAY_BIND=127.0.0.1:18092"
+            echo "VENDOR_GATEWAY_BIND=127.0.0.1:18094"
+            echo "POSTGRES_USER=marketplace"
+            echo "POSTGRES_PASSWORD=$pg_password"
+            echo "CUSTOMER_AUTH_DB_PASSWORD=$customer_db"
+            echo "CUSTOMER_AUTH_DATABASE_URL=postgresql+psycopg://customer_auth:${customer_db}@customer-auth-postgres:5432/customer_auth"
+            echo "CREATOR_AUTH_DB_PASSWORD=$creator_db"
+            echo "CREATOR_AUTH_DATABASE_URL=postgresql+psycopg://creator_auth:${creator_db}@creator-auth-postgres:5432/creator_auth"
+            echo "ADMIN_AUTH_DB_PASSWORD=$admin_db"
+            echo "ADMIN_AUTH_DATABASE_URL=postgresql+psycopg://admin_auth:${admin_db}@admin-auth-postgres:5432/admin_auth"
+            echo "CATALOG_DATABASE_URL=postgresql+psycopg://marketplace:${pg_password}@postgres:5432/catalog"
+            echo "ORDERS_DATABASE_URL=postgresql+psycopg://marketplace:${pg_password}@postgres:5432/orders"
+            echo "PAYMENTS_DATABASE_URL=postgresql+psycopg://marketplace:${pg_password}@postgres:5432/payments"
+            echo "NOTIFICATIONS_DATABASE_URL=postgresql+psycopg://marketplace:${pg_password}@postgres:5432/notifications"
+            echo "JWT_SECRET=$jwt_legacy"
+            echo "CUSTOMER_AUTH_JWT_SECRET=$jwt_customer"
+            echo "CREATOR_AUTH_JWT_SECRET=$jwt_creator"
+            echo "SELLER_AUTH_JWT_SECRET=$jwt_seller"
+            echo "ADMIN_AUTH_JWT_SECRET=$jwt_admin"
+            echo "OTP_PEPPER=$otp_customer"
+            echo "CUSTOMER_AUTH_OTP_PEPPER=$otp_customer"
+            echo "CREATOR_AUTH_OTP_PEPPER=$otp_creator"
+            echo "SELLER_AUTH_OTP_PEPPER=$otp_seller"
+            echo "ADMIN_AUTH_OTP_PEPPER=$otp_admin"
+            echo "INTERNAL_API_TOKEN=$internal_token"
+            echo "ADMIN_DIRECTORY_TOKEN=$directory_token"
+            echo "CUSTOMER_AUTH_SERVICE_URL=http://auth:8000"
+            echo "CREATOR_AUTH_SERVICE_URL=http://creator-auth:8000"
+            echo "SELLER_AUTH_SERVICE_URL=http://seller-auth:8000"
+            echo "ADMIN_AUTH_SERVICE_URL=http://admin-auth:8000"
+            echo "AUTH_SERVICE_URL=http://auth:8000"
+            echo "NOTIFICATIONS_SERVICE_URL=http://notifications:8000"
+            echo "UPSTREAM_AUTH_CUSTOMER=http://auth:8000"
+            echo "UPSTREAM_AUTH_CREATOR=http://creator-auth:8000"
+            echo "UPSTREAM_AUTH_ADMIN=http://admin-auth:8000"
+            echo "VENDOR_POSTGRES_USER=vendor"
+            echo "VENDOR_POSTGRES_PASSWORD=$vendor_pg_password"
+            echo "SELLER_AUTH_DB_PASSWORD=$seller_db"
+            echo "VENDOR_DATA_KEY=$vendor_data_key"
+            echo "SELLER_AUTH_OTP_PEPPER=$otp_seller"
+            echo "WALLET_POSTGRES_PASSWORD=$wallet_pg_password"
+            echo "WALLET_RUNTIME_PASSWORD=$wallet_runtime_password"
+            echo "B2B_DATA_KEY=$b2b_data_key"
+            echo "CREATOR_DATA_KEY=$creator_data_key"
+            echo "ADMIN_EMAIL=qa-admin@example.invalid"
+            echo "ADMIN_PASSWORD=$admin_password"
+            echo "ADMIN_E2E_EMAIL=qa-admin@example.invalid"
+            echo "ADMIN_E2E_PASSWORD=$admin_password"
+            echo "PHONE_SIGNUP_MODE=on"
+            echo "VENDOR_PHONE_SIGNUP_MODE=on"
+            echo "OTP_DEV_ECHO=1"
+            echo "OTP_DEV_ECHO_ALLOWLIST=*"
+            echo "OTP_RESEND_COOLDOWN_SEC=0"
+            echo "SMS_PROVIDER=devlog"
+            echo "AUTH_MAIL_PROVIDER=devlog"
+            echo "NOTIF_SMS_PROVIDER=devlog"
+            echo "NOTIF_MAIL_PROVIDER=devlog"
+            echo "FEATURE_CREATORS=true"
+            echo "FEATURE_CLUB=false"
+            echo "FEATURE_WALLET=false"
+            echo "PAYMENT_GATEWAY=fake"
+            echo "FAKE_GATEWAY_AUTO_APPROVE=true"
+            echo "WALLET_SERVICE_URL=http://wallet:8000"
+            echo "JWT_ALGORITHM=HS256"
+            echo "JWT_ACCESS_TTL_MINUTES=60"
+            echo "JWT_REFRESH_TTL_DAYS=14"
+            echo "BRAND_KEY=mkt"
+          } >> "$GITHUB_ENV"
+
+      - name: Validate isolated Compose configurations
+        run: |
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --quiet
+          docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --quiet
+
+      - name: Start core stack and all core-owned Auth databases
+        run: |
+          docker network create "$PROXY_NETWORK"
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml up --build -d gateway creator-auth admin-auth notifications
+
+      - name: Start vendor stack and seller-owned Auth database
+        run: |
+          docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml up --build -d vendor-gateway
+
+      - name: Wait for realm signup routes through both gateways
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            if curl -fsS -H "Host: $SHOP_DOMAIN" http://127.0.0.1:18092/api/auth/signup-config >/dev/null \
+              && curl -fsS -H "Host: $CREATOR_DOMAIN" http://127.0.0.1:18092/api/auth/signup-config >/dev/null \
+              && curl -fsS -H "Host: $VENDOR_DOMAIN" http://127.0.0.1:18094/api/auth/vendor/signup-config >/dev/null \
+              && curl -fsS -H "Host: $ADMIN_DOMAIN" http://127.0.0.1:18092/health >/dev/null; then
+              echo "All four identity hosts are reachable through their gateways."
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml ps
+          docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml ps
+          exit 1
+
+      - name: Verify the QA product helper collision and ownership rules, then create a checkout fixture
+        id: qa-product
+        shell: bash
+        run: |
+          set -euo pipefail
+          compose=(docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml)
+          qa_sku="QA-REALM-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          qa_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$qa_token"
+          "${compose[@]}" cp scripts/qa_temp_product.py catalog:/tmp/qa_temp_product.py
+          "${compose[@]}" cp scripts/qa_temp_product_safety_test.py catalog:/tmp/qa_temp_product_safety_test.py
+          "${compose[@]}" exec -T -e QA_HELPER_PATH=/tmp/qa_temp_product.py -e QA_TEST_PREFIX="QA-REALM-TEST-${GITHUB_RUN_ID}" catalog python /tmp/qa_temp_product_safety_test.py
+          export QA_SKU="$qa_sku" QA_CLEANUP_TOKEN="$qa_token"
+          product="$("${compose[@]}" exec -T -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py create)"
+          product_id="$(PRODUCT_JSON="$product" python3 -c 'import json,os; print(json.loads(os.environ["PRODUCT_JSON"])["id"])')"
+          echo "SIGNUP_CHECKOUT_PRODUCT_ID=$product_id" >> "$GITHUB_ENV"
+          echo "QA_SKU=$qa_sku" >> "$GITHUB_ENV"
+          echo "QA_CLEANUP_TOKEN=$qa_token" >> "$GITHUB_ENV"
+          echo "QA_HELPER_CREATED=1" >> "$GITHUB_ENV"
+          echo "Checkout fixture created in disposable catalog DB (product id $product_id)."
+
+      - name: Exercise all four realms through Gateway, including customer-only ownership
+        run: python e2e/api/four_realm_auth_smoke.py
+        env:
+          CORE_GATEWAY: http://127.0.0.1:18092
+          SELLER_GATEWAY: http://127.0.0.1:18094
+          SHOP_DOMAIN: shop.identity.test
+          ADMIN_DOMAIN: admin.identity.test
+          CREATOR_DOMAIN: creator.identity.test
+          VENDOR_DOMAIN: seller.identity.test
+
+      - name: Exercise customer checkout and admin realm directory in mobile and desktop browsers
+        run: |
+          docker run --rm --network host --add-host=admin.identity.test:127.0.0.1 \
+            -v "$GITHUB_WORKSPACE/e2e/playwright:/work:ro" \
+            -e SHOP_ORIGIN=http://127.0.0.1:18092 \
+          -e AUTH_ORIGIN=http://127.0.0.1:18092/api/auth \
+            -e AUTH_VIA_GATEWAY=1 \
+            -e SIGNUP_TEST_PHONE=+989121230001 \
+            -e SIGNUP_CHECKOUT_PRODUCT_ID="$SIGNUP_CHECKOUT_PRODUCT_ID" \
+            -e BRAND_KEY=mkt \
+            -e ADMIN_ORIGIN=http://admin.identity.test:18092 \
+            -e ADMIN_E2E_EMAIL="$ADMIN_E2E_EMAIL" \
+            -e ADMIN_E2E_PASSWORD="$ADMIN_E2E_PASSWORD" \
+            -e FOUR_REALM_TEST_PHONE=+989120001234 \
+            mcr.microsoft.com/playwright:v1.48.0-jammy bash -lc '
+              mkdir -p /tmp/four-realm-pw && cd /tmp/four-realm-pw &&
+              cp /work/verified-customer-signup.mjs /work/four-realm-admin-directory.mjs . &&
+              npm init -y >/dev/null &&
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright-core@1.48.0 &&
+              node verified-customer-signup.mjs &&
+              node four-realm-admin-directory.mjs
+            '
+
+      - name: Verify OTP outbox keys are unique across equal realm-local challenge IDs
+        run: |
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml exec -T notifications python -c '
+          from app.db import SessionLocal
+          from app.models import Message
+          db=SessionLocal()
+          try:
+              address="+989120001234"
+              expected={f"otp:{realm}:1|sms|{address}" for realm in ("creator","seller")}
+              expected.add(f"otp:1|sms|{address}")
+              actual={row[0] for row in db.query(Message.idempotency_key).filter(Message.recipient==address).all() if row[0]}
+              missing=expected-actual
+              assert not missing, f"missing realm OTP outbox keys: {sorted(missing)}"
+              print("PASS distinct customer, creator, and seller OTP outbox keys")
+          finally:
+              db.close()
+          '
+
+      - name: Clean up only the QA product owned by this run
+        if: always() && env.QA_HELPER_CREATED == '1'
+        run: |
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml exec -T \
+            -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py cleanup
+
+      - name: Stop disposable stacks and remove only this run's volumes and proxy network
+        if: always()
+        run: |
+          docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml down --volumes --remove-orphans || true
+          docker compose --env-file .env --profile creators --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml down --volumes --remove-orphans || true
+          docker network rm "$PROXY_NETWORK" >/dev/null 2>&1 || true

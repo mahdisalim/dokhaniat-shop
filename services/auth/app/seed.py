@@ -8,6 +8,7 @@ from app.db import SessionLocal
 from app.models import User
 from app.security import hash_password
 from app.roles import SUPER_ADMIN
+from app.config import settings
 
 
 def _random_password(length: int = 20) -> str:
@@ -16,6 +17,8 @@ def _random_password(length: int = 20) -> str:
 
 
 def main() -> None:
+    if settings.auth_realm not in {"legacy", "admin"}:
+        return
     db = SessionLocal()
     try:
         existing = db.query(User).filter(User.email == settings.admin_email.lower()).first()

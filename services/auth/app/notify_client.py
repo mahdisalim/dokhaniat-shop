@@ -15,11 +15,18 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.config import settings
 from app.internal_auth import internal_headers
 
 log = logging.getLogger("marketplace.auth.notify")
 _security_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="auth-security-notif")
 security_recorders = []
+IDENTITY_REALMS = {"customer", "creator", "seller", "admin"}
+
+
+def _identity_realm() -> str:
+    configured = (settings.auth_realm or "").strip().lower()
+    return configured if configured in IDENTITY_REALMS else "customer"
 
 
 def notifications_url() -> str:
@@ -31,12 +38,14 @@ def send_security_alert(*, user_id: int, action_fa: str) -> bool:
     enabled = (os.environ.get("SECURITY_ALERTS_ENABLED", "true") or "true").strip().lower()
     if enabled not in {"1", "true", "yes", "on"}:
         return False
+    user_realm = _identity_realm()
     payload = {
         "event": "account_security",
         "user_id": int(user_id),
+        "user_realm": user_realm,
         "channels": ["email", "sms"],
         "data": {"action_fa": action_fa, "time_hm": datetime.now(ZoneInfo("Asia/Tehran")).strftime("%H:%M")},
-        "idempotency_key": f"account-security:{int(user_id)}:{uuid.uuid4().hex}",
+        "idempotency_key": f"account-security:{user_realm}:{int(user_id)}:{uuid.uuid4().hex}",
     }
     for recorder in list(security_recorders):
         try:
@@ -71,11 +80,17 @@ def send_otp(*, channel: str, target: str, code: str, purpose: str, challenge_id
     base = notifications_url()
     if not base:
         return False
+    realm = _identity_realm()
+    # Keep old customer/legacy keys stable. Separate Auth databases can issue the
+    # same challenge id at the same time, so other realms need distinct outbox keys.
+    idempotency_key = f"otp:{challenge_id}"
+    if realm != "customer":
+        idempotency_key = f"otp:{realm}:{challenge_id}"
     body = {
         "event": "otp_signup" if purpose == "creator_signup" else f"otp_{purpose}",
         "to": [{"channel": "email" if channel == "email" else "sms", "address": target}],
         "data": {"code": code, "ttl_min": ttl_min},
-        "idempotency_key": f"otp:{challenge_id}" if challenge_id else None,
+        "idempotency_key": idempotency_key if challenge_id else None,
         "priority": 1,
         "expires_in_sec": max(60, ttl_min * 60),
         "sensitive": True,

@@ -72,6 +72,26 @@ def test_notifications_queued_is_success(monkeypatch):
                                   purpose="signup", challenge_id=3, ttl_min=5) is True
 
 
+def test_otp_outbox_keys_are_isolated_between_auth_realms(monkeypatch):
+    calls = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.append(json)
+        return _R(200, {"messages": [{"status": "queued"}]})
+
+    monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications:8000")
+    monkeypatch.setattr(notify_client.httpx, "post", fake_post)
+    monkeypatch.setattr(notify_client.settings, "auth_realm", "customer")
+    assert notify_client.send_otp(channel="sms", target="+989121234567", code="123456",
+                                  purpose="signup", challenge_id=1, ttl_min=5)
+    monkeypatch.setattr(notify_client.settings, "auth_realm", "creator")
+    assert notify_client.send_otp(channel="sms", target="+989121234567", code="654321",
+                                  purpose="creator_signup", challenge_id=1, ttl_min=5)
+    assert calls[0]["idempotency_key"] == "otp:1"
+    assert calls[1]["idempotency_key"] == "otp:creator:1"
+    assert calls[0]["to"] == calls[1]["to"]
+
+
 def test_sms_local_fallback_fails_closed_unless_devlog_is_explicit(monkeypatch, capsys):
     from app.sms.provider import get_sms_provider
 
@@ -285,8 +305,11 @@ def test_security_notice_uses_tehran_time_and_sms_channel(monkeypatch):
 
     monkeypatch.setattr(notify_client, "datetime", FixedDateTime)
     monkeypatch.setattr(notify_client, "security_recorders", [recorded.append])
+    monkeypatch.setattr(notify_client.settings, "auth_realm", "creator")
     monkeypatch.setenv("SECURITY_ALERTS_ENABLED", "true")
 
     assert notify_client.send_security_alert(user_id=8, action_fa="تغییر رمز") is True
     assert recorded[0]["channels"] == ["email", "sms"]
     assert recorded[0]["data"]["time_hm"] == "13:45"
+    assert recorded[0]["user_realm"] == "creator"
+    assert recorded[0]["idempotency_key"].startswith("account-security:creator:8:")

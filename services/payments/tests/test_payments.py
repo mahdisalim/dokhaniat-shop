@@ -96,8 +96,9 @@ class FakeClient:
 
 main_mod.httpx.Client = FakeClient
 
-def auth():
-    token = jwt.encode({"sub": "7", "role": "customer", "type": "access"}, "test-secret", algorithm="HS256")
+def auth(realm="customer"):
+    role = "vendor" if realm == "seller" else "super_admin" if realm == "admin" else "content_creator" if realm == "creator" else "customer"
+    token = jwt.encode({"sub": "7", "role": role, "type": "access"}, "test-secret", algorithm="HS256")
     return {"Authorization": f"Bearer {token}"}
 
 def test_health():
@@ -128,3 +129,26 @@ def test_authorize_wallet_topup_accepts_unlimited_policy_with_null_caps():
 def test_docs_disabled():
     assert client.get("/docs").status_code == 404
     assert client.get("/openapi.json").status_code == 404
+
+
+def test_payment_purpose_requires_its_owner_realm(monkeypatch):
+    monkeypatch.setattr(main_mod.settings, "feature_wallet", True)
+    monkeypatch.setattr(main_mod.settings, "feature_wallet_vendor", True)
+    customer_to_seller = client.post("/pay", json={
+        "purpose": "vendor_deposit", "subject_id": 77, "amount_toman": 1000, "gateway_code": "fake",
+    }, headers=auth("customer"))
+    seller_to_customer = client.post("/pay", json={
+        "order_id": 1, "purpose": "order", "gateway_code": "fake",
+    }, headers=auth("seller"))
+    admin_to_customer = client.post("/pay", json={
+        "order_id": 1, "purpose": "order", "gateway_code": "fake",
+    }, headers=auth("admin"))
+    creator_to_customer = client.post("/pay", json={
+        "order_id": 1, "purpose": "order", "gateway_code": "fake",
+    }, headers=auth("creator"))
+    creator_to_seller = client.post("/pay", json={
+        "purpose": "vendor_deposit", "subject_id": 77, "amount_toman": 1000, "gateway_code": "fake",
+    }, headers=auth("creator"))
+    assert [customer_to_seller.status_code, seller_to_customer.status_code,
+            admin_to_customer.status_code, creator_to_customer.status_code,
+            creator_to_seller.status_code] == [403, 403, 403, 403, 403]

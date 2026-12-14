@@ -22,7 +22,7 @@ Channel = Literal["retail", "wholesale"]
 
 
 def get_cart(db: Session, user_id: int, channel: Channel = "retail", *, lock: bool = False) -> Cart:
-    query = select(Cart).where(Cart.user_id == user_id, Cart.channel == channel)
+    query = select(Cart).where(Cart.user_realm == "customer", Cart.user_id == user_id, Cart.channel == channel)
     if lock:
         query = query.with_for_update()
     cart = db.scalar(query)
@@ -30,7 +30,7 @@ def get_cart(db: Session, user_id: int, channel: Channel = "retail", *, lock: bo
         return cart
     try:
         with db.begin_nested():
-            cart = Cart(user_id=user_id, channel=channel)
+            cart = Cart(user_realm="customer", user_id=user_id, channel=channel)
             db.add(cart)
             db.flush()
     except IntegrityError:
@@ -136,7 +136,7 @@ def payload(db: Session, cart: Cart, user_id: int) -> dict:
     seller_totals = [{"vendor_id": vendor_id, "vendor_name_fa": group["name"],
                       "subtotal_toman": group["subtotal"], "minimum_toman": group["minimum"]}
                      for vendor_id, group in groups.items()]
-    return {"id": cart.id, "user_id": user_id, "channel": "wholesale", "items": rows,
+    return {"id": cart.id, "user_id": user_id, "user_realm": "customer", "channel": "wholesale", "items": rows,
             "item_count": sum(row["qty"] for row in rows), "seller_totals": seller_totals,
             "total_toman": sum(group["subtotal"] for group in groups.values()),
             "checkout_blocked": any(row["unavailable"] for row in rows) or any(

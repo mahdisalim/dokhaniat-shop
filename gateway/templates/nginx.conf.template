@@ -67,6 +67,7 @@ http {
   server {
     listen 80;
     server_name ${SHOP_DOMAIN} _;
+    set $auth_upstream ${UPSTREAM_AUTH_CUSTOMER};
     error_page 429 = @rate_limited;
     include /etc/nginx/snippets/security-headers.conf;
 
@@ -170,7 +171,7 @@ http {
     include /etc/nginx/snippets/security-headers.conf;
     location ~ ^/api/auth/(creator/register/(?:request|verify|complete)|account/identifiers/(?:request|verify)|password/(?:forgot|reset)|signup-config|otp/(?:request|verify)|terms|me|login|refresh)$ {
       limit_req zone=auth_rl burst=20 nodelay;
-      set $up ${UPSTREAM_AUTH};
+      set $up ${UPSTREAM_AUTH_CREATOR};
       rewrite ^/api/auth/(.*)$ /$1 break;
       proxy_pass $up;
       proxy_set_header X-Auth-Persona "";
@@ -196,6 +197,7 @@ http {
     listen 80;
     # ADMIN_DOMAIN_ALIASES: optional extra hostnames (space separated), e.g. a legacy admin host.
     server_name ${ADMIN_DOMAIN} ${ADMIN_DOMAIN_ALIASES};
+    set $auth_upstream ${UPSTREAM_AUTH_ADMIN};
     error_page 429 = @rate_limited;
     include /etc/nginx/snippets/security-headers.conf;
 

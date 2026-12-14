@@ -5,6 +5,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://marketplace:marketplace@localhost:5432/notifications"
     auth_service_url: str = "http://auth:8000"
+    customer_auth_service_url: str = "http://auth:8000"
+    creator_auth_service_url: str = "http://creator-auth:8000"
+    seller_auth_service_url: str = "http://seller-auth:8000"
+    admin_auth_service_url: str = "http://admin-auth:8000"
     public_base_url: str = "http://shop.local"
     admin_base_url: str = "http://admin.shop.local"
     # White-label: env SHOP_NAME_FA (compose passes BRAND_NAME_FA).

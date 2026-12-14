@@ -851,7 +851,8 @@ def admin_approve(vid: int, body: NoteIn | None = None, payload: dict = Depends(
         db.rollback()
         _err(409, "مجوز الزامی معتبر وجود ندارد: " + "، ".join(selling.license_label(t) for t in lacking), "license_missing")
     p.catalog_vendor_id = _catalog_sync(p, "active")
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "vendor"})
+    # Seller identity is already a vendor in its own Auth database; approval only
+    # changes this profile's selling state.
     p.status, p.selling_blocked_reason, p.catalog_status = "approved", "", "active"
     p.approved_at = p.approved_at or now
     if body and body.note:
@@ -886,7 +887,6 @@ def admin_suspend(vid: int, body: NoteIn | None = None, payload: dict = Depends(
     if p.catalog_vendor_id:
         core.catalog("PATCH", f"/internal/vendors/{p.catalog_vendor_id}", json={"status": "suspended"})
         p.catalog_status = "suspended"
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "customer"})
     p.status = "suspended"
     p.admin_note = (body.note.strip() if body else "") or p.admin_note
     selling.audit(db, p.id, "suspended", actor=payload, diff={"note": p.admin_note})
@@ -904,7 +904,6 @@ def admin_reactivate(vid: int, payload: dict = Depends(require_admin), db: Sessi
     selling.evaluate_block(db, p)
     p.catalog_vendor_id = _catalog_sync(p, selling.desired_catalog_status(p))
     p.catalog_status = selling.desired_catalog_status(p)
-    core.auth("POST", f"/internal/users/{p.user_id}/role", json={"role": "vendor"})
     push_logo(db, p)
     selling.audit(db, p.id, "reactivated", actor=payload)
     db.commit()

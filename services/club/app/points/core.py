@@ -48,41 +48,52 @@ def get_settings(db: Session) -> ClubSettings:
     return row
 
 
-def ensure_account(db: Session, user_id: int) -> ClubAccount:
+def ensure_account(db: Session, user_id: int, user_realm: str = "customer") -> ClubAccount:
     user_id = int(user_id)
-    row = db.get(ClubAccount, user_id)
+    user_realm = _valid_user_realm(user_realm)
+    row = db.get(ClubAccount, (user_realm, user_id))
     if row is not None:
         return row
     dialect = db.bind.dialect.name if db.bind is not None else ""
     if dialect == "postgresql":
         from sqlalchemy.dialects.postgresql import insert
-        db.execute(insert(ClubAccount).values(user_id=user_id, balance_cache=0).on_conflict_do_nothing(
-            index_elements=["user_id"]))
+        db.execute(insert(ClubAccount).values(user_realm=user_realm, user_id=user_id, balance_cache=0).on_conflict_do_nothing(
+            index_elements=["user_realm", "user_id"]))
     elif dialect == "sqlite":
         from sqlalchemy.dialects.sqlite import insert
-        db.execute(insert(ClubAccount).values(user_id=user_id, balance_cache=0).on_conflict_do_nothing(
-            index_elements=["user_id"]))
+        db.execute(insert(ClubAccount).values(user_realm=user_realm, user_id=user_id, balance_cache=0).on_conflict_do_nothing(
+            index_elements=["user_realm", "user_id"]))
     else:
-        db.add(ClubAccount(user_id=user_id, balance_cache=0))
+        db.add(ClubAccount(user_realm=user_realm, user_id=user_id, balance_cache=0))
         db.flush()
-    return db.query(ClubAccount).filter_by(user_id=user_id).one()
+    return db.query(ClubAccount).filter_by(user_realm=user_realm, user_id=user_id).one()
 
 
-def lock_account(db: Session, user_id: int) -> ClubAccount:
-    ensure_account(db, user_id)
-    return (db.query(ClubAccount).filter(ClubAccount.user_id == int(user_id))
+def _valid_user_realm(user_realm: str) -> str:
+    realm = str(user_realm or "customer").strip().lower()
+    if realm not in {"customer", "creator"}:
+        raise ValueError("unsupported club points owner realm")
+    return realm
+
+
+def lock_account(db: Session, user_id: int, user_realm: str = "customer") -> ClubAccount:
+    user_realm = _valid_user_realm(user_realm)
+    ensure_account(db, user_id, user_realm)
+    return (db.query(ClubAccount).filter(ClubAccount.user_realm == user_realm, ClubAccount.user_id == int(user_id))
             .with_for_update().populate_existing().one())
 
 
-def balance(db: Session, user_id: int, now: datetime | None = None) -> int:
+def balance(db: Session, user_id: int, now: datetime | None = None, user_realm: str = "customer") -> int:
+    user_realm = _valid_user_realm(user_realm)
     now = now or now_utc()
     return int(db.query(func.coalesce(func.sum(ClubBatch.points_left), 0)).filter(
-        ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
+        ClubBatch.user_realm == user_realm, ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
         (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now),
     ).scalar() or 0)
 
 
 def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
+              user_realm: str = "customer",
               now: datetime | None = None, ledger_kind: str = "spend",
               actor: str = "system", note: str = "مصرف امتیاز به ترتیب انقضا") -> list[tuple[int, int]]:
     """Consume batches in expiry order. Fails before writing if the wallet is insufficient."""
@@ -93,10 +104,12 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
     if not reference:
         raise ValueError("a stable spend reference is required")
     ref_type = f"{ledger_kind}:{reference[:36]}"
-    account = lock_account(db, user_id)
-    if db.query(ClubLedger.id).filter(ClubLedger.kind == ledger_kind, ClubLedger.ref_type == ref_type).first():
+    user_realm = _valid_user_realm(user_realm)
+    account = lock_account(db, user_id, user_realm)
+    if db.query(ClubLedger.id).filter(ClubLedger.user_realm == user_realm, ClubLedger.kind == ledger_kind,
+                                      ClubLedger.ref_type == ref_type).first():
         return []
-    rows = db.query(ClubBatch).filter(ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
+    rows = db.query(ClubBatch).filter(ClubBatch.user_realm == user_realm, ClubBatch.user_id == int(user_id), ClubBatch.status == "available",
         ClubBatch.points_left > 0, (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now))\
         .with_for_update().populate_existing().all()
     far_future = datetime.max.replace(tzinfo=timezone.utc)
@@ -111,18 +124,18 @@ def fifo_take(db: Session, user_id: int, points: int, *, reference: str,
         row.points_left -= amount
         need -= amount
         taken.append((row.id, amount))
-        db.add(ClubLedger(user_id=int(user_id), kind=ledger_kind, channel=row.channel, points=-amount,
+        db.add(ClubLedger(user_realm=user_realm, user_id=int(user_id), kind=ledger_kind, channel=row.channel, points=-amount,
                           batch_id=row.id, ref_type=ref_type, ref_id=row.id,
                           note=note, actor=actor, created_at=now))
     db.flush()
-    account.balance_cache = balance(db, user_id, now)
+    account.balance_cache = balance(db, user_id, now, user_realm)
     return taken
 
 
 def credit(db: Session, user_id: int, points: int, kind: str, ref_type: str, ref_id: int,
            channel: str = "retail", expires_days: int | None = None, *,
            batch: ClubBatch | None = None, note: str = "", actor: str = "system",
-           now: datetime | None = None) -> ClubBatch | None:
+           now: datetime | None = None, user_realm: str = "customer") -> ClubBatch | None:
     """Atomically create spendable points, their source ledger row, and cached balance."""
     points = int(points)
     if points <= 0:
@@ -130,18 +143,20 @@ def credit(db: Session, user_id: int, points: int, kind: str, ref_type: str, ref
     if not ref_type or len(ref_type) > 48:
         raise ValueError("a stable ledger reference type is required")
     now = now or now_utc()
-    account = lock_account(db, user_id)
-    existing = db.query(ClubLedger).filter_by(kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first()
+    user_realm = _valid_user_realm(user_realm)
+    account = lock_account(db, user_id, user_realm)
+    existing = db.query(ClubLedger).filter_by(user_realm=user_realm, kind=kind, ref_type=ref_type,
+                                               ref_id=int(ref_id)).first()
     if existing:
         return db.get(ClubBatch, existing.batch_id) if existing.batch_id else batch
     if batch is None:
-        batch = ClubBatch(user_id=int(user_id), points_total=points, points_left=points, status="available",
+        batch = ClubBatch(user_realm=user_realm, user_id=int(user_id), points_total=points, points_left=points, status="available",
             channel=channel, source_kind=kind[:24], earned_at=now, finalize_at=now,
             expires_at=expiry_at(now, expires_days))
         db.add(batch)
         db.flush()
     else:
-        if int(batch.user_id) != int(user_id):
+        if int(batch.user_id) != int(user_id) or batch.user_realm != user_realm:
             raise ValueError("credit batch belongs to another account")
         batch.points_total = points
         batch.points_left = points
@@ -149,26 +164,28 @@ def credit(db: Session, user_id: int, points: int, kind: str, ref_type: str, ref
         batch.channel = channel
         batch.earned_at = now
         batch.expires_at = expiry_at(now, expires_days)
-    ledger = ClubLedger(user_id=int(user_id), kind=kind, channel=channel, points=points,
+    ledger = ClubLedger(user_realm=user_realm, user_id=int(user_id), kind=kind, channel=channel, points=points,
         batch_id=batch.id, ref_type=ref_type, ref_id=int(ref_id), note=note, actor=actor, created_at=now)
     db.add(ledger)
     db.flush()
     batch.source_ledger_id = ledger.id
-    account.balance_cache = balance(db, user_id, now)
+    account.balance_cache = balance(db, user_id, now, user_realm)
     return batch
 
 
 def reverse_batch(db: Session, user_id: int, batch: ClubBatch, points: int, *, kind: str,
-                  ref_type: str, ref_id: int, note: str = "", now: datetime | None = None) -> int:
+                  ref_type: str, ref_id: int, note: str = "", now: datetime | None = None,
+                  user_realm: str = "customer") -> int:
     """Reverse a finalized batch under the account lock; record shortages without negative balance."""
     delta = max(0, int(points))
     if delta == 0:
         return 0
     now = now or now_utc()
-    account = lock_account(db, user_id)
-    row = (db.query(ClubBatch).filter_by(id=batch.id, user_id=int(user_id))
+    user_realm = _valid_user_realm(user_realm)
+    account = lock_account(db, user_id, user_realm)
+    row = (db.query(ClubBatch).filter_by(id=batch.id, user_id=int(user_id), user_realm=user_realm)
            .with_for_update().populate_existing().one())
-    if db.query(ClubLedger.id).filter_by(kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first():
+    if db.query(ClubLedger.id).filter_by(user_realm=user_realm, kind=kind, ref_type=ref_type, ref_id=int(ref_id)).first():
         return 0
     pending = row.status == "pending"
     deducted = min(delta, max(0, int(row.points_left or 0))) if row.status == "available" else 0
@@ -177,10 +194,10 @@ def reverse_batch(db: Session, user_id: int, batch: ClubBatch, points: int, *, k
         row.shortfall_points = int(row.shortfall_points or 0) + delta - deducted
     if row.status in ("pending", "available") and row.points_left == 0:
         row.status = "reversed"
-    db.add(ClubLedger(user_id=int(user_id), kind=kind, channel=row.channel, points=-delta,
+    db.add(ClubLedger(user_realm=user_realm, user_id=int(user_id), kind=kind, channel=row.channel, points=-delta,
         batch_id=row.id, ref_type=ref_type, ref_id=int(ref_id), note=note, actor="worker", created_at=now))
     db.flush()
-    account.balance_cache = balance(db, user_id, now)
+    account.balance_cache = balance(db, user_id, now, user_realm)
     return deducted
 
 
@@ -191,7 +208,7 @@ def expire_due(db: Session, now: datetime | None = None, limit: int = 500) -> in
                                          ClubBatch.expires_at, ClubBatch.id).limit(limit).all()
     expired = 0
     for candidate in rows:
-        account = lock_account(db, candidate.user_id)
+        account = lock_account(db, candidate.user_id, candidate.user_realm)
         batch = (db.query(ClubBatch).filter_by(id=candidate.id)
                  .with_for_update().populate_existing().first())
         if not batch or batch.status != "available" or not batch.expires_at or _aware(batch.expires_at) > now:
@@ -202,10 +219,10 @@ def expire_due(db: Session, now: datetime | None = None, limit: int = 500) -> in
             continue
         batch.points_left = 0
         batch.status = "expired"
-        db.add(ClubLedger(user_id=batch.user_id, kind="expire", channel=batch.channel, points=-points,
+        db.add(ClubLedger(user_realm=batch.user_realm, user_id=batch.user_id, kind="expire", channel=batch.channel, points=-points,
                           ref_type="batch", ref_id=batch.id, note="انقضای امتیاز", actor="system", created_at=now))
         db.flush()
-        account.balance_cache = balance(db, batch.user_id, now)
+        account.balance_cache = balance(db, batch.user_id, now, batch.user_realm)
         expired += 1
     db.flush()
     return expired

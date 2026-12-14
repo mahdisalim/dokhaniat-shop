@@ -37,6 +37,7 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         {
             "event": "creator_review_status",
             "user_id": 42,
+            "user_realm": "creator",
             "channels": ["email"],
             "data": {"item_fa": "پروفایل تولیدکننده", "status_fa": "تأیید شد", "reason": ""},
             "idempotency_key": "creator-review:decision-7",
@@ -44,6 +45,7 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         {
             "event": "withdrawal_status",
             "user_id": 42,
+            "user_realm": "creator",
             "channels": ["email", "sms"],
             "data": {"withdrawal_id": 9, "amount_toman": 125000, "status_fa": "واریز شد", "variant": "paid"},
             "idempotency_key": "wallet-withdrawal:9:paid",
@@ -51,6 +53,7 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         {
             "event": "withdrawal_status",
             "user_id": 42,
+            "user_realm": "creator",
             "channels": ["email", "sms"],
             "data": {"withdrawal_id": 10, "amount_toman": 80000, "status_fa": "رد شد", "variant": "rejected"},
             "idempotency_key": "wallet-withdrawal:10:rejected",
@@ -58,6 +61,7 @@ def test_creator_review_and_withdrawal_notifications_build_idempotent_payloads(m
         {
             "event": "withdrawal_status",
             "user_id": 42,
+            "user_realm": "creator",
             "channels": ["email"],
             "data": {"withdrawal_id": 11, "amount_toman": 50000, "status_fa": "در حال بررسی", "variant": "requested"},
             "idempotency_key": "wallet-withdrawal:11:requested",

@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.identity_security import decode_access_token, require_admin as require_admin_principal
 from app.db import get_db
 from app.jalali import TEHRAN, to_jalali
 from app.points import core, engine as points_engine
@@ -31,13 +32,14 @@ def require_admin(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) 
     if creds is None:
         raise HTTPException(401, detail="برای ادامه وارد حساب مدیر شوید")
     try:
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = decode_access_token(creds.credentials)
     except jwt.InvalidTokenError as exc:
         raise HTTPException(401, detail="نشست شما نامعتبر است؛ دوباره وارد شوید") from exc
     if payload.get("type") != "access":
         raise HTTPException(401, detail="نشست شما نامعتبر است؛ دوباره وارد شوید")
     if payload.get("role") not in ("super_admin", "admin"):
         raise HTTPException(403, detail="دسترسی فقط برای مدیر فروشگاه مجاز است")
+    require_admin_principal(payload)
     return payload
 
 
@@ -144,6 +146,7 @@ class GrantIn(BaseModel):
 class AdjustmentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: int = Field(ge=1)
+    user_realm: str = Field(default="customer", pattern="^(customer|creator)$")
     points: int
     reason: str = Field(min_length=3, max_length=255)
 
@@ -401,18 +404,22 @@ def disable_referral_campaign(row_id: int, _: dict = Depends(require_admin), db:
 
 
 @router.get("/customers")
-def list_customers(q: str | None = None, limit: int = Query(100, ge=1, le=500),
+def list_customers(q: str | None = None, user_realm: str = Query("customer", pattern="^(customer|creator)$"),
+                   limit: int = Query(100, ge=1, le=500),
                    _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    query = db.query(ClubAccount)
+    query = db.query(ClubAccount).filter(ClubAccount.user_realm == user_realm)
     if q:
         if not q.isdigit():
             return []
         query = query.filter(ClubAccount.user_id == int(q))
     rows = query.order_by(ClubAccount.user_id.desc()).limit(limit).all()
-    return [{"user_id": row.user_id, "balance": core.balance(db, row.user_id), "tier_id": row.tier_id,
-             "ledger_entries": db.query(func.count(ClubLedger.id)).filter(ClubLedger.user_id == row.user_id).scalar() or 0,
+    return [{"user_id": row.user_id, "user_realm": row.user_realm,
+             "balance": core.balance(db, row.user_id, user_realm=user_realm), "tier_id": row.tier_id,
+             "ledger_entries": db.query(func.count(ClubLedger.id)).filter(
+                 ClubLedger.user_realm == user_realm, ClubLedger.user_id == row.user_id).scalar() or 0,
              "points_earned": db.query(func.coalesce(func.sum(ClubLedger.points), 0)).filter(
-                 ClubLedger.user_id == row.user_id, ClubLedger.points > 0).scalar() or 0} for row in rows]
+                 ClubLedger.user_realm == user_realm, ClubLedger.user_id == row.user_id,
+                 ClubLedger.points > 0).scalar() or 0} for row in rows]
 
 
 @router.post("/adjust")
@@ -422,19 +429,21 @@ def adjust_points(body: AdjustmentIn, admin: dict = Depends(require_admin), db: 
     if body.points > 0:
         core.credit(db, body.user_id, body.points, "adjust", f"admin_adjust:{event}", 0,
                     "retail", _settings(db).expiry_days, note=body.reason,
-                    actor=str(admin.get("sub") or "admin"), now=now)
+                    actor=str(admin.get("sub") or "admin"), now=now, user_realm=body.user_realm)
     else:
         needed = -body.points
         try:
             core.fifo_take(db, body.user_id, needed, reference=f"admin-adjust:{event}", now=now,
-                ledger_kind="adjust", actor=str(admin.get("sub") or "admin"), note=body.reason)
+                ledger_kind="adjust", actor=str(admin.get("sub") or "admin"), note=body.reason,
+                user_realm=body.user_realm)
         except ValueError:
             db.rollback()
             raise HTTPException(409, detail={"code": "insufficient_points"})
-    account = core.ensure_account(db, body.user_id)
-    account.balance_cache = core.balance(db, body.user_id, now)
+    account = core.ensure_account(db, body.user_id, body.user_realm)
+    account.balance_cache = core.balance(db, body.user_id, now, body.user_realm)
     db.commit()
-    return {"user_id": body.user_id, "balance": account.balance_cache, "adjusted": body.points}
+    return {"user_id": body.user_id, "user_realm": body.user_realm,
+            "balance": account.balance_cache, "adjusted": body.points}
 
 
 @router.post("/reverse/{vendor_order_id}")
@@ -474,7 +483,7 @@ def report_overview(_: dict = Depends(require_admin), db: Session = Depends(get_
     settings_row = _settings(db)
     db.commit()
     return {"enabled": settings_row.enabled,
-        "customers": db.query(func.count(ClubAccount.user_id)).scalar() or 0,
+        "customers": db.query(func.count(ClubAccount.user_id)).filter(ClubAccount.user_realm == "customer").scalar() or 0,
         "active_tiers": db.query(func.count(ClubTier.id)).filter(ClubTier.active.is_(True)).scalar() or 0,
         "active_rewards": db.query(func.count(ClubReward.id)).filter(ClubReward.active.is_(True)).scalar() or 0,
         "active_subscriptions": db.query(func.count(Subscription.id)).filter(Subscription.status == "active",

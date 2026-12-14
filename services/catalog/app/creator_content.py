@@ -38,14 +38,14 @@ class Submission(BaseModel):
 def sync_author(user_id: int, body: Byline, db: Session = Depends(get_db)):
     author = db.scalar(
         select(Author)
-        .where(Author.kind == "creator", Author.user_id == user_id)
+        .where(Author.kind == "creator", Author.user_realm == "creator", Author.user_id == user_id)
         .with_for_update()
     )
     collision = db.scalar(select(Author).where(Author.slug == body.slug))
     if collision and collision != author:
         raise HTTPException(409)
     if not author:
-        author = Author(user_id=user_id, kind="creator")
+        author = Author(user_id=user_id, user_realm="creator", kind="creator")
         db.add(author)
     author.slug, author.display_name_fa, author.bio_fa = (
         body.slug,
@@ -76,7 +76,7 @@ def sync_author(user_id: int, body: Byline, db: Session = Depends(get_db)):
 def sync_article(ref: int, body: Submission, db: Session = Depends(get_db)):
     author = db.scalar(
         select(Author)
-        .where(Author.kind == "creator", Author.user_id == body.user_id)
+        .where(Author.kind == "creator", Author.user_realm == "creator", Author.user_id == body.user_id)
         .with_for_update()
     )
     if not author or (body.published and not author.is_active):
@@ -155,7 +155,7 @@ async def sync_avatar(user_id: int, file: UploadFile, db: Session = Depends(get_
 
     author = db.scalar(
         select(Author)
-        .where(Author.kind == "creator", Author.user_id == user_id)
+        .where(Author.kind == "creator", Author.user_realm == "creator", Author.user_id == user_id)
         .with_for_update()
     )
     if not author:

@@ -416,7 +416,9 @@ def run_once(client: httpx.Client | None = None) -> int:
                 point_notifications.append({
                     "event": "club_points_final",
                     "user_id": int(batch.user_id),
-                    "data": {"points": int(batch.points_total), "balance": core.balance(db, int(batch.user_id), finalize_at)},
+                    "user_realm": batch.user_realm,
+                    "data": {"points": int(batch.points_total), "balance": core.balance(
+                        db, int(batch.user_id), finalize_at, batch.user_realm)},
                     "idempotency_key": f"club:points-final:{int(batch.id)}",
                 })
             processed += referral_engine.finalize_due(db, client, setting, notifications=reward_notifications)
@@ -436,6 +438,7 @@ def run_once(client: httpx.Client | None = None) -> int:
                 expiry_notifications = [{
                     "event": "club_points_expiring",
                     "user_id": int(batch.user_id),
+                    "user_realm": batch.user_realm,
                     "data": {"points": int(batch.points_left), "expires_at": _jalali_date(batch.expires_at)},
                     "idempotency_key": f"club:points-expiring:{int(batch.id)}",
                 } for batch in expiring]
@@ -447,7 +450,8 @@ def run_once(client: httpx.Client | None = None) -> int:
             db.commit()
             for notice in point_notifications + expiry_notifications + reward_notifications:
                 notify_client.send(notice["event"], user_id=notice["user_id"], data=notice["data"],
-                                   idempotency_key=notice["idempotency_key"])
+                                   idempotency_key=notice["idempotency_key"],
+                                   user_realm=notice.get("user_realm", "customer"))
             return processed
     except Exception:
         log.exception("club worker iteration failed")

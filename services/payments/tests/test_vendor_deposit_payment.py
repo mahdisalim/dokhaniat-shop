@@ -17,7 +17,7 @@ def _start_deposit(monkeypatch, *, amount=2500, key="vendor-deposit-w4-1"):
     return base.client.post("/pay", json={
         "purpose": "vendor_deposit", "subject_id": 77, "amount_toman": amount,
         "gateway_code": "fake", "idempotency_key": key,
-    }, headers=base.auth())
+    }, headers=base.auth("seller"))
 
 
 def test_vendor_deposit_gateway_callback_is_idempotent(monkeypatch):
@@ -53,7 +53,9 @@ def test_vendor_deposit_gateway_callback_is_idempotent(monkeypatch):
     assert len([url for url, _ in base.FakeClient.post_bodies if str(url).endswith("/deposits")]) == 1
     db = base.TestingSession()
     try:
-        assert db.get(Payment, data["payment_id"]).status == "paid"
+        saved = db.get(Payment, data["payment_id"])
+        assert saved.status == "paid"
+        assert saved.user_realm == "seller"
     finally:
         db.close()
 
