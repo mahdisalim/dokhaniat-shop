@@ -73,8 +73,12 @@ try {
     });
     assert(response && response.status() < 500, realm + ' host did not serve its panel');
     assert(new URL(desktopPage.url()).hostname === new URL(url).hostname, realm + ' host routing changed the hostname');
-    await desktopPage.waitForFunction(() => (document.body?.innerText || '').trim().length > 0, null, { timeout: 15000 });
-    assert((await desktopPage.locator('body').innerText()).trim().length > 0, realm + ' panel rendered an empty page');
+    let panelText = '';
+    for (let attempt = 0; attempt < 30 && !panelText.trim(); attempt += 1) {
+      panelText = await desktopPage.locator('body').innerText().catch(() => '');
+      if (!panelText.trim()) await desktopPage.waitForTimeout(500);
+    }
+    assert(panelText.trim().length > 0, realm + ' panel rendered an empty page');
     console.log('PASS isolated client reached ' + realm + ' panel by host name');
   }
 
