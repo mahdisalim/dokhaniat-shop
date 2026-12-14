@@ -88,7 +88,7 @@ compose_database_container() {
       -f "$ROOT_DIR/docker-compose.yml" ps -q "$service" 2>/dev/null | tail -1
     return
   fi
-  vendor_project="$(fileval VENDOR_COMPOSE_PROJECT "$VENDOR_ENV_FILE")"
+  vendor_project="$(vendor_envval VENDOR_COMPOSE_PROJECT)"
   vendor_project="${vendor_project:-marketplace-vendor}"
   docker compose --env-file "$ENV_FILE" --env-file "$VENDOR_ENV_FILE" --project-name "$vendor_project" \
     -f "$ROOT_DIR/compose.vendor.yml" ps -q "$service" 2>/dev/null | tail -1

@@ -75,7 +75,7 @@ export BACKUP_ENV_FILE="$TMP_DIR/.env"
 export VENDOR_ENV_FILE="$TMP_DIR/.env.vendor"
 export BACKUP_HELPER_IMAGE=postgres:16-alpine
 
-BACKUP_AUTH_REALMS_REQUIRED=1 BACKUP_DIR="$TMP_DIR/backups-present" \
+VENDOR_COMPOSE_PROJECT=testvendor-runtime BACKUP_AUTH_REALMS_REQUIRED=1 BACKUP_DIR="$TMP_DIR/backups-present" \
   "$ROOT_DIR/scripts/backup.sh" > "$TMP_DIR/backup-present.log"
 backup_dir=("$TMP_DIR/backups-present"/daily/*/)
 [[ ${#backup_dir[@]} == 1 ]]
@@ -88,6 +88,7 @@ for realm in customer creator admin seller; do
   grep -Fqx "$realm$(printf '\t')backed_up" "$backup_dir/auth-realms-status.txt"
 done
 grep -q "orders-b2b-media volume testproject_orders_b2b_media is absent; skipped" "$TMP_DIR/backup-present.log"
+grep -q -- '--project-name testvendor-runtime' "$DOCKER_CALL_LOG"
 if find "$TMP_DIR/backups-present" -type f \( -name '.env*' -o -name '*VENDOR_DATA_KEY*' \) | grep -q .; then
   echo "secret file was copied into the backup" >&2
   exit 1
