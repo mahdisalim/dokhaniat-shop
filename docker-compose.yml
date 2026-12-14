@@ -295,7 +295,7 @@ services:
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
-      # Local fallback is DevLog only when explicitly selected; auto fails closed if notifications is down.
+      # SMS OTP goes directly from this Auth realm to its provider key; auto fails closed on delivery errors.
       SMS_PROVIDER: ${SMS_PROVIDER:-auto}
       # Local fallback when notifications is unreachable: real SMTP, never devlog (no codes in logs).
       MAIL_PROVIDER: ${AUTH_MAIL_PROVIDER:-smtp}

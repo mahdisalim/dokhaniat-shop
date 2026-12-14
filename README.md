@@ -65,6 +65,10 @@ docker compose up -d --build
 
 - ویترین: `http://$SHOP_DOMAIN` و پنل مدیریت: `http://$ADMIN_DOMAIN` (از طریق reverse proxy میزبان یا
   `GATEWAY_BIND`، پیش‌فرض `127.0.0.1:8090`).
+- برای اجرای محلی بدون DNS عمومی، نام‌های `SHOP_DOMAIN`، `ADMIN_DOMAIN`، `CREATOR_DOMAIN` و `VENDOR_DOMAIN`
+  را در فایل hosts سیستمِ بازکنندهٔ مرورگر به نشانی میزبان Gateway نگاشت کنید؛ روی همان ماشین مقدار `127.0.0.1`
+  و روی کلاینتی که به VM وصل می‌شود، نشانی میزبان reverse proxy را به کار ببرید. CI نیز با هدر `Host` و نگاشت
+  موقت hosts مرورگر مسیرها را بدون DNS عمومی آزمایش می‌کند.
 - رمز اولین مدیر کل هنگام اولین اجرا در `secrets/ADMIN_CREDENTIALS.txt` ساخته می‌شود (در گیت نیست).
 - مایگریشن‌ها در سرویس‌های یک‌بارهٔ `*-migrate` اجرا می‌شوند.
 - پیش از استقرار، `scripts/predeploy-check.sh` را اجرا کنید. در صورت فعال بودن پروفایل Wallet، از `WALLET_PGDATA_VOLUME` و `WALLET_WAL_ARCHIVE_VOLUME` نسخهٔ پشتیبان بگیرید؛ جزئیات در [ops/README.md](ops/README.md) است.
@@ -81,11 +85,11 @@ docker compose up -d --build
 ### اکوسیستم فروشندگان (استک جدا)
 
 ```bash
-cp .env.vendor.example .env.vendor   # JWT_SECRET و INTERNAL_API_TOKEN همان مقادیر هسته؛ رمز دیتابیس جدید
+cp .env.vendor.example .env.vendor   # چهار کلید JWT، INTERNAL_API_TOKEN و ADMIN_DIRECTORY_TOKEN را عیناً از .env هسته کپی کنید؛ رمز دیتابیس فروشنده جداست
 docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
 ```
 
-برای پیامک OTP فروشنده، `SELLER_KAVENEGAR_API_KEY` را در `.env.vendor` با همان اعتبار فعلی پر کنید؛ این متغیر مستقل است و بعداً می‌تواند اعتبار جداگانه داشته باشد. متغیرهای `CUSTOMER_KAVENEGAR_API_KEY` و `CREATOR_KAVENEGAR_API_KEY` نیز در `.env` چنین امکانی می‌دهند. اگر متغیر اختصاصی خالی باشد، تنظیم فعلی `KAVENEGAR_API_KEY` استفاده می‌شود.
+برای پیامک OTP فروشنده، `SELLER_KAVENEGAR_API_KEY` را در `.env.vendor` با همان اعتبار فعلی پر کنید؛ این متغیر مستقل است و بعداً می‌تواند اعتبار جداگانه داشته باشد. متغیرهای `CUSTOMER_KAVENEGAR_API_KEY` و `CREATOR_KAVENEGAR_API_KEY` نیز در `.env` چنین امکانی می‌دهند. اگر کلید عمومی `KAVENEGAR_API_KEY` در محیط همان اجرای Compose در دسترس باشد، کلید اختصاصی خالی از آن استفاده می‌کند؛ در دستور استک فروشنده که فقط `.env.vendor` را می‌خواند، اعتبار را در `SELLER_KAVENEGAR_API_KEY` بگذارید.
 
 - کانتینرها (پیشوند `VENDOR_CONTAINER_PREFIX`): `vendor-postgres`، `vendor-migrate`، `vendor`،
   `vendor-worker`، `vendor-panel`، `vendor-gateway`. پنل فروشنده روی `http://$VENDOR_DOMAIN`.
@@ -103,11 +107,11 @@ docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
   در `LICENSE_TYPES_JSON` (⚖ نیاز به بررسی حقوقی).
 - گام ۲a.۱ (ثبت‌نام فروشنده فقط با موبایل): فروشنده فقط با شماره موبایل + کد پیامکی ثبت‌نام می‌کند
   (`/api/auth/vendor/*` فقط روی درگاه فروشنده؛ ثبت‌نام مشتری با ایمیل بدون تغییر). کلید `VENDOR_PHONE_SIGNUP_MODE`
-  در `.env` هسته (`auto` = تابع `PHONE_SIGNUP_MODE`). `OTP_DEV_ECHO` پیش‌فرض خاموش است و فقط برای QA با allowlist صریح
+  در `.env.vendor` برای استک فروشنده (`auto` = تابع `PHONE_SIGNUP_MODE` و وجود کلید SMS). `OTP_DEV_ECHO` پیش‌فرض خاموش است و فقط برای QA با allowlist صریح
   شناسه‌های آزمایشی مجاز است؛ برای کاربران واقعی و محیط عملیاتی باید خاموش بماند. **برای پیامک واقعی سرویس پیامک
-  (`KAVENEGAR_API_KEY`) لازم است.** ایمیل اعلان‌ها اختیاری است و در پنل
+  (کلید اختصاصی `SELLER_KAVENEGAR_API_KEY` یا کلید مشترک `KAVENEGAR_API_KEY`) لازم است.** ایمیل اعلان‌ها اختیاری است و در پنل
   («تنظیمات اعلان‌ها») با کد تأیید اضافه می‌شود؛ ارسال ایمیل با `VENDOR_EMAIL_ENABLED` در `.env.vendor` (پیش‌فرض
-  `false`). اعلان‌های داخل پنل و پیامک همیشه فعال‌اند.
+  `false`). اعلان‌های داخل پنل فعال‌اند؛ قالب‌های SMS اعلان حفظ شده‌اند اما ارسال SMS غیر OTP به‌طور پیش‌فرض غیرفعال است.
 
 ### نویسندگان بلاگ و آواتار
 
@@ -137,7 +141,7 @@ docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
 
 ## پیامک و ایمیل ورود
 
-در محیط واقعی، `SMS_PROVIDER=auto` به مسیر تحویل notifications می‌رود و فقط در صورت تأیید تحویل کد، درخواست ثبت‌نام موفق می‌شود؛ فالبک محلی فقط با انتخاب صریح `SMS_PROVIDER=devlog` برای QA فعال است و کد را در لاگ ماسک می‌کند. ثبت‌نام تلفنی در حالت `PHONE_SIGNUP_MODE=auto` تا زمان تنظیم `KAVENEGAR_API_KEY` خاموش می‌ماند. برای پیامک واقعی، `KAVENEGAR_API_KEY`، `KAVENEGAR_OTP_TEMPLATE` و در صورت نیاز `KAVENEGAR_SENDER` را تنظیم کنید؛ قالب‌های `KAVENEGAR_SIGNUP_TEMPLATE`، `KAVENEGAR_LOGIN_TEMPLATE`، `KAVENEGAR_RESET_TEMPLATE` و `KAVENEGAR_VERIFY_TEMPLATE` اختیاری‌اند و به قالب عمومی برمی‌گردند.
+در محیط واقعی، `SMS_PROVIDER=auto` کد OTP را مستقیماً از Auth همان حوزه به Kavenegar می‌فرستد؛ اگر اعتبار یا تحویل فراهم نباشد، درخواست موفق گزارش نمی‌شود. پیامک‌های OTP مشتری، تولیدکننده، فروشنده و ادمین تنظیم کلید مستقل دارند: `CUSTOMER_KAVENEGAR_API_KEY`، `CREATOR_KAVENEGAR_API_KEY`، `SELLER_KAVENEGAR_API_KEY` و `ADMIN_KAVENEGAR_API_KEY`. برای شروع می‌توانند به اعتبار فعلی اشاره کنند؛ مقدار اختصاصی خالی از `KAVENEGAR_API_KEY` مشترک استفاده می‌کند. ثبت‌نام تلفنی در حالت `PHONE_SIGNUP_MODE=auto` تا زمان تنظیم یکی از این کلیدها یا کلید مشترک خاموش می‌ماند. `SMS_PROVIDER=devlog` فقط برای QA محلی است و کد را در لاگ ماسک می‌کند. قالب‌های `KAVENEGAR_OTP_TEMPLATE`، `KAVENEGAR_SIGNUP_TEMPLATE`، `KAVENEGAR_LOGIN_TEMPLATE`، `KAVENEGAR_RESET_TEMPLATE` و `KAVENEGAR_VERIFY_TEMPLATE` به همان فرمت موجود متصل‌اند.
 
 برای ایمیل واقعی، `AUTH_MAIL_PROVIDER=smtp` و `NOTIF_MAIL_PROVIDER=auto` را همراه `SMTP_HOST`، `SMTP_PORT`، `SMTP_USER`، `SMTP_PASSWORD` و `SMTP_FROM` تنظیم کنید. در نبود تحویل، سرویس موفقیت ساختگی گزارش نمی‌کند. `FEATURE_CREATORS` مقدارهای `true`، `on` و `1` را می‌پذیرد.
 
