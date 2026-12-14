@@ -12,6 +12,7 @@ const password = randomUUID();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  extraHTTPHeaders: process.env.E2E_CLIENT_IP ? { 'X-Real-IP': process.env.E2E_CLIENT_IP } : {},
 });
 const page = await context.newPage();
 
