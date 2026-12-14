@@ -1,4 +1,4 @@
-"""Read-only club API smoke checks. Requires CLUB_BASE_URL and a customer access token."""
+"""Club API smoke checks. The status GET can initialize settings if absent."""
 from __future__ import annotations
 import os
 import sys

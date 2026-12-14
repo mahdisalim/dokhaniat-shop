@@ -2,7 +2,9 @@
 
 The club service owns its database and processes orders asynchronously. It is intentionally
 disabled unless the Compose `club` profile is selected and its `club_settings.enabled` value is
-turned on by the future admin flow. Checkout never waits for this service.
+turned on. The admin panel includes a Club settings control; its availability in a particular
+deployment depends on that deployment's profiles and feature flags. Points processing is asynchronous;
+checkout can also make time-limited synchronous requests for Club pricing and perks when configured.
 
 ```sh
 docker compose --profile club up -d --build club club-worker

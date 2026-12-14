@@ -11,6 +11,8 @@ postal code is required only when in-person pickup is enabled. These fields are 
 columns; an existing approved vendor with missing postal data stays active and sees a completion
 reminder until the information is updated.
 
+`VENDOR_PICKUP_ENABLED` defaults to false independently in this service and Orders. Check both runtime configurations when diagnosing pickup. The current seller-panel UI hides pickup regardless of the flag; the planned change is tracked in PR #71 and is not part of this main revision. Existing order snapshots are not controlled by the new-order flag.
+
 | Route | Who |
 |---|---|
 | `POST /applications` (start a draft), `GET/PATCH /me` | logged-in user (core JWT) |
