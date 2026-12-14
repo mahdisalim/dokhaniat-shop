@@ -308,6 +308,7 @@ services:
       # Default off. QA only with an explicit allowlist; keep off for real users and production.
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
       OTP_DEV_ECHO_ALLOWLIST: ${OTP_DEV_ECHO_ALLOWLIST:-}
+      OTP_RESEND_COOLDOWN_SEC: ${OTP_RESEND_COOLDOWN_SEC:-60}
       # Required, no default (#5): compose refuses to start without it.
       OTP_PEPPER: ${CUSTOMER_AUTH_OTP_PEPPER:?set CUSTOMER_AUTH_OTP_PEPPER in .env}
       KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
