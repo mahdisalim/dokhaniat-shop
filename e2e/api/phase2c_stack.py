@@ -111,4 +111,3 @@ def development_stack(*, creators=False):
             else:
                 raise RuntimeError(service+" failed to become ready")
         yield urls, env, docker, per_service
-

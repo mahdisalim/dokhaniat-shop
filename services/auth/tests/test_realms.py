@@ -94,4 +94,3 @@ def test_customer_creator_and_seller_can_register_same_phone_in_separate_stores(
     monkeypatch.setattr(settings, "jwt_secret", "creator-test-secret-material-0123456789")
     with pytest.raises(HTTPException):
         decode_token(access_tokens["customer"])
-
