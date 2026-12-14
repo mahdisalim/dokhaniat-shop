@@ -92,10 +92,10 @@ docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
   `VENDOR_MEDIA_VOLUME` است و باید همراه دیتابیس فروشنده پشتیبان‌گیری شود. نوع مجوزها و الزامی‌بودنشان
   در `LICENSE_TYPES_JSON` (⚖ نیاز به بررسی حقوقی).
 - گام ۲a.۱ (ثبت‌نام فروشنده فقط با موبایل): فروشنده فقط با شماره موبایل + کد پیامکی ثبت‌نام می‌کند
-  (`/api/auth/vendor/*` فقط روی درگاه فروشنده؛ ثبت‌نام مشتری با ایمیل بدون تغییر). کلید `VENDOR_PHONE_SIGNUP_MODE`
-  در `.env` هسته (`auto` = تابع `PHONE_SIGNUP_MODE`). `OTP_DEV_ECHO` پیش‌فرض خاموش است و فقط برای QA با allowlist صریح
-  شناسه‌های آزمایشی مجاز است؛ برای کاربران واقعی و محیط عملیاتی باید خاموش بماند. **برای پیامک واقعی سرویس پیامک
-  (`KAVENEGAR_API_KEY`) لازم است.** ایمیل اعلان‌ها اختیاری است و در پنل
+  (`/api/auth/vendor/*` فقط روی درگاه فروشنده؛ ثبت‌نام مشتری با ایمیل بدون تغییر). در استک فروشنده، کلید `VENDOR_PHONE_SIGNUP_MODE`
+  را در `.env.vendor` تنظیم کنید (`auto` پس از پیکربندی کلید پیامک فعال می‌شود). `OTP_DEV_ECHO` پیش‌فرض خاموش است و فقط برای QA با allowlist صریح
+  شناسه‌های آزمایشی مجاز است؛ برای کاربران واقعی و محیط عملیاتی باید خاموش بماند. پیامک OTP مستقیماً از Auth فروشنده به ارائه‌دهنده فرستاده می‌شود؛ برای پیامک واقعی
+  `SELLER_KAVENEGAR_API_KEY` را تنظیم کنید (می‌تواند فعلاً همان اعتبار فعلی باشد). ایمیل اعلان‌ها اختیاری است و در پنل
   («تنظیمات اعلان‌ها») با کد تأیید اضافه می‌شود؛ ارسال ایمیل با `VENDOR_EMAIL_ENABLED` در `.env.vendor` (پیش‌فرض
   `false`). اعلان داخل پنل ثبت می‌شود. پیامک‌های غیر OTP تنها در صورت فعال بودن
   `NOTIF_SMS_NON_OTP_ENABLED`، وجود شماره و آماده بودن ارائه‌دهنده و الگوی مربوط ارسال می‌شوند؛
@@ -129,7 +129,7 @@ docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
 
 ## پیامک و ایمیل ورود
 
-در محیط واقعی، `SMS_PROVIDER=auto` به مسیر تحویل notifications می‌رود و فقط در صورت تأیید تحویل کد، درخواست ثبت‌نام موفق می‌شود؛ فالبک محلی فقط با انتخاب صریح `SMS_PROVIDER=devlog` برای QA فعال است و کد را در لاگ ماسک می‌کند. ثبت‌نام تلفنی در حالت `PHONE_SIGNUP_MODE=auto` تا زمان تنظیم `KAVENEGAR_API_KEY` خاموش می‌ماند. برای پیامک واقعی، `KAVENEGAR_API_KEY`، `KAVENEGAR_OTP_TEMPLATE` و در صورت نیاز `KAVENEGAR_SENDER` را تنظیم کنید؛ قالب‌های `KAVENEGAR_SIGNUP_TEMPLATE`، `KAVENEGAR_LOGIN_TEMPLATE`، `KAVENEGAR_RESET_TEMPLATE` و `KAVENEGAR_VERIFY_TEMPLATE` اختیاری‌اند و به قالب عمومی برمی‌گردند.
+در پیکربندی چهار حوزه، `SMS_PROVIDER=auto` کد OTP را مستقیماً از Auth همان حوزه به Kavenegar می‌فرستد؛ تحویل ناموفق باعث پاسخ موفق ساختگی نمی‌شود. `CUSTOMER_KAVENEGAR_API_KEY`، `CREATOR_KAVENEGAR_API_KEY`، `SELLER_KAVENEGAR_API_KEY` و `ADMIN_KAVENEGAR_API_KEY` تنظیم‌های مستقل‌اند؛ هرکدام می‌توانند فعلاً از اعتبار مشترک موجود استفاده کنند و بعداً جدا شوند. `SMS_PROVIDER=devlog` فقط برای QA محلی است و کد را ماسک می‌کند. قالب‌های `KAVENEGAR_OTP_TEMPLATE`، `KAVENEGAR_SIGNUP_TEMPLATE`، `KAVENEGAR_LOGIN_TEMPLATE`، `KAVENEGAR_RESET_TEMPLATE` و `KAVENEGAR_VERIFY_TEMPLATE` همان قالب‌های فعلی هستند. ایمیل OTP و اعلان‌ها از سرویس Notifications و قالب‌های ایمیل قابل‌ویرایش عبور می‌کنند. پیامک اعلان غیر OTP حفظ شده اما ارسال آن خاموش است.
 
 برای ایمیل واقعی، `AUTH_MAIL_PROVIDER=smtp` و `NOTIF_MAIL_PROVIDER=auto` را همراه `SMTP_HOST`، `SMTP_PORT`، `SMTP_USER`، `SMTP_PASSWORD` و `SMTP_FROM` تنظیم کنید. در نبود تحویل، سرویس موفقیت ساختگی گزارش نمی‌کند. `FEATURE_CREATORS` مقدارهای `true`، `on` و `1` را می‌پذیرد.
 
