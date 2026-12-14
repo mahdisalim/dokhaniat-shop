@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { lookup } from 'node:dns/promises';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const origin = {
@@ -42,6 +43,10 @@ async function logout(page, buttonName) {
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 try {
+  const resolverConfig = await readFile('/etc/resolv.conf', 'utf8');
+  assert.match(resolverConfig, /nameserver\s+127\.0\.0\.1\b/, 'The isolated client must not use a DNS resolver');
+  console.log('PASS isolated client has no reachable DNS resolver; panel names come from static hosts entries');
+
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'fa-IR' });
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'fa-IR' });
   const desktopPage = await desktop.newPage();

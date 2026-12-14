@@ -73,6 +73,7 @@ jobs:
           customer_db="$(random_secret)"
           creator_db="$(random_secret)"
           seller_db="$(random_secret)"
+          creator_app_db="$(random_secret)"
           admin_db="$(random_secret)"
           jwt_legacy="$(random_secret)"
           jwt_customer="$(random_secret)"
@@ -93,7 +94,7 @@ jobs:
           wallet_runtime_password="$(random_secret)"
           b2b_data_key="$(random_secret)"
           creator_data_key="$(random_secret)"
-          for value in "$pg_password" "$customer_db" "$creator_db" "$seller_db" "$admin_db" \
+          for value in "$pg_password" "$customer_db" "$creator_db" "$creator_app_db" "$seller_db" "$admin_db" \
             "$jwt_legacy" "$jwt_customer" "$jwt_creator" "$jwt_seller" "$jwt_admin" \
             "$otp_customer" "$otp_creator" "$otp_seller" "$otp_admin" "$internal_token" \
             "$directory_token" "$admin_password" "$browser_qa_password" "$vendor_pg_password" "$vendor_data_key" \
@@ -135,6 +136,7 @@ jobs:
             echo "CUSTOMER_AUTH_DB_PASSWORD=$customer_db"
             echo "CUSTOMER_AUTH_DATABASE_URL=postgresql+psycopg://customer_auth:${customer_db}@customer-auth-postgres:5432/customer_auth"
             echo "CREATOR_AUTH_DB_PASSWORD=$creator_db"
+            echo "CREATOR_POSTGRES_PASSWORD=$creator_app_db"
             echo "CREATOR_AUTH_DATABASE_URL=postgresql+psycopg://creator_auth:${creator_db}@creator-auth-postgres:5432/creator_auth"
             echo "ADMIN_AUTH_DB_PASSWORD=$admin_db"
             echo "ADMIN_AUTH_DATABASE_URL=postgresql+psycopg://admin_auth:${admin_db}@admin-auth-postgres:5432/admin_auth"
@@ -310,7 +312,7 @@ jobs:
           core_gateway_ip="$(docker inspect "$core_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           seller_gateway_ip="$(docker inspect "$seller_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           test -n "$core_gateway_ip" && test -n "$seller_gateway_ip"
-          docker run --rm --network "$PROXY_NETWORK" --shm-size=1g \
+          docker run --rm --network "$PROXY_NETWORK" --dns=127.0.0.1 --shm-size=1g \
             --add-host="shop.identity.test:$core_gateway_ip" \
             --add-host="admin.identity.test:$core_gateway_ip" \
             --add-host="creator.identity.test:$core_gateway_ip" \
