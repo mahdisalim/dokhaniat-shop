@@ -265,7 +265,7 @@ jobs:
             -e SHOP_ORIGIN=http://127.0.0.1:18092 \
           -e AUTH_ORIGIN=http://127.0.0.1:18092/api/auth \
             -e AUTH_VIA_GATEWAY=1 \
-            -e SIGNUP_TEST_PHONE=+989121230001 \
+            -e SIGNUP_TEST_PHONE=09121230001 \
             -e SIGNUP_CHECKOUT_PRODUCT_ID="$SIGNUP_CHECKOUT_PRODUCT_ID" \
             -e BRAND_KEY=mkt \
             -e ADMIN_ORIGIN=http://admin.identity.test:18092 \
