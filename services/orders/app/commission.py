@@ -71,7 +71,6 @@ def apply(db: Session, order: Order, rules: dict, fees=None) -> None:
         own = int(vo.vendor_id or settings.platform_vendor_id) == int(settings.platform_vendor_id)
         vo.rating_owner_user_id = next((x["owner_user_id"] for _, x in lines if x.get("owner_user_id")), None)
         vo.rating_owner_user_realm = "seller"
-        members = {uid for _, x in lines for uid in x.get("rating_members", [])}
         # Customer and seller IDs are issued by different Auth databases. Numeric equality is
         # meaningless across those realms; seller-review identity checks compare verified contact
         # evidence later in seller_reviews.identity_match().

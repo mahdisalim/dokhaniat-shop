@@ -196,7 +196,8 @@ jobs:
               -e SHOP_DOMAIN=shop.local -e ADMIN_DOMAIN=admin.shop.local -e ADMIN_DOMAIN_ALIASES= \
               -e CREATOR_DOMAIN=creator.local -e FEATURE_CREATORS=false -e GATEWAY_RESOLVER=127.0.0.11 \
               -e UPSTREAM_FRONTEND=http://frontend:3000 -e UPSTREAM_ADMIN_FRONTEND=http://admin-frontend:3000 \
-              -e UPSTREAM_AUTH=http://auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
+              -e UPSTREAM_AUTH_CUSTOMER=http://auth:8000 -e UPSTREAM_AUTH_ADMIN=http://admin-auth:8000 \
+              -e UPSTREAM_AUTH_CREATOR=http://creator-auth:8000 -e UPSTREAM_CATALOG=http://catalog:8000 \
               -e UPSTREAM_ORDERS=http://orders:8000 -e UPSTREAM_PAYMENTS=http://payments:8000 \
               -e UPSTREAM_CREATOR=http://creator:8000 -e UPSTREAM_CREATOR_PANEL=http://creator-panel:3000 \
               -e UPSTREAM_VENDOR=http://vendor:8000 \
@@ -283,9 +284,9 @@ jobs:
       - name: Run service unit tests with disposable SQLite storage
         env:
           DATABASE_URL: "sqlite+pysqlite:///:memory:"
-          JWT_SECRET: ci-jwt-secret-material-0123456789
+          JWT_SECRET: test-secret
           JWT_REALM_STRICT: '0'
-          INTERNAL_API_TOKEN: ci-internal-token
+          INTERNAL_API_TOKEN: test-internal-token
         run: pytest -q
       - name: Create wallet runtime role for least-privilege migration checks
         if: matrix.service == 'wallet'
