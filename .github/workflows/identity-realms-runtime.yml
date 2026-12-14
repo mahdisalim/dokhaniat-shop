@@ -203,9 +203,15 @@ jobs:
           CUSTOMER_KAVENEGAR_API_KEY=customer-mock CREATOR_KAVENEGAR_API_KEY=creator-mock ADMIN_KAVENEGAR_API_KEY=admin-mock \
             docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --format json |
             python -c 'import json,sys; s=json.load(sys.stdin)["services"]; want={"auth":"customer-mock","creator-auth":"creator-mock","admin-auth":"admin-mock"}; assert all(s[k]["environment"]["KAVENEGAR_API_KEY"]==v for k,v in want.items()), "realm-specific SMS keys not mapped"; print("PASS independent customer, creator, and admin SMS key mappings")'
+          KAVENEGAR_API_KEY=shared-mock \
+            docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert all(s[k]["environment"]["KAVENEGAR_API_KEY"]=="shared-mock" for k in ("auth","creator-auth","admin-auth")), "shared SMS key fallback not mapped"; print("PASS shared SMS key fallback for customer, creator, and admin Auth")'
           SELLER_KAVENEGAR_API_KEY=seller-mock \
             docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --format json |
             python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["seller-auth"]["environment"]["KAVENEGAR_API_KEY"]=="seller-mock", "seller-specific SMS key not mapped"; print("PASS independent seller SMS key mapping")'
+          KAVENEGAR_API_KEY=shared-mock \
+            docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["seller-auth"]["environment"]["KAVENEGAR_API_KEY"]=="shared-mock", "seller shared SMS key fallback not mapped"; print("PASS shared SMS key fallback for seller Auth")'
 
       - name: Start core stack and all core-owned Auth databases
         run: |
