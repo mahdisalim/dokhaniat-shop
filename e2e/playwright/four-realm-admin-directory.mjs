@@ -23,14 +23,18 @@ try {
       hasTouch: viewport.hasTouch,
     });
     const page = await context.newPage();
-    await page.goto(new URL('/login', origin).toString(), { waitUntil: 'domcontentloaded' });
+    // Wait for Next's client hydration before filling controlled React inputs. Filling
+    // at DOMContentLoaded can race hydration and submit an empty identifier.
+    await page.goto(new URL('/login', origin).toString(), { waitUntil: 'networkidle' });
     await page.locator('#email').fill(email);
     await page.locator('#pass').fill(password);
+    assert.equal(await page.locator('#email').inputValue(), email, `${viewport.name}: admin email input value`);
     const loginResponsePromise = page.waitForResponse((response) =>
       response.url().includes('/api/auth/admin/login') && response.request().method() === 'POST',
     );
     await page.locator('button[type="submit"]').click();
     const loginResponse = await loginResponsePromise;
+    assert.equal(loginResponse.request().postDataJSON()?.email, email, `${viewport.name}: admin login email payload`);
     if (loginResponse.status() !== 200) {
       const detail = (await loginResponse.text()).slice(0, 500);
       throw new Error(`${viewport.name}: admin login through the gateway returned ${loginResponse.status()}: ${detail}`);
