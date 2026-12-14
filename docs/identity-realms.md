@@ -57,6 +57,12 @@ The admin Auth process reads and updates other realms only through their interna
 
 For a single-host vendor deployment, `.env.vendor` must reuse the four realm JWT secrets, `INTERNAL_API_TOKEN`, and `ADMIN_DIRECTORY_TOKEN` from the core `.env`; these values let shared APIs verify the issuing realm and let the admin Auth process call each account owner's directory. `SELLER_KAVENEGAR_API_KEY` is the seller's independent provider setting; copy the current provider token there for now, or set a different token later. The seller database password and seller OTP pepper remain vendor-stack-only values. On another host, keep the required shared secrets aligned and point the private service URLs at the reachable Auth endpoints.
 
+For the separate vendor Compose stack, copy `.env.vendor.example` to `.env.vendor` and set `VENDOR_PHONE_SIGNUP_MODE` there. The core customer/creator/admin stack reads its values from `.env`. Keep each realm's provider-token variable independently configurable; using the current shared provider credential is a deployment choice, not a shared OTP database or challenge store.
+
+## DNS-free local access
+
+Local and CI checks do not require public DNS. Route API requests to the gateway address with the intended `Host` header. For browser tests, map the configured shop, admin, creator, and vendor hostnames to the local gateway address in the test runner's temporary hosts configuration. On a developer machine, use `127.0.0.1` only when the gateway is on that same machine; for a separate client, use the reachable private gateway or reverse-proxy address. This describes the test/development route and does not establish DNS or reachability for a deployed environment.
+
 No identity records are copied between these databases by this change. On a fresh demo stack, each database starts from the existing Auth migrations; the admin migration seed creates only the configured admin account. The old shared Auth database is not deleted by these files. Existing deployment volumes, credential reset, and account recreation need an explicit deployment plan and were not exercised on a VM.
 
 ## Verification scope
