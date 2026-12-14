@@ -31,7 +31,10 @@ try {
     );
     await page.locator('button[type="submit"]').click();
     const loginResponse = await loginResponsePromise;
-    assert.equal(loginResponse.status(), 200, `${viewport.name}: admin login through the gateway`);
+    if (loginResponse.status() !== 200) {
+      const detail = (await loginResponse.text()).slice(0, 500);
+      throw new Error(`${viewport.name}: admin login through the gateway returned ${loginResponse.status()}: ${detail}`);
+    }
     await page.waitForURL((url) => url.pathname === '/', { timeout: 15_000 });
     await page.goto(new URL('/users', origin).toString(), { waitUntil: 'domcontentloaded' });
 
