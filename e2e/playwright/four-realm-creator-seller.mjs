@@ -173,11 +173,27 @@ try {
   await mobilePage.locator('#m').fill(phone);
   await mobilePage.locator('#p').fill(password);
   await mobilePage.locator('#accept-terms').check();
+  const sellerSignupResponsePromise = mobilePage.waitForResponse((response) => response.url().includes('/auth/vendor/register') && response.request().method() === 'POST', { timeout: 15000 });
   await mobilePage.getByRole('button', { name: 'دریافت کد تأیید با پیامک', exact: true }).click();
   await mobilePage.locator('#c').waitFor({ state: 'visible' });
+  const sellerSignupResponse = await sellerSignupResponsePromise;
+  const sellerSignupPayload = await sellerSignupResponse.json().catch(() => ({}));
+  console.log(`Seller signup OTP API status=${sellerSignupResponse.status()} has_dev_code=${typeof sellerSignupPayload.dev_code === 'string'} detail_type=${typeof sellerSignupPayload.detail}`);
+  assert.equal(sellerSignupResponse.status(), 200, `Seller signup OTP request failed (HTTP ${sellerSignupResponse.status()})`);
+  assert.equal(typeof sellerSignupPayload.dev_code, 'string', 'Seller signup OTP did not use the disposable devlog code');
   await mobilePage.waitForFunction(() => (document.querySelector('#c')?.value || '').length >= 4);
+  assert.equal(asciiDigits(await mobilePage.locator('#c').inputValue()), asciiDigits(sellerSignupPayload.dev_code), 'Seller signup form did not use the code returned by the disposable SMS provider');
+  const sellerVerifyResponsePromise = mobilePage.waitForResponse((response) => response.url().includes('/auth/vendor/register/verify') && response.request().method() === 'POST', { timeout: 15000 });
   await mobilePage.getByRole('button', { name: 'تأیید و ادامه', exact: true }).click();
-  await mobilePage.waitForURL((url) => url.pathname === '/apply', { timeout: 30000 });
+  const sellerVerifyResponse = await sellerVerifyResponsePromise;
+  const sellerVerifyPayload = await sellerVerifyResponse.json().catch(() => ({}));
+  const sellerVerifyHasAccessToken = typeof sellerVerifyPayload.access_token === 'string';
+  const sellerVerifyErrorCode = typeof sellerVerifyPayload.detail?.code === 'string' ? sellerVerifyPayload.detail.code : 'none';
+  console.log(`Seller OTP verify API status=${sellerVerifyResponse.status()} role=${sellerVerifyPayload.role || 'none'} has_access_token=${sellerVerifyHasAccessToken} error_code=${sellerVerifyErrorCode}`);
+  assert.equal(sellerVerifyResponse.status(), 200, `Seller OTP verification failed (HTTP ${sellerVerifyResponse.status()})`);
+  assert.equal(sellerVerifyPayload.role, 'vendor', 'Seller OTP returned a token for the wrong realm role');
+  assert(sellerVerifyHasAccessToken && typeof sellerVerifyPayload.refresh_token === 'string', 'Seller OTP did not return its session tokens');
+  try { await mobilePage.waitForURL((url) => url.pathname === '/apply', { timeout: 15000 }); } catch (error) { console.log(`Seller route after successful OTP: path=${new URL(mobilePage.url()).pathname} saved_session=${await stored(mobilePage, 'mkt_vendor_auth')}`); throw error; }
   await mobilePage.locator('#shop').waitFor({ state: 'visible', timeout: 20000 });
   await mobilePage.locator('#shop').fill('فروشگاه آزمایشی ' + runTag);
   await mobilePage.locator('#slug').fill('qa-seller-' + runTag.toLowerCase());
