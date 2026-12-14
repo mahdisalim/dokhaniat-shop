@@ -277,12 +277,23 @@ jobs:
           VENDOR_DOMAIN: seller.identity.test
           API_SMOKE_CLIENT_IP: 198.51.100.77
 
-      - name: Exercise customer checkout and admin realm directory in mobile and desktop browsers
+      - name: Prepare Playwright dependency for disposable browser clients
+        timeout-minutes: 4
         run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/four-realm-playwright" --no-save --ignore-scripts --silent \
+            --fetch-retries=2 --fetch-timeout=30000 playwright-core@1.48.0
+          test -d "$RUNNER_TEMP/four-realm-playwright/node_modules/playwright-core"
+
+      - name: Exercise customer checkout and admin realm directory in mobile and desktop browsers
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
           docker run --rm --network host \
             --add-host=admin.identity.test:127.0.0.1 \
             --add-host=shop.identity.test:127.0.0.1 \
             -v "$GITHUB_WORKSPACE/e2e/playwright:/work:ro" \
+            -v "$RUNNER_TEMP/four-realm-playwright/node_modules:/opt/playwright/node_modules:ro" \
             -e SHOP_ORIGIN=http://shop.identity.test:18092 \
           -e AUTH_ORIGIN=http://shop.identity.test:18092/api/auth \
             -e AUTH_VIA_GATEWAY=1 \
@@ -296,14 +307,14 @@ jobs:
             mcr.microsoft.com/playwright:v1.48.0-jammy bash -lc '
               mkdir -p /tmp/four-realm-pw && cd /tmp/four-realm-pw &&
               cp /work/verified-customer-signup.mjs /work/four-realm-admin-directory.mjs . &&
-              npm init -y >/dev/null &&
-              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright-core@1.48.0 &&
-              node verified-customer-signup.mjs &&
-              node four-realm-admin-directory.mjs
+              ln -s /opt/playwright/node_modules node_modules &&
+              timeout 180s node verified-customer-signup.mjs &&
+              timeout 180s node four-realm-admin-directory.mjs
             '
 
       - name: Exercise creator and seller browser journeys from an isolated private-network client
         shell: bash
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           core_gateway_id="$(docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml ps -q gateway)"
@@ -312,7 +323,6 @@ jobs:
           core_gateway_ip="$(docker inspect "$core_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           seller_gateway_ip="$(docker inspect "$seller_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           test -n "$core_gateway_ip" && test -n "$seller_gateway_ip"
-          npm install --prefix "$RUNNER_TEMP/four-realm-playwright" --no-save --ignore-scripts --silent playwright-core@1.48.0
           docker run --rm --network "$PROXY_NETWORK" --dns=127.0.0.1 --shm-size=1g \
             --add-host="shop.identity.test:$core_gateway_ip" \
             --add-host="admin.identity.test:$core_gateway_ip" \
@@ -333,7 +343,7 @@ jobs:
               mkdir -p /tmp/four-realm-private-client && cd /tmp/four-realm-private-client &&
               cp /work/four-realm-creator-seller.mjs . &&
               ln -s /opt/playwright/node_modules node_modules &&
-              node four-realm-creator-seller.mjs
+              timeout 360s node four-realm-creator-seller.mjs
             '
 
       - name: Verify SMS OTP never enters the shared notification outbox
