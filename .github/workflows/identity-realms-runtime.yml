@@ -50,6 +50,16 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Prepare disposable wheelhouses for offline service images
+        run: |
+          set -euo pipefail
+          for service in auth catalog orders payments notifications vendor; do
+            mkdir -p "services/${service}/vendor"
+            python -m pip download --only-binary=:all: \
+              --dest "services/${service}/vendor" \
+              -r "services/${service}/requirements.txt"
+          done
+
       - name: Prepare disposable secrets, hosts, and isolated resource names
         shell: bash
         run: |
