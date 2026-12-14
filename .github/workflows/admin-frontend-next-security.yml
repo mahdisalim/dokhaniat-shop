@@ -29,7 +29,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
-      - name: Combine current #71–76 heads with this change in the runner only
+      - name: Combine current #71â€“76 heads with this change in the runner only
         shell: bash
         run: |
           set -euo pipefail
@@ -121,6 +121,7 @@ jobs:
           shop_domain="shop.pr-admin-${host_suffix}.test"
           env_file="$RUNNER_TEMP/admin-compose.env"
           cp .env.example "$env_file"
+          CI=true bash scripts/ci/fill-env-secrets.sh "$env_file"
           cat >> "$env_file" <<EOF
           COMPOSE_PROJECT_NAME=pr-admin-${suffix}
           IMAGE_PREFIX=pr-admin-${suffix}
