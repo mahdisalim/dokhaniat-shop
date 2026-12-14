@@ -124,9 +124,9 @@ jobs:
             echo "ADMIN_DOMAIN=admin.identity.test"
             echo "CREATOR_DOMAIN=creator.identity.test"
             echo "VENDOR_DOMAIN=seller.identity.test"
-            echo "PUBLIC_BASE_URL=http://shop.identity.test"
-            echo "ADMIN_BASE_URL=http://admin.identity.test"
-            echo "VENDOR_PANEL_URL=http://seller.identity.test"
+            echo "PUBLIC_BASE_URL=http://shop.identity.test:18092"
+            echo "ADMIN_BASE_URL=http://admin.identity.test:18092"
+            echo "VENDOR_PANEL_URL=http://seller.identity.test:18094"
             echo "GATEWAY_BIND=127.0.0.1:18092"
             echo "VENDOR_GATEWAY_BIND=127.0.0.1:18094"
             echo "POSTGRES_USER=marketplace"
@@ -261,10 +261,12 @@ jobs:
 
       - name: Exercise customer checkout and admin realm directory in mobile and desktop browsers
         run: |
-          docker run --rm --network host --add-host=admin.identity.test:127.0.0.1 \
+          docker run --rm --network host \
+            --add-host=admin.identity.test:127.0.0.1 \
+            --add-host=shop.identity.test:127.0.0.1 \
             -v "$GITHUB_WORKSPACE/e2e/playwright:/work:ro" \
-            -e SHOP_ORIGIN=http://127.0.0.1:18092 \
-          -e AUTH_ORIGIN=http://127.0.0.1:18092/api/auth \
+            -e SHOP_ORIGIN=http://shop.identity.test:18092 \
+          -e AUTH_ORIGIN=http://shop.identity.test:18092/api/auth \
             -e AUTH_VIA_GATEWAY=1 \
             -e SIGNUP_TEST_PHONE=09121230001 \
             -e SIGNUP_CHECKOUT_PRODUCT_ID="$SIGNUP_CHECKOUT_PRODUCT_ID" \
