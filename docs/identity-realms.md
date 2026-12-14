@@ -57,7 +57,7 @@ The admin Auth process reads and updates other realms only through their interna
 
 For a single-host vendor deployment, `.env.vendor` must reuse the four realm JWT secrets, `INTERNAL_API_TOKEN`, and `ADMIN_DIRECTORY_TOKEN` from the core `.env`; these values let shared APIs verify the issuing realm and let the admin Auth process call each account owner's directory. `SELLER_KAVENEGAR_API_KEY` is the seller's independent provider setting; copy the current provider token there for now, or set a different token later. The seller database password and seller OTP pepper remain vendor-stack-only values. On another host, keep the required shared secrets aligned and point the private service URLs at the reachable Auth endpoints.
 
-For the separate vendor Compose stack, copy `.env.vendor.example` to `.env.vendor` and set `VENDOR_PHONE_SIGNUP_MODE` there. The core customer/creator/admin stack reads its values from `.env`. Keep each realm's provider-token variable independently configurable; using the current shared provider credential is a deployment choice, not a shared OTP database or challenge store.
+For the separate vendor Compose stack, copy `.env.vendor.example` to `.env.vendor` and set `VENDOR_PHONE_SIGNUP_MODE` there. The core customer/creator/admin stack reads its values from `.env`. Keep each realm's provider-token variable independently configurable; using the current shared provider credential is a deployment choice, not a shared OTP database or challenge store. The root README's vendor setup and SMS/email sections describe the same file boundaries and direct Auth-to-provider OTP path.
 
 ## DNS-free local access
 
