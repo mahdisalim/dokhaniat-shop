@@ -194,7 +194,7 @@ def main() -> None:
     refreshed = require_ok("customer", "/api/auth/refresh", {
         "refresh_token": logged["customer"]["refresh_token"],
     })
-    require_ok("customer", "/api/auth/logout-all", token=refreshed["access_token"])
+    require_ok("customer", "/api/auth/logout-all", {}, token=refreshed["access_token"])
     status, _ = call("customer", "/api/auth/refresh", {"refresh_token": refreshed["refresh_token"]})
     assert status == 401, "customer logout-all did not revoke the customer's refresh session"
     require_ok("creator", "/api/auth/refresh", {"refresh_token": logged["creator"]["refresh_token"]})
