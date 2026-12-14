@@ -10,7 +10,7 @@ import { loginRequiredPath } from '@/lib/loginRequired';
 import LiveSearch from '@/components/shop/LiveSearch';
 import MegaMenu from '@/components/shop/MegaMenu';
 import MobileMenu from '@/components/shop/MobileMenu';
-import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
+import { useBuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 import HeaderIcon from '@/components/shop/HeaderIcon';
 import HeaderAccount from '@/components/account/HeaderAccount';
@@ -148,12 +148,6 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
     return pathname === base || pathname.startsWith(base + '/') ? 'active' : '';
   };
 
-  function selectBuyMode(mode: 'retail' | 'wholesale') {
-    changeBuyMode(mode);
-    if (mode === 'wholesale' && pathname === '/') router.push('/shop');
-    else if (pathname.startsWith('/category/') || pathname.startsWith('/vendors/')) router.refresh();
-  }
-
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
@@ -258,16 +252,6 @@ export default function Header({ initialSite }: { initialSite?: Site | null }) {
         </div>
         </div>
       </div>
-      {FEATURES.wholesale && pathname !== '/' && pathname !== '/shop' && <div className="container wholesale-mode">
-        <div className="row buy-mode-switch" role="group" aria-label="حالت خرید">
-          <button type="button" className={`chip ${buyMode === 'retail' ? 'active' : ''}`}
-            aria-pressed={buyMode === 'retail'} onClick={() => selectBuyMode('retail')}>خرده</button>
-          <button type="button" className={`chip ${buyMode === 'wholesale' ? 'active' : ''}`}
-            aria-pressed={buyMode === 'wholesale'} onClick={() => selectBuyMode('wholesale')}>عمده</button>
-        </div>
-        <small className="wholesale-hint">عمده: تعداد بیشتر، قیمت کمتر، با تأیید فروشنده.</small>
-        {buyMode === 'wholesale' && <span className="badge trust" role="status">حالت خرید عمده</span>}
-      </div>}
     </header>
   );
 }

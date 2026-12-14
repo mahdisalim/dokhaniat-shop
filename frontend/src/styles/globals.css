@@ -656,7 +656,6 @@ body { overflow-x: clip; text-size-adjust: 100%; }
 .zoom-overlay img { max-width: min(960px, 94vw); max-height: 80vh; object-fit: contain; border-radius: 12px; }
 
 .badge.trust { background: rgba(166, 119, 48,.12); color: var(--brand, #a67730); }
-.wholesale-mode .badge.trust { color: var(--header-text); background: transparent; }
 .product-tabs { flex-wrap: wrap; }
 .checkout-progress { display: flex; gap: 8px; flex-wrap: wrap; }
 .cp-step { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: var(--surface-2, #faf6f3); opacity: .7; }
@@ -1271,18 +1270,6 @@ html[data-theme="dark"] .sticky-atc-bar,
 [data-theme="dark"] .checkout-block, [data-theme="dark"] .pay-result.bad, [data-theme="dark"] .pay-again.expired { color: var(--color-danger); }
 [data-theme="dark"] .toast.ok, [data-theme="dark"] .toast.danger { color: #140e07; }
 [data-theme="dark"] .badge:not(.ok):not(.danger):not(.accent):not(.muted):not(.trust):not(.discount):not(.stock) { color: var(--text); }
-
-.wholesale-mode { display: flex; align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
-.wholesale-mode .buy-mode-switch { flex-wrap: nowrap; gap: var(--space-2); }
-.wholesale-mode .chip { min-height: 44px; background: transparent; color: var(--header-text); border-color: color-mix(in srgb, var(--header-text) 45%, transparent); }
-.wholesale-mode .chip.active { background: var(--color-gold, #c59949); color: var(--cta-text, #1a120c); border-color: var(--color-gold, #c59949); font-weight: 700; }
-.wholesale-mode .wholesale-hint { color: var(--header-text); }
-@media (max-width: 600px) {
-  .wholesale-mode { flex-wrap: nowrap; gap: var(--space-2); min-width: 0; }
-  .wholesale-mode .buy-mode-switch { flex: 0 0 auto; }
-  .wholesale-mode .wholesale-hint { flex: 1 1 auto; min-width: 0; font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wholesale-mode > .badge { display: none; }
-}
 
 .touch-target-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 4px; vertical-align: middle; }
 .confirm-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 55%); }

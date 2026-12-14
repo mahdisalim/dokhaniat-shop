@@ -96,6 +96,29 @@ try {
     ]);
     assert.equal(wholeResponse.status(), 200);
     assert.equal((await wholeResponse.json()).total_toman, 6000);
+    for (const route of ['/become-vendor', '/guides', '/']) {
+      await page.goto(`${shop}${route}`, { waitUntil: 'domcontentloaded' });
+      assert.equal(await page.locator('.wholesale-mode').count(), 0,
+        `shared header must not show a buy-mode row on ${route} at ${width}px`);
+      assert.equal(await page.getByRole('group', { name: 'حالت خرید' }).count(), 0,
+        `shared header must not expose a buy-mode control on ${route} at ${width}px`);
+    }
+    await page.goto(`${shop}/shop`, { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('buy_mode')), 'wholesale',
+      `shop navigation must preserve the selected mode at ${width}px`);
+    assert.match(await page.evaluate(() => document.cookie), /(?:^|;\s*)buy_mode=wholesale(?:;|$)/,
+      `shop navigation must preserve the selected mode cookie at ${width}px`);
+    let filterModeOptions;
+    if (width < 600) {
+      await page.locator('.shop-filters-mobile-trigger').click();
+      filterModeOptions = page.locator('.filter-sheet .shop-filters .filter-group .filter-options').first();
+    } else {
+      filterModeOptions = page.locator('.shop-filters-desktop .shop-filters .filter-group .filter-options').first();
+    }
+    await filterModeOptions.waitFor();
+    assert.equal(await filterModeOptions.getByRole('button', { name: 'عمده', exact: true }).getAttribute('aria-pressed'), 'true',
+      `shop must retain the selected buy-mode filter at ${width}px`);
+    if (width < 600) await page.locator('.filter-sheet .btn.sm.secondary').click();
     if (width < 600) {
       await page.locator('nav.bottom-nav').getByRole('link', { name: 'سبد خرید' }).click();
     } else {
