@@ -312,6 +312,7 @@ jobs:
           core_gateway_ip="$(docker inspect "$core_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           seller_gateway_ip="$(docker inspect "$seller_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
           test -n "$core_gateway_ip" && test -n "$seller_gateway_ip"
+          npm install --prefix "$RUNNER_TEMP/four-realm-playwright" --no-save --ignore-scripts --silent playwright-core@1.48.0
           docker run --rm --network "$PROXY_NETWORK" --dns=127.0.0.1 --shm-size=1g \
             --add-host="shop.identity.test:$core_gateway_ip" \
             --add-host="admin.identity.test:$core_gateway_ip" \
@@ -327,11 +328,11 @@ jobs:
             -e REALM_BROWSER_PHONE="$REALM_BROWSER_PHONE" \
             -e REALM_BROWSER_PASSWORD="$REALM_BROWSER_PASSWORD" \
             -e REALM_BROWSER_RUN_TAG="$REALM_BROWSER_RUN_TAG" \
+            -v "$RUNNER_TEMP/four-realm-playwright/node_modules:/opt/playwright/node_modules:ro" \
             mcr.microsoft.com/playwright:v1.48.0-jammy bash -lc '
               mkdir -p /tmp/four-realm-private-client && cd /tmp/four-realm-private-client &&
               cp /work/four-realm-creator-seller.mjs . &&
-              npm init -y >/dev/null &&
-              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright-core@1.48.0 &&
+              ln -s /opt/playwright/node_modules node_modules &&
               node four-realm-creator-seller.mjs
             '
 
