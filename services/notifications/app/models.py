@@ -22,6 +22,7 @@ class Message(Base):
     recipient: Mapped[str] = mapped_column(String(255), index=True)
     resolved_to: Mapped[str] = mapped_column(String(255), default="")
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     data_json: Mapped[str] = mapped_column(Text, default="{}")
     subject: Mapped[str] = mapped_column(String(255), default="")
     sensitive: Mapped[bool] = mapped_column(Boolean, default=False)  # OTP: redacted after delivery

@@ -35,7 +35,7 @@ def test_vendor_plan_uses_club_payable_contract_unique_gateway_id_and_vendor_ret
     response = base.client.post("/pay", json={
         "purpose": "vendor_plan", "subject_id": 944,
         "gateway_code": "fake", "idempotency_key": "vendor-plan-00944",
-    }, headers=base.auth())
+    }, headers=base.auth("seller"))
     assert response.status_code == 200, response.text
 
     redirect = response.json()["redirect_url"]
@@ -44,6 +44,7 @@ def test_vendor_plan_uses_club_payable_contract_unique_gateway_id_and_vendor_ret
     try:
         payment = db.query(Payment).filter_by(subject_id=944, purpose="vendor_plan").one()
         assert payment.order_id == 0
+        assert payment.user_realm == "seller"
         assert gateway_order_id == payment.id
         assert gateway_order_id != 944
     finally:

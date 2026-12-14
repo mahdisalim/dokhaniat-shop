@@ -83,6 +83,14 @@ def toggle_gateway(code: str, body: GatewayToggle, db: Session = Depends(get_db)
 
 # ---------------------------------------------------------------- Phase 3a: hardened payment flow
 PAID_LIKE = ("paid", "paid_order_sync_failed", "paid_club_sync_failed", "paid_wallet_sync_failed", "paid_needs_refund")
+PAYMENT_REALM_BY_PURPOSE = {
+    "order": "customer",
+    "club_subscription": "customer",
+    "wallet_topup": "customer",
+    "vendor_deposit": "seller",
+    "vendor_plan": "seller",
+}
+PAYMENT_ROLE_BY_REALM = {"customer": "customer", "seller": "vendor"}
 NOT_PAYABLE_FA = {
     "paid": "این سفارش قبلاً پرداخت شده است.",
     "expired": "مهلت پرداخت این سفارش تمام شده است؛ سفارش را دوباره ثبت کنید.",
@@ -92,6 +100,18 @@ NOT_PAYABLE_FA = {
 
 def _fa_err(code: int, c: str, msg: str):
     raise HTTPException(code, detail={"code": c, "message_fa": msg})
+
+
+def _require_payment_owner(payload: dict, purpose: str) -> str:
+    """Only the realm that owns a purchase flow may initiate its payment."""
+    expected_realm = PAYMENT_REALM_BY_PURPOSE[purpose]
+    expected_role = PAYMENT_ROLE_BY_REALM[expected_realm]
+    actual_realm = payload.get("realm")
+    if not actual_realm:  # compatibility for legacy unit tokens; production Compose is strict
+        actual_realm = "seller" if payload.get("role") == "vendor" else "customer" if payload.get("role") == "customer" else None
+    if actual_realm != expected_realm or payload.get("role") != expected_role:
+        raise HTTPException(403, detail={"code": "payment_realm_mismatch"})
+    return expected_realm
 
 
 def _payable(order_id: int) -> dict | None:
@@ -424,7 +444,7 @@ def _start_wallet_order(body: StartPaymentIn, db: Session, user_id: int, role: s
     if not (settings.feature_wallet and settings.feature_wallet_pay_orders):
         _fa_err(503, "wallet_order_payments_unavailable", "پرداخت سفارش با کیف پول فعلاً فعال نیست.")
     key = body.idempotency_key or f"wallet-order-{int(body.order_id)}-{int(user_id)}"
-    same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.purpose == "order",
+    same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.user_realm == "customer", Payment.purpose == "order",
                                     Payment.idempotency_key == key).order_by(Payment.id.desc()).first()
     if same:
         if same.user_id != int(user_id) or same.gateway_code != "wallet":
@@ -434,19 +454,19 @@ def _start_wallet_order(body: StartPaymentIn, db: Session, user_id: int, role: s
         target = _payable(int(body.order_id))
         if not target:
             _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
-        if int(target.get("user_id") or 0) != int(user_id) and not is_super_admin({"role": role}):
+        if target.get("user_realm", "customer") != "customer" or int(target.get("user_id") or 0) != int(user_id):
             raise HTTPException(403)
         return _wallet_mark_paid(same, db, target)
 
     target = _payable(int(body.order_id))
     if not target:
         _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
-    if int(target.get("user_id") or 0) != int(user_id):
+    if target.get("user_realm", "customer") != "customer" or int(target.get("user_id") or 0) != int(user_id):
         raise HTTPException(403)
     if not target.get("payable"):
         reason = target.get("reason") or "not_pending"
         _fa_err(409, f"order_{reason}", NOT_PAYABLE_FA.get(reason, NOT_PAYABLE_FA["not_pending"]))
-    payment = Payment(order_id=int(target["id"]), purpose="order", subject_id=None, user_id=int(user_id),
+    payment = Payment(order_id=int(target["id"]), purpose="order", subject_id=None, user_id=int(user_id), user_realm="customer",
                       amount_toman=int(target["total_toman"]), gateway_code="wallet", status=WALLET_ORDER_PENDING,
                       idempotency_key=key)
     db.add(payment)
@@ -454,7 +474,7 @@ def _start_wallet_order(body: StartPaymentIn, db: Session, user_id: int, role: s
         db.commit()
     except IntegrityError:
         db.rollback()
-        same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.purpose == "order",
+        same = db.query(Payment).filter(Payment.order_id == int(body.order_id), Payment.user_realm == "customer", Payment.purpose == "order",
                                         Payment.idempotency_key == key).order_by(Payment.id.desc()).first()
         if not same or same.gateway_code != "wallet" or same.user_id != int(user_id):
             _fa_err(409, "payment_in_progress", "درخواست پرداخت سفارش هم‌زمان در حال انجام است؛ کمی بعد دوباره تلاش کنید.")
@@ -466,6 +486,7 @@ def _start_wallet_order(body: StartPaymentIn, db: Session, user_id: int, role: s
 @app.post("/pay", response_model=StartPaymentOut)
 def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = int(payload["sub"])
+    user_realm = _require_payment_owner(payload, body.purpose)
     if body.gateway_code == "wallet":
         return _start_wallet_order(body, db, uid, str(payload.get("role") or "customer"))
     gw_row = db.query(Gateway).filter(Gateway.code == body.gateway_code, Gateway.is_enabled.is_(True)).first()
@@ -479,7 +500,7 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         target = _payable(body.order_id)
         if not target:
             _fa_err(404, "order_not_found", "سفارش پیدا نشد.")
-        if int(target["user_id"]) != uid and not is_super_admin(payload.get("role")):
+        if target.get("user_realm", "customer") != user_realm or int(target["user_id"]) != uid:
             raise HTTPException(403)
         if not target.get("payable"):
             reason = target.get("reason") or "not_pending"
@@ -512,7 +533,7 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         target = _club_purchase_payable(body.subject_id, body.purpose)
         if not target.get("payable"):
             _fa_err(409, f"subscription_{target.get('reason') or 'not_payable'}", "این خرید اشتراک دیگر قابل پرداخت نیست.")
-        if int(target["user_id"]) != uid and not is_super_admin(payload.get("role")):
+        if target.get("user_realm", "seller" if body.purpose == "vendor_plan" else "customer") != user_realm or int(target["user_id"]) != uid:
             raise HTTPException(403)
         payment_order_id, subject_id = 0, int(body.subject_id)
         amount = int(target["amount_toman"])
@@ -520,7 +541,8 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
     if body.idempotency_key:
         same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key,
                                          Payment.purpose == body.purpose, Payment.subject_id == subject_id,
-                                         Payment.order_id == payment_order_id, Payment.user_id == uid)
+                                         Payment.order_id == payment_order_id, Payment.user_id == uid,
+                                         Payment.user_realm == user_realm)
                 .order_by(Payment.id.desc()).first())
         if same and body.purpose in ("vendor_deposit", "wallet_topup") and same.amount_toman != amount:
             _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای مبلغ دیگری استفاده شده است.")
@@ -533,7 +555,7 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
                 _fa_err(409, "payment_in_progress", "درخواست شارژ در حال آماده‌سازی است؛ کمی بعد دوباره تلاش کنید.")
             _fa_err(409, "wallet_topup_payment_finalized", "این درخواست شارژ قبلاً نهایی شده است؛ برای شارژ جدید کلید تازه بسازید.")
     if body.purpose == "wallet_topup":
-        active = (db.query(Payment).filter(Payment.purpose == "wallet_topup", Payment.user_id == uid,
+        active = (db.query(Payment).filter(Payment.purpose == "wallet_topup", Payment.user_realm == "customer", Payment.user_id == uid,
                  Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
         if active:
             if active.amount_toman != amount:
@@ -546,12 +568,13 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
     # One live gateway attempt per purchase, even if a client retries with a new key.
     if body.purpose not in ("order", "vendor_deposit"):
         same = (db.query(Payment).filter(Payment.purpose == body.purpose, Payment.subject_id == subject_id,
-                Payment.user_id == uid, Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
+                Payment.user_id == uid, Payment.user_realm == user_realm,
+                Payment.status.in_(("initiated", "redirected"))).order_by(Payment.id.desc()).first())
         if same and same.redirect_url:
             return StartPaymentOut(payment_id=same.id, authority=same.authority or "", redirect_url=same.redirect_url, gateway_code=same.gateway_code)
     callback_url = f"{settings.public_base_url.rstrip('/')}/api/payments/callback"
     gateway = get_gateway(body.gateway_code)
-    payment = Payment(order_id=payment_order_id, purpose=body.purpose, subject_id=subject_id, user_id=uid,
+    payment = Payment(order_id=payment_order_id, purpose=body.purpose, subject_id=subject_id, user_id=uid, user_realm=user_realm,
                       amount_toman=amount, gateway_code=body.gateway_code,
                       status="initiated",
                       idempotency_key=body.idempotency_key)
@@ -563,7 +586,8 @@ def pay(body: StartPaymentIn, db: Session = Depends(get_db), payload: dict = Dep
         db.rollback()
         same = (db.query(Payment).filter(Payment.idempotency_key == body.idempotency_key,
                     Payment.order_id == payment_order_id, Payment.purpose == body.purpose,
-                    Payment.subject_id == subject_id, Payment.user_id == uid)
+                    Payment.subject_id == subject_id, Payment.user_id == uid,
+                    Payment.user_realm == user_realm)
                 .order_by(Payment.id.desc()).first())
         if body.purpose == "vendor_deposit" and same and same.amount_toman != amount:
             _fa_err(409, "idempotency_conflict", "این کلید قبلاً برای مبلغ دیگری استفاده شده است.")

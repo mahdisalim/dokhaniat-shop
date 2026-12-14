@@ -5,10 +5,11 @@ from app.db import Base
 
 class Cart(Base):
     __tablename__ = "carts"
-    __table_args__ = (UniqueConstraint("user_id", "channel", name="uq_carts_user_channel"),)
+    __table_args__ = (UniqueConstraint("user_realm", "user_id", "channel", name="uq_carts_user_realm_channel"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     user_id: Mapped[int] = mapped_column(Integer)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     items: Mapped[list["CartItem"]] = relationship(back_populates="cart", cascade="all, delete-orphan")
 
@@ -33,6 +34,7 @@ class Address(Base):
     __tablename__ = "addresses"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     label: Mapped[str] = mapped_column(String(64), default="خانه")
     full_name: Mapped[str] = mapped_column(String(128), default="")
     phone: Mapped[str] = mapped_column(String(32), default="")
@@ -44,9 +46,10 @@ class Address(Base):
 
 class WishlistItem(Base):
     __tablename__ = "wishlist_items"
-    __table_args__ = (UniqueConstraint("user_id", "product_id", name="uq_wishlist"),)
+    __table_args__ = (UniqueConstraint("user_realm", "user_id", "product_id", name="uq_wishlist_realm"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     product_id: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -55,6 +58,7 @@ class Order(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     channel: Mapped[str] = mapped_column(String(16), default="retail", server_default="retail")
     user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
     total_toman: Mapped[int] = mapped_column(BigInteger, default=0)
     tracking_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -171,6 +175,7 @@ class VendorOrder(Base):
     on_time: Mapped[bool | None]
     review_prompt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rating_owner_user_id: Mapped[int | None] = mapped_column(Integer)
+    rating_owner_user_realm: Mapped[str] = mapped_column(String(16), default="seller", server_default="seller", nullable=False)
     identity_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     identity_retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     self_dealing: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

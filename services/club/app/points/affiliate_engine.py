@@ -227,7 +227,10 @@ def process_order(db: Session, order: dict, vendor_order: dict, cfg: ClubSetting
     if not link:
         return False
     partner = db.get(AffiliatePartner, link.partner_id)
-    if not partner or partner.status != "active" or int(partner.user_id) == int(order.get("user_id") or 0):
+    order_realm = str(order.get("user_realm") or "customer")
+    if not partner or partner.status != "active" or (
+        partner.user_realm == order_realm and int(partner.user_id) == int(order.get("user_id") or 0)
+    ):
         return False
 
     vo_id = int(vendor_order["id"])
@@ -337,6 +340,7 @@ def _record_paid_reversal(db: Session, commission: AffiliateCommission, current_
                 ref_type="affiliate_reversal",
                 ref_id=commission.id,
                 note="Affiliate commission reversed after return",
+                user_realm=batch.user_realm,
             )
     db.flush()
 

@@ -5,6 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.config import settings
+from app.identity_security import decode_access_token, require_customer
 from app.db import get_db
 from app.points import core
 from app.points.models import ClubBatch, ClubLedger, ClubOrderSync, ClubTier, WholesaleTier
@@ -17,7 +18,7 @@ def _user_id(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> in
     if creds is None:
         raise HTTPException(401, detail={"code": "auth_required"})
     try:
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = require_customer(decode_access_token(creds.credentials))
         if payload.get("type") != "access":
             raise ValueError("not an access token")
         return int(payload["sub"])
@@ -44,12 +45,12 @@ def club_me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
     account = core.ensure_account(db, user_id)
     tier = db.get(ClubTier, account.tier_id) if account.tier_id else None
     pending = db.query(func.coalesce(func.sum(ClubBatch.points_total), 0)).filter(
-        ClubBatch.user_id == user_id, ClubBatch.status == "pending").scalar() or 0
+        ClubBatch.user_realm == "customer", ClubBatch.user_id == user_id, ClubBatch.status == "pending").scalar() or 0
     expiring = db.query(func.coalesce(func.sum(ClubBatch.points_left), 0)).filter(
-        ClubBatch.user_id == user_id, ClubBatch.status == "available", ClubBatch.points_left > 0,
+        ClubBatch.user_realm == "customer", ClubBatch.user_id == user_id, ClubBatch.status == "available", ClubBatch.points_left > 0,
         ClubBatch.expires_at.is_not(None), ClubBatch.expires_at > now,
         ClubBatch.expires_at <= now + timedelta(days=30)).scalar() or 0
-    ledger = db.query(ClubLedger).filter_by(user_id=user_id).order_by(
+    ledger = db.query(ClubLedger).filter_by(user_realm="customer", user_id=user_id).order_by(
         ClubLedger.created_at.desc(), ClubLedger.id.desc()).limit(30).all()
     db.commit()
     return {"enabled": True, "balance": core.balance(db, user_id, now), "pending_points": int(pending),
@@ -78,12 +79,12 @@ def wholesale_me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)
     tier = max((row for row in tiers if row.min_spend_toman <= spend),
                key=lambda row: (row.min_spend_toman, -row.sort_order, -row.id), default=None)
     next_tier = next((row for row in tiers if row.min_spend_toman > spend), None)
-    ledger = db.query(ClubLedger).filter(ClubLedger.user_id == user_id,
+    ledger = db.query(ClubLedger).filter(ClubLedger.user_realm == "customer", ClubLedger.user_id == user_id,
         ClubLedger.channel == "wholesale").order_by(ClubLedger.created_at.desc(), ClubLedger.id.desc()).limit(30).all()
     pending = int(db.query(func.coalesce(func.sum(ClubBatch.points_total), 0)).filter(
-        ClubBatch.user_id == user_id, ClubBatch.channel == "wholesale", ClubBatch.status == "pending").scalar() or 0)
+        ClubBatch.user_realm == "customer", ClubBatch.user_id == user_id, ClubBatch.channel == "wholesale", ClubBatch.status == "pending").scalar() or 0)
     points = int(db.query(func.coalesce(func.sum(ClubBatch.points_left), 0)).filter(
-        ClubBatch.user_id == user_id, ClubBatch.channel == "wholesale", ClubBatch.status == "available",
+        ClubBatch.user_realm == "customer", ClubBatch.user_id == user_id, ClubBatch.channel == "wholesale", ClubBatch.status == "available",
         (ClubBatch.expires_at.is_(None)) | (ClubBatch.expires_at > now)).scalar() or 0)
     db.commit()
     return {"enabled": bool(cfg.b2b_points_enabled), "tiers_enabled": enabled,

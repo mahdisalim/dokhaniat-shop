@@ -31,7 +31,8 @@ from app.models import (
     DELIVERY_MODES, LEGACY_MODES, SALES_MODES, ProcessedEvent, ProductRequest, SubOrder, VendorDocument, VendorLicense, VendorProfile, VendorReturn,
 )
 from app.kyc import license_types
-from app.security import get_auth_payload, require_admin
+from app.security import get_auth_payload, require_admin, require_seller
+from app.realm_jwt import principal_realm_matches
 
 app = FastAPI(title=f"{os.environ.get('BRAND_NAME', 'Marketplace')} Vendor Service", version="0.1.0", **docs_kwargs())
 install_internal_guard(app)
@@ -125,6 +126,8 @@ def _my_profile(db: Session, payload: dict) -> VendorProfile | None:
 
 
 def require_profile(payload: dict = Depends(get_auth_payload), db: Session = Depends(get_db)) -> VendorProfile:
+    if not principal_realm_matches(payload, "vendor"):
+        raise HTTPException(status_code=403, detail="Seller identity required")
     p = _my_profile(db, payload)
     if not p:
         raise HTTPException(404, detail={"message_fa": "هنوز درخواست فروشندگی ثبت نکرده‌اید", "code": "no_application"})
@@ -217,7 +220,7 @@ def meta():
 
 
 @app.post("/applications")
-def apply(body: ApplicationIn, payload: dict = Depends(get_auth_payload), db: Session = Depends(get_db)):
+def apply(body: ApplicationIn, payload: dict = Depends(require_seller), db: Session = Depends(get_db)):
     """Start (or rename) a draft application; the rest is filled in the onboarding wizard (app.onboarding)."""
     data = _validate(body.model_dump(exclude_unset=True))
     p = _my_profile(db, payload)

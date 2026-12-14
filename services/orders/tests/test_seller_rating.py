@@ -67,7 +67,9 @@ def test_review_moderation_and_channel_independent_score(monkeypatch):
     def upstream(_url, path):
         if path.startswith("/internal/vendors/"):
             return {"owner_user_id": 800, "contact": {}}
-        return {"phone": path.split("/")[-2], "full_name": "مهدی سلامی"}
+        uid = int(path.split("/")[-2])
+        phone = f"0912{uid:07d}"
+        return {"phone": phone, "phone_verified": True, "full_name": "مهدی سلامی"}
 
     monkeypatch.setattr(seller_reviews, "upstream", upstream)
     assert base.client.post(paths[0], headers=authorization(999), json={"stars": 3}).status_code == 404
@@ -77,7 +79,9 @@ def test_review_moderation_and_channel_independent_score(monkeypatch):
     review_id = response.json()["id"]
     assert response.json()["display_name"] == "مهدی س."
     assert base.client.post(paths[1], headers=authorization(buyer), json={"stars": 4}).status_code == 409
-    assert base.client.post(self_path, headers=authorization(800), json={"stars": 5}).json()["detail"]["code"] == "self_review"
+    self_response = base.client.post(self_path, headers=authorization(800), json={"stars": 5})
+    assert "detail" in self_response.json(), (self_response.status_code, self_response.text)
+    assert self_response.json()["detail"]["code"] == "self_review"
     public = f"/public/vendors/{vendor}/reviews"
     assert base.client.get(public).json() == []
     admin_path = f"/admin/seller-reviews/{review_id}"
@@ -172,10 +176,14 @@ def test_identity_evidence_owner_member_mobile_and_no_evidence():
         {"user_id":412,"start":(stamp-timedelta(days=1)).isoformat(),"end":(stamp+timedelta(days=1)).isoformat()},
         {"user_id":415,"start":(stamp+timedelta(days=1)).isoformat(),"end":None}]}
     def lookup(_,path):
-        return vendor if "/vendors/" in path else {"phone":None}
-    assert seller_reviews.identity_match(vo,314,{},lookup)
-    assert seller_reviews.identity_match(vo,412,{},lookup)
-    assert not seller_reviews.identity_match(vo,415,{},lookup)
+        if "/vendors/" in path:
+            return vendor
+        user_id = int(path.split("/")[-2])
+        return {"phone": {314: "09120000314", 412: "09120000412", 415: "09120000415"}.get(user_id)}
+    assert not seller_reviews.identity_match(vo,314,{"phone":"09129999999","phone_verified":True},lookup)
+    assert seller_reviews.identity_match(vo,314,{"phone":"09120000314","phone_verified":True},lookup)
+    assert seller_reviews.identity_match(vo,412,{"phone":"09120000412","phone_verified":True},lookup)
+    assert not seller_reviews.identity_match(vo,415,{"phone":"09120000415","phone_verified":True},lookup)
     assert seller_reviews.identity_match(vo,555,{"phone":"+989121234567","phone_verified":True},lookup)
     assert not seller_reviews.identity_match(vo,555,{"phone":"+989121234567","phone_verified":False},lookup)
     assert not seller_reviews.identity_match(vo,555,{},lookup)

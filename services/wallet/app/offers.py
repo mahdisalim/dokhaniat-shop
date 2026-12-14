@@ -28,7 +28,7 @@ from app.ledger import (
 )
 from app.order_payments import refund_destination_for_allocation
 from app.models import OfferPurchase, OfferPurchaseDecision, PlatformOffer, WalletHold, WalletTransaction
-from app.security import get_auth_payload, require_admin
+from app.security import get_auth_payload, require_admin, require_customer
 
 
 router = APIRouter(tags=["wallet platform offers"])
@@ -395,14 +395,14 @@ def _customer_id(payload: dict) -> str:
 
 
 @router.get("/me/offers")
-def customer_offers(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def customer_offers(db: Session = Depends(get_db), payload: dict = Depends(require_customer)):
     return _list_holder_offers(db, "customer", _customer_id(payload))
 
 
 @router.post("/me/offers/{offer_id}/purchase")
 def customer_purchase_offer(offer_id: int,
                             idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=200),
-                            db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+                            db: Session = Depends(get_db), payload: dict = Depends(require_customer)):
     holder_id = _customer_id(payload)
     try:
         row = buy_offer(db, offer_id=offer_id, holder_type="customer", holder_id=holder_id,

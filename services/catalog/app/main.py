@@ -23,7 +23,7 @@ from app.public_stock import (
     set_public_low_stock_threshold,
     to_public_products,
 )
-from app.security import require_admin, optional_auth, get_auth_payload
+from app.security import require_admin, optional_auth, optional_any_auth, get_auth_payload
 from app.roles import is_super_admin
 from app.config import settings
 from app.product_query import live_product, not_deleted
@@ -74,7 +74,7 @@ def health():
 
 @app.get("/categories", response_model=list[CategoryOut])
 def list_categories(db: Session = Depends(get_db), active_only: bool = True,
-                    payload: dict | None = Depends(optional_auth)):
+                    payload: dict | None = Depends(optional_any_auth)):
     # Inactive catalog content is an administrative view; guests and other roles
     # retain the public active-only behavior even if they pass active_only=false.
     active_only = active_only or not bool(payload and is_super_admin(payload.get("role")))
@@ -148,7 +148,7 @@ def list_products(
     mode: Channel = "retail",
     min_price: int | None = None,
     max_price: int | None = None,
-    payload: dict | None = Depends(optional_auth),
+    payload: dict | None = Depends(optional_any_auth),
 ):
     """Products listing. Section filters include secondary subsection links (round 6)."""
     active_only = active_only or not bool(payload and is_super_admin(payload.get("role")))
@@ -537,7 +537,7 @@ def my_reviews(db: Session = Depends(get_db), payload: dict = Depends(get_auth_p
     rows = (
         db.query(Review)
         .options(joinedload(Review.product))
-        .filter(Review.user_id == uid)
+        .filter(Review.user_realm == "customer", Review.user_id == uid)
         .order_by(Review.id.desc())
         .limit(200)
         .all()
@@ -559,6 +559,7 @@ def create_review(product_id: int, body: ReviewIn, db: Session = Depends(get_db)
     r = Review(
         product_id=product_id,
         user_id=int(payload["sub"]),
+        user_realm="customer",
         user_name=body.user_name or payload.get("full_name") or "کاربر",
         rating=body.rating,
         body_fa=body.body_fa,

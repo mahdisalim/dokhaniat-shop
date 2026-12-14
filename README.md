@@ -85,6 +85,8 @@ cp .env.vendor.example .env.vendor   # JWT_SECRET و INTERNAL_API_TOKEN همان
 docker compose -f compose.vendor.yml --env-file .env.vendor up -d --build
 ```
 
+برای پیامک OTP فروشنده، `SELLER_KAVENEGAR_API_KEY` را در `.env.vendor` با همان اعتبار فعلی پر کنید؛ این متغیر مستقل است و بعداً می‌تواند اعتبار جداگانه داشته باشد. متغیرهای `CUSTOMER_KAVENEGAR_API_KEY` و `CREATOR_KAVENEGAR_API_KEY` نیز در `.env` چنین امکانی می‌دهند. اگر متغیر اختصاصی خالی باشد، تنظیم فعلی `KAVENEGAR_API_KEY` استفاده می‌شود.
+
 - کانتینرها (پیشوند `VENDOR_CONTAINER_PREFIX`): `vendor-postgres`، `vendor-migrate`، `vendor`،
   `vendor-worker`، `vendor-panel`، `vendor-gateway`. پنل فروشنده روی `http://$VENDOR_DOMAIN`.
 - در `.env` هسته: `VENDOR_PANEL_URL` (دکمهٔ «فروشنده شوید»)، `VENDOR_EVENTS_URL` (وب‌هوک رویدادهای

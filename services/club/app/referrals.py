@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.identity_security import decode_access_token, require_customer
 from app.db import get_db
 from app.points import core
 from app.points.models import (
@@ -35,7 +36,7 @@ def _auth_payload(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) 
     if creds is None:
         raise HTTPException(401, detail={"code": "auth_required"})
     try:
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = require_customer(decode_access_token(creds.credentials))
         if payload.get("type") != "access":
             raise ValueError("not an access token")
         int(payload["sub"])
@@ -248,7 +249,7 @@ def order_points(order_id: int, user_id: int = Depends(_user_id), db: Session = 
     spent = 0
     if batch_ids:
         spent = int(db.query(func.coalesce(func.sum(ClubLedger.points), 0)).filter(
-            ClubLedger.user_id == user_id, ClubLedger.kind == "spend", ClubLedger.points < 0,
+            ClubLedger.user_realm == "customer", ClubLedger.user_id == user_id, ClubLedger.kind == "spend", ClubLedger.points < 0,
             ClubLedger.batch_id.in_(batch_ids)).scalar() or 0) * -1
     earned = sum(max(0, int(batch.points_total) - int(sync.reversed_points or 0))
                  for sync, batch in batches if batch.status in {"available", "expired"})

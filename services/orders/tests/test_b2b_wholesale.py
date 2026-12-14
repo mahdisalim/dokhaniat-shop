@@ -13,7 +13,7 @@ from app import b2b, b2b_files
 from app.b2b_models import BusinessAudit, BusinessProfile, WholesaleAccessHistory
 from app.db import Base, get_db
 from app.main import app
-from app.security import get_auth_payload
+from app.security import get_any_auth_payload, get_auth_payload
 
 
 def test_private_profiles_and_seller_specific_access(monkeypatch, tmp_path):
@@ -28,6 +28,7 @@ def test_private_profiles_and_seller_specific_access(monkeypatch, tmp_path):
     actor = {"sub": "101", "role": "customer"}
     monkeypatch.setitem(app.dependency_overrides, get_db, test_db)
     monkeypatch.setitem(app.dependency_overrides, get_auth_payload, lambda: actor)
+    monkeypatch.setitem(app.dependency_overrides, get_any_auth_payload, lambda: actor)
     monkeypatch.setattr(b2b.settings, "feature_wholesale", True)
     monkeypatch.setattr(b2b.settings, "b2b_business_types_json", '[{"code":"shop"}]')
     monkeypatch.setattr(b2b.settings, "b2b_doc_types_json", '[{"code":"license"},{"code":"other"}]')

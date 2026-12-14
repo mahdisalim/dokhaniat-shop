@@ -418,7 +418,9 @@ def merge_guest_cart(
     # invalidate guest
     db.delete(gcart)
     db.commit()
-    cart = db.query(Cart).options(joinedload(Cart.items)).filter(Cart.user_id == uid, Cart.channel == "retail").first()
+    cart = db.query(Cart).options(joinedload(Cart.items)).filter(
+        Cart.user_realm == "customer", Cart.user_id == uid, Cart.channel == "retail"
+    ).first()
     items = [
         {
             "product_id": i.product_id,

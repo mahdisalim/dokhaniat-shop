@@ -386,7 +386,7 @@ def _guest_token(value: str | None) -> str | None:
 
 def _owner_filter(query, user_id: int | None, guest_token: str | None):
     if user_id is not None:
-        return query.filter(TasteResult.user_id == user_id)
+        return query.filter(TasteResult.user_realm == "customer", TasteResult.user_id == user_id)
     return query.filter(TasteResult.user_id.is_(None), TasteResult.guest_token == guest_token)
 
 
@@ -828,13 +828,13 @@ def create_result(
     calculated = _build_result_data(db, test_key, answers, profile)
     now = datetime.now(timezone.utc)
     for attempt in range(2):
-        query = db.query(TasteResult).filter(TasteResult.test_key == test_key, TasteResult.is_active.is_(True))
+        query = db.query(TasteResult).filter(TasteResult.user_realm == "customer", TasteResult.test_key == test_key, TasteResult.is_active.is_(True))
         existing = _owner_filter(query, user_id, guest_token).first()
         if existing:
             existing.is_active = False
             existing.replaced_at = now
         row = TasteResult(
-            user_id=user_id, guest_token=guest_token, test_key=test_key,
+            user_id=user_id, user_realm="customer", guest_token=guest_token, test_key=test_key,
             answers_json=_encode(answers), profile_json=_encode(calculated["profile"]),
             recs_snapshot_json=_encode({key: value for key, value in calculated.items() if key != "profile"}),
             is_active=True, created_at=now,
@@ -916,7 +916,7 @@ def claim_guest_results(
     now = datetime.now(timezone.utc)
     for guest in guests:
         current = db.query(TasteResult).filter(
-            TasteResult.user_id == user_id, TasteResult.test_key == guest.test_key,
+            TasteResult.user_realm == "customer", TasteResult.user_id == user_id, TasteResult.test_key == guest.test_key,
             TasteResult.is_active.is_(True),
         ).first()
         if current and (_utc(current.created_at), current.id) >= (_utc(guest.created_at), guest.id):

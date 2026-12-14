@@ -12,6 +12,7 @@ class BusinessProfile(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(unique=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", nullable=False)
     business_name: Mapped[str] = mapped_column(String(160))
     business_type: Mapped[str] = mapped_column(String(64))
     city: Mapped[str] = mapped_column(String(100))

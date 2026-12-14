@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.identity_security import decode_access_token, require_customer
 from app.db import get_db
 from app.points import core
 from app.points.models import ClubAccount, ClubBatch, ClubLedger, ClubReward, ClubRewardPurchase, ClubSettings, ClubTier
@@ -28,7 +29,7 @@ def _user_id(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> in
     if creds is None:
         raise HTTPException(401, detail={"code": "auth_required"})
     try:
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = require_customer(decode_access_token(creds.credentials))
         if payload.get("type") != "access":
             raise ValueError("not an access token")
         return int(payload["sub"])
@@ -62,7 +63,7 @@ def _reward_visible(db: Session, reward: ClubReward, user_id: int, channel: str,
         return False
     if reward.channel_scope not in ("all", channel):
         return False
-    account = db.get(ClubAccount, user_id)
+    account = db.get(ClubAccount, ("customer", user_id))
     if reward.min_tier_id:
         reward_tier = db.get(ClubTier, reward.min_tier_id)
         account_tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
@@ -94,11 +95,12 @@ def _refund_points(db: Session, purchase: ClubRewardPurchase, cfg: ClubSettings,
             continue
         ref_type = f"reward_refund:{purchase.id}:{channel}"[:48]
         existing = db.query(ClubLedger.id).filter_by(
-            kind="reward_refund", ref_type=ref_type, ref_id=purchase.id
+            user_realm="customer", kind="reward_refund", ref_type=ref_type, ref_id=purchase.id
         ).first()
         if existing:
             continue
         batch = ClubBatch(
+            user_realm="customer",
             user_id=purchase.user_id,
             points_total=points,
             points_left=points,
@@ -112,6 +114,7 @@ def _refund_points(db: Session, purchase: ClubRewardPurchase, cfg: ClubSettings,
         db.add(batch)
         db.flush()
         db.add(ClubLedger(
+            user_realm="customer",
             user_id=purchase.user_id,
             kind="reward_refund",
             channel=channel,

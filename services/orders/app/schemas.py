@@ -38,6 +38,7 @@ class CartItemOut(BaseModel):
 
 class CartOut(BaseModel):
     channel: Literal["retail", "wholesale"] = "retail"
+    user_realm: Literal["customer"] = "customer"
     seller_totals: list[dict] = Field(default_factory=list)
     id: int
     user_id: int | None = None
@@ -98,6 +99,7 @@ class OrderOut(BaseModel):
     channel: str = "retail"
     id: int
     user_id: int
+    user_realm: Literal["customer"] = "customer"
     status: str
     total_toman: int
     tracking_code: str | None

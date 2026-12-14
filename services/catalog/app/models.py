@@ -117,6 +117,7 @@ class Review(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     user_name: Mapped[str] = mapped_column(String(128), default="")
     rating: Mapped[int] = mapped_column(Integer, default=5)
     body_fa: Mapped[str] = mapped_column(Text, default="")
@@ -140,6 +141,7 @@ class StockNotify(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     email: Mapped[str] = mapped_column(String(255))
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 class SiteContent(Base):
@@ -317,6 +319,7 @@ class StockAlert(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer")
     channel: Mapped[str] = mapped_column(String(16), default="email")
     contact: Mapped[str] = mapped_column(String(254), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -394,6 +397,7 @@ class Author(Base):
     avatar_preset: Mapped[str] = mapped_column(String(32), default="default")
     avatar_path: Mapped[str | None] = mapped_column(String(512), nullable=True)  # uploaded /media/... wins over preset
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_realm: Mapped[str | None] = mapped_column(String(16), nullable=True, default="creator", server_default="creator")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -452,6 +456,7 @@ class Vendor(Base):
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | active | suspended
     wallet_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
     owner_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    owner_user_realm: Mapped[str] = mapped_column(String(16), default="seller", server_default="seller", nullable=False)
     # Allowed fulfillment (delivery) modes, JSON list of (Phase 2b, app.delivery):
     # vendor_direct | in_person_pickup | platform_warehouse (platform only) | platform_fulfilment
     # (wholesale is a sales channel, not a delivery mode: see Offer.sale_mode / min_order_qty)
@@ -594,9 +599,11 @@ class VendorMembership(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
     user_id: Mapped[int] = mapped_column(index=True)
+    user_realm: Mapped[str] = mapped_column(String(16), default="seller", server_default="seller", nullable=False)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_by: Mapped[int]
+    recorded_by_realm: Mapped[str] = mapped_column(String(16), default="admin", server_default="admin", nullable=False)
     evidence: Mapped[str] = mapped_column(String(240))
 
 

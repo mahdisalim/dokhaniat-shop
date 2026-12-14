@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.identity_security import decode_access_token, require_customer
 from app.db import get_db
 from app.jalali import TEHRAN, add_jalali_months, to_jalali
 from app.points import core
@@ -40,7 +41,7 @@ def _user_id(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> in
         raise HTTPException(401, detail={"code": "auth_required", "message_fa": "برای ادامه وارد حساب شوید"})
     try:
         import jwt
-        payload = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = require_customer(decode_access_token(creds.credentials))
         if payload.get("type") != "access":
             raise ValueError("not an access token")
         return int(payload["sub"])
@@ -271,7 +272,7 @@ def purchase_payable(purchase_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     now = _now()
     expires_at = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
-    common = {"id": row.id, "user_id": row.user_id, "amount_toman": row.final_price_toman,
+    common = {"id": row.id, "user_id": row.user_id, "user_realm": "customer", "amount_toman": row.final_price_toman,
               "expires_at": expires_at.isoformat()}
     if row.status == "paid":
         return {"payable": False, "reason": "paid", **common}
@@ -444,7 +445,7 @@ def _points_estimate(db: Session, user_id: int, subtotal_toman: int, member_disc
     base = max(0, int(subtotal_toman or 0) - int(member_discount_toman or 0))
     points = core.points_for(base, cfg.earn_every_toman, cfg.earn_points, cfg.points_cap_per_order)
     if cfg.tiers_enabled and int(cfg.tier_window_days or 0) > 0:
-        account = db.get(ClubAccount, int(user_id))
+        account = db.get(ClubAccount, ("customer", int(user_id)))
         tier = db.get(ClubTier, account.tier_id) if account and account.tier_id else None
         if tier and tier.active:
             points = points * min(1000, max(0, int(tier.earn_multiplier_percent or 0))) // 100

@@ -1,16 +1,16 @@
 from typing import Any
-import jwt
 from jwt import InvalidTokenError as JWTError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.config import settings
 from app.roles import is_super_admin, normalize_role
+from app.realm_jwt import decode_realm_token, principal_realm_matches
 
 bearer = HTTPBearer(auto_error=False)
 
 def decode_token(token: str) -> dict[str, Any]:
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        return decode_realm_token(token, settings.jwt_secret, [settings.jwt_algorithm])
     except JWTError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="نشست شما نامعتبر است؛ لطفاً دوباره وارد شوید") from exc
 
@@ -22,8 +22,13 @@ def get_auth_payload(creds: HTTPAuthorizationCredentials | None = Depends(bearer
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="نشست شما نامعتبر است؛ لطفاً دوباره وارد شوید")
     return payload
 
+def require_seller(payload: dict[str, Any] = Depends(get_auth_payload)) -> dict[str, Any]:
+    if normalize_role(payload.get("role")) != "vendor" or not principal_realm_matches(payload, "vendor"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Seller account required")
+    return payload
+
 def require_admin(payload: dict[str, Any] = Depends(get_auth_payload)) -> dict[str, Any]:
-    if not is_super_admin(payload.get("role")):
+    if not is_super_admin(payload.get("role")) or not principal_realm_matches(payload, payload.get("role")):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="دسترسی فقط برای مدیر فروشگاه است")
     return payload
 
@@ -45,7 +50,7 @@ def require_roles(*roles: str):
 
     def _dep(payload: dict[str, Any] = Depends(get_auth_payload)) -> dict[str, Any]:
         role = payload.get("role")
-        if is_super_admin(role) or normalize_role(role) in wanted:
+        if principal_realm_matches(payload, role) and normalize_role(role) in wanted:
             return payload
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="دسترسی به این بخش برای نقش شما مجاز نیست")
 

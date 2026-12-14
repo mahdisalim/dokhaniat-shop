@@ -247,7 +247,7 @@ def test_retail_tier_recalculation_uses_finalized_spend_and_multiplier(db):
     db.flush()
 
     assert engine.recalculate_retail_tiers(db, cfg, now) == 1
-    assert db.get(ClubAccount, 21).tier_id == 3
+    assert db.get(ClubAccount, ("customer", 21)).tier_id == 3
 
     record = order("2026-12-10T00:00:00+00:00")
     record["user_id"] = 21

@@ -56,7 +56,7 @@ from app.models import (
     WalletGiftLot,
     utcnow,
 )
-from app.security import get_auth_payload, require_admin
+from app.security import get_auth_payload, require_admin, require_customer
 
 log = logging.getLogger("wallet.finance")
 router = APIRouter(tags=["wallet finance"])
@@ -605,7 +605,7 @@ def book_customer_topup(db: Session, *, customer_id: str | int, payment_id: int,
 
 
 @router.get("/me/finance")
-def customer_finance(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
+def customer_finance(db: Session = Depends(get_db), payload: dict = Depends(require_customer)):
     if not settings.feature_wallet:
         _fa_error(503, "wallet_unavailable", "کیف پول فعلاً در دسترس نیست.")
     try:

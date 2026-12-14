@@ -89,9 +89,6 @@ def sync_catalog(db: Session, p: VendorProfile, *, force: bool = False) -> bool:
     if code != 200:
         log.warning("catalog status sync failed for profile %s: http %s", p.id, code)
         return False
-    if want == "suspended" and p.status != "approved":
-        # demoted / not approved: the panel works off our own records, the role is only informative
-        core.request("POST", settings.auth_service_url, f"/internal/users/{p.user_id}/role", json={"role": "customer"})
     p.catalog_status = want
     return True
 

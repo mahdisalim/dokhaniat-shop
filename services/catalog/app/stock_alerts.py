@@ -169,7 +169,7 @@ def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str 
         return {"ok": True, "already_in_stock": True, "message_fa": "این کالا هم‌اکنون موجود است."}
     existing = (
         db.query(StockAlert)
-        .filter(StockAlert.product_id == p.id, StockAlert.contact == contact, StockAlert.notified_at.is_(None))
+        .filter(StockAlert.user_realm == "customer", StockAlert.product_id == p.id, StockAlert.contact == contact, StockAlert.notified_at.is_(None))
         .first()
     )
     if existing:
@@ -180,7 +180,7 @@ def subscribe(db: Session, product_id: int, email_in: str | None, phone_in: str 
     uid = None
     if user and str(user.get("sub", "")).isdigit():
         uid = int(user["sub"])
-    db.add(StockAlert(product_id=p.id, user_id=uid, channel=channel, contact=contact))
+    db.add(StockAlert(product_id=p.id, user_id=uid, user_realm="customer", channel=channel, contact=contact))
     db.commit()
     message = "ثبت شد. به‌محض موجود شدن خبرتان می‌کنیم."
     if channel == "sms":

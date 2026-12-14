@@ -17,6 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.identity_security import decode_access_token, require_creator, require_customer
 from app.db import get_db
 from app.points.models import (AffiliateAttribution, AffiliateClick, AffiliateCommission, AffiliateLink,
     AffiliateCashBatch, AffiliateCashBatchItem, AffiliateCommissionAdjustment, AffiliatePartner,
@@ -31,15 +32,27 @@ router = APIRouter(tags=["affiliate"])
 bearer = HTTPBearer(auto_error=False)
 
 
-def _user_id(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> int:
+def _principal(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> dict:
     if not creds:
         raise HTTPException(401, detail={"code": "auth_required"})
     try:
-        p = jwt.decode(creds.credentials, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        p = decode_access_token(creds.credentials)
+        realm = "customer" if p.get("role") == "customer" else "creator" if p.get("role") == "content_creator" else ""
+        if not realm:
+            raise ValueError("affiliate principal required")
+        p = require_customer(p) if realm == "customer" else require_creator(p)
         if p.get("type") != "access": raise ValueError("invalid token type")
-        return int(p["sub"])
+        return {"user_id": int(p["sub"]), "user_realm": realm}
     except Exception as exc:
         raise HTTPException(401, detail={"code": "invalid_token"}) from exc
+
+
+def _user_id(principal: dict = Depends(_principal)) -> int:
+    return int(principal["user_id"])
+
+
+def _user_realm(principal: dict = Depends(_principal)) -> str:
+    return str(principal["user_realm"])
 
 
 def _enabled(db: Session) -> ClubSettings:
@@ -72,6 +85,7 @@ def export_commissions(after_id: int = 0, limit: int = 300, db: Session = Depend
             "id": commission.id,
             "partner_id": commission.partner_id,
             "creator_user_id": partner.user_id if partner else None,
+            "creator_user_realm": partner.user_realm if partner else None,
             "payout_mode": commission.payout_mode,
             "amount_toman": int(commission.amount_toman or 0),
             "status": commission.status,
@@ -129,22 +143,24 @@ class PayoutIn(BaseModel):
 
 
 @router.post("/club/affiliate/apply")
-def apply(body: ApplyIn, user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def apply(body: ApplyIn, user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
     if not body.age_confirmed:
         raise HTTPException(422, detail={"code": "age_confirmation_required"})
-    row = db.query(AffiliatePartner).filter_by(user_id=user_id).first()
+    if (user_realm == "customer" and body.kind != "customer") or (user_realm == "creator" and body.kind == "customer"):
+        raise HTTPException(403, detail={"code": "affiliate_kind_realm_mismatch"})
+    row = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id).first()
     if row:
         return {"id": row.id, "status": row.status, "kind": row.kind}
-    row = AffiliatePartner(user_id=user_id, kind=body.kind, age_confirmed_at=datetime.now(timezone.utc))
+    row = AffiliatePartner(user_realm=user_realm, user_id=user_id, kind=body.kind, age_confirmed_at=datetime.now(timezone.utc))
     db.add(row); db.commit(); db.refresh(row)
     return {"id": row.id, "status": row.status, "kind": row.kind}
 
 
 @router.get("/club/affiliate/me")
-def me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def me(user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id).first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id).first()
     if not partner: return {"applied": False}
     links = db.query(AffiliateLink).filter_by(partner_id=partner.id).order_by(AffiliateLink.id.desc()).all()
     return {"applied": True, "id": partner.id, "status": partner.status, "kind": partner.kind,
@@ -153,9 +169,9 @@ def me(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
 
 
 @router.post("/club/affiliate/links")
-def create_link(body: LinkIn, user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def create_link(body: LinkIn, user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active").first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id, status="active").first()
     if not partner: raise HTTPException(403, detail={"code": "affiliate_not_active"})
     path = body.target_path.strip()
     if not path.startswith("/") or path.startswith("//") or "\\" in path:
@@ -185,9 +201,9 @@ def _invite_out(row: AffiliateTargetedInvite) -> dict:
 
 
 @router.get("/club/affiliate/invites")
-def affiliate_invites(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def affiliate_invites(user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active", kind="creator").first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id, status="active", kind="creator").first()
     if not partner:
         return []
     rows = db.query(AffiliateTargetedInvite).filter_by(partner_id=partner.id).order_by(
@@ -197,9 +213,9 @@ def affiliate_invites(user_id: int = Depends(_user_id), db: Session = Depends(ge
 
 @router.put("/club/affiliate/invites/{invite_id}")
 def respond_affiliate_invite(invite_id: int, body: TargetedInviteDecisionIn,
-    user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+    user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active", kind="creator").first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id, status="active", kind="creator").first()
     if not partner:
         raise HTTPException(403, detail={"code": "affiliate_not_active"})
     row = db.query(AffiliateTargetedInvite).filter_by(id=invite_id, partner_id=partner.id).with_for_update().first()
@@ -343,9 +359,9 @@ def internal_create_vendor_affiliate_invite(vendor_id: int, body: TargetedInvite
 
 
 @router.get("/club/affiliate/report")
-def report(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def report(user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id).first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id).first()
     if not partner: raise HTTPException(404, detail={"code": "affiliate_not_found"})
     clicks = db.query(func.count(AffiliateClick.id)).join(AffiliateLink, AffiliateLink.id == AffiliateClick.link_id).filter(AffiliateLink.partner_id == partner.id).scalar() or 0
     comms = db.query(AffiliateCommission).filter_by(partner_id=partner.id).order_by(AffiliateCommission.id.desc()).limit(100).all()
@@ -358,11 +374,11 @@ def report(user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
 
 
 @router.put("/club/affiliate/me/payout")
-def payout(body: PayoutIn, user_id: int = Depends(_user_id), db: Session = Depends(get_db)):
+def payout(body: PayoutIn, user_id: int = Depends(_user_id), user_realm: str = Depends(_user_realm), db: Session = Depends(get_db)):
     _enabled(db)
     if body.mode == "cash" and _wallet_creator_payouts_enabled():
         raise HTTPException(409, detail={"code": "wallet_payouts_only", "message_fa": "واریزها از بخش کیف پول انجام می‌شود."})
-    partner = db.query(AffiliatePartner).filter_by(user_id=user_id, status="active").first()
+    partner = db.query(AffiliatePartner).filter_by(user_realm=user_realm, user_id=user_id, status="active").first()
     if not partner: raise HTTPException(403, detail={"code": "affiliate_not_active"})
     commissions = db.query(AffiliateCommission).filter(
         AffiliateCommission.partner_id == partner.id,
@@ -381,7 +397,7 @@ def payout(body: PayoutIn, user_id: int = Depends(_user_id), db: Session = Depen
 
 @router.get("/admin/club/affiliate/partners")
 def admin_partners(_admin: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    return [{"id": p.id, "user_id": p.user_id, "kind": p.kind, "status": p.status,
+    return [{"id": p.id, "user_id": p.user_id, "user_realm": p.user_realm, "kind": p.kind, "status": p.status,
              "suspended_reason": p.suspended_reason} for p in db.query(AffiliatePartner).order_by(AffiliatePartner.id.desc()).limit(500)]
 
 
@@ -520,7 +536,8 @@ def set_payout_status(payout_id: int, body: PayoutStatusIn, _admin: dict = Depen
             raise HTTPException(409, detail={"code": "affiliate_partner_not_found"})
         from app.points import core
         core.credit(db, partner.user_id, row.amount_toman * points_per_toman, "affiliate",
-            "affiliate_payout", row.id, "retail", note="Affiliate payout", actor="admin")
+            "affiliate_payout", row.id, "retail", note="Affiliate payout", actor="admin",
+            user_realm=partner.user_realm)
     row.status = body.status
     if body.status in {"approved", "paid", "rejected"}:
         ids = [x.commission_id for x in db.query(AffiliatePayoutItem).filter_by(payout_id=row.id).all()]

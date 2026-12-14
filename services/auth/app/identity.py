@@ -57,6 +57,8 @@ from app.security import (
 )
 from app.terms import record_terms_acceptance, require_terms_acceptance
 from app.notify_client import send_security_alert
+from app.config import settings
+from app.realm import REALM_ROLE, realm_for_role, role_matches_realm
 
 router = APIRouter()
 log = logging.getLogger("marketplace.auth.identity")
@@ -84,6 +86,8 @@ MSG_NEED_OTHER = "فقط شناسه‌ای که هنوز روی حساب نیس�
 def to_user_out(user: User) -> UserOut:
     return UserOut(
         id=user.id,
+        realm=realm_for_role(user.role),
+        created_at=user.created_at,
         email=user.email,
         phone=user.phone,
         full_name=user.full_name,
@@ -189,6 +193,8 @@ def verified_signup_verify(body: VerifiedSignupCodeIn, request: Request, db: Ses
 
 
 def signup_verify_core(body, request, db, purpose, role):
+    if settings.auth_realm != "legacy" and not role_matches_realm(role):
+        raise HTTPException(404, "Not found")
     channel, target = _customer_signup_target(body.identifier)
     ratelimit.hit("otp_verify", "ip", _client_ip(request))
     ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
@@ -202,6 +208,8 @@ def verified_signup_complete(body: VerifiedSignupCompleteIn, request: Request, d
 
 
 def signup_complete_core(body, db, purpose, role, request: Request | None = None):
+    if settings.auth_realm != "legacy" and not role_matches_realm(role):
+        raise HTTPException(404, "Not found")
     terms_version = require_terms_acceptance(body.accept_terms, body.terms_version)
     payload = decode_token(body.ticket)
     if payload.get("type") != purpose:
@@ -253,7 +261,11 @@ def register_core(
     db: Session,
     phone_enabled: bool | None = None,
     terms_acceptance: dict[str, str] | None = None,
+    role: str | None = None,
 ) -> RegisterPendingOut:
+    expected_role = role or REALM_ROLE.get(settings.auth_realm, "customer")
+    if settings.auth_realm != "legacy" and not role_matches_realm(expected_role):
+        raise HTTPException(404, "Not found")
     channel, target, extra_phone = _channel_target_from_register(body, phone_enabled)
     ratelimit.hit("register", "ip", _client_ip(request))
     ratelimit.hit("register", "id", f"{channel}:{target}")
@@ -261,6 +273,8 @@ def register_core(
     if existing and identifier_verified(existing, channel):
         raise HTTPException(400, MSG_ALREADY)
     if existing:
+        if not role_matches_realm(existing.role):
+            raise HTTPException(400, MSG_ALREADY)
         # Unverified in-progress signup: refresh password and resend code.
         existing.password_hash = hash_password(body.password)
         if body.full_name:
@@ -277,7 +291,7 @@ def register_core(
             phone=target if channel == "sms" else None,
             password_hash=hash_password(body.password),
             full_name=body.full_name or "",
-            role="customer",
+            role=expected_role,
         )
         db.add(user)
         db.flush()
@@ -322,6 +336,8 @@ def register_resend_core(body: ResendIn, request: Request, db: Session, phone_en
     # Generic if missing or already verified — except already-verified gets a clear login hint
     if not user:
         raise HTTPException(400, "حسابی با این مشخصات برای تأیید پیدا نشد. ابتدا ثبت‌نام کنید.")
+    if not role_matches_realm(user.role):
+        raise HTTPException(400, "حسابی با این مشخصات برای تأیید پیدا نشد. ابتدا ثبت‌نام کنید.")
     if identifier_verified(user, channel):
         raise HTTPException(400, "این حساب قبلاً تأیید شده است. وارد شوید.")
     issued = issue_otp(
@@ -349,7 +365,7 @@ def register_verify(body: VerifyIn, request: Request, db: Session = Depends(get_
     ratelimit.hit("otp_verify", "id", f"{channel}:{target}")
     verify_otp(db, channel=channel, target=target, purpose=PURPOSE_SIGNUP, code=body.code)
     user = find_user_by_target(db, channel, target)
-    if not user or not user.is_active:
+    if not user or not user.is_active or not role_matches_realm(user.role):
         raise HTTPException(400, "کد نامعتبر یا منقضی است")
     if channel == "email":
         user.email_verified_at = now_utc()
@@ -382,14 +398,14 @@ def _password_login(body: LoginIn, request: Request, db: Session, *, admin_only:
     ratelimit.hit("login", "ip", _client_ip(request))
     ratelimit.check("login", "id", ident)
     user = find_user_by_target(db, channel, target)
-    if not user or not user.password_hash:
+    if not user or not user.password_hash or not role_matches_realm(user.role):
         verify_password(body.password, _DUMMY_HASH)
         ratelimit.count("login", "id", ident)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_msg_invalid())
     if not verify_password(body.password, user.password_hash):
         ratelimit.count("login", "id", ident)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_msg_invalid())
-    if admin_only and not is_super_admin(user.role):
+    if (admin_only or settings.auth_realm == "admin") and not is_super_admin(user.role):
         ratelimit.count("login", "id", ident)
         raise HTTPException(status_code=403, detail={"message": MSG_NOT_ADMIN, "message_fa": MSG_NOT_ADMIN, "code": "not_admin"})
     ratelimit.reset("login", "id", ident)
@@ -414,9 +430,13 @@ def password_forgot(body: ForgotIn, request: Request, db: Session = Depends(get_
         return generic
     if channel == "sms":
         phone_enabled = phone_signup_enabled()
-        if (request.headers.get("X-Auth-Persona") or "").strip().lower() == "vendor":
-            # The vendor gateway overwrites this header and the public storefront gateway strips it.
-            # This keeps vendor password recovery aligned with its independent phone setting.
+        legacy_vendor_persona = (
+            settings.auth_realm == "legacy"
+            and (request.headers.get("X-Auth-Persona") or "").strip().lower() == "vendor"
+        )
+        if settings.auth_realm == "seller" or legacy_vendor_persona:
+            # Isolated seller credentials use their own policy. The legacy branch preserves
+            # the old gateway-overwritten persona behavior for the compatibility deployment.
             from app.vendor_signup import vendor_phone_signup_enabled
             phone_enabled = vendor_phone_signup_enabled()
         if not phone_enabled:

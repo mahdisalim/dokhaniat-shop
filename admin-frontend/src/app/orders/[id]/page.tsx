@@ -44,7 +44,7 @@ export default function AdminOrderDetailPage() {
     api<Hist[]>(`/orders/admin/orders/${id}/history`).then(setHist).catch(() => setHist([]));
     api<Life>(`/orders/admin/orders/${id}/lifecycle`).then(setLife).catch(() => setLife(null));
     if (o.user_id) {
-      api<AdminUser>(`/auth/users/${o.user_id}`).then(setCustomer).catch(() => setCustomer(null));
+      api<AdminUser>(`/auth/users/${o.user_id}?realm=customer`).then(setCustomer).catch(() => setCustomer(null));
     }
   }
 

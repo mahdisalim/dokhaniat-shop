@@ -103,7 +103,7 @@ def cipher() -> Fernet:
 
 
 def buyer_profile(db: Session, user_id: int, *, lock: bool = False) -> BusinessProfile | None:
-    statement = select(BusinessProfile).where(BusinessProfile.user_id == user_id)
+    statement = select(BusinessProfile).where(BusinessProfile.user_realm == "customer", BusinessProfile.user_id == user_id)
     return db.scalar(statement.with_for_update() if lock else statement)
 
 

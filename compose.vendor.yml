@@ -22,14 +22,19 @@ x-vendor-env: &vendor-env
   B2B_DOC_TYPES_JSON: ${B2B_DOC_TYPES_JSON:-}
   WHOLESALE_DOCUMENTS_JSON: ${WHOLESALE_DOCUMENTS_JSON:-}
   DATABASE_URL: postgresql+psycopg://${VENDOR_POSTGRES_USER:?set in .env.vendor}:${VENDOR_POSTGRES_PASSWORD:?set in .env.vendor}@vendor-postgres:5432/vendor
-  JWT_SECRET: ${JWT_SECRET:?must equal the core JWT_SECRET}
+  JWT_SECRET: ${SELLER_AUTH_JWT_SECRET:?must equal core SELLER_AUTH_JWT_SECRET}
+  JWT_SECRET_CUSTOMER: ${CUSTOMER_AUTH_JWT_SECRET:?must equal core CUSTOMER_AUTH_JWT_SECRET}
+  JWT_SECRET_CREATOR: ${CREATOR_AUTH_JWT_SECRET:?must equal core CREATOR_AUTH_JWT_SECRET}
+  JWT_SECRET_SELLER: ${SELLER_AUTH_JWT_SECRET:?must equal core SELLER_AUTH_JWT_SECRET}
+  JWT_SECRET_ADMIN: ${ADMIN_AUTH_JWT_SECRET:?must equal core ADMIN_AUTH_JWT_SECRET}
+  JWT_REALM_STRICT: "1"
   JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?must equal the core INTERNAL_API_TOKEN}
   CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
   ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
   PAYMENTS_SERVICE_URL: ${PAYMENTS_SERVICE_URL:-http://payments:8000}
   WALLET_SERVICE_URL: ${WALLET_SERVICE_URL:-http://wallet:8000}
-  AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth:8000}
+  AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
   NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
   VENDOR_PANEL_URL: ${VENDOR_PANEL_URL:-http://seller.local}
   CORS_ORIGINS: ${VENDOR_CORS_ORIGINS:-}
@@ -68,6 +73,130 @@ services:
     cpus: 0.5
     networks: [vendor_net]
 
+  # Seller credentials, OTP challenges, and revocation state are separate from vendor profiles.
+  seller-auth-postgres:
+    <<: *common
+    image: ${VENDOR_POSTGRES_IMAGE:-postgres:16-alpine}
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-seller-auth-postgres
+    environment:
+      POSTGRES_DB: seller_auth
+      POSTGRES_USER: seller_auth
+      POSTGRES_PASSWORD: ${SELLER_AUTH_DB_PASSWORD:?set SELLER_AUTH_DB_PASSWORD in .env.vendor}
+    volumes:
+      - seller_auth_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seller_auth -d seller_auth"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [vendor_net]
+
+  seller-auth-redis:
+    <<: *common
+    image: redis:7-alpine
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-seller-auth-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 48m
+    cpus: 0.25
+    networks: [vendor_net]
+
+  seller-auth-migrate:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    build:
+      context: ./services/auth
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-seller-auth-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      seller-auth-postgres:
+        condition: service_healthy
+      seller-auth-redis:
+        condition: service_healthy
+    environment:
+      AUTH_REALM: seller
+      DATABASE_URL: postgresql+psycopg://seller_auth:${SELLER_AUTH_DB_PASSWORD:?set SELLER_AUTH_DB_PASSWORD in .env.vendor}@seller-auth-postgres:5432/seller_auth
+      REDIS_URL: redis://seller-auth-redis:6379/0
+      JWT_SECRET: ${SELLER_AUTH_JWT_SECRET:?set SELLER_AUTH_JWT_SECRET in .env.vendor}
+      OTP_PEPPER: ${SELLER_AUTH_OTP_PEPPER:?set SELLER_AUTH_OTP_PEPPER in .env.vendor}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?must equal the core INTERNAL_API_TOKEN}
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?must equal the core ADMIN_DIRECTORY_TOKEN}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-60}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-14}
+      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS.txt
+    volumes: [./secrets:/run/secrets:ro]
+    mem_limit: 192m
+    cpus: 0.5
+    networks: [vendor_net]
+
+  seller-auth:
+    <<: *common
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${VENDOR_CONTAINER_PREFIX:-vnd}-seller-auth
+    depends_on:
+      seller-auth-migrate:
+        condition: service_completed_successfully
+    environment:
+      AUTH_REALM: seller
+      DATABASE_URL: postgresql+psycopg://seller_auth:${SELLER_AUTH_DB_PASSWORD:?set SELLER_AUTH_DB_PASSWORD in .env.vendor}@seller-auth-postgres:5432/seller_auth
+      REDIS_URL: redis://seller-auth-redis:6379/0
+      JWT_SECRET: ${SELLER_AUTH_JWT_SECRET:?set SELLER_AUTH_JWT_SECRET in .env.vendor}
+      OTP_PEPPER: ${SELLER_AUTH_OTP_PEPPER:?set SELLER_AUTH_OTP_PEPPER in .env.vendor}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?must equal the core INTERNAL_API_TOKEN}
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?must equal the core ADMIN_DIRECTORY_TOKEN}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-60}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-14}
+      PUBLIC_BASE_URL: ${VENDOR_PANEL_URL:-http://seller.local}
+      ADMIN_BASE_URL: ${ADMIN_BASE_URL:-}
+      BRAND_NAME: ${BRAND_NAME:-Marketplace}
+      BRAND_NAME_FA: ${BRAND_NAME_FA:-}
+      PHONE_SIGNUP_MODE: ${PHONE_SIGNUP_MODE:-auto}
+      VENDOR_PHONE_SIGNUP_MODE: ${VENDOR_PHONE_SIGNUP_MODE:-auto}
+      OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
+      OTP_DEV_ECHO_ALLOWLIST: ${OTP_DEV_ECHO_ALLOWLIST:-}
+      OTP_RESEND_COOLDOWN_SEC: ${OTP_RESEND_COOLDOWN_SEC:-60}
+      SMS_PROVIDER: ${SMS_PROVIDER:-auto}
+      KAVENEGAR_API_KEY: ${SELLER_KAVENEGAR_API_KEY:-${KAVENEGAR_API_KEY:-}}
+      SMSIR_API_KEY: ${SMSIR_API_KEY:-}
+      MAIL_PROVIDER: ${AUTH_MAIL_PROVIDER:-smtp}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@example.com}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}
+      KAVENEGAR_OTP_TEMPLATE: ${KAVENEGAR_OTP_TEMPLATE:-}
+      KAVENEGAR_SIGNUP_TEMPLATE: ${KAVENEGAR_SIGNUP_TEMPLATE:-}
+      KAVENEGAR_LOGIN_TEMPLATE: ${KAVENEGAR_LOGIN_TEMPLATE:-}
+      KAVENEGAR_RESET_TEMPLATE: ${KAVENEGAR_RESET_TEMPLATE:-}
+      KAVENEGAR_VERIFY_TEMPLATE: ${KAVENEGAR_VERIFY_TEMPLATE:-}
+      KAVENEGAR_SEND_TTL_TOKEN: ${KAVENEGAR_SEND_TTL_TOKEN:-0}
+      NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+      SECURITY_ALERTS_ENABLED: ${SECURITY_ALERTS_ENABLED:-true}
+      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS.txt
+    volumes: [./secrets:/run/secrets:ro]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+    networks: [vendor_net, core]
+
   vendor-migrate:
     <<: *common
     image: ${IMAGE_PREFIX:-marketplace}-vendor:${IMAGE_TAG:-latest}
@@ -91,6 +220,8 @@ services:
     depends_on:
       vendor-migrate:
         condition: service_completed_successfully
+      seller-auth:
+        condition: service_healthy
     environment: *vendor-env
     volumes:
       - vendor_media:/data/vendor-media
@@ -162,8 +293,8 @@ services:
       GATEWAY_RESOLVER: ${GATEWAY_RESOLVER:-127.0.0.11}
       UPSTREAM_VENDOR_PANEL: ${UPSTREAM_VENDOR_PANEL:-http://vendor-panel:3000}
       UPSTREAM_VENDOR: ${UPSTREAM_VENDOR:-http://vendor:8000}
-      CORE_AUTH_URL: ${CORE_AUTH_URL:-http://auth:8000}
-    depends_on: [vendor-panel, vendor]
+      SELLER_AUTH_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
+    depends_on: [vendor-panel, vendor, seller-auth]
     volumes:
       - ./vendor-gateway/templates:/etc/nginx/templates:ro
     healthcheck:
@@ -180,6 +311,8 @@ services:
 volumes:
   vendor_pgdata:
     name: ${VENDOR_PGDATA_VOLUME:-marketplace_vendor_pgdata}
+  seller_auth_pgdata:
+    name: ${SELLER_AUTH_PGDATA_VOLUME:-marketplace_seller_auth_pgdata}
   # private KYC documents + logos (back this up with the vendor DB)
   vendor_media:
     name: ${VENDOR_MEDIA_VOLUME:-marketplace_vendor_media}

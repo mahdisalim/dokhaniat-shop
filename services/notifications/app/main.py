@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
+from typing import Literal
 from sqlalchemy.orm import Session, joinedload
 
 from app import outbox, providers, templates
@@ -43,6 +44,7 @@ class SendIn(BaseModel):
     data: dict = Field(default_factory=dict)
     to: list[Target] = Field(default_factory=list)
     user_id: int | None = None
+    user_realm: Literal["customer", "creator", "seller", "admin"] = "customer"
     channels: list[str] | None = None
     staff: bool = False
     extra_staff_phones: list[str] = Field(default_factory=list)
@@ -63,7 +65,7 @@ def _deliver_now(ids: list[int]) -> None:
 
 
 def _msg_brief(m: Message) -> dict:
-    return {"id": m.id, "channel": m.channel, "recipient": m.recipient, "status": m.status}
+    return {"id": m.id, "channel": m.channel, "recipient": m.recipient, "user_realm": m.user_realm, "status": m.status}
 
 
 @app.post("/internal/send")
@@ -72,7 +74,7 @@ def send(body: SendIn, background: BackgroundTasks, db: Session = Depends(get_db
         raise HTTPException(422, f"unknown event {body.event}")
     msgs, dup = outbox.enqueue(
         db, event=body.event, data=body.data, to=[(t.channel, t.address) for t in body.to],
-        user_id=body.user_id, channels=body.channels, staff=body.staff,
+        user_id=body.user_id, user_realm=body.user_realm, channels=body.channels, staff=body.staff,
         extra_staff_phones=body.extra_staff_phones, extra_staff_emails=body.extra_staff_emails,
         idempotency_key=body.idempotency_key, priority=body.priority,
         expires_in_sec=body.expires_in_sec, sensitive=body.sensitive,
@@ -92,7 +94,8 @@ def _iso(dt: datetime | None) -> str | None:
 def _msg_out(m: Message, *, full: bool = False) -> dict:
     d = {
         "id": m.id, "event": m.event, "event_fa": templates.EVENTS.get(m.event, {}).get("label", m.event),
-        "channel": m.channel, "audience": m.audience, "recipient": m.recipient, "resolved_to": m.resolved_to,
+        "channel": m.channel, "audience": m.audience, "recipient": m.recipient, "user_realm": m.user_realm,
+        "resolved_to": m.resolved_to,
         "subject": m.subject, "status": m.status, "attempts": m.attempts, "max_attempts": m.max_attempts,
         "provider": m.provider, "last_error": m.last_error, "created_at": _iso(m.created_at),
         "sent_at": _iso(m.sent_at), "next_attempt_at": _iso(m.next_attempt_at) if m.status in ("queued", "failed") else None,

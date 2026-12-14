@@ -27,6 +27,7 @@ class Payment(Base):
     purpose: Mapped[str] = mapped_column(String(24), default="order", server_default="order", index=True)
     subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     user_id: Mapped[int] = mapped_column(Integer)
+    user_realm: Mapped[str] = mapped_column(String(16), default="customer", server_default="customer", index=True)
     amount_toman: Mapped[int] = mapped_column(BigInteger)
     gateway_code: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(32), default="initiated")

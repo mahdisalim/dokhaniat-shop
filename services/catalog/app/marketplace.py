@@ -245,7 +245,7 @@ def vendor_out(v: Vendor, *, private: bool = False, include_wholesale: bool = Tr
             d["wholesale_conditions_fa"] = "حداقل تعداد و شرایط خرید به پیشنهاد بستگی دارد."
     if private:
         d.update({
-            "status": v.status, "owner_user_id": v.owner_user_id,
+            "status": v.status, "owner_user_id": v.owner_user_id, "owner_user_realm": "seller",
             "wallet_hidden": bool(v.wallet_hidden),
             "wholesale_enabled": enabled(),
             "wholesale_suspended": v.wholesale_suspended,
@@ -299,7 +299,7 @@ def product_offers(product_id: int, db: Session = Depends(get_db), channel: Chan
 @router.get("/vendor/me")
 def vendor_me(payload: dict = Depends(require_roles(VENDOR)), db: Session = Depends(get_db)):
     uid = int(payload["sub"])
-    v = db.query(Vendor).filter(Vendor.owner_user_id == uid).first()
+    v = db.query(Vendor).filter(Vendor.owner_user_realm == "seller", Vendor.owner_user_id == uid).first()
     if not v:
         raise HTTPException(404, detail={"message_fa": "فروشگاهی برای این حساب ثبت نشده است", "code": "no_vendor"})
     offers = db.query(Offer).filter(Offer.vendor_id == v.id).order_by(Offer.id).all()
@@ -865,7 +865,7 @@ def internal_get_vendor(vendor_id: int, db: Session = Depends(get_db)):
     from app.delivery import read_delivery
     d = vendor_out(v, private=True)
     from app.models import VendorMembership
-    d["rating_memberships"] = [{"user_id":m.user_id,"start":m.valid_from.isoformat(),"end":m.valid_until.isoformat() if m.valid_until else None}
+    d["rating_memberships"] = [{"user_id":m.user_id,"user_realm":"seller","start":m.valid_from.isoformat(),"end":m.valid_until.isoformat() if m.valid_until else None}
                                for m in db.query(VendorMembership).filter_by(vendor_id=v.id)]
 
     d["delivery_private"] = read_delivery(v.delivery_json)

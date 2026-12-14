@@ -3,6 +3,13 @@
 # *_SERVICE_URL / UPSTREAM_* / *_DATABASE_URL values change. Compose is optional there.
 name: ${COMPOSE_PROJECT_NAME:-marketplace}
 
+x-realm-token-verifiers: &realm-token-verifiers
+  JWT_SECRET_CUSTOMER: ${CUSTOMER_AUTH_JWT_SECRET:?set CUSTOMER_AUTH_JWT_SECRET in .env}
+  JWT_SECRET_CREATOR: ${CREATOR_AUTH_JWT_SECRET:?set CREATOR_AUTH_JWT_SECRET in .env}
+  JWT_SECRET_SELLER: ${SELLER_AUTH_JWT_SECRET:?set SELLER_AUTH_JWT_SECRET in .env}
+  JWT_SECRET_ADMIN: ${ADMIN_AUTH_JWT_SECRET:?set ADMIN_AUTH_JWT_SECRET in .env}
+  JWT_REALM_STRICT: "1"
+
 # No env_file here (#2): each service gets only the variables it uses, listed
 # under its own `environment:`. Frontends and the gateway get no secrets.
 x-service-common: &service-common
@@ -16,6 +23,96 @@ x-service-common: &service-common
       max-file: "3"
 
 services:
+  # One Auth database per principal realm. Numeric user ids are only unique inside one realm.
+  customer-auth-postgres:
+    <<: *service-common
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: customer_auth
+      POSTGRES_USER: customer_auth
+      POSTGRES_PASSWORD: ${CUSTOMER_AUTH_DB_PASSWORD:?set CUSTOMER_AUTH_DB_PASSWORD in .env}
+    volumes: [customer_auth_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U customer_auth -d customer_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    cpus: 0.5
+
+  creator-auth-postgres:
+    <<: *service-common
+    profiles: [creators]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: creator_auth
+      POSTGRES_USER: creator_auth
+      POSTGRES_PASSWORD: ${CREATOR_AUTH_DB_PASSWORD:?set CREATOR_AUTH_DB_PASSWORD in .env}
+    volumes: [creator_auth_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U creator_auth -d creator_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    cpus: 0.5
+
+  admin-auth-postgres:
+    <<: *service-common
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: admin_auth
+      POSTGRES_USER: admin_auth
+      POSTGRES_PASSWORD: ${ADMIN_AUTH_DB_PASSWORD:?set ADMIN_AUTH_DB_PASSWORD in .env}
+    volumes: [admin_auth_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin_auth -d admin_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    cpus: 0.5
+
+  customer-auth-redis:
+    <<: *service-common
+    image: redis:7-alpine
+    container_name: ${CONTAINER_PREFIX:-mkt}-customer-auth-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 48m
+    cpus: 0.25
+
+  admin-auth-redis:
+    <<: *service-common
+    image: redis:7-alpine
+    container_name: ${CONTAINER_PREFIX:-mkt}-admin-auth-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 48m
+    cpus: 0.25
+
+  creator-auth-redis:
+    <<: *service-common
+    profiles: [creators]
+    image: redis:7-alpine
+    container_name: ${CONTAINER_PREFIX:-mkt}-creator-auth-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 48m
+    cpus: 0.25
+
   creator-postgres:
     <<: *service-common
     profiles: [creators]
@@ -52,9 +149,10 @@ services:
       CREATOR_GLOBAL_QUOTA_GB: ${CREATOR_GLOBAL_QUOTA_GB:-10}
       MEDIA_PURGE_GRACE_DAYS: ${MEDIA_PURGE_GRACE_DAYS:-7}
       MEDIA_RAW_KEEP_DAYS: ${MEDIA_RAW_KEEP_DAYS:-7}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth:8000}
+      AUTH_SERVICE_URL: ${CREATOR_AUTH_SERVICE_URL:-http://creator-auth:8000}
       DATABASE_URL: postgresql+psycopg://creator:${CREATOR_POSTGRES_PASSWORD:-}@creator-postgres:5432/creator
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${CREATOR_AUTH_JWT_SECRET:?set CREATOR_AUTH_JWT_SECRET in .env}
+      <<: *realm-token-verifiers
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://catalog:8000}
@@ -185,18 +283,19 @@ services:
     depends_on:
       auth-migrate:
         condition: service_completed_successfully
-      postgres:
+      customer-auth-postgres:
         condition: service_healthy
-      redis:
+      customer-auth-redis:
         condition: service_healthy
     environment: &auth-env
+      AUTH_REALM: customer
       # #25 CORS: cors.py allows these two origins (no other use in this service).
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       FEATURE_CREATORS: ${FEATURE_CREATORS:-false}
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_NAME_FA: ${BRAND_NAME_FA:-}
-      # Local fallback is DevLog only when explicitly selected; auto fails closed if notifications is down.
+      # SMS OTP goes directly from this Auth realm to its provider key; auto fails closed on delivery errors.
       SMS_PROVIDER: ${SMS_PROVIDER:-auto}
       # Local fallback when notifications is unreachable: real SMTP, never devlog (no codes in logs).
       MAIL_PROVIDER: ${AUTH_MAIL_PROVIDER:-smtp}
@@ -209,9 +308,10 @@ services:
       # Default off. QA only with an explicit allowlist; keep off for real users and production.
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-0}
       OTP_DEV_ECHO_ALLOWLIST: ${OTP_DEV_ECHO_ALLOWLIST:-}
+      OTP_RESEND_COOLDOWN_SEC: ${OTP_RESEND_COOLDOWN_SEC:-60}
       # Required, no default (#5): compose refuses to start without it.
-      OTP_PEPPER: ${OTP_PEPPER:?OTP_PEPPER must be set in .env}
-      KAVENEGAR_API_KEY: ${KAVENEGAR_API_KEY:-}
+      OTP_PEPPER: ${CUSTOMER_AUTH_OTP_PEPPER:?set CUSTOMER_AUTH_OTP_PEPPER in .env}
+      KAVENEGAR_API_KEY: ${CUSTOMER_KAVENEGAR_API_KEY:-${KAVENEGAR_API_KEY:-}}
       SMSIR_API_KEY: ${SMSIR_API_KEY:-}
       # auto: phone signup/reset turns on by itself once KAVENEGAR_API_KEY is set (on|off force it).
       PHONE_SIGNUP_MODE: ${PHONE_SIGNUP_MODE:-auto}
@@ -219,18 +319,23 @@ services:
       # `on` without an SMS provider is for demo/QA only (pair with OTP_DEV_ECHO + a +989* allowlist).
       VENDOR_PHONE_SIGNUP_MODE: ${VENDOR_PHONE_SIGNUP_MODE:-auto}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
-      # OTP delivery goes through the notifications service; local devlog if it is down.
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?ADMIN_DIRECTORY_TOKEN must be set in .env}
+      # SMS OTP is sent directly by each Auth realm; email OTP and notices use Notifications.
       NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_SERVICE_URL:-http://notifications:8000}
+      KAVENEGAR_SENDER: ${KAVENEGAR_SENDER:-}
+      KAVENEGAR_OTP_TEMPLATE: ${KAVENEGAR_OTP_TEMPLATE:-}
+      KAVENEGAR_SIGNUP_TEMPLATE: ${KAVENEGAR_SIGNUP_TEMPLATE:-}
+      KAVENEGAR_LOGIN_TEMPLATE: ${KAVENEGAR_LOGIN_TEMPLATE:-}
+      KAVENEGAR_RESET_TEMPLATE: ${KAVENEGAR_RESET_TEMPLATE:-}
+      KAVENEGAR_VERIFY_TEMPLATE: ${KAVENEGAR_VERIFY_TEMPLATE:-}
+      KAVENEGAR_SEND_TTL_TOKEN: ${KAVENEGAR_SEND_TTL_TOKEN:-0}
       SECURITY_ALERTS_ENABLED: ${SECURITY_ALERTS_ENABLED:-true}
-      DATABASE_URL: ${AUTH_DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: ${CUSTOMER_AUTH_DATABASE_URL:?set CUSTOMER_AUTH_DATABASE_URL in .env}
+      REDIS_URL: redis://customer-auth-redis:6379/0
+      JWT_SECRET: ${CUSTOMER_AUTH_JWT_SECRET:?set CUSTOMER_AUTH_JWT_SECRET in .env}
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES}
       JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS}
-      ADMIN_EMAIL: ${ADMIN_EMAIL}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS.txt
     volumes:
       - ./secrets:/run/secrets
     healthcheck:
@@ -243,6 +348,71 @@ services:
     cpus: 0.5
     networks:
       - shop_net
+
+  admin-auth:
+    <<: *service-common
+    build: ./services/auth
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-admin-auth
+    depends_on:
+      admin-auth-migrate: {condition: service_completed_successfully}
+      admin-auth-postgres: {condition: service_healthy}
+      admin-auth-redis: {condition: service_healthy}
+    environment:
+      <<: *auth-env
+      AUTH_REALM: admin
+      DATABASE_URL: ${ADMIN_AUTH_DATABASE_URL:?set ADMIN_AUTH_DATABASE_URL in .env}
+      REDIS_URL: redis://admin-auth-redis:6379/0
+      CUSTOMER_AUTH_SERVICE_URL: ${CUSTOMER_AUTH_SERVICE_URL:-http://auth:8000}
+      CREATOR_AUTH_SERVICE_URL: ${CREATOR_AUTH_SERVICE_URL:-http://creator-auth:8000}
+      SELLER_AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
+      ADMIN_AUTH_SERVICE_URL: ${ADMIN_AUTH_SERVICE_URL:-http://admin-auth:8000}
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?ADMIN_DIRECTORY_TOKEN must be set in .env}
+      OTP_PEPPER: ${ADMIN_AUTH_OTP_PEPPER:?set ADMIN_AUTH_OTP_PEPPER in .env}
+      JWT_SECRET: ${ADMIN_AUTH_JWT_SECRET:?set ADMIN_AUTH_JWT_SECRET in .env}
+      KAVENEGAR_API_KEY: ${ADMIN_KAVENEGAR_API_KEY:-${KAVENEGAR_API_KEY:-}}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS_ADMIN.txt
+    volumes: [./secrets:/run/secrets]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
+
+  creator-auth:
+    <<: *service-common
+    profiles: [creators]
+    build: ./services/auth
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_PREFIX:-mkt}-creator-auth
+    depends_on:
+      creator-auth-migrate: {condition: service_completed_successfully}
+      creator-auth-postgres: {condition: service_healthy}
+      creator-auth-redis: {condition: service_healthy}
+    environment:
+      <<: *auth-env
+      AUTH_REALM: creator
+      DATABASE_URL: ${CREATOR_AUTH_DATABASE_URL:?set CREATOR_AUTH_DATABASE_URL in .env}
+      REDIS_URL: redis://creator-auth-redis:6379/0
+      OTP_PEPPER: ${CREATOR_AUTH_OTP_PEPPER:?set CREATOR_AUTH_OTP_PEPPER in .env}
+      JWT_SECRET: ${CREATOR_AUTH_JWT_SECRET:?set CREATOR_AUTH_JWT_SECRET in .env}
+      KAVENEGAR_API_KEY: ${CREATOR_KAVENEGAR_API_KEY:-${KAVENEGAR_API_KEY:-}}
+      FEATURE_CREATORS: "true"
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?ADMIN_DIRECTORY_TOKEN must be set in .env}
+    volumes: [./secrets:/run/secrets]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 192m
+    cpus: 0.5
 
   catalog:
     <<: *service-common
@@ -258,6 +428,7 @@ services:
       auth:
         condition: service_healthy
     environment: &catalog-env
+      <<: *realm-token-verifiers
       # #25 CORS: cors.py allows these two origins (no other use in this service).
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
@@ -273,6 +444,10 @@ services:
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       MEDIA_ROOT: ${MEDIA_ROOT}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      CUSTOMER_AUTH_SERVICE_URL: ${CUSTOMER_AUTH_SERVICE_URL:-http://auth:8000}
+      CREATOR_AUTH_SERVICE_URL: ${CREATOR_AUTH_SERVICE_URL:-http://creator-auth:8000}
+      SELLER_AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
+      ADMIN_AUTH_SERVICE_URL: ${ADMIN_AUTH_SERVICE_URL:-http://admin-auth:8000}
       CLUB_SERVICE_URL: ${CLUB_SERVICE_URL:-}
       ORDERS_SERVICE_URL: ${ORDERS_SERVICE_URL:-http://orders:8000}
       VENDOR_SERVICE_URL: ${VENDOR_SERVICE_URL:-http://vendor:8000}
@@ -322,6 +497,8 @@ services:
       auth:
         condition: service_healthy
     environment: &orders-env
+      <<: *realm-token-verifiers
+      SELLER_AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
       DATABASE_URL: ${ORDERS_DATABASE_URL}
       FEATURE_WHOLESALE: ${FEATURE_WHOLESALE:-false}
       FEATURE_HOOKAH_READY_SETS: ${FEATURE_HOOKAH_READY_SETS:-false}
@@ -402,6 +579,7 @@ services:
       orders:
         condition: service_healthy
     environment: &payments-env
+      <<: *realm-token-verifiers
       DATABASE_URL: ${PAYMENTS_DATABASE_URL}
       RECON_AUTO: ${RECON_AUTO:-true}
       RECON_TIMEZONE: ${RECON_TIMEZONE:-Asia/Tehran}
@@ -465,6 +643,10 @@ services:
       DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL:?NOTIFICATIONS_DATABASE_URL must be set in .env}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL}
+      CUSTOMER_AUTH_SERVICE_URL: ${CUSTOMER_AUTH_SERVICE_URL:-http://auth:8000}
+      CREATOR_AUTH_SERVICE_URL: ${CREATOR_AUTH_SERVICE_URL:-http://creator-auth:8000}
+      SELLER_AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
+      ADMIN_AUTH_SERVICE_URL: ${ADMIN_AUTH_SERVICE_URL:-http://admin-auth:8000}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
       ADMIN_BASE_URL: ${ADMIN_BASE_URL:-http://admin.shop.local}
       # auto = SMTP once SMTP_USER + SMTP_PASSWORD are set, devlog until then.
@@ -547,6 +729,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     environment: &club-env
+      <<: *realm-token-verifiers
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/club
       BRAND_NAME: ${BRAND_NAME:-Marketplace}
       BRAND_KEY: ${BRAND_KEY:-mkt}
@@ -615,13 +798,65 @@ services:
     restart: "no"
     command: ["migrate"]
     depends_on:
-      postgres:
+      customer-auth-postgres:
         condition: service_healthy
-      redis:
+      customer-auth-redis:
         condition: service_healthy
     environment: *auth-env
     volumes:
       - ./secrets:/run/secrets
+    mem_limit: 192m
+    cpus: 0.5
+
+  admin-auth-migrate:
+    <<: *service-common
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${CONTAINER_PREFIX:-mkt}-admin-auth-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      admin-auth-postgres: {condition: service_healthy}
+      admin-auth-redis: {condition: service_healthy}
+    environment:
+      <<: *auth-env
+      AUTH_REALM: admin
+      DATABASE_URL: ${ADMIN_AUTH_DATABASE_URL:?set ADMIN_AUTH_DATABASE_URL in .env}
+      REDIS_URL: redis://admin-auth-redis:6379/0
+      CUSTOMER_AUTH_SERVICE_URL: ${CUSTOMER_AUTH_SERVICE_URL:-http://auth:8000}
+      CREATOR_AUTH_SERVICE_URL: ${CREATOR_AUTH_SERVICE_URL:-http://creator-auth:8000}
+      SELLER_AUTH_SERVICE_URL: ${SELLER_AUTH_SERVICE_URL:-http://seller-auth:8000}
+      ADMIN_AUTH_SERVICE_URL: ${ADMIN_AUTH_SERVICE_URL:-http://admin-auth:8000}
+      OTP_PEPPER: ${ADMIN_AUTH_OTP_PEPPER:?set ADMIN_AUTH_OTP_PEPPER in .env}
+      JWT_SECRET: ${ADMIN_AUTH_JWT_SECRET:?set ADMIN_AUTH_JWT_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_CREDENTIALS_FILE: /run/secrets/ADMIN_CREDENTIALS_ADMIN.txt
+    volumes: [./secrets:/run/secrets]
+    mem_limit: 192m
+    cpus: 0.5
+
+  creator-auth-migrate:
+    <<: *service-common
+    profiles: [creators]
+    image: ${IMAGE_PREFIX:-marketplace}-auth:${IMAGE_TAG:-latest}
+    pull_policy: never
+    container_name: ${CONTAINER_PREFIX:-mkt}-creator-auth-migrate
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      creator-auth-postgres: {condition: service_healthy}
+      creator-auth-redis: {condition: service_healthy}
+    environment:
+      <<: *auth-env
+      AUTH_REALM: creator
+      DATABASE_URL: ${CREATOR_AUTH_DATABASE_URL:?set CREATOR_AUTH_DATABASE_URL in .env}
+      REDIS_URL: redis://creator-auth-redis:6379/0
+      OTP_PEPPER: ${CREATOR_AUTH_OTP_PEPPER:?set CREATOR_AUTH_OTP_PEPPER in .env}
+      JWT_SECRET: ${CREATOR_AUTH_JWT_SECRET:?set CREATOR_AUTH_JWT_SECRET in .env}
+      FEATURE_CREATORS: "true"
+      ADMIN_DIRECTORY_TOKEN: ${ADMIN_DIRECTORY_TOKEN:?ADMIN_DIRECTORY_TOKEN must be set in .env}
+    volumes: [./secrets:/run/secrets]
     mem_limit: 192m
     cpus: 0.5
 
@@ -704,6 +939,7 @@ services:
         condition: service_healthy
     environment:
       <<: &wallet-env
+        <<: *realm-token-verifiers
         BRAND_NAME: ${BRAND_NAME:-Marketplace}
         DATABASE_URL: ${WALLET_DATABASE_URL:-postgresql+psycopg://${WALLET_RUNTIME_USER:-wallet_app}:${WALLET_RUNTIME_PASSWORD:-CHANGE_ME_RUNTIME_PASSWORD}@wallet-postgres:5432/wallet}
         WALLET_RUNTIME_USER: ${WALLET_RUNTIME_USER:-wallet_app}
@@ -866,7 +1102,7 @@ services:
     image: ${IMAGE_PREFIX:-marketplace}-admin-frontend:${IMAGE_TAG:-latest}
     container_name: ${CONTAINER_PREFIX:-mkt}-admin-frontend
     depends_on:
-      auth:
+      admin-auth:
         condition: service_healthy
       catalog:
         condition: service_healthy
@@ -903,7 +1139,9 @@ services:
       GATEWAY_RESOLVER: ${GATEWAY_RESOLVER:-127.0.0.11}
       UPSTREAM_FRONTEND: ${UPSTREAM_FRONTEND:-http://frontend:3000}
       UPSTREAM_ADMIN_FRONTEND: ${UPSTREAM_ADMIN_FRONTEND:-http://admin-frontend:3000}
-      UPSTREAM_AUTH: ${UPSTREAM_AUTH:-http://auth:8000}
+      UPSTREAM_AUTH_CUSTOMER: ${UPSTREAM_AUTH_CUSTOMER:-http://auth:8000}
+      UPSTREAM_AUTH_ADMIN: ${UPSTREAM_AUTH_ADMIN:-http://admin-auth:8000}
+      UPSTREAM_AUTH_CREATOR: ${UPSTREAM_AUTH_CREATOR:-http://creator-auth:8000}
       UPSTREAM_CATALOG: ${UPSTREAM_CATALOG:-http://catalog:8000}
       UPSTREAM_ORDERS: ${UPSTREAM_ORDERS:-http://orders:8000}
       UPSTREAM_CLUB: ${UPSTREAM_CLUB:-http://club:8000}
@@ -945,6 +1183,12 @@ services:
 # Volume / network names are config so an existing install keeps its data when re-branded
 # (set PGDATA_VOLUME / MEDIA_VOLUME to the names you already have).
 volumes:
+  customer_auth_pgdata:
+    name: ${CUSTOMER_AUTH_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME:-marketplace}_customer_auth_pgdata}
+  creator_auth_pgdata:
+    name: ${CREATOR_AUTH_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME:-marketplace}_creator_auth_pgdata}
+  admin_auth_pgdata:
+    name: ${ADMIN_AUTH_PGDATA_VOLUME:-${COMPOSE_PROJECT_NAME:-marketplace}_admin_auth_pgdata}
   creator_pgdata:
   creator_media:
   orders_b2b_media:

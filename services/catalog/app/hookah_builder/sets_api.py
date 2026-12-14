@@ -204,7 +204,7 @@ def _guest_id(value: str | None) -> str | None:
 def _owns(row: HookahBuild, payload: dict | None, guest_token: str | None) -> bool:
     user_id = _user_id(payload)
     token = _guest_id(guest_token)
-    return bool((user_id is not None and row.user_id == user_id) or (token and row.guest_token == token))
+    return bool((user_id is not None and row.user_realm == "customer" and row.user_id == user_id) or (token and row.guest_token == token))
 
 
 def _new_owner(payload: dict | None, guest_token: str | None) -> tuple[int | None, str | None]:
@@ -299,6 +299,7 @@ def create_user_build(
     row = HookahBuild(
         share_code=secrets.token_urlsafe(12),
         user_id=user_id,
+        user_realm="customer",
         guest_token=guest_token,
         source="user",
         title_fa=title,
@@ -393,6 +394,7 @@ def fork_user_build(
     row = HookahBuild(
         share_code=secrets.token_urlsafe(12),
         user_id=user_id,
+        user_realm="customer",
         guest_token=guest_token,
         source="user",
         title_fa=f"کپی: {source.title_fa}"[:255],

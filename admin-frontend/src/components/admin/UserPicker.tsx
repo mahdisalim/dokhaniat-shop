@@ -8,6 +8,7 @@ export type AdminUser = {
   email?: string | null;
   phone?: string | null;
   role: string;
+  realm?: string;
   is_active: boolean;
 };
 
@@ -28,14 +29,14 @@ export default function UserPicker({
   useEffect(() => {
     if (!valueId) { setPicked(null); return; }
     if (picked?.id === valueId) return;
-    api<AdminUser>(`/auth/users/${valueId}`).then(setPicked).catch(() => setPicked(null));
+    api<AdminUser>(`/auth/users/${valueId}?realm=customer`).then(setPicked).catch(() => setPicked(null));
   }, [valueId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const term = q.trim();
     if (term.length < 1) { setRows([]); return; }
     const t = setTimeout(() => {
-      api<AdminUser[]>(`/auth/admin/users?q=${encodeURIComponent(term)}&limit=15`)
+      api<AdminUser[]>(`/auth/admin/users?q=${encodeURIComponent(term)}&realm=customer&limit=15`)
         .then((r) => setRows(Array.isArray(r) ? r : []))
         .catch(() => setRows([]));
     }, 250);

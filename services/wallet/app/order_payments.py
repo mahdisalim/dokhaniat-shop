@@ -36,7 +36,7 @@ from app.models import (
     WalletTransaction,
     utcnow,
 )
-from app.security import get_auth_payload
+from app.security import get_auth_payload, require_customer
 
 
 router = APIRouter(tags=["wallet order payments"])
@@ -623,7 +623,7 @@ def internal_finalize_customer_payment_card_refund(holder_id: str, payment_id: i
 
 @router.post("/me/refunds/{txn_id}/card")
 def customer_select_card_refund(txn_id: int, db: Session = Depends(get_db),
-                                payload: dict = Depends(get_auth_payload)):
+                                payload: dict = Depends(require_customer)):
     try:
         customer_id = str(int(payload.get("sub")))
     except (TypeError, ValueError):

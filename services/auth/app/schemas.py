@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 
 class RegisterIn(BaseModel):
@@ -42,6 +43,8 @@ class TokenOut(BaseModel):
 
 class UserOut(BaseModel):
     id: int
+    realm: str = "customer"
+    created_at: datetime | None = None
     email: str | None = None
     phone: str | None = None
     full_name: str

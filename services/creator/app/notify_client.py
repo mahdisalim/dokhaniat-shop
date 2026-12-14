@@ -40,7 +40,7 @@ def _post(base: str, payload: dict) -> None:
 
 
 def review_status(*, user_id: int, item_fa: str, status_fa: str, reason: str, key: str) -> None:
-    send({"event": "creator_review_status", "user_id": int(user_id), "channels": ["email"],
+    send({"event": "creator_review_status", "user_id": int(user_id), "user_realm": "creator", "channels": ["email"],
           "data": {"item_fa": item_fa, "status_fa": status_fa, "reason": reason},
           "idempotency_key": key[:160]})
 
@@ -48,5 +48,5 @@ def review_status(*, user_id: int, item_fa: str, status_fa: str, reason: str, ke
 def withdrawal_status(*, user_id: int, data: dict, key: str) -> None:
     variant = str(data.get("variant") or "")
     channels = ["email", "sms"] if variant in {"paid", "rejected"} else ["email"]
-    send({"event": "withdrawal_status", "user_id": int(user_id), "channels": channels,
+    send({"event": "withdrawal_status", "user_id": int(user_id), "user_realm": "creator", "channels": channels,
           "data": data, "idempotency_key": key[:160]})

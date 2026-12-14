@@ -29,8 +29,10 @@ reminder until the information is updated.
 | `/admin/product-requests[...]` | super_admin |
 | `POST /internal/events` | orders (internal token; idempotent by `event_id`, newer `version` wins) |
 
-Approval upserts the catalog vendor (`POST /internal/vendors`), copies the logo to catalog media
-(`PUT /internal/vendors/{id}/logo`) and grants the auth role (`POST /internal/users/{id}/role`).
+Seller login and registration are owned by the independent seller Auth service and its database.
+Approval upserts the catalog vendor (`POST /internal/vendors`) and copies the logo to catalog media
+(`PUT /internal/vendors/{id}/logo`); approval, suspension and licence blocks only change the seller's
+vendor profile and catalog visibility, never the seller identity or account role.
 The catalog vendor is `active` only while the profile is approved and no required licence has expired.
 `vendor-worker` (`python -m app.worker`) resyncs sub-orders every `RESYNC_INTERVAL_SEC` and runs the
 licence sweep (reminders, auto-block / unblock, catalog reconcile) every `LICENSE_SWEEP_INTERVAL_SEC`.

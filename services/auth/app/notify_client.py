@@ -1,9 +1,4 @@
-"""Hand OTP codes to the notifications service for delivery.
-
-Codes are still generated, hashed and verified here in auth; notifications only
-delivers them. If NOTIFICATIONS_SERVICE_URL is unset or the service is down, delivery
-is attempted through an explicitly configured local provider; missing delivery fails closed.
-"""
+"""Deliver realm-owned OTPs and send best-effort security notices."""
 from __future__ import annotations
 
 import logging
@@ -15,11 +10,19 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.branding import BRAND_FA
+from app.config import settings
 from app.internal_auth import internal_headers
 
 log = logging.getLogger("marketplace.auth.notify")
 _security_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="auth-security-notif")
 security_recorders = []
+IDENTITY_REALMS = {"customer", "creator", "seller", "admin"}
+
+
+def _identity_realm() -> str:
+    configured = (settings.auth_realm or "").strip().lower()
+    return configured if configured in IDENTITY_REALMS else "customer"
 
 
 def notifications_url() -> str:
@@ -31,12 +34,14 @@ def send_security_alert(*, user_id: int, action_fa: str) -> bool:
     enabled = (os.environ.get("SECURITY_ALERTS_ENABLED", "true") or "true").strip().lower()
     if enabled not in {"1", "true", "yes", "on"}:
         return False
+    user_realm = _identity_realm()
     payload = {
         "event": "account_security",
         "user_id": int(user_id),
+        "user_realm": user_realm,
         "channels": ["email", "sms"],
         "data": {"action_fa": action_fa, "time_hm": datetime.now(ZoneInfo("Asia/Tehran")).strftime("%H:%M")},
-        "idempotency_key": f"account-security:{int(user_id)}:{uuid.uuid4().hex}",
+        "idempotency_key": f"account-security:{user_realm}:{int(user_id)}:{uuid.uuid4().hex}",
     }
     for recorder in list(security_recorders):
         try:
@@ -67,15 +72,35 @@ def _post_security_alert(payload: dict) -> None:
 
 
 def send_otp(*, channel: str, target: str, code: str, purpose: str, challenge_id: int | None, ttl_min: int) -> bool:
-    """True only when notifications queued or sent at least one requested message."""
+    """Send SMS OTP directly; preserve the editable Notifications email templates."""
+    if channel == "sms":
+        if purpose == "reset":
+            label = "بازیابی رمز " + BRAND_FA
+        elif purpose == "add_identifier":
+            label = "تأیید شناسه " + BRAND_FA
+        elif purpose in {"signup", "creator_signup"}:
+            label = "تأیید ثبت‌نام " + BRAND_FA
+        else:
+            label = "ورود " + BRAND_FA
+        body = f"کد {label}: {code}"
+        from app.sms.kavenegar_otp import send_otp as send_sms_otp
+
+        return send_sms_otp(target, code, purpose, ttl_min, body)
+
     base = notifications_url()
     if not base:
         return False
+    realm = _identity_realm()
+    # Keep old customer/legacy keys stable. Separate Auth databases can issue the
+    # same challenge id at the same time, so other realms need distinct outbox keys.
+    idempotency_key = f"otp:{challenge_id}"
+    if realm != "customer":
+        idempotency_key = f"otp:{realm}:{challenge_id}"
     body = {
         "event": "otp_signup" if purpose == "creator_signup" else f"otp_{purpose}",
         "to": [{"channel": "email" if channel == "email" else "sms", "address": target}],
         "data": {"code": code, "ttl_min": ttl_min},
-        "idempotency_key": f"otp:{challenge_id}" if challenge_id else None,
+        "idempotency_key": idempotency_key if challenge_id else None,
         "priority": 1,
         "expires_in_sec": max(60, ttl_min * 60),
         "sensitive": True,

@@ -451,7 +451,9 @@ def _validated_checkout_address(db: Session, uid: int, address_id: int | None, *
         aid = int(address_id)
     except (TypeError, ValueError):
         _address_error("address_invalid", "آدرس انتخاب‌شده معتبر نیست.")
-    address = db.query(Address).filter(Address.id == aid, Address.user_id == uid).first()
+    address = db.query(Address).filter(
+        Address.id == aid, Address.user_realm == "customer", Address.user_id == uid
+    ).first()
     if not address:
         _address_error("address_invalid", "آدرس انتخاب‌شده متعلق به حساب شما نیست یا وجود ندارد.")
     if not valid_postal(address.postal_code):
@@ -706,6 +708,7 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
     total = breakdown["total_toman"]
     order = Order(
         user_id=uid,
+        user_realm="customer",
         affiliate_code=affiliate_code,
         channel=body.channel,
         business_snapshot_json=json.dumps(business_snapshot, ensure_ascii=False) if wholesale else "",
@@ -773,14 +776,16 @@ def checkout(body: CheckoutIn, request: Request, db: Session = Depends(get_db), 
 def my_orders(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     return (
         db.query(Order).options(joinedload(Order.items))
-        .filter(Order.user_id == _user_id(payload))
+        .filter(Order.user_realm == "customer", Order.user_id == _user_id(payload))
         .order_by(Order.id.desc())
         .all()
     )
 
 @app.get("/orders/{order_id}", response_model=OrderOut)
 def get_order(order_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
-    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    order = db.query(Order).options(joinedload(Order.items)).filter(
+        Order.id == order_id, Order.user_realm == "customer"
+    ).first()
     if not order:
         raise HTTPException(404)
     if order.user_id != _user_id(payload) and not is_super_admin(payload.get("role")):
@@ -788,7 +793,9 @@ def get_order(order_id: int, db: Session = Depends(get_db), payload: dict = Depe
     return order
 
 def _owned_order(order_id: int, db: Session, payload: dict) -> Order:
-    order = db.query(Order).options(joinedload(Order.items)).filter(Order.id == order_id).first()
+    order = db.query(Order).options(joinedload(Order.items)).filter(
+        Order.id == order_id, Order.user_realm == "customer"
+    ).first()
     if not order:
         raise HTTPException(404)
     if order.user_id != _user_id(payload) and not is_super_admin(payload.get("role")):
@@ -846,7 +853,7 @@ def _admin_orders_query(db: Session, q: str | None, status: str | None, date_fro
         clauses = [Order.tracking_code.ilike(like), Order.shipping_address.ilike(like), Order.warranty_note.ilike(like)]
         if term.isdigit():
             clauses.append(Order.id == int(term))
-            clauses.append(Order.user_id == int(term))
+            clauses.extend((Order.user_realm == "customer", Order.user_id == int(term)))
         else:
             clauses.append(cast(Order.id, String).ilike(like))
         query = query.filter(or_(*clauses))
@@ -1018,7 +1025,8 @@ def internal_order_payable(order_id: int, db: Session = Depends(get_db)):
         reason = "not_pending"
     elif exp is not None and exp <= now:
         reason = "expired"
-    return {"id": order.id, "user_id": order.user_id, "total_toman": int(order.total_toman or 0), "status": order.status,
+    return {"id": order.id, "user_id": order.user_id, "user_realm": order.user_realm,
+            "total_toman": int(order.total_toman or 0), "status": order.status,
             "paid_at": order.paid_at.isoformat() if order.paid_at else None,
             "payment_expires_at": exp.isoformat() if exp else None, "payable": reason == "", "reason": reason}
 
@@ -1080,7 +1088,7 @@ def mark_paid(order_id: int, db: Session = Depends(get_db)):
 # ---- Round3 addresses / wishlist / admin sales ----
 @app.get("/addresses", response_model=list[AddressOut])
 def list_addresses(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
-    return db.query(Address).filter(Address.user_id == _user_id(payload)).order_by(Address.id.desc()).all()
+    return db.query(Address).filter(Address.user_realm == "customer", Address.user_id == _user_id(payload)).order_by(Address.id.desc()).all()
 
 @app.post("/addresses", response_model=AddressOut)
 def create_address(body: AddressIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
@@ -1098,9 +1106,9 @@ def create_address(body: AddressIn, db: Session = Depends(get_db), payload: dict
     if not data["city"].strip() or not data["line1"].strip():
         _address_error("address_invalid", "شهر و نشانی کامل الزامی است.")
     if body.is_default:
-        for a in db.query(Address).filter(Address.user_id == uid).all():
+        for a in db.query(Address).filter(Address.user_realm == "customer", Address.user_id == uid).all():
             a.is_default = False
-    row = Address(user_id=uid, **data)
+    row = Address(user_realm="customer", user_id=uid, **data)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -1109,7 +1117,7 @@ def create_address(body: AddressIn, db: Session = Depends(get_db), payload: dict
 @app.patch("/addresses/{address_id}", response_model=AddressOut)
 def patch_address(address_id: int, body: AddressPatch, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
-    row = db.query(Address).filter(Address.id == address_id, Address.user_id == uid).first()
+    row = db.query(Address).filter(Address.id == address_id, Address.user_realm == "customer", Address.user_id == uid).first()
     if not row:
         raise HTTPException(404)
     data = body.model_dump(exclude_unset=True)
@@ -1124,7 +1132,7 @@ def patch_address(address_id: int, body: AddressPatch, db: Session = Depends(get
         if not valid_postal(data["postal_code"]):
             _address_error("postal_code_required", "کد پستی باید ۱۰ رقم باشد.")
     if data.get("is_default"):
-        for a in db.query(Address).filter(Address.user_id == uid, Address.id != row.id).all():
+        for a in db.query(Address).filter(Address.user_realm == "customer", Address.user_id == uid, Address.id != row.id).all():
             a.is_default = False
     for k, v in data.items():
         setattr(row, k, v)
@@ -1135,7 +1143,7 @@ def patch_address(address_id: int, body: AddressPatch, db: Session = Depends(get
 @app.delete("/addresses/{address_id}")
 def delete_address(address_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
-    row = db.query(Address).filter(Address.id == address_id, Address.user_id == uid).first()
+    row = db.query(Address).filter(Address.id == address_id, Address.user_realm == "customer", Address.user_id == uid).first()
     if not row:
         raise HTTPException(404)
     db.delete(row)
@@ -1144,15 +1152,15 @@ def delete_address(address_id: int, db: Session = Depends(get_db), payload: dict
 
 @app.get("/wishlist", response_model=list[WishlistOut])
 def list_wishlist(db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
-    return db.query(WishlistItem).filter(WishlistItem.user_id == _user_id(payload)).order_by(WishlistItem.id.desc()).all()
+    return db.query(WishlistItem).filter(WishlistItem.user_realm == "customer", WishlistItem.user_id == _user_id(payload)).order_by(WishlistItem.id.desc()).all()
 
 @app.post("/wishlist", response_model=WishlistOut)
 def add_wishlist(body: WishlistIn, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
-    existing = db.query(WishlistItem).filter(WishlistItem.user_id == uid, WishlistItem.product_id == body.product_id).first()
+    existing = db.query(WishlistItem).filter(WishlistItem.user_realm == "customer", WishlistItem.user_id == uid, WishlistItem.product_id == body.product_id).first()
     if existing:
         return existing
-    row = WishlistItem(user_id=uid, product_id=body.product_id)
+    row = WishlistItem(user_realm="customer", user_id=uid, product_id=body.product_id)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -1161,7 +1169,7 @@ def add_wishlist(body: WishlistIn, db: Session = Depends(get_db), payload: dict 
 @app.delete("/wishlist/{product_id}")
 def remove_wishlist(product_id: int, db: Session = Depends(get_db), payload: dict = Depends(get_auth_payload)):
     uid = _user_id(payload)
-    row = db.query(WishlistItem).filter(WishlistItem.user_id == uid, WishlistItem.product_id == product_id).first()
+    row = db.query(WishlistItem).filter(WishlistItem.user_realm == "customer", WishlistItem.user_id == uid, WishlistItem.product_id == product_id).first()
     if row:
         db.delete(row)
         db.commit()

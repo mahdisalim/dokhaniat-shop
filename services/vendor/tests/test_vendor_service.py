@@ -3,9 +3,12 @@ import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "test-secret")
+os.environ.setdefault("JWT_SECRET_SELLER", "test-secret")
+os.environ.setdefault("JWT_SECRET_ADMIN", "test-secret")
+os.environ.setdefault("JWT_REALM_STRICT", "1")
 
 import jwt
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -93,8 +96,14 @@ RET = {"id": 801, "order_id": 70, "vendor_order_id": 700, "vendor_id": 9, "statu
        "decider": "vendor", "reason": "damaged", "reason_fa": "آسیب‌دیده", "version": 1, "items": []}
 
 
-def tok(sub, role="customer"):
-    return {"Authorization": "Bearer " + jwt.encode({"sub": str(sub), "role": role, "type": "access"}, "test-secret", algorithm="HS256")}
+def tok(sub, role="vendor"):
+    realm = "seller" if role == "vendor" else "admin" if role in {"admin", "super_admin"} else "customer"
+    payload = {
+        "sub": str(sub), "role": role, "type": "access", "realm": realm,
+        "iss": f"https://auth.dokhaniat.invalid/{realm}", "aud": "dokhaniat-api",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+    }
+    return {"Authorization": "Bearer " + jwt.encode(payload, "test-secret", algorithm="HS256")}
 
 
 PDF = b"%PDF-1.4\n% test document\n"
@@ -232,7 +241,7 @@ def test_onboarding_review_approve_and_licence_gate(monkeypatch):
     r = client.post(f"/admin/vendors/{pid}/approve", json={"note": ""}, headers=admin)
     assert r.status_code == 200, r.text
     assert r.json()["profile"]["status"] == "approved" and r.json()["profile"]["catalog_vendor_id"] == 9
-    assert ("POST", "/internal/users/31/role", {"role": "vendor"}) in fake.calls
+    assert not any(path.endswith("/role") for method, path, *_ in fake.calls)
     assert "PUT" in fake.logos
     from app.models import VendorLocation
     db = Session()

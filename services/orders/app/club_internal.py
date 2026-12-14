@@ -101,7 +101,7 @@ def _feed_order(db: Session, order: Order) -> dict:
                         "items": [{"order_item_id": int(line.order_item_id), "qty": int(line.qty or 0),
                                    "unit_price_toman": int(line.unit_price_toman or (all_items.get(line.order_item_id).unit_price_toman if all_items.get(line.order_item_id) else 0))}
                                   for line in ret.items]})
-    prior_paid_orders = db.query(func.count(Order.id)).filter(Order.user_id == order.user_id,
+    prior_paid_orders = db.query(func.count(Order.id)).filter(Order.user_realm == "customer", Order.user_id == order.user_id,
         Order.paid_at.is_not(None), or_(Order.paid_at < order.paid_at,
             and_(Order.paid_at == order.paid_at, Order.id < order.id))).scalar() or 0
     return {"order_id": int(order.id), "channel": order.channel or "retail", "user_id": int(order.user_id),
@@ -135,7 +135,7 @@ def club_verified_buyer(user_id: int = Query(..., ge=1), product_id: int = Query
     """Return true only for a paid order with that product in a delivered vendor sub-order."""
     match = (db.query(OrderItem.id).join(Order, Order.id == OrderItem.order_id)
         .join(VendorOrder, VendorOrder.id == OrderItem.vendor_order_id)
-        .filter(Order.user_id == user_id, Order.paid_at.is_not(None), OrderItem.product_id == product_id,
+        .filter(Order.user_realm == "customer", Order.user_id == user_id, Order.paid_at.is_not(None), OrderItem.product_id == product_id,
             VendorOrder.status.in_(("delivered", "completed"))).first())
     return {"verified_buyer": match is not None}
 
@@ -144,7 +144,7 @@ def club_verified_buyer(user_id: int = Query(..., ge=1), product_id: int = Query
 def club_user_eligibility(user_id: int, db: Session = Depends(get_db)):
     """Whether a user has never had an order; used only when claiming a club referral."""
     has_prior_order = db.query(Order.id).filter(
-        Order.user_id == user_id,
+        Order.user_realm == "customer", Order.user_id == user_id,
         or_(Order.paid_at.is_not(None), Order.status.in_(("paid", "delivered", "completed"))),
     ).first() is not None
     return {"eligible": not has_prior_order, "has_prior_order": has_prior_order}
@@ -153,7 +153,7 @@ def club_user_eligibility(user_id: int, db: Session = Depends(get_db)):
 @router.get("/internal/club/users/{user_id}/orders/{order_id}/ownership")
 def club_order_ownership(user_id: int, order_id: int, db: Session = Depends(get_db)):
     """Return only a boolean so the Club service can enforce customer order privacy."""
-    owned = db.query(Order.id).filter(Order.id == order_id, Order.user_id == user_id).first() is not None
+    owned = db.query(Order.id).filter(Order.id == order_id, Order.user_realm == "customer", Order.user_id == user_id).first() is not None
     return {"owned": owned}
 
 

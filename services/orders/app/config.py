@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     payments_service_url: str = "http://payments:8000"
     club_service_url: str = ""
     auth_service_url: str = "http://auth:8000"
+    seller_auth_service_url: str = "http://seller-auth:8000"
     public_base_url: str = "http://shop.local"
     # Wallet W0: new seller-pickup orders remain off unless explicitly enabled.
     vendor_pickup_enabled: bool = False

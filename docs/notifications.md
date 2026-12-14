@@ -8,15 +8,20 @@ through `orders` at `/api/orders/admin/notify/*` (admin JWT, admin host only).
 ## Flow
 1. A service calls `POST /internal/send` with an event, data, recipients and an idempotency key.
 2. One outbox row (`messages`) is created per channel and recipient. A repeated key is ignored.
-3. OTP messages (priority 1) are delivered right away. Everything else goes through the worker,
+3. Email OTP messages (priority 1) are delivered right away. SMS OTP is sent directly from the
+   owning Auth realm to Kavenegar and never enters this service's database. Everything else goes through the worker,
    which polls every 2 s.
 4. Failures retry with backoff (30 s, 2 min, 10 min, 30 min, 2 h, 6 h). After 6 failed tries the
    message is marked `dead`. Every try is written to `delivery_attempts`.
 5. OTP codes are masked in the DB once a message is sent, dead or expired. OTP messages expire
    after the code TTL.
 
-Auth still creates, hashes and checks the OTP codes. This service only delivers them. If the
-service is unreachable, auth falls back to its in-process devlog provider, so signup keeps working.
+Each Auth realm creates, hashes and checks its own OTP codes. SMS codes are sent directly from
+that Auth realm using its independently configurable `KAVENEGAR_API_KEY`; email codes continue
+through this service so the existing editable email templates are retained. The email delivery
+outbox is temporary transport state and masks the code after sending; it is not the challenge
+store. If Notifications is unavailable, Auth tries its configured local email provider. SMS
+delivery does not depend on this service. Non-OTP SMS remains disabled by default.
 
 ## Events
 Customer events: `otp_signup`, `otp_login`, `otp_add_identifier`, `otp_reset`, `order_placed`,
@@ -45,7 +50,9 @@ panel under «اعلان‌ها» (stored in the `templates` table). Staff recip
 | `SMTP_PASSWORD` | Gmail **App Password** (16 characters), not the account password. |
 | `MAIL_FROM` | Sender address. Empty means `SMTP_USER`. With Gmail it must be the account or a verified alias. |
 | `MAIL_FROM_NAME`, `MAIL_REPLY_TO` | Optional. |
-| `KAVENEGAR_API_KEY` | Turns on Kavenegar SMS. Devlog is used until it is set. |
+| `KAVENEGAR_API_KEY` | Existing shared-token fallback for Auth realms with no realm-specific key; also used by Notifications if SMS is enabled there. |
+| `CUSTOMER_KAVENEGAR_API_KEY` / `CREATOR_KAVENEGAR_API_KEY` / `ADMIN_KAVENEGAR_API_KEY` | Independent Auth SMS OTP credentials. Blank values fall back to `KAVENEGAR_API_KEY`. |
+| `SELLER_KAVENEGAR_API_KEY` | Independent seller Auth SMS OTP credential in `.env.vendor`; set it to the current provider token now or a different value later. |
 | `KAVENEGAR_SENDER` | Optional line number. |
 | `KAVENEGAR_OTP_TEMPLATE` | Optional Verify Lookup template name for OTP codes. |
 | `KAVENEGAR_EVENT_TEMPLATES_JSON` | JSON mapping of approved non-OTP event names to Kavenegar Verify Lookup template names. |
