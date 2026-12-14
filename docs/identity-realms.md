@@ -79,6 +79,22 @@ The CI browser check uses a separate Playwright container attached to the privat
 
 No identity records are copied between these databases by this change. On a fresh demo stack, each database starts from the existing Auth migrations; the admin migration seed creates only the configured admin account. The old shared Auth database is not deleted by these files. Existing deployment volumes, credential reset, and account recreation need an explicit deployment plan and were not exercised on a VM.
 
+### Demo reset and ownership of existing business rows
+
+Every new Auth realm allocates user ids inside its own database. Existing Orders, Payments, Notifications, Vendor, Creator, Wallet, and Club rows may still contain numeric ids created by the former shared Auth database. Do not attach those old business database volumes to freshly initialized realm databases unless a tested owner mapping/backfill is prepared; the same id can then name a different account. Since the current data is demo data, the simplest planned rollout is to back up the old state, start the new Auth and business databases with explicit fresh volume names, seed the catalog, and recreate customer/creator/seller demo accounts plus the seeded admin. Keep the prior volumes and backups intact for rollback. This plan does not delete or reset any VM data.
+
+### Auth database backup and restore drill
+
+`scripts/backup.sh` writes `auth-customer.sql.gz`, `auth-creator.sql.gz`, `auth-admin.sql.gz`, and `auth-seller.sql.gz` when the corresponding realm database containers are configured and running. It records each result in `auth-realms-status.txt` and includes that file in `SHA256SUMS`. Once any realm DB password is configured, the script requires all four dumps by default and does not mark the backup successful if a realm is missing. Before the new Auth stacks are provisioned, an operator may explicitly set `BACKUP_AUTH_REALMS_REQUIRED=0` for the pre-rollout backup; after rollout, leave the check enabled.
+
+To test recovery without connecting to a Compose database or persistent volume, run the scratch restore drill against a completed backup directory:
+
+```sh
+bash scripts/restore-auth-realms-scratch.sh /path/to/backup/daily/<stamp>
+```
+
+The drill verifies the checksum manifest, restores each SQL dump into a separate PostgreSQL 16 container with no network and tmpfs-only data, checks the Alembic revision and user table, then removes those four scratch containers. Empty user tables are valid for a new realm; the CI round-trip sets `RESTORE_AUTH_REQUIRE_USERS=1` after its synthetic signups to ensure account rows also survive. This is not a live restore command. A production restore still requires a separately reviewed target and maintenance procedure.
+
 ## Verification scope
 
 CI should cover Auth route allowlists, role/issuer binding, same-phone signup in separate customer/creator/seller stores, customer and seller ownership checks in Orders/Payments, cross-realm notification resolution and idempotency, every service's migrations on disposable databases, Compose wiring, and gateway host routing. An end-to-end Docker/Gateway run should use only run-scoped synthetic databases and accounts, then remove only those runner-owned resources. The current implementation does not add a creator checkout flow or change product, catalog, order, or payment business rules beyond requiring the right typed owner.

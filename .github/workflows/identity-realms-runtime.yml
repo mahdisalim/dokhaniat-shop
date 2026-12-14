@@ -366,6 +366,19 @@ jobs:
               db.close()
           '
 
+      - name: Back up and restore all four Auth realms in disposable scratch databases
+        shell: bash
+        env:
+          BACKUP_AUTH_REALMS_REQUIRED: "1"
+          RESTORE_AUTH_REQUIRE_USERS: "1"
+        run: |
+          set -euo pipefail
+          backup_root="$RUNNER_TEMP/four-realm-auth-backup"
+          BACKUP_DIR="$backup_root" bash scripts/backup.sh
+          backup_dir="$(find "$backup_root/daily" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$backup_dir"
+          bash scripts/restore-auth-realms-scratch.sh "$backup_dir"
+
       - name: Clean up only the QA product owned by this run
         if: always() && env.QA_HELPER_CREATED == '1'
         run: |
