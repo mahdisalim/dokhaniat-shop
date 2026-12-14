@@ -40,7 +40,7 @@ trap 'exit 143' TERM
 restore_realm() {
   local realm="$1"
   local user="${realm}_auth" database="${realm}_auth"
-  local container="auth-restore-${run_tag}-$realm" attempt ready=0 revision user_count
+  local container="auth-restore-${run_tag}-$realm" attempt ready=0 ready_probe revision user_count
   containers+=("$container")
   docker run --detach --name "$container" --network none \
     --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=128m \
@@ -50,7 +50,9 @@ restore_realm() {
     -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine >/dev/null
 
   for attempt in $(seq 1 60); do
-    if docker exec "$container" pg_isready -q -U "$user" -d "$database" 2>/dev/null; then
+    ready_probe="$(docker exec "$container" psql -XAt -v ON_ERROR_STOP=1 -U "$user" -d "$database" \
+      -c 'SELECT 1' 2>/dev/null || true)"
+    if [[ "${ready_probe//[[:space:]]/}" == 1 ]]; then
       ready=1
       break
     fi
