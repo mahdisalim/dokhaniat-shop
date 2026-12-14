@@ -1,0 +1,262 @@
+name: Admin frontend security and isolated gateway smoke
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'admin-frontend/**'
+      - 'docker-compose.yml'
+      - 'services/auth/**'
+      - 'services/catalog/**'
+      - 'services/orders/**'
+      - 'services/payments/**'
+      - 'services/notifications/**'
+      - 'gateway/**'
+      - 'e2e/playwright/admin-session-smoke.mjs'
+      - '.github/workflows/admin-frontend-next-security.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  security-build-and-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout pull request source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Combine current #71–76 heads with this change in the runner only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          for pr in 71 72 73 74 75 76; do
+            git fetch origin "refs/pull/${pr}/head:refs/remotes/pull/${pr}/head"
+          done
+          git checkout --detach origin/main
+          for pr in 71 72 73 74 75 76; do
+            echo "Merging PR #${pr} into a temporary local ref"
+            git merge --no-ff --no-edit "refs/remotes/pull/${pr}/head"
+          done
+          git merge --no-ff --no-edit "${{ github.event.pull_request.head.sha }}"
+          echo "Temporary combined SHA: $(git rev-parse HEAD)"
+          git status --short
+
+      - name: Set up Node 24 and Python 3.12
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Record the current main dependency audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/admin-main-audit"
+          git show origin/main:admin-frontend/package.json > "$RUNNER_TEMP/admin-main-audit/package.json"
+          git show origin/main:admin-frontend/package-lock.json > "$RUNNER_TEMP/admin-main-audit/package-lock.json"
+          cd "$RUNNER_TEMP/admin-main-audit"
+          npm ci --ignore-scripts --no-audit --no-fund
+          set +e
+          npm audit --json > "$RUNNER_TEMP/admin-audit-main.json"
+          audit_status=$?
+          set -e
+          node - "$RUNNER_TEMP/admin-audit-main.json" "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const counts = report.metadata?.vulnerabilities || {};
+          console.log(`main audit: ${JSON.stringify(counts)}`);
+          fs.appendFileSync(process.argv[3], '### Admin dependency audit before this PR\n\n' + JSON.stringify(counts, null, 2) + '\n\n');
+          NODE
+          echo "npm audit exit code on main: ${audit_status} (reported for comparison; candidate audit is enforced)"
+
+      - name: Install, audit, type-check and build the upgraded admin frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd admin-frontend
+          node --version
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run typecheck
+          npm audit --json > "$RUNNER_TEMP/admin-audit-candidate.json"
+          node - "$RUNNER_TEMP/admin-audit-candidate.json" "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const counts = report.metadata?.vulnerabilities || {};
+          console.log(`candidate audit: ${JSON.stringify(counts)}`);
+          if ((counts.total || 0) !== 0) process.exit(1);
+          fs.appendFileSync(process.argv[3], '### Admin dependency audit after this PR\n\n' + JSON.stringify(counts, null, 2) + '\n\n');
+          NODE
+
+      - name: Install pinned browser runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/admin-playwright" --no-save --no-audit --no-fund playwright@1.66.0
+          "$RUNNER_TEMP/admin-playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Create unique disposable Compose environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          db_pass="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+          otp_pepper="$(openssl rand -hex 32)"
+          internal_token="$(openssl rand -hex 32)"
+          admin_pass="$(openssl rand -hex 24)"
+          printf '::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n' \
+            "$db_pass" "$jwt_secret" "$otp_pepper" "$internal_token" "$admin_pass"
+          host_suffix="${suffix//-/.}"
+          admin_domain="admin.pr-admin-${host_suffix}.test"
+          shop_domain="shop.pr-admin-${host_suffix}.test"
+          env_file="$RUNNER_TEMP/admin-compose.env"
+          cp .env.example "$env_file"
+          cat >> "$env_file" <<EOF
+          COMPOSE_PROJECT_NAME=pr-admin-${suffix}
+          IMAGE_PREFIX=pr-admin-${suffix}
+          IMAGE_TAG=${suffix}
+          CONTAINER_PREFIX=pr-admin-${suffix}
+          INTERNAL_NETWORK=pr-admin-internal-${suffix}
+          PROXY_NETWORK=pr-admin-proxy-${suffix}
+          PGDATA_VOLUME=pr-admin-pg-${suffix}
+          MEDIA_VOLUME=pr-admin-media-${suffix}
+          WALLET_PGDATA_VOLUME=pr-admin-wallet-pg-${suffix}
+          WALLET_WAL_ARCHIVE_VOLUME=pr-admin-wallet-wal-${suffix}
+          GATEWAY_BIND=127.0.0.1:18091
+          SHOP_DOMAIN=${shop_domain}
+          ADMIN_DOMAIN=${admin_domain}
+          PUBLIC_BASE_URL=http://${shop_domain}:18091
+          ADMIN_BASE_URL=http://${admin_domain}:18091
+          CORS_ORIGINS=http://${admin_domain}:18091
+          BRAND_KEY=mkt
+          BRAND_THEME=default
+          FEATURE_CREATORS=false
+          FEATURE_WALLET=false
+          FEATURE_CLUB=false
+          FEATURE_WHOLESALE=false
+          POSTGRES_USER=marketplace
+          POSTGRES_PASSWORD=${db_pass}
+          AUTH_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/auth
+          CATALOG_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/catalog
+          ORDERS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/orders
+          PAYMENTS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/payments
+          NOTIFICATIONS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/notifications
+          REDIS_URL=redis://redis:6379/0
+          AUTH_SERVICE_URL=http://auth:8000
+          CATALOG_SERVICE_URL=http://catalog:8000
+          ORDERS_SERVICE_URL=http://orders:8000
+          PAYMENTS_SERVICE_URL=http://payments:8000
+          NOTIFICATIONS_SERVICE_URL=http://notifications:8000
+          JWT_SECRET=${jwt_secret}
+          JWT_ALGORITHM=HS256
+          JWT_ACCESS_TTL_MINUTES=60
+          JWT_REFRESH_TTL_DAYS=14
+          OTP_PEPPER=${otp_pepper}
+          INTERNAL_API_TOKEN=${internal_token}
+          ADMIN_EMAIL=qa-admin@example.invalid
+          ADMIN_PASSWORD=${admin_pass}
+          PAYMENT_GATEWAY=fake
+          FAKE_GATEWAY_AUTO_APPROVE=true
+          RECON_AUTO=false
+          SMS_PROVIDER=devlog
+          AUTH_MAIL_PROVIDER=devlog
+          NOTIF_SMS_PROVIDER=devlog
+          NOTIF_MAIL_PROVIDER=devlog
+          OTP_DEV_ECHO=0
+          EOF
+          chmod 600 "$env_file"
+          printf 'COMPOSE_ENV_FILE=%s\nCOMPOSE_SUFFIX=%s\nPROXY_NETWORK_NAME=pr-admin-proxy-%s\nADMIN_ORIGIN=http://%s:18091\n' \
+            "$env_file" "$suffix" "$suffix" "$admin_domain" >> "$GITHUB_ENV"
+          printf 'ADMIN_E2E_EMAIL=qa-admin@example.invalid\nADMIN_E2E_PASSWORD=%s\n' "$admin_pass" >> "$GITHUB_ENV"
+          printf '127.0.0.1 %s %s\n' "$admin_domain" "$shop_domain" | sudo tee -a /etc/hosts >/dev/null
+          docker network create "pr-admin-proxy-${suffix}"
+          mkdir -p secrets
+          docker compose --env-file "$env_file" config --quiet
+
+      - name: Stage Python wheels for offline service images
+        shell: bash
+        run: |
+          set -euo pipefail
+          for service in auth catalog orders vendor payments notifications; do
+            service_dir="services/$service"
+            mkdir -p "$service_dir/vendor"
+            python -m pip download --only-binary=:all: \
+              --requirement "$service_dir/requirements.txt" \
+              --dest "$service_dir/vendor"
+          done
+
+      - name: Build and start the real Node 24 admin, services and gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          compose=(docker compose --env-file "$COMPOSE_ENV_FILE" -f docker-compose.yml)
+          "${compose[@]}" up --build -d gateway
+          for attempt in $(seq 1 120); do
+            if curl -fsS "$ADMIN_ORIGIN/health" >/dev/null && curl -fsS "$ADMIN_ORIGIN/api/auth/health" >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 120 ]; then
+              "${compose[@]}" ps
+              "${compose[@]}" logs --no-color --tail=80
+              exit 1
+            fi
+            sleep 5
+          done
+          curl -fsS "$ADMIN_ORIGIN/login" >/dev/null
+          "${compose[@]}" exec -T admin-frontend node --version | tee "$RUNNER_TEMP/admin-node-version.txt"
+          grep -Eq '^v24\.' "$RUNNER_TEMP/admin-node-version.txt"
+
+      - name: Test real admin login and persistent session through Gateway on mobile and desktop
+        shell: bash
+        env:
+          ADMIN_BROWSER_DIR: ${{ runner.temp }}/admin-playwright
+          ADMIN_SCREENSHOT_DIR: ${{ runner.temp }}/admin-browser-evidence
+        run: |
+          set -euo pipefail
+          cp e2e/playwright/admin-session-smoke.mjs "$ADMIN_BROWSER_DIR/admin-session-smoke.mjs"
+          node "$ADMIN_BROWSER_DIR/admin-session-smoke.mjs"
+
+      - name: Collect Compose logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          if [ -f "$RUNNER_TEMP/admin-compose.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/admin-compose.env" -f docker-compose.yml logs --no-color --tail=100 > "$RUNNER_TEMP/admin-compose-failure.log"
+          fi
+
+      - name: Upload browser and runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-next-security-runtime-evidence
+          path: |
+            ${{ runner.temp }}/admin-browser-evidence/**/*.png
+            ${{ runner.temp }}/admin-compose-failure.log
+            ${{ runner.temp }}/admin-node-version.txt
+            ${{ runner.temp }}/admin-audit-main.json
+            ${{ runner.temp }}/admin-audit-candidate.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove only this run's containers, networks and volumes
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [ -f "$RUNNER_TEMP/admin-compose.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/admin-compose.env" -f docker-compose.yml down --volumes --remove-orphans || true
+          fi
+          if [ -n "${PROXY_NETWORK_NAME:-}" ]; then
+            docker network rm "$PROXY_NETWORK_NAME" >/dev/null 2>&1 || true
+          fi
