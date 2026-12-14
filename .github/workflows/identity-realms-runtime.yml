@@ -220,7 +220,7 @@ jobs:
       - name: Start core stack and all core-owned Auth databases
         run: |
           docker network create "$PROXY_NETWORK"
-          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml up --build -d gateway creator-auth admin-auth notifications
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml up --build -d gateway creator-panel creator-auth admin-auth notifications
 
       - name: Start vendor stack and seller-owned Auth database
         run: |
