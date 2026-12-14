@@ -174,7 +174,9 @@ def main() -> None:
     for realm in ("customer", "creator", "seller"):
         query = urllib.parse.urlencode({"realm": realm, "q": PHONE})
         status, rows = call("admin", f"/api/auth/admin/users?{query}", token=admin_token)
-        assert status == 200 and isinstance(rows, list), f"admin directory {realm} lookup failed: HTTP {status}"
+        assert status == 200 and isinstance(rows, list), (
+            f"admin directory {realm} lookup failed: HTTP {status}: {rows}"
+        )
         assert any(int(row.get("id") or 0) == int(created[realm]["user_id"]) for row in rows), (
             f"admin directory did not find the {realm} account with the shared phone"
         )
