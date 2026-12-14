@@ -165,6 +165,7 @@ jobs:
             echo "UPSTREAM_AUTH_CUSTOMER=http://auth:8000"
             echo "UPSTREAM_AUTH_CREATOR=http://creator-auth:8000"
             echo "UPSTREAM_AUTH_ADMIN=http://admin-auth:8000"
+            echo "UPSTREAM_VENDOR=http://vendor:8000"
             echo "VENDOR_POSTGRES_USER=vendor"
             echo "VENDOR_POSTGRES_PASSWORD=$vendor_pg_password"
             echo "SELLER_AUTH_DB_PASSWORD=$seller_db"
@@ -206,6 +207,10 @@ jobs:
         run: |
           docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --quiet
           docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --quiet
+          docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["gateway"]["environment"]["UPSTREAM_VENDOR"]=="http://vendor:8000", "core gateway must reach the seller service on the isolated core network"; print("PASS core gateway seller-service route")'
+          docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["vendor-gateway"]["environment"]["UPSTREAM_VENDOR"]=="http://vendor:8000", "seller gateway must reach the seller service on its private network"; print("PASS seller gateway seller-service route")'
           CUSTOMER_KAVENEGAR_API_KEY=customer-mock CREATOR_KAVENEGAR_API_KEY=creator-mock ADMIN_KAVENEGAR_API_KEY=admin-mock \
             docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --format json |
             python -c 'import json,sys; s=json.load(sys.stdin)["services"]; want={"auth":"customer-mock","creator-auth":"creator-mock","admin-auth":"admin-mock"}; assert all(s[k]["environment"]["KAVENEGAR_API_KEY"]==v for k,v in want.items()), "realm-specific SMS keys not mapped"; print("PASS independent customer, creator, and admin SMS key mappings")'
