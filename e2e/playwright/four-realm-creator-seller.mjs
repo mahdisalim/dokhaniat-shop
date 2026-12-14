@@ -112,10 +112,21 @@ try {
   assert(await stored(desktopPage, 'mkt_creator_auth'), 'Creator session was not saved in its own browser key');
   assert(!(await stored(desktopPage, 'mkt_vendor_auth')), 'Creator panel unexpectedly stored a seller session');
   await desktopPage.getByRole('heading', { name: 'تأیید حساب', exact: true }).waitFor();
+  const emailOtpResponsePromise = desktopPage.waitForResponse(
+    (response) => response.url().includes('/auth/account/identifiers/request') && response.request().method() === 'POST',
+    { timeout: 15000 },
+  );
   const creatorEmail = 'qa-creator-' + runTag + '@example.invalid';
   await desktopPage.getByLabel('ایمیل').fill(creatorEmail);
   await desktopPage.getByRole('button', { name: 'ارسال کد ایمیل', exact: true }).click();
-  const emailNotice = await desktopPage.getByRole('status').filter({ hasText: 'کد توسعه' }).first().innerText();
+  const emailOtpResponse = await emailOtpResponsePromise;
+  const emailOtpPayload = await emailOtpResponse.json().catch(() => ({}));
+  const emailOtpHasDevCode = typeof emailOtpPayload.dev_code === 'string';
+  console.log(`Creator email OTP API status=${emailOtpResponse.status()} has_dev_code=${emailOtpHasDevCode} detail_type=${typeof emailOtpPayload.detail}`);
+  assert.equal(emailOtpResponse.status(), 200, `Creator email OTP request failed (HTTP ${emailOtpResponse.status()})`);
+  assert(emailOtpHasDevCode, 'Creator email OTP API did not return the configured disposable test code');
+  const emailNotice = await desktopPage.getByRole('status').filter({ hasText: 'کد توسعه' }).first().innerText({ timeout: 5000 });
+  assert.equal(codeFrom(emailNotice), emailOtpPayload.dev_code, 'Creator email OTP UI did not show the code returned by the test provider');
   await desktopPage.getByLabel('کد تأیید ایمیل').fill(codeFrom(emailNotice));
   await desktopPage.getByRole('button', { name: 'تأیید ایمیل', exact: true }).click();
   await desktopPage.getByText('ایمیل تأیید شد. اکنون می‌توانید درخواست فعالیت بفرستید.', { exact: true }).waitFor();
