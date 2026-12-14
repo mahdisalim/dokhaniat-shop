@@ -63,7 +63,11 @@ try {
     const mapped = await lookup(new URL(url).hostname, { family: 4 });
     assert.equal(mapped.address, expectedAddress[realm], realm + ' host did not resolve to its private gateway address');
     assert.notEqual(mapped.address, '127.0.0.1', realm + ' test accidentally used a loopback mapping');
-    const response = await desktopPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    // The seller dashboard redirects unauthenticated browser sessions to /login on load.
+    // Start at its login route so that the browser observes the panel response rather than
+    // an expected client-side redirect cancelling the initial navigation.
+    const panelUrl = new URL(realm === 'seller' ? '/login' : '/', url).toString();
+    const response = await desktopPage.goto(panelUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     assert(response && response.status() < 500, realm + ' host did not serve its panel');
     assert(new URL(desktopPage.url()).hostname === new URL(url).hostname, realm + ' host routing changed the hostname');
     assert((await desktopPage.locator('body').innerText()).trim().length > 0, realm + ' panel rendered an empty page');
