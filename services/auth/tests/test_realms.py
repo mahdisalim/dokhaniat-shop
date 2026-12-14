@@ -19,6 +19,7 @@ def test_realm_route_allowlists_keep_registration_on_the_intended_host():
     assert not route_allowed("creator", "/register/verified/request")
     assert route_allowed("creator", "/creator/register/request")
     assert not route_allowed("seller", "/creator/register/request")
+    assert not route_allowed("customer", "/vendor/register")
     assert route_allowed("seller", "/vendor/register")
     assert not route_allowed("admin", "/register")
     assert route_allowed("admin", "/login")

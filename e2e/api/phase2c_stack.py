@@ -67,6 +67,10 @@ def development_stack(*, creators=False):
         # Start from an allowlist so a real mail/SMS/gateway credential can never enter the fixture.
         env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH") if k in os.environ}
         env.update({k.upper() + "_SERVICE_URL": v for k, v in urls.items()})
+        # This smoke reuses the pre-split seller journey against one disposable
+        # Auth process. Keep that compatibility stack explicit; the dedicated
+        # four-realm runtime suite exercises /vendor/register on seller-auth.
+        env["AUTH_REALM"] = "legacy"
         env.update(OTP_PEPPER=secrets.token_hex(32), JWT_SECRET=secrets.token_hex(32), INTERNAL_API_TOKEN=secrets.token_hex(32),
                    B2B_DATA_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
                    VENDOR_EVENTS_URL=urls["vendor"]+"/internal/events",
