@@ -130,11 +130,23 @@ def main() -> None:
     # OTP login also resolves only within the selected realm when phones match.
     otp_logged = {}
     for realm in ("customer", "creator", "seller"):
-        issued = require_ok(realm, "/api/auth/otp/request", {"identifier": PHONE})
+        if realm == "seller":
+            request_path = "/api/auth/vendor/otp/request"
+            verify_path = "/api/auth/vendor/otp/verify"
+            request_body = {"phone": PHONE}
+            verify_body = {"phone": PHONE}
+        else:
+            request_path = "/api/auth/otp/request"
+            verify_path = "/api/auth/otp/verify"
+            request_body = {"identifier": PHONE}
+            verify_body = {"identifier": PHONE}
+
+        issued = require_ok(realm, request_path, request_body)
         code = issued.get("dev_code")
         assert code, f"{realm} OTP login code was not exposed to the disposable test allowlist"
+        verify_body = {**verify_body, "code": code}
         otp_logged[realm] = require_ok(
-            realm, "/api/auth/otp/verify", {"identifier": PHONE, "code": code}
+            realm, verify_path, verify_body
         )
         assert otp_logged[realm]["user_id"] == logged[realm]["user_id"]
         assert otp_logged[realm]["role"] == logged[realm]["role"]
