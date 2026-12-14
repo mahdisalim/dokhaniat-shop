@@ -35,7 +35,7 @@ export default function SettingsPage() {
   async function load() {
     api<WholesaleSettings>('/orders/admin/wholesale/settings').then(setWholesale).catch(() => setWholesale(null));
     const [s, g, shop, display] = await Promise.all([
-      api<Site>('/catalog/site'),
+      api<Site>('/catalog/admin/site'),
       api<Gateway[]>('/payments/admin/gateways'),
       api<{ sales_phones: string[] }>('/orders/admin/shop-settings').catch(() => ({ sales_phones: [] as string[] })),
       api<{ public_low_stock_threshold: number }>('/catalog/admin/display-settings').catch(() => ({ public_low_stock_threshold: 5 })),

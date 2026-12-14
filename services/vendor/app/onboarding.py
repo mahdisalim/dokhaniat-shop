@@ -88,7 +88,10 @@ def license_out(lic: VendorLicense, docs: list[VendorDocument], *, admin: bool =
             "documents": [doc_out(d, admin=admin) for d in docs if d.license_id == lic.id]}
 
 
-def _missing(db: Session, p: VendorProfile) -> dict[str, list[str]]:
+def _missing(db: Session, p: VendorProfile, pickup_active: bool | None = None) -> dict[str, list[str]]:
+    from app.pickup_capability import pickup_available
+    if pickup_active is None:
+        pickup_active = pickup_available()
     today = kyc.today()
     m: dict[str, list[str]] = {s: [] for s in SECTIONS}
     # identity
@@ -142,6 +145,8 @@ def _missing(db: Session, p: VendorProfile) -> dict[str, list[str]]:
         m["finance"].append("نام صاحب حساب")
     # operations
     modes = _modes(p.delivery_modes_json)
+    if not pickup_active:
+        modes = [m for m in modes if m != "in_person_pickup"]
     if p.sales_mode not in SALES_MODES:
         m["operations"].append("نوع فروش")
     if not modes:
@@ -188,7 +193,9 @@ def logo_url(p: VendorProfile) -> str | None:
 
 
 def onboarding_state(db: Session, p: VendorProfile, *, admin: bool = False) -> dict:
-    missing = _missing(db, p)
+    from app.pickup_capability import pickup_available
+    pickup_active = pickup_available()
+    missing = _missing(db, p, pickup_active)
     reviews = _reviews(db, p)
     wh = _warehouse(db, p)
     acct = _account(db, p)
@@ -217,12 +224,13 @@ def onboarding_state(db: Session, p: VendorProfile, *, admin: bool = False) -> d
         "finance": {"iban_set": bool(acct and acct.iban_enc), "iban_masked": kyc.mask_iban(acct.iban_last4) if acct else "",
                     "holder_name": acct.holder_name if acct else "", "bank_name": acct.bank_name if acct else ""},
         "operations": {"sales_mode": p.sales_mode, "delivery_modes": _modes(p.delivery_modes_json),
+                       "pickup_enabled": pickup_active,
                        "pickup_address": p.pickup_address, "pickup_postal_code": p.pickup_postal_code or "",
                        "coverage_cities": _cities(p), "shipping_note_fa": p.shipping_note_fa},
         "postal_warnings": [label for missing, label in (
             (not kyc.POSTAL.match(kyc.digits(p.postal_code or "")), "کد پستی فروشگاه را تکمیل کنید"),
             (not wh or not kyc.POSTAL.match(kyc.digits(wh.postal_code or "")), "کد پستی انبار را تکمیل کنید"),
-            ("in_person_pickup" in _modes(p.delivery_modes_json) and not kyc.POSTAL.match(kyc.digits(p.pickup_postal_code or "")), "کد پستی محل تحویل حضوری را تکمیل کنید"),
+            (pickup_active and "in_person_pickup" in _modes(p.delivery_modes_json) and not kyc.POSTAL.match(kyc.digits(p.pickup_postal_code or "")), "کد پستی محل تحویل حضوری را تکمیل کنید"),
         ) if missing],
         "sections": sections,
         "can_submit": p.status in ("draft", "needs_changes") and not any(missing.values()),
@@ -390,7 +398,9 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
     modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in body.delivery_modes) if m in DELIVERY_MODES]
     if not modes or len(modes) != len(set(body.delivery_modes)):
         _err(422, "روش تحویل نامعتبر است", "bad_delivery_modes")
-    if "in_person_pickup" in modes and not settings.vendor_pickup_enabled:
+    from app.pickup_capability import pickup_available
+    pickup_active = pickup_available()
+    if "in_person_pickup" in modes and not pickup_active:
         _err(422, "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "vendor_pickup_disabled")
     if "in_person_pickup" in modes and not body.pickup_address.strip():
         _err(422, "برای تحویل حضوری نشانی محل تحویل را وارد کنید", "pickup_address_required")
@@ -408,12 +418,15 @@ def put_operations(body: OperationsIn, payload: dict = Depends(get_auth_payload)
     cities = [c.strip()[:64] for c in body.coverage_cities if c and c.strip()]
     if p.status != "approved" or not p.catalog_vendor_id or not wholesale_enabled():
         p.sales_mode = body.sales_mode
-    p.delivery_modes_json = json.dumps(modes)
-    p.pickup_address = body.pickup_address.strip() if "in_person_pickup" in modes else ""
-    if "in_person_pickup" not in modes:
-        p.pickup_postal_code = ""
-    elif pickup_postal:
-        p.pickup_postal_code = pickup_postal
+    keep_pickup = not pickup_active and "in_person_pickup" in existing_modes
+    stored_modes = modes + (["in_person_pickup"] if keep_pickup else [])
+    p.delivery_modes_json = json.dumps(stored_modes)
+    if not keep_pickup:
+        p.pickup_address = body.pickup_address.strip() if "in_person_pickup" in modes else ""
+        if "in_person_pickup" not in modes:
+            p.pickup_postal_code = ""
+        elif pickup_postal:
+            p.pickup_postal_code = pickup_postal
     p.coverage_cities_json = json.dumps(list(dict.fromkeys(cities)), ensure_ascii=False)
     p.shipping_note_fa = body.shipping_note_fa.strip()
     selling.audit(db, p.id, "operations_saved", actor=payload, diff={"sales_mode": p.sales_mode, "delivery_modes": modes})

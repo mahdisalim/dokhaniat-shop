@@ -108,7 +108,8 @@ def delivery_out(p: VendorProfile, allowed: bool | None = None) -> dict:
         vd.pop(k, None)
     pk = dict(t.get("in_person_pickup") or {})
     pk["address"] = p.pickup_address or ""
-    pickup_enabled = settings.vendor_pickup_enabled
+    from app.pickup_capability import pickup_available
+    pickup_enabled = pickup_available()
     # The flag controls new vendor settings; old order snapshots keep their lifecycle.
     modes = [m for m in _modes(p) if pickup_enabled or m != "in_person_pickup"]
     missing = []
@@ -260,7 +261,9 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
     modes = [m for m in dict.fromkeys(LEGACY_MODES.get(x, x) for x in body.modes) if m in DELIVERY_MODES]
     if not modes or len(modes) != len(set(body.modes)):
         _err(422, "دست‌کم یک روش تحویل معتبر انتخاب کنید", "bad_delivery_modes")
-    if "in_person_pickup" in modes and not settings.vendor_pickup_enabled:
+    from app.pickup_capability import pickup_available
+    pickup_enabled = pickup_available()
+    if "in_person_pickup" in modes and not pickup_enabled:
         _err(422, "تحویل حضوری فروشنده برای سفارش‌های جدید غیرفعال است", "vendor_pickup_disabled")
     allowed = pf_allowed(p)
     if "platform_fulfilment" in modes and not allowed:
@@ -288,14 +291,21 @@ def put_delivery(body: DeliveryIn, payload: dict = Depends(get_auth_payload), p:
         "in_person_pickup": {k: v for k, v in pk.model_dump().items() if k != "address"},
         "platform_fulfilment": body.platform_fulfilment.model_dump(),
     }
-    p.delivery_modes_json = json.dumps(modes)
+    # A disabled pickup mode is omitted from the editable public view. Preserve
+    # the seller's old data when they save an unrelated delivery method.
+    keep_pickup = not pickup_enabled and "in_person_pickup" in _modes(p)
+    stored_modes = modes + (["in_person_pickup"] if keep_pickup else [])
+    if keep_pickup:
+        terms["in_person_pickup"] = _terms(p).get("in_person_pickup") or {}
+    p.delivery_modes_json = json.dumps(stored_modes)
     p.delivery_terms_json = json.dumps(terms, ensure_ascii=False)
     p.coverage_cities_json = json.dumps(cities, ensure_ascii=False)
-    p.pickup_address = pk.address.strip() if "in_person_pickup" in modes else ""
+    if not keep_pickup:
+        p.pickup_address = pk.address.strip() if "in_person_pickup" in modes else ""
     selling.audit(db, p.id, "delivery_saved", actor=payload, diff={"modes": modes})
     if p.status == "approved" and p.catalog_vendor_id:
         core.catalog("PUT", f"/internal/vendors/{p.catalog_vendor_id}/delivery",
-                     json={"fulfillment_modes": modes, "delivery": catalog_delivery(p)})
+                     json={"fulfillment_modes": stored_modes, "delivery": catalog_delivery(p)})
     db.commit()
     db.refresh(p)
     return delivery_out(p, allowed)

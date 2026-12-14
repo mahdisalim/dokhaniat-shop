@@ -24,7 +24,7 @@ export type Onboarding = {
   license_types: LicenseType[];
   documents: Doc[];
   finance: { iban_set: boolean; iban_masked: string; holder_name: string; bank_name: string };
-  operations: { sales_mode: string; delivery_modes: string[]; pickup_address: string; pickup_postal_code: string; coverage_cities: string[]; shipping_note_fa: string };
+  operations: { sales_mode: string; delivery_modes: string[]; pickup_enabled: boolean; pickup_address: string; pickup_postal_code: string; coverage_cities: string[]; shipping_note_fa: string };
   postal_warnings: string[];
   sections: Record<SectionKey, SectionState>;
   can_submit: boolean; can_sell: boolean; selling_blocked_reason: string; selling_blocked_fa: string;

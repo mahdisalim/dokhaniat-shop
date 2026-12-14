@@ -404,8 +404,7 @@ DEFAULT_SITE = {
   "support": {"pages": []},
 }
 
-@app.get("/site")
-def get_site(db: Session = Depends(get_db)):
+def _site_for_editing(db: Session):
     row = db.query(SiteContent).order_by(SiteContent.id).first()
     if not row or not row.payload_json or row.payload_json == "{}":
         return DEFAULT_SITE
@@ -422,6 +421,18 @@ def get_site(db: Session = Depends(get_db)):
             out[k] = v
     out, _ = normalize_site_payload(out)
     return out
+
+
+@app.get("/site")
+def get_site(db: Session = Depends(get_db)):
+    from app.pickup_content import pickup_available, public_copy
+    return public_copy(_site_for_editing(db), pickup_available())
+
+
+@app.get("/admin/site")
+def get_site_for_editing(db: Session = Depends(get_db), _: dict = Depends(require_admin)):
+    return _site_for_editing(db)
+
 
 @app.put("/admin/site")
 def put_site(body: SitePayloadIn, db: Session = Depends(get_db), _: dict = Depends(require_admin)):

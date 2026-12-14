@@ -66,6 +66,14 @@ install_internal_guard(app)
 from app import ratelimit as _rl
 _rl.install_ip_context(app)
 app.add_middleware(CORSMiddleware, **cors_kwargs())
+
+
+@app.get("/internal/capabilities/delivery")
+def delivery_capabilities():
+    """The checkout service is authoritative for new seller-pickup orders."""
+    return {"vendor_pickup_enabled": settings.vendor_pickup_enabled}
+
+
 app.include_router(guest_router)
 app.include_router(admin_ext_router)
 app.include_router(quotes_router)

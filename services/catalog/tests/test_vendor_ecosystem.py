@@ -213,11 +213,13 @@ def test_vendor_logo_is_public_and_survives_profile_sync(tmp_path, monkeypatch):
     assert c.get("/vendors/logo-shop").json()["logo_url"] is None
 
 
-def test_phase2b_delivery_modes_terms_and_quote():
+def test_phase2b_delivery_modes_terms_and_quote(monkeypatch):
+    from app import pickup_content
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: False)
     c = _c()
     pid = _product(c, sku="DLV-1")
     # legacy names are mapped; platform_warehouse is the platform's own; fulfilment needs the platform's OK
-    r = c.post("/internal/vendors", json={"slug": "dlv-a", "name_fa": "تحویل الف", "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
+    r = c.post("/internal/vendors", json={"slug": "dlv-a", "name_fa": "فروشگاه حضوری الف", "fulfillment_modes": ["vendor_shipping", "in_person_pickup"]}, headers=H)
     assert r.status_code == 200 and r.json()["fulfillment_modes"] == ["vendor_direct", "in_person_pickup"]
     vid = r.json()["id"]
     put = lambda body: c.put(f"/internal/vendors/{vid}/delivery", json=body, headers=H)
@@ -227,13 +229,19 @@ def test_phase2b_delivery_modes_terms_and_quote():
     assert put({"delivery": {"in_person_pickup": {"map_url": "http://x"}}}).json()["detail"]["code"] == "bad_map_url"
     assert put({"delivery": {"vendor_direct": {"eta_days_min": 3, "eta_days_max": 1}}}).json()["detail"]["code"] == "bad_eta"
     r = put({"fulfillment_modes": ["vendor_direct", "in_person_pickup", "platform_fulfilment"],
-             "delivery": {"vendor_direct": {"description_fa": "پیک شهری", "terms_fa": "تحویل ۹ تا ۱۸", "rate_toman": 40000,
+             "delivery": {"vendor_direct": {"description_fa": "پیک شهری", "terms_fa": "تحویل حضوری نداریم", "rate_toman": 40000,
                                             "free_over_toman": 1000000, "eta_days_min": 1, "eta_days_max": 2, "coverage_cities": ["تهران", "كرج"]},
                           "in_person_pickup": {"address": "تهران، خیابان آزمایشی", "hours_fa": "شنبه تا پنجشنبه ۱۰–۱۸"}}})
     assert r.status_code == 200, r.text
     pub = c.get("/vendors/dlv-a").json()  # vendor is active by default on upsert
-    assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل ۹ تا ۱۸" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
+    assert pub["name_fa"] == "فروشگاه حضوری الف" and pub["slug"] == "dlv-a"
+    assert pub["delivery"]["vendor_direct"]["terms_fa"] == "تحویل حضوری نداریم" and "coverage_cities" not in pub["delivery"]["vendor_direct"]
     assert pub["delivery"]["platform_fulfilment"]["label_fa"]
+    assert "in_person_pickup" not in pub["fulfillment_modes"] and "in_person_pickup" not in pub["delivery"]
+    assert "in_person_pickup" not in c.get("/vendors/dlv-a/products").json()["vendor"]["fulfillment_modes"]
+    monkeypatch.setattr(pickup_content, "pickup_available", lambda: True)
+    restored = c.get("/vendors/dlv-a").json()
+    assert "in_person_pickup" in restored["fulfillment_modes"] and restored["delivery"]["in_person_pickup"]["hours_fa"]
     q = c.post("/internal/shipping/quote", json={"city": "کرج", "groups": [{"vendor_id": vid, "subtotal_toman": 500000}]}, headers=H).json()
     opts = {o["mode"]: o for o in q["groups"][0]["options"]}
     assert opts["vendor_direct"]["available"] and opts["vendor_direct"]["fee_toman"] == 40000

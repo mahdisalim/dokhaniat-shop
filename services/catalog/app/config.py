@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     auth_service_url: str = "http://auth:8000"
     club_service_url: str = ""
     orders_service_url: str = ""
+    vendor_service_url: str = ""
     notifications_service_url: str = ""
     feature_hookah_ready_sets: bool = False
     feature_hookah_builder: bool = False
