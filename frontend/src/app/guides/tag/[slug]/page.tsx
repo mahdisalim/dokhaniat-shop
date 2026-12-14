@@ -20,7 +20,8 @@ async function load(slug: string) {
   return { key, articles, tags, tag };
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const { key, articles, tag } = await load(params.slug);
   if (!tag || !articles.length) return { title: 'برچسب پیدا نشد', robots: { index: false } };
   return {
@@ -30,7 +31,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   };
 }
 
-export default async function GuideTagPage({ params }: { params: { slug: string } }) {
+export default async function GuideTagPage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const { articles, tags, tag } = await load(params.slug);
   if (!tag || !articles.length) notFound();
   const cats = await fetchJson<CatCount[]>('/article-categories', 60).then((r) => r || []);

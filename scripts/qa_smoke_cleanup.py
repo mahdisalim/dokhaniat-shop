@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Inspect or delete QA smoke/regression leftovers on the shop host.
+"""Inspect or delete the explicitly named QA smoke user's and order's leftovers.
 
-Guarded: only users whose email matches the QA patterns, products with SKU QA-%,
-and rows owned by those users. Never touches admin or user id 1.
-Prints counts and QA emails/SKUs only — no password hashes or tokens.
-
-Usage (on the shop server, from the repo or anywhere with docker):
-  python3 scripts/qa_smoke_cleanup.py --inspect
-  python3 scripts/qa_smoke_cleanup.py --apply
-
-Optional env (from smoke.sh): QA_EMAIL, QA_ORDER_ID, QA_GUEST_TOKEN, QA_SKU
+Only QA_EMAIL and QA_ORDER_ID select account/order rows. A product is listed for
+restock accounting only when QA_SKU and its per-run QA_CLEANUP_TOKEN match the
+ownership marker written by qa_temp_product.py. This script leaves product
+deletion to that helper. Never touches admin or user id 1.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -24,8 +20,9 @@ EMAIL_RE = re.compile(
     r"^(qa[.\-][a-z0-9._%+\-]+|smoke[-.][a-z0-9._%+\-]+)@example\.(com|org)$",
     re.I,
 )
-SKU_RE = re.compile(r"^QA[-_].+", re.I)
-TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{8,200}$")
+SKU_RE = re.compile(r"^QA[-_][A-Za-z0-9._-]{1,100}$", re.I)
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_\\-]{8,200}$", re.I)
+OWNER_TOKEN_RE = re.compile(r"^[a-f0-9]{64}$", re.I)
 
 
 def psql(db: str, sql: str) -> str:
@@ -62,11 +59,8 @@ def env_emails() -> list[str]:
 def discover() -> dict:
     extra = env_emails()
     # users by QA email pattern, plus an explicit smoke env email
-    clause = r"id > 1 and role <> 'admin' and email is not null and ("
-    clause += r"lower(email) ~ '^(qa[.-]|smoke[-.])[a-z0-9._%+-]*@example\.(com|org)$'"
-    if extra:
-        clause += f" or lower(email) in ({lit(extra)})"
-    clause += ")"
+    clause = r"id > 1 and role <> 'admin' and email is not null and "
+    clause += f"lower(email) in ({lit(extra)})" if extra else "false"
     user_rows = psql("auth", f"select id || '\t' || coalesce(email,'') || '\t' || coalesce(phone,'') || '\t' || coalesce(full_name,'') from users where {clause};")
     users = []
     for line in user_rows.splitlines():
@@ -81,14 +75,17 @@ def discover() -> dict:
     uids = [u["id"] for u in users]
     U = ints(uids)
 
-    sku = (os.environ.get("QA_SKU") or "QA-SMOKE-BUY").strip()
-    if not SKU_RE.match(sku):
-        sku = "QA-SMOKE-BUY"
-    prod_rows = psql(
-        "catalog",
-        "select id || '\t' || coalesce(sku,'') || '\t' || coalesce(slug,'') || '\t' || coalesce(stock,0) || '\t' || coalesce(reserved,0) "
-        f"from products where sku ilike 'QA-%' or sku = '{sku.replace(chr(39), '')}' or slug in ('qa-smoke-buy');",
-    )
+    sku = (os.environ.get("QA_SKU") or "").strip()
+    owner_token = (os.environ.get("QA_CLEANUP_TOKEN") or "").strip()
+    prod_rows = ""
+    if SKU_RE.fullmatch(sku) and OWNER_TOKEN_RE.fullmatch(owner_token):
+        owner_note = "qa-smoke-owner:" + hashlib.sha256(owner_token.encode()).hexdigest()
+        prod_rows = psql(
+            "catalog",
+            "select p.id || '\\t' || coalesce(p.sku,'') || '\\t' || coalesce(p.slug,'') || '\\t' || coalesce(p.stock,0) || '\\t' || coalesce(p.reserved,0) "
+            f"from products p where p.sku = '{sku}' and exists "
+            f"(select 1 from inventory_ledger l where l.product_id=p.id and l.reason='initial' and l.note='{owner_note}');",
+        )
     products = []
     for line in prod_rows.splitlines():
         if not line.strip():
@@ -249,7 +246,6 @@ def apply(data: dict) -> dict:
     Q = ints(data["quotes"])
     C = ints(data["consultations"])
     T = ints(data["tickets"])
-    P = ints(p["id"] for p in data["products"])
     emails = [u["email"] for u in data["users"] if u.get("email")]
     phones = [u["phone"] for u in data["users"] if u.get("phone")]
     G = lit(data["guest_tokens"])
@@ -297,16 +293,7 @@ commit;
     if Q != "NULL":
         psql("catalog", f"delete from inventory_quote_state where quote_id in ({Q});")
 
-    if P != "NULL":
-        psql("catalog", f"""
-begin;
-delete from stock_alerts where product_id in ({P});
-delete from stock_notify where product_id in ({P});
-delete from inventory_order_state where order_id in ({O});
-delete from products where id in ({P}) and (sku ilike 'QA-%' or slug = 'qa-smoke-buy');
-commit;
-""")
-
+    # The per-run product helper owns temporary product deletion.
     if U != "NULL":
         psql("auth", f"""
 begin;

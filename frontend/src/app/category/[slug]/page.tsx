@@ -18,14 +18,17 @@ import type { TastePlacements } from '@/lib/tastePlacements';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const s = await fetchSection<Section>(params.slug);
   if (!s) return { title: 'بخش پیدا نشد', robots: { index: false } };
   return { title: storefrontName(s.name_fa), description: s.tagline_fa || s.description_fa, alternates: { canonical: `/category/${s.slug}` }, openGraph: { title: storefrontName(s.name_fa), description: s.tagline_fa || s.description_fa || undefined, url: `/category/${s.slug}` } };
 }
 
-export default async function SectionPage({ params }: { params: { slug: string } }) {
-  const channel = FEATURES.wholesale && cookies().get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
+export default async function SectionPage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
+  const cookieStore = await cookies();
+  const channel = FEATURES.wholesale && cookieStore.get('buy_mode')?.value === 'wholesale' ? 'wholesale' : 'retail';
   const s = await fetchSection<Section>(params.slug, channel);
   if (!s) notFound();
   const site = FEATURES.tasteTest ? await fetchSite<{ site?: { taste_placements?: TastePlacements } }>() : null;

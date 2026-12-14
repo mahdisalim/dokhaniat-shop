@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { legacyLoginPath } from '@/lib/loginRequired';
 
-export default function LoginRequiredPage({ searchParams }: { searchParams: Parameters<typeof legacyLoginPath>[0] }) {
+export default async function LoginRequiredPage(props: { searchParams: Promise<Parameters<typeof legacyLoginPath>[0]> }) {
+  const searchParams = await props.searchParams;
   redirect(legacyLoginPath(searchParams));
 }

@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 type SP = { [k: string]: string | string[] | undefined };
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || '';
 
-export async function generateMetadata({ searchParams }: { searchParams: SP }): Promise<Metadata> {
+export async function generateMetadata(props: { searchParams: Promise<SP> }): Promise<Metadata> {
+  const searchParams = await props.searchParams;
   const slug = one(searchParams.category_slug);
   let title = 'فروشگاه';
   if (slug) {
@@ -28,7 +29,8 @@ export async function generateMetadata({ searchParams }: { searchParams: SP }): 
 }
 
 /** Server-renders the first page of products so crawlers and first paint see real content (#20). */
-export default async function ShopPage({ searchParams }: { searchParams: SP }) {
+export default async function ShopPage(props: { searchParams: Promise<SP> }) {
+  const searchParams = await props.searchParams;
   const cats = (await fetchCategories<ShopCat[]>()) || [];
   const legacyRaw = one(searchParams.category);
   const legacyCatId = legacyRaw ? Number(legacyRaw) : null;

@@ -4,11 +4,12 @@ import { notFound } from 'next/navigation';
 import { fetchJson } from '@/lib/server-catalog';
 
 export const dynamic = 'force-dynamic';
-export default async function CreatorPage({
-  params,
-}: {
-  params: { slug: string };
-}) {
+export default async function CreatorPage(
+  props: {
+    params: Promise<{ slug: string }>;
+  }
+) {
+  const params = await props.params;
   const author = await fetchJson<{
     name: string;
     bio: string;
