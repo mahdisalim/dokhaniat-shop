@@ -110,12 +110,16 @@ jobs:
           set -euo pipefail
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           db_pass="$(openssl rand -hex 24)"
+          customer_auth_db_pass="$(openssl rand -hex 24)"
+          admin_auth_db_pass="$(openssl rand -hex 24)"
+          creator_auth_db_pass="$(openssl rand -hex 24)"
           jwt_secret="$(openssl rand -hex 32)"
           otp_pepper="$(openssl rand -hex 32)"
           internal_token="$(openssl rand -hex 32)"
           admin_pass="$(openssl rand -hex 24)"
-          printf '::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n' \
-            "$db_pass" "$jwt_secret" "$otp_pepper" "$internal_token" "$admin_pass"
+          printf '::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n::add-mask::%s\n' \
+            "$db_pass" "$customer_auth_db_pass" "$admin_auth_db_pass" "$creator_auth_db_pass" \
+            "$jwt_secret" "$otp_pepper" "$internal_token" "$admin_pass"
           host_suffix="${suffix//-/.}"
           admin_domain="admin.pr-admin-${host_suffix}.test"
           shop_domain="shop.pr-admin-${host_suffix}.test"
@@ -148,6 +152,12 @@ jobs:
           POSTGRES_USER=marketplace
           POSTGRES_PASSWORD=${db_pass}
           AUTH_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/auth
+          CUSTOMER_AUTH_DB_PASSWORD=${customer_auth_db_pass}
+          CUSTOMER_AUTH_DATABASE_URL=postgresql+psycopg://customer_auth:${customer_auth_db_pass}@customer-auth-postgres:5432/customer_auth
+          ADMIN_AUTH_DB_PASSWORD=${admin_auth_db_pass}
+          ADMIN_AUTH_DATABASE_URL=postgresql+psycopg://admin_auth:${admin_auth_db_pass}@admin-auth-postgres:5432/admin_auth
+          CREATOR_AUTH_DB_PASSWORD=${creator_auth_db_pass}
+          CREATOR_AUTH_DATABASE_URL=postgresql+psycopg://creator_auth:${creator_auth_db_pass}@creator-auth-postgres:5432/creator_auth
           CATALOG_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/catalog
           ORDERS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/orders
           PAYMENTS_DATABASE_URL=postgresql+psycopg://marketplace:${db_pass}@postgres:5432/payments
