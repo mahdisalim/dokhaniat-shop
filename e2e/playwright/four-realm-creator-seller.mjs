@@ -67,6 +67,18 @@ try {
     // Start at its login route so that the browser observes the panel response rather than
     // an expected client-side redirect cancelling the initial navigation.
     const panelUrl = new URL(realm === 'seller' ? '/login' : '/', url).toString();
+    if (realm === 'seller') {
+      const probe = await fetch(panelUrl, { redirect: 'manual' });
+      const location = probe.headers.get('location');
+      const redirectPath = location ? new URL(location, panelUrl).pathname : '';
+      console.log('SELLER HTTP probe ' + JSON.stringify({
+        status: probe.status,
+        contentType: probe.headers.get('content-type'),
+        contentDisposition: probe.headers.get('content-disposition'),
+        redirectPath,
+      }));
+      await probe.body?.cancel();
+    }
     const response = await desktopPage.goto(panelUrl, {
       waitUntil: realm === 'seller' ? 'commit' : 'domcontentloaded',
       timeout: 30000,
