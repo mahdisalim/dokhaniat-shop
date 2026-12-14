@@ -1,4 +1,4 @@
-"""OTP delivery goes through the notifications service, with a devlog fallback."""
+"""SMS OTP uses the owning Auth realm; email OTP keeps Notifications templates."""
 from test_auth import client, TestingSession  # noqa: F401 - shared app/DB setup
 from conftest import INTERNAL_HEADERS
 import httpx
@@ -54,12 +54,12 @@ def test_falls_back_to_devlog_when_notifications_down(monkeypatch, capsys):
 def test_notifications_skipped_or_empty_is_not_success(monkeypatch):
     monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications:8000")
     monkeypatch.setattr(notify_client.httpx, "post", lambda *a, **k: _R(200, {"messages": []}))
-    assert notify_client.send_otp(channel="sms", target="+989121234567", code="123456",
+    assert notify_client.send_otp(channel="email", target="qa@example.test", code="123456",
                                   purpose="signup", challenge_id=1, ttl_min=5) is False
     monkeypatch.setattr(notify_client.httpx, "post", lambda *a, **k: _R(200, {
         "messages": [{"status": "skipped"}, {"status": "skipped"}],
     }))
-    assert notify_client.send_otp(channel="sms", target="+989121234567", code="123456",
+    assert notify_client.send_otp(channel="email", target="qa@example.test", code="123456",
                                   purpose="signup", challenge_id=2, ttl_min=5) is False
 
 
@@ -68,7 +68,7 @@ def test_notifications_queued_is_success(monkeypatch):
     monkeypatch.setattr(notify_client.httpx, "post", lambda *a, **k: _R(200, {
         "messages": [{"status": "queued"}],
     }))
-    assert notify_client.send_otp(channel="sms", target="+989121234567", code="123456",
+    assert notify_client.send_otp(channel="email", target="qa@example.test", code="123456",
                                   purpose="signup", challenge_id=3, ttl_min=5) is True
 
 
@@ -82,10 +82,10 @@ def test_otp_outbox_keys_are_isolated_between_auth_realms(monkeypatch):
     monkeypatch.setenv("NOTIFICATIONS_SERVICE_URL", "http://notifications:8000")
     monkeypatch.setattr(notify_client.httpx, "post", fake_post)
     monkeypatch.setattr(notify_client.settings, "auth_realm", "customer")
-    assert notify_client.send_otp(channel="sms", target="+989121234567", code="123456",
+    assert notify_client.send_otp(channel="email", target="qa@example.test", code="123456",
                                   purpose="signup", challenge_id=1, ttl_min=5)
     monkeypatch.setattr(notify_client.settings, "auth_realm", "creator")
-    assert notify_client.send_otp(channel="sms", target="+989121234567", code="654321",
+    assert notify_client.send_otp(channel="email", target="qa@example.test", code="654321",
                                   purpose="creator_signup", challenge_id=1, ttl_min=5)
     assert calls[0]["idempotency_key"] == "otp:1"
     assert calls[1]["idempotency_key"] == "otp:creator:1"
@@ -313,3 +313,97 @@ def test_security_notice_uses_tehran_time_and_sms_channel(monkeypatch):
     assert recorded[0]["data"]["time_hm"] == "13:45"
     assert recorded[0]["user_realm"] == "creator"
     assert recorded[0]["idempotency_key"].startswith("account-security:creator:8:")
+
+
+def test_sms_otp_direct_provider_accepts_shared_and_realm_specific_tokens(monkeypatch):
+    calls = []
+
+    def fake_post(url, data=None, timeout=None):
+        calls.append((url, data))
+        return _R(200, {"return": {"status": 200}, "entries": [{"messageid": "fake"}]})
+
+    monkeypatch.setattr(notify_client.httpx, "post", fake_post)
+    monkeypatch.setenv("SMS_PROVIDER", "auto")
+    monkeypatch.setenv("KAVENEGAR_SIGNUP_TEMPLATE", "signup-template")
+    monkeypatch.setenv("KAVENEGAR_SEND_TTL_TOKEN", "1")
+
+    for realm in ("customer", "creator", "seller"):
+        monkeypatch.setattr(notify_client.settings, "auth_realm", realm)
+        monkeypatch.setenv("KAVENEGAR_API_KEY", "shared-test-token")
+        assert notify_client.send_otp(
+            channel="sms", target="+989121234567", code="123456", purpose="signup",
+            challenge_id=1, ttl_min=5,
+        )
+    assert len({call[0] for call in calls}) == 1
+    assert all(call[1]["receptor"] == "09121234567" for call in calls)
+    assert all(call[1]["template"] == "signup-template" for call in calls)
+    assert all(call[1]["token"] == "123456" and call[1]["token2"] == "5" for call in calls)
+
+    calls.clear()
+    for realm in ("customer", "creator", "seller"):
+        monkeypatch.setattr(notify_client.settings, "auth_realm", realm)
+        monkeypatch.setenv("KAVENEGAR_API_KEY", f"{realm}-test-token")
+        assert notify_client.send_otp(
+            channel="sms", target="+989121234567", code="654321", purpose="signup",
+            challenge_id=1, ttl_min=5,
+        )
+    tokens = [call[0].split("/")[4] for call in calls]
+    assert tokens == ["customer-test-token", "creator-test-token", "seller-test-token"]
+
+
+def test_sms_otp_without_provider_token_fails_closed(monkeypatch):
+    monkeypatch.setenv("SMS_PROVIDER", "auto")
+    monkeypatch.delenv("KAVENEGAR_API_KEY", raising=False)
+    assert notify_client.send_otp(
+        channel="sms", target="+989121234567", code="123456", purpose="signup",
+        challenge_id=1, ttl_min=5,
+    ) is False
+
+
+def test_sms_otp_uses_existing_template_for_each_purpose(monkeypatch):
+    from app.sms.kavenegar_otp import send_otp
+
+    calls = []
+
+    def fake_post(url, data=None, timeout=None):
+        calls.append(data)
+        return _R(200, {"return": {"status": 200}})
+
+    monkeypatch.setattr("app.sms.kavenegar_otp.httpx.post", fake_post)
+    monkeypatch.setenv("SMS_PROVIDER", "kavenegar")
+    monkeypatch.setenv("KAVENEGAR_API_KEY", "mock-token")
+    expected = {
+        "signup": "signup-template",
+        "creator_signup": "signup-template",
+        "login": "login-template",
+        "reset": "reset-template",
+        "add_identifier": "verify-template",
+    }
+    for env, template in (
+        ("KAVENEGAR_SIGNUP_TEMPLATE", "signup-template"),
+        ("KAVENEGAR_LOGIN_TEMPLATE", "login-template"),
+        ("KAVENEGAR_RESET_TEMPLATE", "reset-template"),
+        ("KAVENEGAR_VERIFY_TEMPLATE", "verify-template"),
+    ):
+        monkeypatch.setenv(env, template)
+    for purpose in expected:
+        assert send_otp("+989121234567", "123456", purpose, 5, "fallback")
+    assert [item["template"] for item in calls] == list(expected.values())
+
+
+def test_sms_otp_devlog_masks_code_and_provider_failure_does_not_expose_secret(monkeypatch, capsys, caplog):
+    from app.sms.kavenegar_otp import send_otp
+
+    monkeypatch.setenv("SMS_PROVIDER", "devlog")
+    assert send_otp("+989121234567", "123456", "login", 5, "code 123456") is True
+    assert "msg=code 123456" not in capsys.readouterr().out
+
+    monkeypatch.setenv("SMS_PROVIDER", "kavenegar")
+    monkeypatch.setenv("KAVENEGAR_API_KEY", "not-a-real-secret-marker")
+
+    def fail(*args, **kwargs):
+        raise httpx.ConnectError("provider error")
+
+    monkeypatch.setattr("app.sms.kavenegar_otp.httpx.post", fail)
+    assert send_otp("+989121234567", "654321", "login", 5, "code 654321") is False
+    assert "not-a-real-secret-marker" not in caplog.text

@@ -200,6 +200,12 @@ jobs:
         run: |
           docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --quiet
           docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --quiet
+          CUSTOMER_KAVENEGAR_API_KEY=customer-mock CREATOR_KAVENEGAR_API_KEY=creator-mock ADMIN_KAVENEGAR_API_KEY=admin-mock \
+            docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; want={"auth":"customer-mock","creator-auth":"creator-mock","admin-auth":"admin-mock"}; assert all(s[k]["environment"]["KAVENEGAR_API_KEY"]==v for k,v in want.items()), "realm-specific SMS keys not mapped"; print("PASS independent customer, creator, and admin SMS key mappings")'
+          SELLER_KAVENEGAR_API_KEY=seller-mock \
+            docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml config --format json |
+            python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["seller-auth"]["environment"]["KAVENEGAR_API_KEY"]=="seller-mock", "seller-specific SMS key not mapped"; print("PASS independent seller SMS key mapping")'
 
       - name: Start core stack and all core-owned Auth databases
         run: |
@@ -284,7 +290,7 @@ jobs:
               node four-realm-admin-directory.mjs
             '
 
-      - name: Verify OTP outbox keys are unique across equal realm-local challenge IDs
+      - name: Verify SMS OTP never enters the shared notification outbox
         run: |
           docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml exec -T notifications python -c '
           from app.db import SessionLocal
@@ -292,12 +298,9 @@ jobs:
           db=SessionLocal()
           try:
               address="+989120001234"
-              expected={f"otp:{realm}:1|sms|{address}" for realm in ("creator","seller")}
-              expected.add(f"otp:1|sms|{address}")
-              actual={row[0] for row in db.query(Message.idempotency_key).filter(Message.recipient==address).all() if row[0]}
-              missing=expected-actual
-              assert not missing, f"missing realm OTP outbox keys: {sorted(missing)}"
-              print("PASS distinct customer, creator, and seller OTP outbox keys")
+              count=db.query(Message).filter(Message.recipient==address, Message.channel=="sms", Message.idempotency_key.like("otp:%")).count()
+              assert count == 0, "SMS OTP unexpectedly entered shared notification outbox"
+              print("PASS SMS OTP challenge messages stayed out of shared notification storage")
           finally:
               db.close()
           '

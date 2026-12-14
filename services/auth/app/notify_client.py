@@ -1,9 +1,4 @@
-"""Hand OTP codes to the notifications service for delivery.
-
-Codes are still generated, hashed and verified here in auth; notifications only
-delivers them. If NOTIFICATIONS_SERVICE_URL is unset or the service is down, delivery
-is attempted through an explicitly configured local provider; missing delivery fails closed.
-"""
+"""Deliver realm-owned OTPs and send best-effort security notices."""
 from __future__ import annotations
 
 import logging
@@ -15,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.branding import BRAND_FA
 from app.config import settings
 from app.internal_auth import internal_headers
 
@@ -76,7 +72,21 @@ def _post_security_alert(payload: dict) -> None:
 
 
 def send_otp(*, channel: str, target: str, code: str, purpose: str, challenge_id: int | None, ttl_min: int) -> bool:
-    """True only when notifications queued or sent at least one requested message."""
+    """Send SMS OTP directly; preserve the editable Notifications email templates."""
+    if channel == "sms":
+        if purpose == "reset":
+            label = "بازیابی رمز " + BRAND_FA
+        elif purpose == "add_identifier":
+            label = "تأیید شناسه " + BRAND_FA
+        elif purpose in {"signup", "creator_signup"}:
+            label = "تأیید ثبت‌نام " + BRAND_FA
+        else:
+            label = "ورود " + BRAND_FA
+        body = f"کد {label}: {code}"
+        from app.sms.kavenegar_otp import send_otp as send_sms_otp
+
+        return send_sms_otp(target, code, purpose, ttl_min, body)
+
     base = notifications_url()
     if not base:
         return False

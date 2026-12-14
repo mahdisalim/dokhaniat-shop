@@ -273,7 +273,13 @@ def _deliver(channel: str, target: str, code: str, purpose: str, challenge_id: i
             return True
     except Exception as exc:
         # Do not log provider response bodies, destination codes or credentials.
-        log.warning("notifications OTP delivery failed (%s); trying local fallback", type(exc).__name__)
+        log.warning("OTP delivery failed (%s)", type(exc).__name__)
+        if channel == "sms":
+            return False
+    if channel == "sms":
+        # Direct provider delivery already made one attempt; retrying here could
+        # send the same code twice when the provider response was ambiguous.
+        return False
     # Local fallback succeeds only when its configured provider confirms delivery.
     if purpose == PURPOSE_RESET:
         label = "بازیابی رمز " + BRAND_FA
