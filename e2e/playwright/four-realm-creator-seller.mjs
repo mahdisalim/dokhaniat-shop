@@ -67,9 +67,13 @@ try {
     // Start at its login route so that the browser observes the panel response rather than
     // an expected client-side redirect cancelling the initial navigation.
     const panelUrl = new URL(realm === 'seller' ? '/login' : '/', url).toString();
-    const response = await desktopPage.goto(panelUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const response = await desktopPage.goto(panelUrl, {
+      waitUntil: realm === 'seller' ? 'commit' : 'domcontentloaded',
+      timeout: 30000,
+    });
     assert(response && response.status() < 500, realm + ' host did not serve its panel');
     assert(new URL(desktopPage.url()).hostname === new URL(url).hostname, realm + ' host routing changed the hostname');
+    await desktopPage.waitForFunction(() => (document.body?.innerText || '').trim().length > 0, null, { timeout: 15000 });
     assert((await desktopPage.locator('body').innerText()).trim().length > 0, realm + ' panel rendered an empty page');
     console.log('PASS isolated client reached ' + realm + ' panel by host name');
   }
