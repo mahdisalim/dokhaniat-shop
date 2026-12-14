@@ -67,11 +67,15 @@ def development_stack(*, creators=False):
         # Start from an allowlist so a real mail/SMS/gateway credential can never enter the fixture.
         env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH") if k in os.environ}
         env.update({k.upper() + "_SERVICE_URL": v for k, v in urls.items()})
+        # This smoke reuses the pre-split seller journey against one disposable
+        # Auth process. Keep that compatibility stack explicit; the dedicated
+        # four-realm runtime suite exercises /vendor/register on seller-auth.
+        env["AUTH_REALM"] = "legacy"
         env.update(OTP_PEPPER=secrets.token_hex(32), JWT_SECRET=secrets.token_hex(32), INTERNAL_API_TOKEN=secrets.token_hex(32),
                    B2B_DATA_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
                    VENDOR_EVENTS_URL=urls["vendor"]+"/internal/events",
-                   B2B_DOC_TYPES_JSON='[{"code":"license","label_fa":"مجوز"}]',
-                   B2B_BUSINESS_TYPES_JSON='[{"code":"shop","label_fa":"فروشگاه"}]',
+                   B2B_DOC_TYPES_JSON='[{"code":"license","label_fa":"Ù…Ø¬ÙˆØ²"}]',
+                   B2B_BUSINESS_TYPES_JSON='[{"code":"shop","label_fa":"ÙØ±ÙˆØ´Ú¯Ø§Ù‡"}]',
                    B2B_MEDIA_DIR=str(work/"b2b"), MEDIA_ROOT=str(work/"catalog"), VENDOR_MEDIA_DIR=str(work/"vendor"),
                    FEATURE_CREATORS=str(creators).lower(), MEDIA_LOCAL_DIR=str(work/"creator-media"), FEATURE_WHOLESALE="true", B2B_DOC_MAX_MB="1", PHONE_SIGNUP_MODE="on", VENDOR_PHONE_SIGNUP_MODE="on",
                    SMS_PROVIDER="devlog", MAIL_PROVIDER="devlog", OTP_DEV_ECHO="1",
@@ -107,3 +111,4 @@ def development_stack(*, creators=False):
             else:
                 raise RuntimeError(service+" failed to become ready")
         yield urls, env, docker, per_service
+
