@@ -197,8 +197,14 @@ try {
   await mobilePage.locator('#shop').waitFor({ state: 'visible', timeout: 20000 });
   await mobilePage.locator('#shop').fill('فروشگاه آزمایشی ' + runTag);
   await mobilePage.locator('#slug').fill('qa-seller-' + runTag.toLowerCase());
+  const sellerApplicationResponsePromise = mobilePage.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/vendor/applications') && response.request().method() === 'POST', { timeout: 15000 });
   await mobilePage.getByRole('button', { name: 'ادامه', exact: true }).click();
-  await mobilePage.waitForURL((url) => url.pathname === '/onboarding', { timeout: 30000 });
+  const sellerApplicationResponse = await sellerApplicationResponsePromise;
+  const sellerApplicationPayload = await sellerApplicationResponse.json().catch(() => ({}));
+  const sellerApplicationErrorCode = typeof sellerApplicationPayload.detail?.code === 'string' ? sellerApplicationPayload.detail.code : 'none';
+  console.log(`Seller application API status=${sellerApplicationResponse.status()} error_code=${sellerApplicationErrorCode} detail_type=${typeof sellerApplicationPayload.detail}`);
+  assert.equal(sellerApplicationResponse.status(), 200, `Seller application failed (HTTP ${sellerApplicationResponse.status()}, ${sellerApplicationErrorCode})`);
+  try { await mobilePage.waitForURL((url) => url.pathname === '/onboarding', { timeout: 15000 }); } catch (error) { console.log(`Seller onboarding route after application: path=${new URL(mobilePage.url()).pathname} saved_session=${await stored(mobilePage, 'mkt_vendor_auth')}`); throw error; }
   await mobilePage.getByRole('navigation', { name: 'مراحل تکمیل اطلاعات', exact: true }).waitFor({ timeout: 20000 });
   assert(await stored(mobilePage, 'mkt_vendor_auth'), 'Seller session was not saved in its own browser key');
   assert(!(await stored(mobilePage, 'mkt_creator_auth')), 'Seller panel unexpectedly stored a creator session');
