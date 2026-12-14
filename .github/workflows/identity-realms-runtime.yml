@@ -238,9 +238,9 @@ jobs:
           echo "::add-mask::$qa_token"
           "${compose[@]}" cp scripts/qa_temp_product.py catalog:/tmp/qa_temp_product.py
           "${compose[@]}" cp scripts/qa_temp_product_safety_test.py catalog:/tmp/qa_temp_product_safety_test.py
-          "${compose[@]}" exec -T -e QA_HELPER_PATH=/tmp/qa_temp_product.py -e QA_TEST_PREFIX="QA-REALM-TEST-${GITHUB_RUN_ID}" catalog python /tmp/qa_temp_product_safety_test.py
+          "${compose[@]}" exec -T -e PYTHONPATH=/app -e QA_HELPER_PATH=/tmp/qa_temp_product.py -e QA_TEST_PREFIX="QA-REALM-TEST-${GITHUB_RUN_ID}" catalog python /tmp/qa_temp_product_safety_test.py
           export QA_SKU="$qa_sku" QA_CLEANUP_TOKEN="$qa_token"
-          product="$("${compose[@]}" exec -T -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py create)"
+          product="$("${compose[@]}" exec -T -e PYTHONPATH=/app -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py create)"
           product_id="$(PRODUCT_JSON="$product" python3 -c 'import json,os; print(json.loads(os.environ["PRODUCT_JSON"])["id"])')"
           echo "SIGNUP_CHECKOUT_PRODUCT_ID=$product_id" >> "$GITHUB_ENV"
           echo "QA_SKU=$qa_sku" >> "$GITHUB_ENV"
@@ -303,7 +303,7 @@ jobs:
         if: always() && env.QA_HELPER_CREATED == '1'
         run: |
           docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" -f docker-compose.yml exec -T \
-            -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py cleanup
+            -e PYTHONPATH=/app -e QA_SKU -e QA_CLEANUP_TOKEN catalog python /tmp/qa_temp_product.py cleanup
 
       - name: Stop disposable stacks and remove only this run's volumes and proxy network
         if: always()
