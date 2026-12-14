@@ -262,6 +262,14 @@ html[data-theme="dark"] .pillar-more { color: var(--color-brand-300) !important;
 .shop-head-side { display: flex; align-items: center; gap: .75rem; }
 .filter-group { border: 0; margin: 0; padding: 0; min-width: 0; }
 .filter-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* A fixed, contrast-tested pair keeps shop filter states legible even when a
+   white-label theme changes --primary. Scope it to the shop, including the
+   mobile filter sheet, without changing chips elsewhere. */
+.shop-filters .chip.active, .shop-filters .chip:hover {
+  color: #1a120c;
+  background: #e8c987;
+  border-color: #e8c987;
+}
 .chip.chip-icon { display: inline-flex; align-items: center; gap: .35rem; }
 .chip { color: var(--text); }
 .check-row { display: flex; align-items: center; gap: .5rem; font-size: var(--text-sm); cursor: pointer; min-height: 40px; }

@@ -4,6 +4,8 @@ import ShopClient, { type ShopCat } from './ShopClient';
 import type { ProductCardData } from '@/components/ui/ProductCard';
 import { fetchCategories, fetchJson } from '@/lib/server-catalog';
 import { storefrontName } from '@/lib/display';
+import { cookies } from 'next/headers';
+import { FEATURES } from '@/lib/features';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +37,11 @@ export default async function ShopPage({ searchParams }: { searchParams: SP }) {
   const q = one(searchParams.q);
   const sort = one(searchParams.sort) || 'newest';
   const inStock = one(searchParams.in_stock) === '1';
+  const requestedMode = one(searchParams.mode);
+  const cookieStore = await cookies();
+  const selectedMode = FEATURES.wholesale && (requestedMode === 'wholesale' || (requestedMode !== 'retail' && cookieStore.get('buy_mode')?.value === 'wholesale')) ? 'wholesale' : 'retail';
   const params = new URLSearchParams();
+  if (selectedMode === 'wholesale') params.set('mode', 'wholesale');
   if (cat) params.set('category_slug', cat);
   else if (legacyCatId) params.set('category_id', String(legacyCatId));
   if (sub) params.set('subcategory_slug', sub);
@@ -55,5 +61,5 @@ export default async function ShopPage({ searchParams }: { searchParams: SP }) {
   const qs = params.toString() ? `?${params}` : '';
   const products = await fetchJson<ProductCardData[]>(`/products${qs}`);
   const key = `${cat}|${sub}|${q}|${sort}|${inStock}|${legacyCatId}|${type}|${productIds}|${specQs}`;
-  return <ShopClient initial={{ cats, products, key }} />;
+  return <ShopClient initial={{ cats, products, key, mode: selectedMode }} />;
 }

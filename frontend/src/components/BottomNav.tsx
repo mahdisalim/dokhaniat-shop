@@ -3,6 +3,7 @@ import { bev } from '@/lib/brand';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { t } from '@/lib/i18n';
+import { useBuyMode } from '@/lib/buyMode';
 
 function IconHome() {
   return (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/></svg>);
@@ -30,6 +31,7 @@ const items = [
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const buyMode = useBuyMode();
   return (
     <nav className="bottom-nav" aria-label="منوی موبایل">
       {items.map(({ href, label, Icon }) => {
@@ -43,7 +45,7 @@ export default function BottomNav() {
           ? pathname === '/'
           : pathname.startsWith(href);
         return (
-          <Link key={href} href={href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>
+          <Link key={href} href={href === '/cart' && buyMode === 'wholesale' ? '/cart?channel=wholesale' : href} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}>
             <Icon />
             <span>{label}</span>
           </Link>

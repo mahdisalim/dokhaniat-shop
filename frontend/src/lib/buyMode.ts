@@ -7,7 +7,7 @@ export type BuyMode = 'retail' | 'wholesale';
 const eventName = 'buy-mode-changed';
 const retail = (): BuyMode => 'retail';
 
-function getMode(): BuyMode {
+export function getMode(): BuyMode {
   if (!FEATURES.wholesale) return 'retail';
   return localStorage.getItem('buy_mode') === 'wholesale' ? 'wholesale' : 'retail';
 }

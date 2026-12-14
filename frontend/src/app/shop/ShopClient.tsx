@@ -1,5 +1,5 @@
 'use client';
-import { changeBuyMode, useBuyMode } from '@/lib/buyMode';
+import { changeBuyMode, getMode, useBuyMode, type BuyMode } from '@/lib/buyMode';
 import { FEATURES } from '@/lib/features';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -34,7 +34,7 @@ const SORTS = [
 ];
 
 export type ShopCat = Cat;
-export type ShopInitial = { cats: Cat[]; products: ProductCardData[] | null; key: string };
+export type ShopInitial = { cats: Cat[]; products: ProductCardData[] | null; key: string; mode: BuyMode };
 
 type State = { cat: string; sub: string; q: string; sort: string; inStock: boolean; type: string; productIds: string; spec: Record<string, string[]> };
 type FacetOpt = { value: string; label_fa: string; count: number };
@@ -119,8 +119,8 @@ function RangeFacet({ f, cur, onChange }: { f: Facet; cur: string[]; onChange: (
 }
 
 function Filters({
-  cats, st, update, onClose, count, facets, tasteSortAvailable,
-}: { cats: Cat[]; st: State; update: (p: Partial<State>) => void; onClose?: () => void; count: number; facets: Facets | null; tasteSortAvailable: boolean }) {
+  cats, st, update, onClose, count, facets, tasteSortAvailable, buyMode, selectBuyMode,
+}: { cats: Cat[]; st: State; update: (p: Partial<State>) => void; onClose?: () => void; count: number; facets: Facets | null; tasteSortAvailable: boolean; buyMode: BuyMode; selectBuyMode: (mode: BuyMode) => void }) {
   const subs = visibleSubs(cats.find((c) => c.slug === st.cat)?.subcategories);
   const [qLocal, setQLocal] = useState(st.q);
   useEffect(() => { setQLocal(st.q); }, [st.q]);
@@ -131,6 +131,13 @@ function Filters({
   const idp = onClose ? 'm' : 'd';
   return (
     <div className="stack shop-filters">
+      {FEATURES.wholesale && <fieldset className="filter-group">
+        <legend className="label">نوع خرید</legend>
+        <div className="filter-options" role="group" aria-label="نوع خرید">
+          <button type="button" className={`chip ${buyMode === 'retail' ? 'active' : ''}`} aria-pressed={buyMode === 'retail'} onClick={() => selectBuyMode('retail')}>خرده</button>
+          <button type="button" className={`chip ${buyMode === 'wholesale' ? 'active' : ''}`} aria-pressed={buyMode === 'wholesale'} onClick={() => selectBuyMode('wholesale')}>عمده</button>
+        </div>
+      </fieldset>}
       <div>
         <label className="label" htmlFor={`shop-q-${idp}`}>جستجو</label>
         <input id={`shop-q-${idp}`} type="search" className="input" placeholder="نام کالا، برند یا کد…" value={qLocal} onChange={(e) => setQLocal(e.target.value)} />
@@ -184,12 +191,36 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
   const [products, setProducts] = useState<ProductCardData[]>(initial?.products || []);
   const [loading, setLoading] = useState(!initial?.products);
   // Server-rendered first page (#20): skip the first client fetch when it matches.
-  const skipKey = useRef<string | null>(initial?.products ? `retail|${initial.key}` : null);
+  const skipKey = useRef<string | null>(initial?.products ? `${initial.mode}|${initial.key}` : null);
   const [err, setErr] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  const buyMode = useBuyMode();
+  const savedBuyMode = useBuyMode();
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { setHydrated(true); }, []);
+  const requestedMode = sp.get('mode');
+  const urlMode = FEATURES.wholesale && (requestedMode === 'retail' || requestedMode === 'wholesale') ? requestedMode : null;
+  const buyMode: BuyMode = urlMode || (hydrated ? savedBuyMode : initial?.mode || 'retail');
+  useEffect(() => {
+    if (!FEATURES.wholesale) return;
+    if (urlMode) {
+      if (getMode() !== urlMode) changeBuyMode(urlMode);
+      return;
+    }
+    // Give the initial history entry a mode so browser Back restores it too.
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', getMode());
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [urlMode, savedBuyMode]);
+
+  function selectBuyMode(mode: BuyMode) {
+    if (mode === buyMode) return;
+    const query = new URLSearchParams(sp.toString());
+    query.set('mode', mode);
+    // Keep the mobile sheet mounted while a channel change creates history.
+    window.history.pushState(null, '', `/shop?${query}`);
+  }
   const [wholesaleOnlyCount, setWholesaleOnlyCount] = useState(0);
   const [tasteSortAvailable, setTasteSortAvailable] = useState(false);
   const [tasteOrder, setTasteOrder] = useState<number[]>([]);
@@ -280,6 +311,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
   function update(p: Partial<State>) {
     const next = { ...st, ...p };
     const q = new URLSearchParams();
+    if (FEATURES.wholesale) q.set('mode', buyMode);
     if (next.cat) q.set('category_slug', next.cat);
     if (next.sub) q.set('sub', next.sub);
     if (next.q.trim()) q.set('q', next.q.trim());
@@ -290,7 +322,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
     if (next.type) q.set('product_type', next.type);
     if (next.productIds) q.set('product_ids', next.productIds);
     for (const [k, v] of Object.entries(next.spec)) if (v.length) q.set(`spec.${k}`, v.join(','));
-    router.replace(q.toString() ? `/shop?${q}` : '/shop', { scroll: false });
+    window.history.replaceState(null, '', q.toString() ? `/shop?${q}` : '/shop');
   }
 
   useEffect(() => {
@@ -365,11 +397,11 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
 
       <div className="shop-layout">
         <aside className="card shop-filters-desktop" aria-label="فیلترها">
-          <Filters cats={cats} st={st} update={update} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} />
+          <Filters cats={cats} st={st} update={update} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} buyMode={buyMode} selectBuyMode={selectBuyMode} />
         </aside>
 
         <div className="stack">
-          {!!wholesaleOnlyCount && <button className="btn secondary" onClick={() => changeBuyMode('wholesale')}>
+          {!!wholesaleOnlyCount && <button className="btn secondary" onClick={() => selectBuyMode('wholesale')}>
             {wholesaleOnlyCount.toLocaleString('fa-IR')} کالای دیگر فقط به‌صورت عمده فروخته می‌شود — دیدن در حالت عمده
           </button>}
           {err && <div className="card" style={{ color: 'var(--color-danger)', background: 'var(--color-danger-soft)' }} role="alert">{err}</div>}
@@ -381,7 +413,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
             buyMode === 'wholesale' ? (
               <div className="card stack">
                 <p>هنوز کالای عمده‌ای در این دسته نیست</p>
-                <button className="btn secondary" onClick={() => changeBuyMode('retail')}>دیدن همین دسته در حالت خرده</button>
+                <button className="btn secondary" onClick={() => selectBuyMode('retail')}>دیدن همین دسته در حالت خرده</button>
               </div>
             ) : activeCat ? (
               <div className="sec-empty card">
@@ -419,7 +451,7 @@ function ShopInner({ initial }: { initial?: ShopInitial }) {
               <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>فیلترها</h2>
               <button type="button" className="btn sm secondary" onClick={() => setSheetOpen(false)}>بستن</button>
             </div>
-            <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} />
+            <Filters cats={cats} st={st} update={update} onClose={() => setSheetOpen(false)} count={products.length} facets={facets} tasteSortAvailable={tasteSortAvailable && FEATURES.tasteTest} buyMode={buyMode} selectBuyMode={selectBuyMode} />
           </div>
         </>,
         document.body,
