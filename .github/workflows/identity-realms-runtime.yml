@@ -86,6 +86,7 @@ jobs:
           internal_token="$(random_secret)"
           directory_token="$(random_secret)"
           admin_password="$(random_secret)"
+          browser_qa_password="$(random_secret)Qa9!"
           vendor_pg_password="$(random_secret)"
           vendor_data_key="$(random_secret)"
           wallet_pg_password="$(random_secret)"
@@ -95,7 +96,7 @@ jobs:
           for value in "$pg_password" "$customer_db" "$creator_db" "$seller_db" "$admin_db" \
             "$jwt_legacy" "$jwt_customer" "$jwt_creator" "$jwt_seller" "$jwt_admin" \
             "$otp_customer" "$otp_creator" "$otp_seller" "$otp_admin" "$internal_token" \
-            "$directory_token" "$admin_password" "$vendor_pg_password" "$vendor_data_key" \
+            "$directory_token" "$admin_password" "$browser_qa_password" "$vendor_pg_password" "$vendor_data_key" \
             "$wallet_pg_password" "$wallet_runtime_password" "$b2b_data_key" "$creator_data_key"; do
             echo "::add-mask::$value"
           done
@@ -194,6 +195,9 @@ jobs:
             echo "JWT_ACCESS_TTL_MINUTES=60"
             echo "JWT_REFRESH_TTL_DAYS=14"
             echo "BRAND_KEY=mkt"
+            echo "REALM_BROWSER_PASSWORD=$browser_qa_password"
+            echo "REALM_BROWSER_PHONE=09120000078"
+            echo "REALM_BROWSER_RUN_TAG=$suffix"
           } >> "$GITHUB_ENV"
 
       - name: Validate isolated Compose configurations
@@ -294,6 +298,39 @@ jobs:
               PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright-core@1.48.0 &&
               node verified-customer-signup.mjs &&
               node four-realm-admin-directory.mjs
+            '
+
+      - name: Exercise creator and seller browser journeys from an isolated private-network client
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_gateway_id="$(docker compose --env-file .env --project-name "$COMPOSE_PROJECT_NAME" --profile creators -f docker-compose.yml ps -q gateway)"
+          seller_gateway_id="$(docker compose --env-file .env --env-file .env.vendor --project-name "$VENDOR_COMPOSE_PROJECT" -f compose.vendor.yml ps -q vendor-gateway)"
+          test -n "$core_gateway_id" && test -n "$seller_gateway_id"
+          core_gateway_ip="$(docker inspect "$core_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
+          seller_gateway_ip="$(docker inspect "$seller_gateway_id" | python -c 'import json,os,sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][os.environ["PROXY_NETWORK"]]["IPAddress"])')"
+          test -n "$core_gateway_ip" && test -n "$seller_gateway_ip"
+          docker run --rm --network "$PROXY_NETWORK" --shm-size=1g \
+            --add-host="shop.identity.test:$core_gateway_ip" \
+            --add-host="admin.identity.test:$core_gateway_ip" \
+            --add-host="creator.identity.test:$core_gateway_ip" \
+            --add-host="seller.identity.test:$seller_gateway_ip" \
+            -v "$GITHUB_WORKSPACE/e2e/playwright:/work:ro" \
+            -e SHOP_ORIGIN=http://shop.identity.test \
+            -e ADMIN_ORIGIN=http://admin.identity.test \
+            -e CREATOR_ORIGIN=http://creator.identity.test \
+            -e SELLER_ORIGIN=http://seller.identity.test \
+            -e CORE_GATEWAY_IP="$core_gateway_ip" \
+            -e SELLER_GATEWAY_IP="$seller_gateway_ip" \
+            -e REALM_BROWSER_PHONE="$REALM_BROWSER_PHONE" \
+            -e REALM_BROWSER_PASSWORD="$REALM_BROWSER_PASSWORD" \
+            -e REALM_BROWSER_RUN_TAG="$REALM_BROWSER_RUN_TAG" \
+            mcr.microsoft.com/playwright:v1.48.0-jammy bash -lc '
+              mkdir -p /tmp/four-realm-private-client && cd /tmp/four-realm-private-client &&
+              cp /work/four-realm-creator-seller.mjs . &&
+              npm init -y >/dev/null &&
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent playwright-core@1.48.0 &&
+              node four-realm-creator-seller.mjs
             '
 
       - name: Verify SMS OTP never enters the shared notification outbox

@@ -63,6 +63,20 @@ For the separate vendor Compose stack, copy `.env.vendor.example` to `.env.vendo
 
 Local and CI checks do not require public DNS. Route API requests to the gateway address with the intended `Host` header. For browser tests, map the configured shop, admin, creator, and vendor hostnames to the local gateway address in the test runner's temporary hosts configuration. On a developer machine, use `127.0.0.1` only when the gateway is on that same machine; for a separate client, use the reachable private gateway or reverse-proxy address. This describes the test/development route and does not establish DNS or reachability for a deployed environment.
 
+### Another device on the internal network
+
+Compose binds both gateways to loopback by default, so another device cannot reach them with the default settings. For a single host with private address `192.168.1.50`, set `GATEWAY_BIND=192.168.1.50:8090` in `.env` and `VENDOR_GATEWAY_BIND=192.168.1.50:8094` in `.env.vendor`, then recreate the two gateway services. Keep the ports reachable only from the intended internal network in the host firewall. If the seller stack is on another host, bind its gateway to that host's private address and use that address for the seller hostname.
+
+On each client device, add the configured hostnames to its hosts file. When both stacks are on one host, the entry is:
+
+```text
+192.168.1.50  <SHOP_DOMAIN> <ADMIN_DOMAIN> <CREATOR_DOMAIN> <VENDOR_DOMAIN>
+```
+
+Replace the placeholders with the exact `SHOP_DOMAIN`, `ADMIN_DOMAIN`, `CREATOR_DOMAIN`, and `VENDOR_DOMAIN` values from `.env` / `.env.vendor`. For separate core and seller hosts, put shop/admin/creator on the core host's line and seller on the seller host's line. The hosts file is `%SystemRoot%\System32\drivers\etc\hosts` on Windows and `/etc/hosts` on Linux/macOS. Then use `http://<SHOP_DOMAIN>:8090`, `http://<ADMIN_DOMAIN>:8090`, `http://<CREATOR_DOMAIN>:8090`, and `http://<VENDOR_DOMAIN>:8094` from the client. The browser keeps each host name, so the gateway routes the request to the matching panel; the same-host API paths continue to work without separate DNS records.
+
+The CI browser check uses a separate Playwright container attached to the private Docker bridge, with each panel hostname explicitly mapped to the corresponding gateway container's private address. It exercises all four host routes, then creator and seller OTP signup, password/OTP login, session reload/logout, email verification, creator profile submission, and seller application/onboarding. This validates the gateway and browser path from another network namespace without DNS for those panel names. It does not test a physical LAN client, host firewall, or a deployed machine; those depend on the actual private addresses and firewall rules above.
+
 No identity records are copied between these databases by this change. On a fresh demo stack, each database starts from the existing Auth migrations; the admin migration seed creates only the configured admin account. The old shared Auth database is not deleted by these files. Existing deployment volumes, credential reset, and account recreation need an explicit deployment plan and were not exercised on a VM.
 
 ## Verification scope
