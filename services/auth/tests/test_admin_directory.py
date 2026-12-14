@@ -74,8 +74,11 @@ def test_admin_directory_client_targets_selected_realm_and_internal_token(monkey
         return FakeResponse()
 
     monkeypatch.setattr("app.admin_directory.httpx.request", fake_request)
-    result = call_realm("customer", "GET", "/internal/admin/users", params={"limit": 10})
+    result = call_realm("customer", "GET", "/internal/admin/users", params={
+        "limit": 10, "q": None, "role": None, "before_id": None,
+    })
     assert result["realm"] == "customer"
     assert seen["url"] == "http://customer-auth.test/internal/admin/users"
     assert seen["headers"][HEADER] == "directory-proxy-test-token"
     assert seen["headers"]["X-Admin-Directory-Token"] == "admin-directory-test-token"
+    assert seen["params"] == {"limit": 10}

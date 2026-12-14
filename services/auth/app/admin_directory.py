@@ -53,8 +53,9 @@ def service_url(realm: str) -> str:
 def call_realm(realm: str, method: str, path: str, *, params=None, payload=None):
     """Call a realm-owned internal directory route; never reads another DB directly."""
     try:
+        query_params = {key: value for key, value in (params or {}).items() if value is not None}
         response = httpx.request(
-            method, service_url(realm) + path, params=params, json=payload,
+            method, service_url(realm) + path, params=query_params, json=payload,
             headers=directory_headers(), timeout=8.0,
         )
     except httpx.HTTPError as exc:
