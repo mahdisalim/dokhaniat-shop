@@ -24,6 +24,7 @@ HOSTS = {
     "admin": os.environ["ADMIN_DOMAIN"],
     "seller": os.environ["VENDOR_DOMAIN"],
 }
+CLIENT_IP = os.environ.get("API_SMOKE_CLIENT_IP", "198.51.100.77")
 
 
 def call(
@@ -35,7 +36,7 @@ def call(
 ):
     base = SELLER_GATEWAY if realm == "seller" else CORE
     raw = None if body is None else json.dumps(body).encode("utf-8")
-    headers = {"Host": HOSTS[realm], "Accept": "application/json"}
+    headers = {"Host": HOSTS[realm], "Accept": "application/json", "X-Real-IP": CLIENT_IP}
     if raw is not None:
         headers["Content-Type"] = "application/json"
     if token:

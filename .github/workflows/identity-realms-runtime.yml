@@ -257,6 +257,7 @@ jobs:
           ADMIN_DOMAIN: admin.identity.test
           CREATOR_DOMAIN: creator.identity.test
           VENDOR_DOMAIN: seller.identity.test
+          API_SMOKE_CLIENT_IP: 198.51.100.77
 
       - name: Exercise customer checkout and admin realm directory in mobile and desktop browsers
         run: |
@@ -265,7 +266,6 @@ jobs:
             -e SHOP_ORIGIN=http://127.0.0.1:18092 \
           -e AUTH_ORIGIN=http://127.0.0.1:18092/api/auth \
             -e AUTH_VIA_GATEWAY=1 \
-            -e E2E_CLIENT_IP=198.51.100.78 \
             -e SIGNUP_TEST_PHONE=09121230001 \
             -e SIGNUP_CHECKOUT_PRODUCT_ID="$SIGNUP_CHECKOUT_PRODUCT_ID" \
             -e BRAND_KEY=mkt \
